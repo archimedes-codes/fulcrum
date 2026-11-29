@@ -27,7 +27,7 @@ pub mod compact;
 pub mod dispatch;
 // (Step A.3) RAISED from `pub(crate)`: the STAYING desktop
 // `commands/agents.rs` names `crate::agent::harness::launch::{override_layer,
-// resolve_agent_launch, resolve_launch, OverrideLayer, OverrideSource, packaged_settings}`
+// resolve_agent_launch, resolve_launch, OverrideLayer, OverrideSource}`
 // — five items plus the module, all of which a package boundary would erase.
 pub mod launch;
 pub mod r#loop;

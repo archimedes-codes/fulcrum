@@ -194,7 +194,7 @@ pub struct StartEnv {
     /// `Some(empty)` = a live layer that says nothing. Both collapse to
     /// `global: None` inside `override_layer`, and both stay distinguishable
     /// from `None` at the seam — pinned by
-    /// `packaged_settings_keeps_no_layer_and_an_empty_map_apart`.
+    /// `the_packaged_map_keeps_no_layer_and_an_empty_map_apart`.
     ///
     /// This field rides the `config-update` push, so ADR 0023's "a settings
     /// edit applies at the NEXT dispatch" property survives the removal of the
