@@ -832,7 +832,7 @@ impl WorkerHandle {
     ///
     /// `None` for any field means "leave that one alone", so a caller that only
     /// knows about one of the three cannot wipe the other two. That is also why
-    /// this takes the three values instead of a whole `Settings`: the frame is
+    /// this takes the three values instead of a whole settings document: the frame is
     /// additive on purpose, and an older Worker that never heard of a field
     /// ignores it rather than decoding garbage.
     ///

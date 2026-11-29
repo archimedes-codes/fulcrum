@@ -6,7 +6,7 @@
 //! `context_window - reserve_tokens`. The `reserveTokens` /
 //! `keepRecentTokens` thresholds come from the `ModelCatalog`'s
 //! `CompactionConfig`, which is currently ALWAYS the defaults (`16384` /
-//! `20000`): `Settings` has no `compaction` field, so `merge_catalog`
+//! `20000`): no settings surface feeds `CompactionConfig` at all, so `merge_catalog`
 //! carries the base catalog's own config and there is no settings surface
 //! to override it from (yet). The keep-recent BUDGET the compaction actually
 //! spends is that `keepRecentTokens` capped by what the model's own window can

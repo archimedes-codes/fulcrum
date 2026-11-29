@@ -63,6 +63,44 @@ fn allow_rule(path: &str) -> String {
     format!(r#"[{{ "path": "{path}", "direction": "write", "decision": "allow" }}]"#)
 }
 
+/// A fixture's settings document, parsed into the FIVE fields the loop actually
+/// receives — the same five `StartEnv` / `DesktopConfig` carry, and the same five
+/// `AgentLoop::set_desktop_config` takes. `camelCase` maps each snake_case field
+/// to the wire spelling the former `Settings` used (`filePolicy`, `agentOverrides`,
+/// `mcpServers`, …) — the same attribute the deleted type carried.
+///
+/// This is the shape the former full-`Settings` parse provided for
+/// these fixtures. It stays fixture-local and `pub(super)` (so
+/// `param_rejection.rs` can reuse it). What it guarantees, stated exactly: a
+/// MALFORMED value fails the `.expect(...)` loudly — the improvement over
+/// the old disk path, whose unreadable-file case degraded SILENTLY into an
+/// all-`Allow` policy rather than erroring. A RENAMED key does NOT redden:
+/// `#[serde(default)]` plus the
+/// deliberate absence of `deny_unknown_fields` means serde ignores the unknown key
+/// and defaults the field, silently — exactly as the former full-`Settings` parse
+/// did, so this is parity and not a loss. Where a rename really does get caught
+/// it is caught BEHAVIOURALLY: a defaulted all-`Allow` `filePolicy` makes turn 1
+/// stop prompting, and the live-reload pin
+/// `a_settings_edit_between_prompts_changes_the_next_turns_gating` asserts that turn 1 prompts.
+/// `camelCase` + `#[serde(default)]` per field reproduces the former `Settings`'
+/// acceptance EXACTLY — no `deny_unknown_fields`, because the former type did not
+/// have it and a fixture document's meaning must not shift with the parser.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PackagedFixture {
+    #[serde(default)]
+    pub file_policy: crate::policy::FilePolicy,
+    #[serde(default)]
+    pub web: crate::web::config::WebSettings,
+    #[serde(default)]
+    pub agent_overrides:
+        std::collections::HashMap<String, crate::config_types::AgentOverrideFields>,
+    #[serde(default)]
+    pub providers: Vec<crate::config_types::ProviderConfig>,
+    #[serde(default)]
+    pub mcp_servers: std::collections::HashMap<String, Value>,
+}
+
 /// The policy-gate fixture: an `AgentLoop` whose PACKAGED policy comes from
 /// the given policy JSON (`None` = no packaged config at all — the
 /// no-settings-layer case), on a fresh `space_cwd`, with a RECORDING sink (the
@@ -83,7 +121,7 @@ fn allow_rule(path: &str) -> String {
 /// the result onto the `start` envelope; here the parse is the same serde call
 /// and the packaging is the setter.
 ///
-/// The parsed `Settings` rides out as the tuple's third element for a test that
+/// The parsed document rides out as the tuple's third element for a test that
 /// wants to know what the loop STARTED with (the live-reload pins push a
 /// change over it); every other caller binds it to `_`.
 ///
@@ -106,15 +144,15 @@ pub(super) fn build_policy_loop(
 ) -> (
     crate::test_support::ScratchDir,
     AgentLoop,
-    Option<crate::config_types::Settings>,
+    Option<PackagedFixture>,
 ) {
     // The same document `load_settings` would have parsed. A body this fixture
-    // writes is always a VALID partial `Settings` (every field is
+    // writes is always a VALID partial document (every field is
     // `#[serde(default)]`), so a parse failure here is the fixture's bug —
     // loud, rather than the silent all-`Allow` degradation the disk version
     // would have produced from an unreadable file.
     let parsed = settings.map(|json| {
-        serde_json::from_str::<crate::config_types::Settings>(json)
+        serde_json::from_str::<PackagedFixture>(json)
             .expect("the fixture's settings document parses")
     });
     // `_cfg_space` is MOVED OUT into the return tuple below: dropping it
@@ -577,7 +615,7 @@ async fn a_settings_edit_between_prompts_changes_the_next_turns_gating() {
     // The user edits Settings BETWEEN the prompts: `ask` → `sandboxed`. The
     // Supervisor's `save_settings` hook pushes the changed policy; the loop
     // applies it through the same entry point the control queue calls.
-    let edited = serde_json::from_str::<crate::config_types::Settings>(&policy_settings(
+    let edited = serde_json::from_str::<PackagedFixture>(&policy_settings(
         "sandboxed",
         "sandboxed",
         "allow",
@@ -1803,9 +1841,12 @@ async fn a_settings_rule_edit_between_prompts_changes_the_next_turns_gating() {
     // The user edits Settings BETWEEN the prompts: a deny rule appears. The
     // push carries the WHOLE policy (the rule rides inside `filePolicy`), so
     // the per-turn concat rebuilds `default_rules()` + the user rules from it.
-    let edited = serde_json::from_str::<crate::config_types::Settings>(
-        &policy_settings_with_rules("allow", "allow", "allow", &deny_rule("~/.agents/skills")),
-    )
+    let edited = serde_json::from_str::<PackagedFixture>(&policy_settings_with_rules(
+        "allow",
+        "allow",
+        "allow",
+        &deny_rule("~/.agents/skills"),
+    ))
     .expect("the edited document parses");
     loop_.apply_config_update(Some(edited.file_policy.clone()), None, None);
 

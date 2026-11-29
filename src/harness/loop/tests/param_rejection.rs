@@ -21,6 +21,7 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
+use super::policy_gate::PackagedFixture;
 use super::support::*;
 use crate::events::RpcEvent;
 use crate::harness::dispatch::SubagentDispatcher;
@@ -527,10 +528,8 @@ async fn a_rejected_call_never_reaches_the_permission_gate() {
     // no file" live in `launch/tests/mod.rs`
     // (`resolve_launch_ignores_a_settings_file_holding_a_different_override`)
     // and in `policy_gate`'s two push-path live-reload tests.
-    let packaged = serde_json::from_str::<crate::config_types::Settings>(&policy_settings(
-        "ask", "ask", "ask",
-    ))
-    .expect("the fixture's settings document parses");
+    let packaged = serde_json::from_str::<PackagedFixture>(&policy_settings("ask", "ask", "ask"))
+        .expect("the fixture's settings document parses");
     loop_.set_desktop_config(
         Some(packaged.file_policy.clone()),
         Some(packaged.web.clone()),

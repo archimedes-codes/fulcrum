@@ -81,7 +81,8 @@ impl Drop for RestoreHome {
 /// crate CODE, and the ban is right: after S5b the crate must not read the
 /// desktop's settings file, and a fixture that wrote one under its real name
 /// would make the boundary untestable-by-inspection. The name here is a fixture
-/// artefact carrying the same SHAPE (a `Settings` document), which is all
+/// artefact carrying the same SHAPE (the `agentOverrides` block of a settings
+/// document), which is all
 /// `resolve_launch` ever consumed — the real file was only ever there to feed
 /// `load_settings`, which this crate does not have.
 ///
@@ -93,6 +94,32 @@ impl Drop for RestoreHome {
 /// sources say OPPOSITE things. That is a stronger version of the same pin, not a
 /// weaker one.
 const FIXTURE_DOCUMENT: &str = "overrides.json";
+
+/// The fixture's document shape: the ONE key `resolve_launch` consumes, at the top level, in the
+/// REAL WIRE SPELLING (`agentOverrides`, mapped from `agent_overrides` by
+/// `#[serde(rename_all = "camelCase")]`). This is the region of the former `Settings` document that
+/// `build_ctx` reads.
+///
+/// What this mirror buys, stated exactly: a MALFORMED value — `"agentOverrides": []`, a
+/// `"model": 7`, any shape `AgentOverrideFields` cannot decode — FAILS the `.expect(...)` below and
+/// says so loudly. A RENAMED key does NOT redden: `#[serde(default)]` and the deliberate absence of
+/// `deny_unknown_fields` mean serde ignores the unknown key and defaults the field to an empty map,
+/// silently. The former full-`Settings` parse behaved identically, so this is parity, not a loss —
+/// and the renamed case is caught where it can be, behaviourally, by the assertions downstream.
+///
+/// Deliberately NOT `serde_json::Value` + indexing: indexing a `Value` yields `Value::Null` for a
+/// missing key, and `from_value::<HashMap>` ERRORS on `Null`, so it needs a `.unwrap_or_default()` in
+/// front of it — and that `.unwrap_or_default()` swallows the malformed-value failure this struct
+/// exists to keep loud. `#[serde(default)]` on the field keeps today's exact acceptance (a document
+/// with no `agentOverrides` parses to an empty map) without buying that silence. No
+/// `deny_unknown_fields`: the former `Settings` accepted unknown top-level keys, and the `"model"` /
+/// `"thinking"` / `"tools"` keys inside an entry belong to `AgentOverrideFields`, not here.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OverrideDocument {
+    #[serde(default)]
+    agent_overrides: std::collections::HashMap<String, crate::config_types::AgentOverrideFields>,
+}
 
 /// Build the three inputs (the catalog gets the full `models` vec;
 /// `config_dir` is a scratch dir holding the `settings.json` whose
@@ -129,18 +156,17 @@ fn build_ctx(models: Vec<Model>, config_dir: Option<&std::path::Path>) -> Ctx {
         },
         // The same document `load_settings` would have parsed (the
         // `policy_gate.rs` fixture re-pointed the same way in S5b). A body this
-        // fixture writes is always a VALID partial `Settings` (every field is
+        // fixture writes is always a VALID partial document (every field is
         // `#[serde(default)]`), so a parse failure here is the fixture's bug —
         // loud, rather than the silent all-default degradation the disk version
         // produced from an unreadable file.
-        overrides: config_dir
-            .map(|dir| {
-                let raw = std::fs::read_to_string(dir.join(FIXTURE_DOCUMENT))
-                    .expect("the fixture wrote its settings document");
-                serde_json::from_str::<crate::config_types::Settings>(&raw)
-                    .expect("the fixture's settings document parses")
-            })
-            .map(|settings| settings.agent_overrides),
+        overrides: config_dir.map(|dir| {
+            let raw = std::fs::read_to_string(dir.join(FIXTURE_DOCUMENT))
+                .expect("the fixture wrote its settings document");
+            serde_json::from_str::<OverrideDocument>(&raw)
+                .expect("the fixture's settings document parses")
+                .agent_overrides
+        }),
         // The constructor owns the name AND the create (#96) — the former
         // bare `join(format!(…-{uuid}))` mint + `create_dir_all` pair had
         // no cleanup anywhere in this file, so every green run leaked one
