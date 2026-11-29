@@ -7,9 +7,9 @@
 //! this file's own `#[cfg(test)]` block, so no production path lost an entry.
 //! [`WebConfig::from_web_settings`] is the one entry, fed by `StartEnv.web` /
 //! the `config-update` push on the Worker and by the Supervisor's already-loaded
-//! `Settings::web` in `commands/settings.rs`. The tests below now drive THAT
-//! entry directly with an in-memory `WebSettings`, so the merge semantics the
-//! disk-reading fixtures guarded are still guarded — minus the file.
+//! `web` block of the DESKTOP's `Settings` in `commands/settings.rs`. The tests
+//! below now drive THAT entry directly with an in-memory `WebSettings`, so the
+//! merge semantics the disk-reading fixtures guarded are still guarded — minus the file.
 
 use serde::{Deserialize, Serialize};
 
@@ -30,7 +30,7 @@ pub const SEARCH_PROVIDERS: [&str; 6] = [
 /// is not available" (or, for `defaultProvider`/`proxy`, "auto"/"none").
 ///
 /// (Fulcrum T5/S2, plan §2c) A pure value DTO, so it lives HERE and desktop
-/// `config.rs` re-exports it back: `Settings::web` is typed by it, and the
+/// `config.rs` re-exports it back: the DESKTOP's `Settings::web` is typed by it, and the
 /// `StartEnv.web` / `config-update` envelope carries it. What did NOT move is
 /// `load_settings` — that is the T3 disk boundary, and the crate reads no
 /// settings file. The direction is desktop → crate for a TYPE, which the package

@@ -543,7 +543,7 @@ impl StartEnv {
     /// crate, so a positional change there is not even visible from here until the
     /// pin moves), and every one of them would gain five arguments — except the
     /// handful that go on to call this builder anyway. The Supervisor's session-start
-    /// site is the ONE place that has a `Settings` in scope, and it calls this.
+    /// site is the ONE place that has the DESKTOP's `Settings` in scope, and it calls this.
     ///
     /// The `agent_overrides` half MUST be the POST-FOLD map (ADR 0066) — i.e.
     /// whatever `crate::config::load_settings` produced, never the raw
