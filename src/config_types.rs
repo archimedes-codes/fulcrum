@@ -180,12 +180,20 @@ pub struct AgentOverrideFields {
 
 // ── `Settings` + `FontSettings` (T5/S5b, the S5b RULING's BLOCKER 1) ─────────
 //
-// These two are the LAST two value types the desktop's `config.rs` owned, and
-// they moved for ONE production reason: `harness/launch.rs` names `Settings`
-// outside any `#[cfg(test)]` block (`override_layer` takes `Option<&Settings>`,
-// `packaged_settings` builds one), and `harness` moved into this crate in S5b.
-// A crate file cannot name a desktop type — that edge IS the package cycle T5
-// exists to sever — so the TYPE had to come here.
+// These two were the LAST two value types the desktop's `config.rs` owned, and
+// they moved for ONE production reason at the time: `harness/launch.rs` named
+// `Settings` outside any `#[cfg(test)]` block — `override_layer` took
+// `Option<&Settings>` and a now-DELETED wrapper built one — and `harness` moved
+// into this crate in S5b. A crate file cannot name a desktop type — that edge
+// IS the package cycle T5 exists to sever — so the TYPE had to come here.
+//
+// THAT REASON IS GONE (ADR 0122): `override_layer` now takes the override MAP
+// and the wrapper is deleted, so no crate file outside a `#[cfg(test)]` block
+// names `Settings` at all. The type STAYS HERE for a different and still
+// sufficient reason: **`Settings` is the parse target of the desktop's
+// `load_settings`**, and **`FontSettings` moves with it because `Settings.font`
+// is a `pub` field type** — a `pub` field must be at least as visible as the
+// struct exposing it.
 //
 // **`FontSettings` moves with it because it is a `pub` FIELD TYPE of
 // `Settings`** (`Settings::font`). A `pub` field must be at least as visible as

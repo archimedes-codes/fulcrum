@@ -435,7 +435,7 @@ pub fn default_build_loop(
         // those inert values — gates exactly as it does today. `None` stays a
         // real state for the loop's own fixtures and for a loop built without
         // any desktop config at all, which is where the "layer that cannot
-        // speak" pin lives (see `packaged_settings_keeps_no_layer_and_an_empty_map_apart`).
+        // speak" pin lives (see `the_packaged_map_keeps_no_layer_and_an_empty_map_apart`).
         loop_.set_desktop_config(
             Some(env.file_policy.clone()),
             Some(env.web.clone()),

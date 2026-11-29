@@ -31,6 +31,7 @@
 //! | [`the_crate_threads_the_opener_into_its_production_loop`] | `worker/core.rs` | `open.rs` (the desktop needle) |
 //! | [`the_harness_takes_the_opener_instead_of_constructing_it`] | `harness/loop.rs` | none (moved whole) |
 //! | [`every_denial_marking_site_in_the_batch_is_accounted`] | `harness/loop/turn.rs`, `harness/loop/tools.rs`, `interactive/mod.rs` | none (this crate's own refusal guard) |
+//! | [`the_harness_never_names_the_desktops_settings_document`] | every `*.rs` under `harness/`, recursively | none (new with ADR 0122's pin) |
 //!
 //! The ones with a desktop half were **SPLIT, not moved**: moving a two-sided lint
 //! whole silently drops the half that polices the other tree, which is the
@@ -1095,5 +1096,226 @@ fn the_assembled_needles_are_the_constructs_they_stand_for() {
     assert!(
         planted_opener.contains(opener.as_str()),
         "the opener needle does not match the call shape it stands for"
+    );
+}
+
+/// The desktop's settings document, as a TYPE NAME — assembled rather than
+/// written, per the module docs: this file sits inside the corpus `childproc` and
+/// `boundary_pins` scan, and a pin that names its own needle in plain text is a
+/// pin the scanner can satisfy by reading itself. Assembling it is also the only
+/// way [`the_harness_settings_needle_fires_on_planted_code`] can plant the token
+/// at all without putting the literal in the source.
+fn settings_type_name() -> String {
+    needle('\u{53}', "ettings")
+}
+
+/// Whether a line carries the type name as a **TOKEN**, following
+/// [`crate::boundary_pins`]'s tokenize-and-compare precedent rather than
+/// adjacent-character arithmetic.
+///
+/// Comparison is **case-exact**, unlike the `tauri` scan's
+/// `eq_ignore_ascii_case`: `Settings` here is a Rust type identifier, and the
+/// lowercase `settings` that prose and field names use is not the thing ADR 0122
+/// forbids. (Measured: zero lowercase `settings` tokens in the harness production
+/// regions today, so the strictness costs nothing; it is what keeps the needle
+/// about the TYPE rather than about the word.)
+///
+/// NOT the same as a substring `contains`, and deliberately so: `WebSettings` and
+/// `FontSettings` are crate-owned types that legitimately appear in `harness`
+/// (`loop.rs` names `WebSettings` five times), so a substring scan is a
+/// false-positive machine that gets silenced — the exact failure
+/// [`the_assembled_needles_are_the_constructs_they_stand_for`] exists to catch.
+///
+/// No `strip_string_literals` pass, unlike the `tauri` scan: that helper is
+/// private to `boundary_pins` and this module's rule is reuse, not extend. The
+/// cost is honest and measured — a harness line carrying the bare word inside a
+/// string literal would fire — and today no such line exists in any production
+/// region, so the needle reads the tree as it is.
+fn names_the_settings_token(text: &str, token: &str) -> bool {
+    text.split(|c: char| !c.is_alphanumeric() && c != '_')
+        .any(|tok| tok == token)
+}
+
+/// Every `*.rs` under `dir`, **recursively** — hand-rolled `std::fs::read_dir`,
+/// the shape [`crate::childproc::tests`] sets the precedent for.
+///
+/// RECURSION IS THE POINT, not a style preference: `src/harness` holds 11 `.rs`
+/// files at the top level and 37 in the tree, and the files that carry the most
+/// production code (`loop/turn.rs` 579 region lines, `loop/codemode.rs` 861,
+/// `provider/anthropic.rs` 758) are ALL in subdirectories. A flat `read_dir`
+/// reads 11 and sees none of them — which is precisely the mistake `childproc`
+/// records and which this walk exists not to repeat. (`walkdir` and `regex` ARE
+/// available as dependencies — a stale comment in `childproc.rs` says otherwise;
+/// the in-repo shape is still the hand-rolled walk, and a 37-file test does not
+/// need either.) Symlinked directories are not followed, so a link cycle cannot
+/// hang it.
+fn harness_rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let entries =
+        std::fs::read_dir(dir).unwrap_or_else(|e| panic!("census cannot read {dir:?}: {e}"));
+    for entry in entries {
+        let entry = entry.unwrap_or_else(|e| panic!("census cannot read an entry of {dir:?}: {e}"));
+        let path = entry.path();
+        let file_type = entry
+            .file_type()
+            .unwrap_or_else(|e| panic!("census cannot stat {}: {e}", path.display()));
+        if file_type.is_dir() {
+            harness_rust_files(&path, out);
+        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// ADR 0122's structural pin: **no production line under `src/harness/**` may
+/// name the desktop's settings document.**
+///
+/// # Why this pin exists
+///
+/// Task 1 deleted the last one — `override_layer` took `Option<&Settings>` only
+/// to reach `settings.agent_overrides` and nothing else. A deletion is not a
+/// boundary. Without this pin the next crate-side convenience ("just pass
+/// `settings` into this new resolver") re-widens the seam and the desktop's
+/// problem returns with no signal anywhere: `cargo` cannot see the difference
+/// between a wide parameter that is read narrowly and one that is read widely.
+///
+/// # Region: production only, and why that is the right scope here
+///
+/// [`crate::lint_scan::production_region`] — comment lines dropped, truncated at
+/// the first item-position `#[cfg(test)]`, empty `Vec` for `**/tests.rs` and
+/// anything under `/tests/`. The surviving `Settings` sites in this crate are all
+/// `#[cfg(test)]` fixtures that legitimately PARSE a settings document
+/// (`harness/launch/tests/mod.rs`, `harness/loop/tests/policy_gate.rs`,
+/// `harness/loop/tests/param_rejection.rs` — 21 word-boundary occurrences, every
+/// one of them below a test boundary or inside a comment). A whole-file scan
+/// would false-fail on correct code, and a lint that false-fails gets silenced,
+/// which is the same outcome as never having it. The boundary is READ from
+/// `lint_scan`, not re-derived — `lint_scan.rs` says it is the ONE definition and
+/// a second derivation is how a region silently drifts.
+///
+/// # The windows decision
+///
+/// No `#[cfg(not(windows))]` gate: this reads text files under
+/// `CARGO_MANIFEST_DIR` and matches tokens — no process, no platform path
+/// convention, no env var — so like every other census in this file it runs on
+/// all three CI OSes. ⚠ That is a REASONING claim, not a Windows test result;
+/// this machine has no wine and no `lib.exe`, and the only local Windows evidence
+/// is the `x86_64-pc-windows-gnu` check.
+#[test]
+fn the_harness_never_names_the_desktops_settings_document() {
+    let token = settings_type_name();
+    let tree = manifest_dir().join("src").join("harness");
+    let mut files = Vec::new();
+    harness_rust_files(&tree, &mut files);
+    // `read_dir` order is OS-dependent; offenders must read the same on every
+    // machine or a failure message is not reproducible.
+    files.sort();
+
+    let mut scanned = 0usize;
+    let mut offenders: Vec<String> = Vec::new();
+    for path in &files {
+        // The region rule is not restated here — `production_region` carries it,
+        // including "test targets are not production code" (an empty `Vec` is
+        // that rule, and it is why `scanned` counts FILES READ, not files found).
+        let region = production_region(path);
+        if region.is_empty() {
+            continue;
+        }
+        scanned += 1;
+        for source in &region {
+            if names_the_settings_token(&source.text, &token) {
+                offenders.push(format!(
+                    "{}:{}: {}",
+                    path.display(),
+                    source.line,
+                    source.text.trim()
+                ));
+            }
+        }
+    }
+
+    // Vacuity floor, PER SIDE, and a DISCRIMINATOR rather than headroom.
+    // MEASURED at this commit (b942de0, after Task 1 landed): 37 `.rs` files
+    // under `src/harness`, of which `production_region` returns a non-empty
+    // region for **22** (the 15 under `/tests/` yield the empty `Vec`). A FLAT
+    // `read_dir` of `src/harness` — requirement 1's mistake — yields exactly
+    // **11**, so a `> 10` floor — the number this pin would carry if it were
+    // written naively — would PASS the shallow walk it exists to catch. 15 sits
+    // above 11 and above every
+    // single subtree (`loop` yields 6, `provider` yields 6) while leaving
+    // headroom below 22, so an ordinary move does not get it silenced.
+    assert!(
+        scanned > 15,
+        "the harness Settings scan read only {scanned} files with a non-empty \
+         production region under {tree:?} — VACUOUS (22 at this commit; a flat \
+         `read_dir` yields 11), so a walk that stopped descending, or a root that \
+         resolved somewhere else, would be asserting an ABSENCE over nothing"
+    );
+
+    assert!(
+        offenders.is_empty(),
+        "the crate's harness names the desktop's settings document at {offenders:?} \
+         — ADR 0122 narrowed `override_layer` to the override map PRECISELY so this \
+         file need not name the desktop's settings document. The right answer is the \
+         narrow thing: pass `Option<&HashMap<String, AgentOverrideFields>>` (the map \
+         the code actually reads), not `Option<&Settings>`. Widening a parameter to \
+         the whole document to reach one field is the re-widening this pin exists to \
+         catch, and it is source-breaking for the desktop, so it is a MINOR under \
+         `0.x` semver when it is genuinely the right call — say so in the commit and \
+         amend ADR 0122 rather than silencing this test."
+    );
+}
+
+/// The anti-vacuity witness for the pin above: a needle that matches nothing is
+/// indistinguishable from clean code, and that is how a source scan ends up
+/// reporting green over a violation. So the needle is PROVED to fire on the exact
+/// shape Task 1 deleted, AND proved NOT to fire on the crate-owned types that
+/// share its suffix.
+///
+/// The planted line is built with `format!` (the `boundary_pins` idiom) so the
+/// forbidden token is CONSTRUCTIBLE here without appearing in this file's source
+/// text — this file is inside the corpus `childproc` and `boundary_pins` scan, and
+/// a literal here would be the scanner reading itself.
+#[test]
+fn the_harness_settings_needle_fires_on_planted_code() {
+    let token = settings_type_name();
+    // (1) The assembled needle IS the real type name — built from characters so
+    // the literal never appears in this file. Without this, every assertion below
+    // could be about a string that matches nothing.
+    assert_eq!(
+        token,
+        ['S', 'e', 't', 't', 'i', 'n', 'g', 's']
+            .iter()
+            .collect::<String>(),
+        "the assembled settings needle is not the real type name — the harness scan \
+         is matching nothing"
+    );
+    // (2) It FIRES on the exact import Task 1 deleted.
+    let planted = format!(
+        "use crate::config_types::{{AgentOverrideFields, {token}}};",
+        token = token
+    );
+    assert!(
+        names_the_settings_token(&planted, &token),
+        "the needle did not fire on a planted `{token}` import — the harness scan is \
+         vacuous: {planted}"
+    );
+    // (3) It does NOT fire on the crate-owned types that legitimately appear in
+    // `harness`. Without this half the pin would pass on a needle matching
+    // nothing AND on a substring needle that false-fails on `loop.rs` — a pin
+    // that passes on the broken thing and a pin that fails on the working thing
+    // both end up silenced, and only one of them looks green.
+    let clean = "web: Option<crate::web::config::WebSettings>, font: Option<FontSettings>";
+    assert!(
+        !names_the_settings_token(clean, &token),
+        "the needle fires on `WebSettings`/`FontSettings` — it would false-fail on \
+         harness/loop.rs, which names `WebSettings` five times, and get silenced: {clean}"
+    );
+    // (4) And the shape the fix actually takes does not fire either, so the pin
+    // cannot red on the code ADR 0122 tells people to write.
+    let fixed = "agent_overrides: Option<&std::collections::HashMap<String, AgentOverrideFields>>";
+    assert!(
+        !names_the_settings_token(fixed, &token),
+        "the needle fires on the NARROW signature ADR 0122 prescribes — the pin would \
+         reject its own fix: {fixed}"
     );
 }

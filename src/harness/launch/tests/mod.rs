@@ -20,7 +20,7 @@ struct Ctx {
     ///
     /// `None` = no layer carried at all (the old `config_dir: None`);
     /// `Some(empty)` = a live layer that says nothing. Same silence, different
-    /// CAUSE — see `packaged_settings_keeps_no_layer_and_an_empty_map_apart`.
+    /// CAUSE — see `the_packaged_map_keeps_no_layer_and_an_empty_map_apart`.
     overrides: Option<std::collections::HashMap<String, crate::config_types::AgentOverrideFields>>,
     /// The scratch Space this fixture MINTED, held by its OWNER rather
     /// than as a `PathBuf` copy of one (#96): holding the fixture and
@@ -1387,17 +1387,16 @@ fn def_with(
     }
 }
 
-/// Settings carrying one `agentOverrides` entry for `scout`.
-fn settings_with(entry: AgentOverrideFields) -> Settings {
-    Settings {
-        agent_overrides: std::collections::HashMap::from([("scout".to_string(), entry)]),
-        ..Settings::default()
-    }
+/// The packaged override map carrying one entry for `scout`.
+fn overrides_with(
+    entry: AgentOverrideFields,
+) -> std::collections::HashMap<String, AgentOverrideFields> {
+    std::collections::HashMap::from([("scout".to_string(), entry)])
 }
 
 /// `override_layer` keeps "no file", "no entry" and "entry present" as
-/// THREE distinguishable states (a caller cannot collapse them): `None`
-/// settings is a layer that cannot speak, exactly like an absent name — and
+/// THREE distinguishable states (a caller cannot collapse them): a `None`
+/// map is a layer that cannot speak, exactly like an absent name — and
 /// both are different from a present entry.
 #[test]
 fn override_layer_keeps_no_file_and_no_entry_and_an_entry_apart() {
@@ -1407,17 +1406,17 @@ fn override_layer_keeps_no_file_and_no_entry_and_an_entry_apart() {
         "`config_dir: None` is a layer that cannot speak"
     );
     // (b) a file with no entry for the name.
-    let empty = Settings::default();
+    let empty = std::collections::HashMap::new();
     assert!(override_layer(Some(&empty), "scout").global.is_none());
     // (c) an entry, found CASE-INSENSITIVELY (ADR 0023's scan, moved out of
     // the `model` arm because it now has to find the entry ONCE for three
     // fields), and the STORED KEY is not rewritten.
-    let settings = settings_with(AgentOverrideFields {
+    let overrides = overrides_with(AgentOverrideFields {
         model: Some("fake/m1".to_string()),
         thinking: None,
         tools: None,
     });
-    let layer = override_layer(Some(&settings), "ScOuT");
+    let layer = override_layer(Some(&overrides), "ScOuT");
     assert_eq!(
         layer.global,
         Some(&AgentOverrideFields {
@@ -1428,7 +1427,7 @@ fn override_layer_keeps_no_file_and_no_entry_and_an_entry_apart() {
         "the entry is returned verbatim for a differently-cased name"
     );
     assert_eq!(
-        settings.agent_overrides.keys().collect::<Vec<_>>(),
+        overrides.keys().collect::<Vec<_>>(),
         vec!["scout"],
         "the selector never rewrites the stored key"
     );
@@ -2023,7 +2022,7 @@ const SCOUT_FRONTMATTER: &str =
 //   settings) → "a layer that cannot speak" → the frontmatter applies;
 // * `Some(empty)` — a live settings layer that says nothing → the SAME
 //   frontmatter outcome, reached through a DIFFERENT cause (the cause itself
-//   is pinned by [`packaged_settings_keeps_no_layer_and_an_empty_map_apart`]);
+//   is pinned by [`the_packaged_map_keeps_no_layer_and_an_empty_map_apart`]);
 // * `Some(entry)` — the override WINS over the frontmatter.
 //
 // The first two are output-identical BY DESIGN (`override_layer` collapses
@@ -2120,36 +2119,74 @@ fn resolve_launch_with_a_packaged_entry_overrides_the_frontmatter_per_field() {
 // the real file, shows `load_settings` reads `fake/m2` out of it, and shows
 // `resolve_launch` still returns `fake/m3`.
 
-/// (Fulcrum T3) The seam identity: `None` and `Some(empty)` both resolve to a
-/// silent `OverrideLayer`, but the SYNTHETIC `Settings` the packaged map is
-/// wrapped into keeps them distinguishable — `None` produces NO settings value,
-/// `Some(empty)` produces one whose map is empty. That is the one place the ADR
-/// 0066 "no file vs no entry" cause still exists once the file is gone, so it
-/// is pinned HERE rather than left to the reader of a one-line `map`.
+/// (Fulcrum T3; narrowed by ADR 0122) The seam identity: `None` and
+/// `Some(empty)` both resolve to a silent `OverrideLayer`, and they stay
+/// DISTINGUISHABLE — as the INPUTS themselves. `None` is the absence of a
+/// layer, `Some(empty)` is a live layer that happens to say nothing, and the
+/// identity is now pinned on `resolve_launch`'s own `Option` parameter rather
+/// than on a synthetic wrapper that no longer exists. That is the one place the
+/// ADR 0066 "no file vs no entry" cause still exists once the file is gone, so
+/// it is pinned HERE rather than left to the reader of a one-line `map`.
 #[test]
-fn packaged_settings_keeps_no_layer_and_an_empty_map_apart() {
+fn the_packaged_map_keeps_no_layer_and_an_empty_map_apart() {
+    // (a) `None` = no packaged map at all = "a layer that cannot speak".
     assert!(
-        packaged_settings(None).is_none(),
-        "`None` = no settings value at all = the layer cannot speak"
+        override_layer(None, "scout").global.is_none(),
+        "`None` = no packaged map at all = the layer cannot speak"
     );
-    let empty = packaged_settings(Some(&std::collections::HashMap::new()));
+    // (b) `Some(empty)` = a live layer that happens to say nothing.
+    let empty = std::collections::HashMap::new();
     assert!(
-        empty.is_some(),
+        override_layer(Some(&empty), "scout").global.is_none(),
         "`Some(empty)` = a live layer that happens to say nothing"
     );
-    let empty = empty.expect("asserted Some above");
-    assert!(
-        empty.agent_overrides.is_empty(),
+    // (c) The two are still DISTINGUISHABLE AS INPUTS — held side by side, the
+    // parameter's own `Option` is the only thing left that tells the ADR 0066
+    // causes apart once the file read is gone.
+    let no_layer: Option<&std::collections::HashMap<String, AgentOverrideFields>> = None;
+    let live_layer: Option<&std::collections::HashMap<String, AgentOverrideFields>> = Some(&empty);
+    assert!(no_layer.is_none(), "`None` is the ABSENCE of a layer");
+    assert!(live_layer.is_some(), "`Some(&empty)` is a LIVE layer");
+    assert_eq!(
+        live_layer.map(|map| map.len()),
+        Some(0),
         "and its map is the packaged one, verbatim"
     );
-    // The bridge feeds the UNCHANGED `override_layer`, so both still resolve to
-    // a silent layer — the identity
-    // `override_layer_keeps_no_file_and_no_entry_and_an_entry_apart` pins at
-    // its own level, against real `Settings` values.
-    assert!(override_layer(packaged_settings(None).as_ref(), "scout")
-        .global
-        .is_none());
-    assert!(override_layer(Some(&empty), "scout").global.is_none());
+    // (d) And the distinction REACHES THE DISPATCH. The definition below pins
+    // NO model of its own, so a `model` on either launch could only have come
+    // from the override layer — `None` on both is therefore "no override",
+    // asserted through the real dispatch entry point and not just the selector.
+    const SCOUT_WITHOUT_A_MODEL: &str = "---\nname: scout\ndescription: Fast recon.\n---\n";
+    let world = write_override_world_with_file(SCOUT_WITHOUT_A_MODEL, None);
+    let (from_no_layer, resolution) = resolve_launch(
+        &LaunchConfig::default(),
+        "scout",
+        &world.catalog,
+        no_layer,
+        &world.space_cwd,
+    );
+    assert_eq!(resolution, AgentNameResolution::Matched);
+    assert!(
+        from_no_layer.model.is_none(),
+        "`None` reaches the dispatch as no model override"
+    );
+    let (from_live_layer, resolution) = resolve_launch(
+        &LaunchConfig::default(),
+        "scout",
+        &world.catalog,
+        live_layer,
+        &world.space_cwd,
+    );
+    assert_eq!(
+        resolution,
+        AgentNameResolution::Matched,
+        "an empty layer is still a MATCHED name — the silence is about the \
+         override, not about the definition"
+    );
+    assert!(
+        from_live_layer.model.is_none(),
+        "`Some(&empty)` reaches the dispatch as no model override too"
+    );
 }
 
 /// The same claim for the two dirs `write_override_world` mints. The `home`
