@@ -160,7 +160,7 @@ fn first_speaking<T>(
 /// and `list_agent_definition_reports` (the modal) call it, so filtering and soft
 /// degradation exist in exactly one place.
 ///
-/// `host_tool_names` (ADR 0125 (archimedes repo)) is the second half of
+/// `host_tool_names` (ADR 0126 (archimedes repo)) is the second half of
 /// `narrow`'s membership set — the caller's HOST tool names, the ones
 /// `tool_specs()` does not carry — so a definition's `tools:` list can narrow TO
 /// a host verb instead of emptying and widening past it. Both callers pass their
@@ -261,7 +261,7 @@ pub fn resolve_agent_launch(
     // narrowing) and deliberately does NOT extend to the deny drop below, which
     // empties by INTENT and therefore yields `Some(vec![])`.
     let specs = tool_specs();
-    // (ADR 0102's Amendment, landed by ADR 0125 (archimedes repo)) `narrow`'s
+    // (ADR 0102's Amendment, landed by ADR 0126 (archimedes repo)) `narrow`'s
     // membership set is `tool_specs()` ⊎ `host_tool_names` — the COMPOSED set,
     // which is exactly what the Amendment asked for by name: "must feed `narrow`
     // the composed set". `tool_specs()` alone was the ENGINE's table (19 names
@@ -466,12 +466,12 @@ fn tool_key_name(key: &ToolKey) -> Option<&'static str> {
 /// still expressible after the file read is gone. Pinned by
 /// `the_packaged_map_keeps_no_layer_and_an_empty_map_apart`.
 ///
-/// `host_tool_names` (ADR 0125 (archimedes repo)) is the caller's HOST tool
+/// `host_tool_names` (ADR 0126 (archimedes repo)) is the caller's HOST tool
 /// surface — the names `tool_specs()` does not carry — forwarded to
 /// `resolve_agent_launch` so `narrow` can narrow TO a host verb. The dispatch
 /// passes the parent loop's `AgentLoop::host_tool_names()`; `&[]` is the honest
 /// "this session has no host tools" value, not a placeholder, and it reproduces
-/// the pre-ADR 0125 narrowing exactly.
+/// the pre-ADR 0126 narrowing exactly.
 // (Step A.3) RAISED from `pub(crate)`: `commands/agents.rs` and the relocated
 // launch fixtures call it.
 pub fn resolve_launch(
