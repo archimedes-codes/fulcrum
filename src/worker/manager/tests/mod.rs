@@ -4330,3 +4330,189 @@ async fn a_parent_with_no_host_tools_leaves_the_child_with_none() {
     );
     manager.detach("h2");
 }
+
+/// Dispatch a child on a PARENT-SIDE wire built INLINE (no fixture prompt) and
+/// return the `subagent-session-started` payload — the only observable of the
+/// child's resolved `enabledTools` (`subagent_flow.rs` writes `child_tools` there
+/// verbatim).
+///
+/// The inline wire is load-bearing, not convenience: `src/fixtures/worker.rs`
+/// hardcodes `parent_enabled_tools` (`if tools.is_some() { ["subagent"] } else
+/// { ["bash", "read"] }`), so NO fixture arm can produce `launch.tools: None`
+/// TOGETHER with an EMPTY `parent_enabled_tools` — the exact input the `[]`
+/// expansion branch reads. A test driven through the `__subagent__` fixture prompt
+/// lands in the `else` branch and proves nothing about this one.
+async fn started_payload_for_empty_parent_wire(
+    parent: &str,
+    dispatch_id: &str,
+    env: StartEnv,
+) -> Value {
+    let (manager, _crashes, _events, sinks) = make_manager(Some(Duration::from_secs(30)));
+    let sink_events = register_sink(&sinks, parent);
+    manager
+        .attach(parent, &env)
+        .await
+        .expect("the parent attach completes");
+    manager.dispatch_subagent(
+        parent,
+        SubagentDispatchWire {
+            id: dispatch_id.to_string(),
+            parent_session_id: parent.to_string(),
+            parent_cwd: "/tmp/space".to_string(),
+            // THE input under test: the documented harness convention — an EMPTY
+            // parent list — paired with `launch.tools: None` below.
+            parent_enabled_tools: Vec::new(),
+            agent_name: "tester".to_string(),
+            name_resolution: AgentNameResolution::Matched,
+            // `tools: None` → the INHERITING arm (the `Some` arm is verbatim).
+            launch: LaunchConfig::default(),
+            task: "the task".to_string(),
+            model_key: "fake/m1".to_string(),
+        },
+    );
+
+    // Bounded poll for the started event (a missing frame is a failure, not a hang).
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        let got: Vec<(String, Value)> = sink_events
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        if got.iter().any(|(e, _)| e == "subagent-session-started")
+            || tokio::time::Instant::now() >= deadline
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let got: Vec<(String, Value)> = sink_events
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let started = got
+        .iter()
+        .find(|(e, _)| e == "subagent-session-started")
+        .map(|(_, p)| p.clone())
+        .expect("the `subagent-session-started` fired on the parent's sink");
+    manager.detach(parent);
+    started
+}
+
+/// THE `[]`-expansion composes the parent's HOST verbs.
+///
+/// # Why this test exists
+///
+/// When a definition says nothing about `tools:` and the parent's
+/// `enabled_tools` is empty — **the default configuration** — the child's tool
+/// set is built from `tool_specs()` alone. Since F3 (`ca458e0`) that table is the
+/// engine's 19 names and no longer carries the board/artifact verbs, so the child
+/// was advertised 17 names and ZERO Host verbs: a subagent could not reach the
+/// board at all unless the user hand-ticked tools in Settings. The sharpest
+/// framing of the bug: a parent with an explicitly restrictive list that NAMES a
+/// host verb DOES pass it down, so the less restrictive setting produced the
+/// narrower child.
+///
+/// # Why the assertions are the FULL length and not containment
+///
+/// `enabled` is a `Vec<String>`, and the length is the discriminator that
+/// separates "I drove the wrong branch" from "the fix is missing": 2 means the
+/// fixture's `__subagent__` arm (`parent_enabled_tools` = `[bash, read]`), 0 means
+/// the list sent was NON-empty and all-guard-names, 17 means this branch ran
+/// before the fix.
+#[tokio::test]
+async fn an_empty_parent_list_expands_to_the_engine_names_plus_the_parents_host_tools() {
+    let host = vec![crate::provider_types::ToolSpec {
+        name: "board_probe".to_string(),
+        description: "EMPTY-PARENT-EXPANSION-MARKER".to_string(),
+        parameters: serde_json::json!({"type": "object", "properties": {}}),
+    }];
+    let started = started_payload_for_empty_parent_wire("hp1", "empty-parent-1", {
+        let env = test_env("hp1", None).with_host_tools(host);
+        assert_eq!(
+            env.host_tools.len(),
+            1,
+            "the parent envelope carries the host spec — the setter is the \
+                 Supervisor's only writer of this field"
+        );
+        env
+    })
+    .await;
+
+    let enabled: Vec<String> = started["enabledTools"]
+        .as_array()
+        .expect("`enabledTools` is an array")
+        .iter()
+        .map(|t| {
+            t.as_str()
+                .expect("every entry is a name string")
+                .to_string()
+        })
+        .collect();
+
+    assert_eq!(enabled.len(), 18,
+        "the 17 engine names + board_probe. 2 means you drove the fixture's `__subagent__` arm \
+         (parent_enabled_tools = [bash, read]) and never touched this branch; \
+         0 means the list you sent was NON-empty and all-guard-names (the `tools: Some` arm's [subagent]); \
+         17 means this branch ran WITHOUT the host half: {enabled:?}");
+    assert!(
+        enabled.iter().any(|t| t == "board_probe"),
+        "the host verb is advertised to the child: {enabled:?}"
+    );
+    assert!(
+        enabled.iter().any(|t| t == "bash"),
+        "the engine half is still there: {enabled:?}"
+    );
+    assert!(
+        !enabled.iter().any(|t| t == "subagent"),
+        "the guard still applies: {enabled:?}"
+    );
+    assert!(
+        !enabled.iter().any(|t| t == "list_agents"),
+        "the guard still applies: {enabled:?}"
+    );
+}
+
+/// The NEGATIVE half of the `[]`-expansion: a parent with NO host tools hands the
+/// child the SAME 17 engine names — the composed set grows only by what the parent
+/// actually carries, so the fix invents no surface.
+///
+/// Paired with the positive half the way `a_parent_with_no_host_tools_leaves_the_child_with_none`
+/// pairs with its positive: composition is the property, and a child that grew a
+/// verb its parent never had is a second owner of the tool surface.
+#[tokio::test]
+async fn an_empty_parent_list_with_no_host_tools_expands_to_the_engine_names_alone() {
+    let started =
+        started_payload_for_empty_parent_wire("hp2", "empty-parent-2", test_env("hp2", None)).await;
+
+    let enabled: Vec<String> = started["enabledTools"]
+        .as_array()
+        .expect("`enabledTools` is an array")
+        .iter()
+        .map(|t| {
+            t.as_str()
+                .expect("every entry is a name string")
+                .to_string()
+        })
+        .collect();
+    let mut sorted = enabled.clone();
+    sorted.sort();
+    sorted.dedup();
+
+    assert_eq!(
+        sorted.len(),
+        17,
+        "the engine's 19 names minus the `subagent`/`list_agents` guard — the set a \
+         host-less parent handed its child BEFORE this fix, unchanged: {enabled:?}"
+    );
+    assert_eq!(
+        sorted.len(),
+        enabled.len(),
+        "the composed set carries no duplicate name: {enabled:?}"
+    );
+    assert!(
+        !enabled
+            .iter()
+            .any(|t| t == "subagent" || t == "list_agents"),
+        "the guard still applies: {enabled:?}"
+    );
+}
