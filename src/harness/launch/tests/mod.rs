@@ -2294,7 +2294,7 @@ fn write_override_world_removes_both_of_its_scratch_dirs() {
     );
 }
 
-// ── (ADR 0125) `tools:` may narrow TO a host verb ───────────────────────────
+// ── (ADR 0126) `tools:` may narrow TO a host verb ───────────────────────────
 //
 // `narrow`'s membership set used to be `tool_specs()` ALONE, and host verbs are
 // deliberately not in that table (ADR 0102 — the engine owns 19 names, the host
@@ -2326,7 +2326,7 @@ fn two_host_names() -> Vec<String> {
     vec!["get_artifact".to_string(), "list_board".to_string()]
 }
 
-/// THE PRIMARY WITNESS (ADR 0125): a frontmatter `tools:` list naming ONLY host
+/// THE PRIMARY WITNESS (ADR 0126): a frontmatter `tools:` list naming ONLY host
 /// tools narrows TO those verbs instead of emptying. Before the threading it
 /// emptied, and `(!known.is_empty()).then_some(known)` — untouched, still the
 /// rule — reported ABSENT, which `subagent_flow.rs` reads as "the parent's set",

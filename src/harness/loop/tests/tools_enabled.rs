@@ -1716,7 +1716,7 @@ async fn the_seven_board_verbs_still_compose_after_the_refusal() {
     );
 }
 
-// ── (ADR 0125) `host_tool_names()` is the ONE definition of "the registry half" ─
+// ── (ADR 0126) `host_tool_names()` is the ONE definition of "the registry half" ─
 //
 // `narrow` (the launch resolver) can only narrow TO a host verb if the dispatch
 // hands it the host names, and the dispatch can only hand over a list it derived

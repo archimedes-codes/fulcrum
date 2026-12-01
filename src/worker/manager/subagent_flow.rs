@@ -837,7 +837,7 @@ pub(crate) fn dispatch_subagent(
     // the out-of-the-box configuration), while a parent with an explicitly
     // RESTRICTIVE list that NAMES a host verb does pass it down through the
     // `else` arm below. The less restrictive setting produced the narrower
-    // child — the inversion this closes. Cites this card and ADR 0125 (the
+    // child — the inversion this closes. Cites this card and ADR 0126 (the
     // ARCHIMEDES repo — fulcrum carries no `docs/decisions/`, so the ADR is
     // not resolvable from here by path).
     let child_tools: Vec<String> = match &wire.launch.tools {
