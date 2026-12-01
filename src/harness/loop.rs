@@ -2122,6 +2122,29 @@ impl AgentLoop {
         &self.tool_registry
     }
 
+    /// THE single definition of "the registry half": the names of this loop's
+    /// `tool_registry` entries that [`tool_specs`] does not carry — i.e. exactly
+    /// the HOST tools of this session.
+    ///
+    /// Same rule [`AgentLoop::advertised_tool_specs`] already applies to build
+    /// the second half of the advertised set (`builtins()` takes its specs from
+    /// the table, by construction, so what the table does not carry is precisely
+    /// what the host sent). Keeping it in one place is what makes the modal's
+    /// `host_tool_specs()` list and the dispatch's `host_tool_names()` list the
+    /// same SET rather than two lists that happen to agree today.
+    ///
+    /// Returns `vec![]` for a session with no host specs — the state a Supervisor
+    /// that sends no `hostTools` gets — which is the honest "no host surface"
+    /// value the resolver narrows against.
+    pub fn host_tool_names(&self) -> Vec<String> {
+        let carried: Vec<String> = tool_specs().into_iter().map(|spec| spec.name).collect();
+        self.tool_registry
+            .iter()
+            .map(|entry| entry.spec.name.clone())
+            .filter(|name| !carried.contains(name))
+            .collect()
+    }
+
     /// The tool specs advertised to the model: **the COMPOSED set** (the
     /// engine's `tool_specs()` table, then the registry's own entries that the
     /// table does not carry) filtered by (a) `enabled_tools` (`None` = all;

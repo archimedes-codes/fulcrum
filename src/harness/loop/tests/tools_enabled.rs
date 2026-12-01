@@ -1715,3 +1715,68 @@ async fn the_seven_board_verbs_still_compose_after_the_refusal() {
         "`list_board` answered {text:?} — a board verb must reach its host entry."
     );
 }
+
+// ── (ADR 0125) `host_tool_names()` is the ONE definition of "the registry half" ─
+//
+// `narrow` (the launch resolver) can only narrow TO a host verb if the dispatch
+// hands it the host names, and the dispatch can only hand over a list it derived
+// the same way `advertised_tool_specs` derives the second half of the advertised
+// set. If those two derivations drift, the definition's `tools:` list narrows
+// against a set that is not the set the model was shown — a name the child is
+// told about that it cannot use, or the reverse.
+//
+// The desktop's parity test cannot prove this, because NEITHER of its sides runs
+// through a real `AgentLoop`: it compares two lists of specs. This test is the
+// pin that goes through the loop itself.
+
+/// `host_tool_names()` names EXACTLY the registry entries `tool_specs()` does not
+/// carry — and nothing else. Both directions matter: a missing name is a host verb
+/// a definition cannot narrow to, and an extra name is an engine verb the resolver
+/// would accept from a list the table itself rejected.
+#[test]
+fn host_tool_names_names_exactly_the_registry_entries_the_table_does_not_carry() {
+    // (a) the composed session: 12 built-ins + one host verb.
+    let (provider, _calls) = ScriptedProvider::new(vec![Some(Vec::new())]);
+    let (_space, mut loop_) = build_loop(
+        Box::new(provider),
+        mpsc::unbounded_channel().0,
+        Arc::new(StdMutex::new(CancellationToken::new())),
+        watch::channel(0u64).0,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+    );
+    compose_specs(&mut loop_, &[("get_artifact", "a host-owned board verb")]);
+
+    assert_eq!(
+        loop_.host_tool_names(),
+        vec!["get_artifact".to_string()],
+        "the host verb is named, and NONE of the 12 built-ins is — a built-in \
+         leaking in here would let `narrow` accept a name the engine's own table \
+         refused, which is the same list read two different ways"
+    );
+
+    // (b) the un-composed session: a Supervisor that sends no `hostTools`.
+    let (provider, _calls) = ScriptedProvider::new(vec![Some(Vec::new())]);
+    let (_space, bare_loop) = build_loop(
+        Box::new(provider),
+        mpsc::unbounded_channel().0,
+        Arc::new(StdMutex::new(CancellationToken::new())),
+        watch::channel(0u64).0,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+    );
+    assert_eq!(
+        bare_loop.host_tool_names(),
+        Vec::<String>::new(),
+        "a session with no host specs has NO host surface — `vec![]`, the honest \
+         value the resolver narrows against (and the reason `&[]` at the existing \
+         call sites keeps every one of them asserting what it asserted before)"
+    );
+    // And the same claim from the other side: the registry is non-empty here (the
+    // 12 built-ins are present), so the empty answer above is the FILTER working,
+    // not an empty registry.
+    assert_eq!(
+        bare_loop.tool_registry().len(),
+        crate::tools::exec::builtins().len(),
+        "the bare loop's registry is the built-ins — so (b) proves the filter, not \
+         a missing registry"
+    );
+}

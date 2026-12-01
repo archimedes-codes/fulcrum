@@ -198,7 +198,8 @@ fn resolve_launch_no_agent_name_returns_the_launch_verbatim() {
             "",
             &ctx.catalog,
             ctx.overrides.as_ref(),
-            &ctx.space_cwd
+            &ctx.space_cwd,
+            &[],
         ),
         (launch, AgentNameResolution::NoName),
         "an empty agentName returns the launch verbatim AND reports `NoName`"
@@ -243,7 +244,8 @@ fn resolve_launch_unknown_agent_name_returns_the_launch_verbatim() {
             "nope",
             &ctx.catalog,
             ctx.overrides.as_ref(),
-            &ctx.space_cwd
+            &ctx.space_cwd,
+            &[],
         ),
         (launch.clone(), AgentNameResolution::Unmatched),
         "an unknown agentName returns the launch verbatim AND reports the miss"
@@ -256,7 +258,8 @@ fn resolve_launch_unknown_agent_name_returns_the_launch_verbatim() {
             "nope",
             &ctx.catalog,
             ctx.overrides.as_ref(),
-            &ctx.space_cwd
+            &ctx.space_cwd,
+            &[],
         )
         .0,
         launch,
@@ -291,6 +294,7 @@ fn resolve_launch_case_insensitive_match() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolution,
@@ -331,6 +335,7 @@ fn resolve_launch_frontmatter_fills_gaps() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(resolved.system_prompt, Some("You are a scout.".to_string()));
     assert_eq!(resolved.model, Some("fake/m1".to_string()));
@@ -372,6 +377,7 @@ fn resolve_launch_explicit_params_win_over_frontmatter() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     // The explicit params win (the file's `model: fake/m2` is stale
     // anyway — the explicit `fake/m1` is the next layer):
@@ -413,6 +419,7 @@ fn resolve_launch_stale_frontmatter_model_degrades_to_explicit_param() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.model,
@@ -455,6 +462,7 @@ fn resolve_launch_stale_frontmatter_model_degrades_to_none() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.model, None,
@@ -497,6 +505,7 @@ fn resolve_launch_stale_model_with_level_suffix_degrades() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.model, None,
@@ -536,6 +545,7 @@ fn resolve_launch_unknown_tool_names_are_dropped() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.tools,
@@ -574,6 +584,7 @@ fn resolve_launch_tools_emptied_out_degrades_to_none() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.tools, None,
@@ -626,6 +637,7 @@ fn resolve_launch_guarded_tool_names_in_frontmatter_degrade_to_none() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.tools, None,
@@ -668,6 +680,7 @@ fn resolve_launch_empty_body_means_no_system_prompt() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.system_prompt, None,
@@ -719,6 +732,7 @@ fn resolve_launch_settings_override_beats_frontmatter_model() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.model,
@@ -769,6 +783,7 @@ fn resolve_launch_explicit_param_beats_settings_override() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.model,
@@ -817,6 +832,7 @@ fn resolve_launch_stale_override_degrades_to_frontmatter() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.model,
@@ -865,6 +881,7 @@ fn resolve_launch_case_insensitive_override_key() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.model,
@@ -911,6 +928,7 @@ fn resolve_launch_no_override_keeps_the_frontmatter() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.model,
@@ -951,6 +969,7 @@ fn resolve_launch_frontmatter_thinking_migrates_to_its_own_field() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.thinking, None,
@@ -1099,6 +1118,7 @@ fn resolve_launch_the_override_beats_the_frontmatter_for_every_field() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.model,
@@ -1134,6 +1154,7 @@ fn resolve_launch_an_override_pinning_only_model_leaves_the_others_with_the_file
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(resolved.model, Some("fake/m3".to_string()));
     assert_eq!(
@@ -1174,6 +1195,7 @@ fn resolve_launch_the_explicit_param_beats_the_override_for_every_field() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(resolved.model, Some("fake/m1".to_string()));
     assert_eq!(resolved.thinking, Some("low".to_string()));
@@ -1216,6 +1238,7 @@ fn resolve_launch_an_empty_or_filtered_empty_override_tools_list_falls_through()
             &ctx.catalog,
             ctx.overrides.as_ref(),
             &ctx.space_cwd,
+            &[],
         );
         assert_eq!(
             resolved.tools,
@@ -1240,6 +1263,7 @@ fn resolve_launch_a_narrowing_override_wins_and_the_guarded_names_are_stripped()
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.tools,
@@ -1266,6 +1290,7 @@ fn resolve_launch_an_override_thinking_the_model_lacks_is_demoted() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(resolved.model, Some("fake/m3".to_string()));
     assert_eq!(
@@ -1291,6 +1316,7 @@ fn resolve_launch_a_capital_override_key_selects_the_whole_entry() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.model,
@@ -1330,6 +1356,7 @@ fn resolve_launch_no_settings_and_an_empty_map_are_both_a_silent_layer() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(resolved.model, Some("fake/m1".to_string()));
     assert_eq!(resolved.tools, Some(vec!["read".to_string()]));
@@ -1346,6 +1373,7 @@ fn resolve_launch_no_settings_and_an_empty_map_are_both_a_silent_layer() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.model,
@@ -1371,6 +1399,7 @@ fn resolve_launch_a_stale_override_model_degrades_and_the_other_fields_survive()
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolved.model,
@@ -1478,7 +1507,7 @@ fn resolve_agent_launch_reports_which_layer_supplied_each_field() {
             tools: None,
         }),
     };
-    let r = resolve_agent_launch(&LaunchConfig::default(), &def, &layer, &catalog);
+    let r = resolve_agent_launch(&LaunchConfig::default(), &def, &layer, &catalog, &[]);
     assert_eq!(r.launch.model, Some("fake/m2".to_string()));
     assert_eq!(r.model_source, OverrideSource::Override);
     assert_eq!(r.launch.tools, Some(vec!["read".to_string()]));
@@ -1498,6 +1527,7 @@ fn resolve_agent_launch_reports_which_layer_supplied_each_field() {
         &bare,
         &OverrideLayer { global: None },
         &catalog,
+        &[],
     );
     assert_eq!(r.launch.model, None);
     assert_eq!(r.model_source, OverrideSource::Parent);
@@ -1530,6 +1560,7 @@ fn a_whole_tool_deny_drops_the_tool_from_the_resolved_launch() {
         &def,
         &OverrideLayer { global: None },
         &catalog,
+        &[],
     );
     assert_eq!(
         r.launch.tools,
@@ -1568,6 +1599,7 @@ fn a_definition_without_permission_carries_none_and_reports_parent() {
         &def,
         &OverrideLayer { global: None },
         &catalog,
+        &[],
     );
     assert_eq!(r.launch.permission, None);
     assert_eq!(r.permission_source, OverrideSource::Parent);
@@ -1604,6 +1636,7 @@ fn per_pattern_permission_rules_never_change_the_advertised_tools() {
         &def,
         &OverrideLayer { global: None },
         &catalog,
+        &[],
     );
     assert_eq!(
         r.launch.tools,
@@ -1648,6 +1681,7 @@ fn a_deny_that_empties_the_advertised_list_yields_zero_tools_not_the_parent_set(
         &def,
         &OverrideLayer { global: None },
         &catalog,
+        &[],
     );
     assert_eq!(
         r.launch.tools,
@@ -1670,7 +1704,13 @@ fn a_deny_that_empties_the_advertised_list_yields_zero_tools_not_the_parent_set(
         tools: Some(vec!["bash".to_string()]),
         ..Default::default()
     };
-    let r = resolve_agent_launch(&explicit, &def, &OverrideLayer { global: None }, &catalog);
+    let r = resolve_agent_launch(
+        &explicit,
+        &def,
+        &OverrideLayer { global: None },
+        &catalog,
+        &[],
+    );
     assert_eq!(
         r.launch.tools,
         Some(vec![]),
@@ -1740,7 +1780,7 @@ fn resolve_agent_launch_never_writes_the_model_key_suffix_into_thinking() {
             tools: None,
         }),
     };
-    let r = resolve_agent_launch(&LaunchConfig::default(), &def, &layer, &catalog);
+    let r = resolve_agent_launch(&LaunchConfig::default(), &def, &layer, &catalog, &[]);
     assert_eq!(r.launch.model, Some("fake/m3:low".to_string()));
     assert_eq!(
         r.launch.thinking, None,
@@ -1775,7 +1815,7 @@ fn resolve_agent_launch_never_reports_a_demoted_thinking_as_the_override() {
             tools: None,
         }),
     };
-    let r = resolve_agent_launch(&LaunchConfig::default(), &def, &layer, &catalog);
+    let r = resolve_agent_launch(&LaunchConfig::default(), &def, &layer, &catalog, &[]);
     assert_eq!(r.launch.model, Some("fake/m3".to_string()));
     assert_eq!(r.launch.thinking, None, "the dropped level is not written");
     assert_ne!(
@@ -1806,7 +1846,7 @@ fn resolve_agent_launch_an_advertised_override_thinking_outranks_the_key_suffix(
             tools: None,
         }),
     };
-    let r = resolve_agent_launch(&LaunchConfig::default(), &def, &layer, &catalog);
+    let r = resolve_agent_launch(&LaunchConfig::default(), &def, &layer, &catalog, &[]);
     assert_eq!(
         r.launch.model,
         Some("fake/m3:low".to_string()),
@@ -1847,7 +1887,7 @@ fn resolve_agent_launch_an_explicit_thinking_beats_the_override_and_is_unfiltere
         thinking: Some("bogus".to_string()),
         ..Default::default()
     };
-    let r = resolve_agent_launch(&launch, &def, &layer, &catalog);
+    let r = resolve_agent_launch(&launch, &def, &layer, &catalog, &[]);
     assert_eq!(
         r.launch.thinking,
         Some("bogus".to_string()),
@@ -1889,7 +1929,7 @@ fn resolve_agent_launch_an_empty_override_tools_list_reports_the_layer_that_spok
             tools: Some(Vec::new()),
         }),
     };
-    let r = resolve_agent_launch(&LaunchConfig::default(), &def, &layer, &catalog);
+    let r = resolve_agent_launch(&LaunchConfig::default(), &def, &layer, &catalog, &[]);
     assert_eq!(r.launch.tools, Some(vec!["read".to_string()]));
     assert_eq!(
         r.tools_source,
@@ -1923,6 +1963,7 @@ fn resolve_launch_with_an_empty_agent_name_short_circuits() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(resolved, launch);
     assert_eq!(
@@ -1975,6 +2016,7 @@ fn resolve_launch_a_blank_name_is_no_name_and_a_padded_name_is_a_match() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(resolved, launch, "a blank name is config-less");
     assert_eq!(
@@ -2000,6 +2042,7 @@ fn resolve_launch_a_blank_name_is_no_name_and_a_padded_name_is_a_match() {
         &ctx.catalog,
         ctx.overrides.as_ref(),
         &ctx.space_cwd,
+        &[],
     );
     assert_eq!(
         resolution,
@@ -2077,6 +2120,7 @@ fn resolve_launch_with_no_packaged_layer_at_all_uses_the_frontmatter() {
         &world.catalog,
         None,
         &world.space_cwd,
+        &[],
     );
     assert_eq!(resolution, AgentNameResolution::Matched);
     assert_eq!(
@@ -2097,6 +2141,7 @@ fn resolve_launch_with_an_empty_packaged_map_uses_the_frontmatter() {
         &world.catalog,
         Some(&std::collections::HashMap::new()),
         &world.space_cwd,
+        &[],
     );
     assert_eq!(
         resolution,
@@ -2131,6 +2176,7 @@ fn resolve_launch_with_a_packaged_entry_overrides_the_frontmatter_per_field() {
         &world.catalog,
         Some(&packaged),
         &world.space_cwd,
+        &[],
     );
     assert_eq!(resolved.model, Some("fake/m3".to_string()));
     assert_eq!(resolved.tools, Some(vec!["read".to_string()]));
@@ -2190,6 +2236,7 @@ fn the_packaged_map_keeps_no_layer_and_an_empty_map_apart() {
         &world.catalog,
         no_layer,
         &world.space_cwd,
+        &[],
     );
     assert_eq!(resolution, AgentNameResolution::Matched);
     assert!(
@@ -2202,6 +2249,7 @@ fn the_packaged_map_keeps_no_layer_and_an_empty_map_apart() {
         &world.catalog,
         live_layer,
         &world.space_cwd,
+        &[],
     );
     assert_eq!(
         resolution,
@@ -2243,5 +2291,221 @@ fn write_override_world_removes_both_of_its_scratch_dirs() {
     assert!(
         !settings.exists(),
         "the settings dir goes with the `World` — {settings:?}"
+    );
+}
+
+// ── (ADR 0125) `tools:` may narrow TO a host verb ───────────────────────────
+//
+// `narrow`'s membership set used to be `tool_specs()` ALONE, and host verbs are
+// deliberately not in that table (ADR 0102 — the engine owns 19 names, the host
+// sends the rest). So a definition that named only host tools narrowed to
+// nothing and ADR 0067's emptied-means-ABSENT rule handed the child the
+// PARENT'S WHOLE SET: more tools than the author asked for. A host verb named
+// beside an engine name was silently dropped, so the child could not use it.
+//
+// ADR 0102's Amendment named the fix — "must feed `narrow` the composed set" —
+// and the gap was pure threading: `AgentLoop::tool_registry()` already held the
+// composed set, `SubagentParent` just did not carry it. These tests pin the
+// threaded half; `host_tool_names_names_exactly_the_registry_entries_the_table_
+// does_not_carry` in `loop/tests/tools_enabled.rs` pins the source of the list.
+
+/// The hand-built catalog every resolver-seam test in this section uses (no
+/// disk, no `HOME` — the same shape as
+/// `resolve_agent_launch_reports_which_layer_supplied_each_field`).
+fn host_narrow_catalog() -> ModelCatalog {
+    ModelCatalog {
+        models: vec![fake_model("m1")],
+        default_model: None,
+        compaction: CompactionConfig::default(),
+    }
+}
+
+/// The host list the tests below stand in for: two verbs the engine's table
+/// does not carry (the shape `StartEnv::host_tools` arrives in).
+fn two_host_names() -> Vec<String> {
+    vec!["get_artifact".to_string(), "list_board".to_string()]
+}
+
+/// THE PRIMARY WITNESS (ADR 0125): a frontmatter `tools:` list naming ONLY host
+/// tools narrows TO those verbs instead of emptying. Before the threading it
+/// emptied, and `(!known.is_empty()).then_some(known)` — untouched, still the
+/// rule — reported ABSENT, which `subagent_flow.rs` reads as "the parent's set",
+/// i.e. the child got MORE tools than the definition asked for.
+#[test]
+fn a_tools_list_naming_only_host_tools_narrows_to_the_host_verbs() {
+    let catalog = host_narrow_catalog();
+    let def = def_with(None, None, Some(&["get_artifact"]));
+    let r = resolve_agent_launch(
+        &LaunchConfig::default(),
+        &def,
+        &OverrideLayer { global: None },
+        &catalog,
+        &two_host_names(),
+    );
+    assert_eq!(
+        r.launch.tools,
+        Some(vec!["get_artifact".to_string()]),
+        "the host verb survives the narrowing — the list is a NARROWING, not a widener"
+    );
+    assert_eq!(
+        r.tools_source,
+        OverrideSource::File,
+        "and it still reports the rung that supplied it (ADR 0068)"
+    );
+}
+
+/// A host verb named ALONGSIDE an engine name survives too, and the input order
+/// is preserved (`narrow` FILTERS, it does not sort or regroup). This is the
+/// half the accepted gap got backwards: the child used to be unable to use the
+/// host verb at all, because its `enabled_tools` did not name it.
+#[test]
+fn a_host_tool_named_beside_an_engine_name_survives_the_narrowing() {
+    let catalog = host_narrow_catalog();
+    let def = def_with(None, None, Some(&["read", "get_artifact"]));
+    let r = resolve_agent_launch(
+        &LaunchConfig::default(),
+        &def,
+        &OverrideLayer { global: None },
+        &catalog,
+        &two_host_names(),
+    );
+    assert_eq!(
+        r.launch.tools,
+        Some(vec!["read".to_string(), "get_artifact".to_string()]),
+        "both survive, IN INPUT ORDER"
+    );
+    assert_eq!(r.tools_source, OverrideSource::File);
+}
+
+/// THE ADR 0067 PIN — the most important test in this section. A list of names
+/// found in NEITHER table still empties, and emptied still means ABSENT, so the
+/// fix did not convert a typo into a zero-tool child. `narrow` grew a second
+/// membership table; it did not grow the courage to hand out an empty allowlist.
+#[test]
+fn a_list_of_names_in_neither_table_still_widens() {
+    let catalog = host_narrow_catalog();
+    let def = def_with(None, None, Some(&["bogus_tool"]));
+    let r = resolve_agent_launch(
+        &LaunchConfig::default(),
+        &def,
+        &OverrideLayer { global: None },
+        &catalog,
+        &two_host_names(),
+    );
+    assert_eq!(
+        r.launch.tools, None,
+        "a name in neither table empties the list, and an emptied list is ABSENT — \
+         the typo defence is unchanged: a typo must never zero out a child"
+    );
+    assert_eq!(
+        r.tools_source,
+        OverrideSource::Parent,
+        "and no layer claims to have supplied a list that does not exist"
+    );
+}
+
+/// The `subagent` / `list_agents` strip stays FIRST and UNCONDITIONAL: it is a
+/// guard, not a filter, and it may not depend on what the host list happens to
+/// name. A host spec can never legally carry either name (`host_entries` drops
+/// an engine-owned name at compose time) — but the strip must not have to know
+/// that to hold.
+#[test]
+fn subagent_and_list_agents_are_stripped_even_when_the_host_list_names_them() {
+    let catalog = host_narrow_catalog();
+    let def = def_with(None, None, Some(&["subagent", "read"]));
+    let r = resolve_agent_launch(
+        &LaunchConfig::default(),
+        &def,
+        &OverrideLayer { global: None },
+        &catalog,
+        &["subagent".to_string()],
+    );
+    assert_eq!(
+        r.launch.tools,
+        Some(vec!["read".to_string()]),
+        "a delegation route is grantable from NEITHER table"
+    );
+}
+
+/// The `OverrideSource::Override` rung (`settings.json`'s `agentOverrides`)
+/// narrows against the SAME composed membership set as the file rung — one
+/// `narrow` closure, both call sites already close over it, so there is no way
+/// for the two rungs to disagree about what a host name means.
+#[test]
+fn an_override_list_naming_host_tools_narrows_and_reports_the_override_layer() {
+    let catalog = host_narrow_catalog();
+    // The file speaks too, so a fall-through to the file would be visible: it
+    // would yield `["read"]` and report `File`.
+    let def = def_with(None, None, Some(&["read"]));
+    let layer = OverrideLayer {
+        global: Some(&AgentOverrideFields {
+            model: None,
+            thinking: None,
+            tools: Some(vec!["get_artifact".to_string(), "no-such-tool".to_string()]),
+        }),
+    };
+    let r = resolve_agent_launch(
+        &LaunchConfig::default(),
+        &def,
+        &layer,
+        &catalog,
+        &two_host_names(),
+    );
+    assert_eq!(
+        r.launch.tools,
+        Some(vec!["get_artifact".to_string()]),
+        "the host verb survives on the override rung and the unknown name still drops"
+    );
+    assert_eq!(
+        r.tools_source,
+        OverrideSource::Override,
+        "…and the override rung is the one that supplied it"
+    );
+}
+
+/// The DISK path — the one `resolve_launch` (the dispatch) actually takes: the
+/// host names must reach `narrow` through `resolve_launch`'s own parameter, not
+/// only through the modal's direct `resolve_agent_launch` call. Modelled on
+/// `resolve_launch_unknown_tool_names_are_dropped`.
+#[test]
+fn resolve_launch_threads_the_host_names_to_the_narrowing() {
+    let ctx = build_ctx(vec![fake_model("m1")], None);
+    let agent_file = ctx.space_cwd.join(".agents/agents/scout.md");
+    if let Some(parent) = agent_file.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(
+        &agent_file,
+        "---\nname: scout\ndescription: Fast recon.\ntools: [get_artifact]\n---\n",
+    )
+    .unwrap();
+    let (resolved, resolution) = resolve_launch(
+        &LaunchConfig::default(),
+        "scout",
+        &ctx.catalog,
+        ctx.overrides.as_ref(),
+        &ctx.space_cwd,
+        &two_host_names(),
+    );
+    assert_eq!(resolution, AgentNameResolution::Matched);
+    assert_eq!(
+        resolved.tools,
+        Some(vec!["get_artifact".to_string()]),
+        "the host name the caller passed as a host tool survives the dispatch path"
+    );
+    // And the same file with NO host surface is exactly the old behaviour: the
+    // name is unknown here, the list empties, ABSENT widens. `&[]` is the honest
+    // "this session has no host tools" value, not a placeholder.
+    let (without_hosts, _) = resolve_launch(
+        &LaunchConfig::default(),
+        "scout",
+        &ctx.catalog,
+        ctx.overrides.as_ref(),
+        &ctx.space_cwd,
+        &[],
+    );
+    assert_eq!(
+        without_hosts.tools, None,
+        "a session with no host tools narrows exactly as it did before"
     );
 }
