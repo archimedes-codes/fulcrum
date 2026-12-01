@@ -3,8 +3,8 @@
 //! `agentName` against the discovered Agent definitions and layer the
 //! frontmatter UNDER the explicit launch params, with the global
 //! `agentOverrides` layer (ADR 0066) between them. A PURE function of its
-//! inputs (the catalog, the settings dir, and the space cwd — no loop
-//! state), hence its own module.
+//! inputs (the catalog, the settings dir, the space cwd, and the parent's HOST
+//! tool names — no loop state), hence its own module.
 //!
 //! The chain is `explicit subagent param > override > frontmatter > parent
 //! defaults` (ADR 0067), and each layer supplies each of `model` / `thinking`
@@ -159,6 +159,13 @@ fn first_speaking<T>(
 /// This is the shared seam ADR 0068 asks for — `resolve_launch` (the dispatch)
 /// and `list_agent_definition_reports` (the modal) call it, so filtering and soft
 /// degradation exist in exactly one place.
+///
+/// `host_tool_names` (ADR 0125 (archimedes repo)) is the second half of
+/// `narrow`'s membership set — the caller's HOST tool names, the ones
+/// `tool_specs()` does not carry — so a definition's `tools:` list can narrow TO
+/// a host verb instead of emptying and widening past it. Both callers pass their
+/// OWN composed list (the dispatch the parent loop's, the modal its own), which
+/// is what keeps the modal from printing a narrowing the next dispatch drops.
 // (Step A.3) RAISED from `pub(crate)`: `commands/agents.rs` calls it (the
 // Agents modal's shared entry point, ADR 0068).
 pub fn resolve_agent_launch(
@@ -166,6 +173,7 @@ pub fn resolve_agent_launch(
     def: &AgentDefinition,
     layer: &OverrideLayer<'_>,
     catalog: &ModelCatalog,
+    host_tool_names: &[String],
 ) -> ResolvedLaunch {
     // ── model ───────────────────────────────────────────────────────────
     // The explicit param is NEVER degraded (it is the model's current intent
@@ -253,40 +261,44 @@ pub fn resolve_agent_launch(
     // narrowing) and deliberately does NOT extend to the deny drop below, which
     // empties by INTENT and therefore yields `Some(vec![])`.
     let specs = tool_specs();
-    // (ADR 0102 / issue #183 F2) `narrow` keeps only names in `tool_specs()`, and
-    // HOST tools are deliberately NOT in that table — `tool_specs()` is the ENGINE's
-    // advertised table and stays at 26 through F2 (F3 takes it to 19). So a frontmatter
-    // or override `tools:` list naming ONLY host tools narrows to nothing, and ADR
-    // 0067's "a list that empties out is ABSENT" rule then hands the child the
-    // parent's set instead of narrowing it.
+    // (ADR 0102's Amendment, landed by ADR 0125 (archimedes repo)) `narrow`'s
+    // membership set is `tool_specs()` ⊎ `host_tool_names` — the COMPOSED set,
+    // which is exactly what the Amendment asked for by name: "must feed `narrow`
+    // the composed set". `tool_specs()` alone was the ENGINE's table (19 names
+    // since F3), and host verbs are deliberately not in it, so a definition that
+    // named only host verbs narrowed to nothing and the emptied-means-ABSENT rule
+    // below handed the child the PARENT'S WHOLE SET — more tools than the author
+    // asked for — while a host verb named beside an engine name was dropped and
+    // the child could not use it at all.
     //
-    // DECISION, stated rather than left as an accident: **this is accepted, and `narrow`
-    // does not learn about host tools.** Three reasons:
-    //   1. It cannot cheaply. `resolve_agent_launch`'s inputs are the definition, the
-    //      override layer and the CATALOG — it has no parent envelope and no parent
-    //      registry, and threading one would mean re-signaturing the `list_agents`
-    //      modal's shared entry point for a corner case.
-    //   2. The consequence is the ADR 0067 rule doing its documented job, not a new
-    //      hole: emptied-means-ABSENT exists precisely so a typo or a stale name cannot
-    //      zero out a child. A host-only list IS such a list from this layer's view —
-    //      it cannot tell "narrow to host verbs" from "a list of names I have never
-    //      heard of", and guessing the difference is the thing the rule refuses to do.
-    //   3. Nothing becomes advertised-and-dead, which is the failure class that matters
-    //      here. A child narrowed to nothing inherits the parent's list, host tools
-    //      propagate explicitly (`subagent_flow.rs`), and the child's composed
-    //      advertised set is filtered by that inherited list — so every name the child
-    //      is told about is a name it can reach. The lost thing is a NARROWING the
-    //      definition intended, and it is a narrowing this layer cannot validate.
-    // A host tool named ALONGSIDE a known name is dropped from the narrowed list, and
-    // the child then cannot use it (its `enabled_tools` does not name it) — the
-    // conservative direction, and the same one a stale engine name takes today.
+    // `host_tool_names` arrives as a parameter because the gap was THREADING and
+    // not data: `AgentLoop::tool_registry()` already held the composed set and
+    // `AgentLoop::host_tool_names()` derives the host half of it with the SAME
+    // rule `advertised_tool_specs` uses, but `SubagentParent` did not carry it.
+    // It is threaded from the parent loop's LIVE registry, so the modal — which
+    // resolves through this same function — passes its own composed list and
+    // cannot print a narrowing the next dispatch will not run.
+    //
+    // ADR 0067's emptied-means-ABSENT rule still does EXACTLY what it did: a list
+    // of names found in NEITHER table still empties, and an emptied list is still
+    // ABSENT. That is the typo defence, and it is unchanged — `narrow` grew a
+    // second membership table, not the courage to hand out an empty allowlist.
+    // Pinned by `a_list_of_names_in_neither_table_still_widens`.
+    //
+    // The `subagent` / `list_agents` strip stays FIRST and UNCONDITIONAL. It is a
+    // guard and not a filter, so it may not depend on the input: a host spec can
+    // never legally carry either name (`host_entries` drops an engine-owned name
+    // at compose time), and the strip holds whether or not the caller's host list
+    // is empty. Pinned by `subagent_and_list_agents_are_stripped_even_when_the_
+    // host_list_names_them`.
     let narrow = |names: &[String]| {
         let known: Vec<String> = names
             .iter()
             .filter(|name| {
                 name.as_str() != "subagent"
                     && name.as_str() != "list_agents"
-                    && specs.iter().any(|s| s.name == **name)
+                    && (specs.iter().any(|s| s.name == **name)
+                        || host_tool_names.iter().any(|host| host == *name))
             })
             .cloned()
             .collect();
@@ -453,6 +465,13 @@ fn tool_key_name(key: &ToolKey) -> Option<&'static str> {
 /// `resolve_launch`'s parameter is an `Option`, so the ABSENCE of a layer is
 /// still expressible after the file read is gone. Pinned by
 /// `the_packaged_map_keeps_no_layer_and_an_empty_map_apart`.
+///
+/// `host_tool_names` (ADR 0125 (archimedes repo)) is the caller's HOST tool
+/// surface — the names `tool_specs()` does not carry — forwarded to
+/// `resolve_agent_launch` so `narrow` can narrow TO a host verb. The dispatch
+/// passes the parent loop's `AgentLoop::host_tool_names()`; `&[]` is the honest
+/// "this session has no host tools" value, not a placeholder, and it reproduces
+/// the pre-ADR 0125 narrowing exactly.
 // (Step A.3) RAISED from `pub(crate)`: `commands/agents.rs` and the relocated
 // launch fixtures call it.
 pub fn resolve_launch(
@@ -461,6 +480,7 @@ pub fn resolve_launch(
     catalog: &ModelCatalog,
     agent_overrides: Option<&std::collections::HashMap<String, AgentOverrideFields>>,
     space_cwd: &Path,
+    host_tool_names: &[String],
 ) -> (LaunchConfig, AgentNameResolution) {
     let name = agent_name.trim();
     if name.is_empty() {
@@ -485,7 +505,7 @@ pub fn resolve_launch(
     // envelope) is the same silent layer the missing/corrupt file used to be.
     let layer = override_layer(agent_overrides, name);
     (
-        resolve_agent_launch(launch, &def, &layer, catalog).launch,
+        resolve_agent_launch(launch, &def, &layer, catalog, host_tool_names).launch,
         AgentNameResolution::Matched,
     )
 }

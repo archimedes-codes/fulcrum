@@ -823,10 +823,23 @@ pub(crate) fn dispatch_subagent(
     // VERBATIM minus `subagent`/`list_agents` (a non-empty set that
     // empties out yields NO tools — NOT re-expanded);
     // `launch.tools` `None` → the parent's list minus the guard;
-    // the `[]` (empty parent list) case → ALL tools minus the
+    // the `[]` (empty parent list) case → the ENGINE names
+    // (`tool_specs()`) COMPOSED WITH the parent's HOST verbs, minus the
     // guard (the "empty = all" expansion applies ONLY to the
     // inherited-parent case — the `parent_enabled_tools` `[]` is
     // the documented harness convention).
+    //
+    // WHY the host half is composed and not merely implied by `tool_specs()`:
+    // F3 (`ca458e0`) moved the board/artifact verbs OUT of `tool_specs()` —
+    // that table is the engine's OWN 19 names now — so reading it alone
+    // silently un-advertised every Host tool from every DEFAULT child (a
+    // definition naming no `tools:` + a parent with an empty `enabled_tools`:
+    // the out-of-the-box configuration), while a parent with an explicitly
+    // RESTRICTIVE list that NAMES a host verb does pass it down through the
+    // `else` arm below. The less restrictive setting produced the narrower
+    // child — the inversion this closes. Cites this card and ADR 0125 (the
+    // ARCHIMEDES repo — fulcrum carries no `docs/decisions/`, so the ADR is
+    // not resolvable from here by path).
     let child_tools: Vec<String> = match &wire.launch.tools {
         Some(tools) => tools
             .iter()
@@ -835,12 +848,36 @@ pub(crate) fn dispatch_subagent(
             .collect(),
         None => {
             if wire.parent_enabled_tools.is_empty() {
-                tool_specs()
+                // The parent's LIVE host copy — the same one the
+                // `with_host_tools(parent_env.host_tools…)` inheritance line
+                // below reads, so the name the child is ADVERTISED and the
+                // spec the child is STARTED with come from one source.
+                let mut names: Vec<String> = tool_specs().into_iter().map(|t| t.name).collect();
+                names.extend(parent_env.host_tools.iter().map(|t| t.name.clone()));
+                // Deduped by name, FIRST occurrence wins — mirroring
+                // `advertised_tool_specs`'s `seen` rule. Belt-and-braces, NOT
+                // load-bearing: `host_entries` already drops a host spec whose
+                // name shadows an engine tool, so these two halves cannot
+                // collide in practice; the dedupe keeps this site from being
+                // the place a future composition order makes them able to.
+                let mut seen: Vec<String> = Vec::with_capacity(names.len());
+                names
                     .into_iter()
-                    .map(|t| t.name)
+                    .filter(|t| {
+                        if seen.contains(t) {
+                            return false;
+                        }
+                        seen.push(t.clone());
+                        true
+                    })
+                    // The guard stays LAST and unchanged: a child never gets
+                    // the recursion verbs, whoever else is in the set.
                     .filter(|t| !matches!(t.as_str(), "subagent" | "list_agents"))
                     .collect()
             } else {
+                // A parent that NAMED its own list made a real narrowing — it
+                // is NOT widened by the host names (that would turn the
+                // narrow setting into the wide one, the inversion reversed).
                 wire.parent_enabled_tools
                     .iter()
                     .filter(|t| !matches!(t.as_str(), "subagent" | "list_agents"))

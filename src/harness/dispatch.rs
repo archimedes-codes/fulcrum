@@ -224,6 +224,12 @@ pub(crate) struct SubagentParent<'a> {
     /// empty — the distinction `resolve_launch` keeps.
     pub agent_overrides:
         Option<&'a std::collections::HashMap<String, crate::config_types::AgentOverrideFields>>,
+    /// The names of the parent's HOST tools — every registry entry `tool_specs()`
+    /// does not carry. `resolve_agent_launch` needs them so a definition's
+    /// `tools:` list can narrow TO a host verb instead of widening past it.
+    /// Owned, not borrowed: every neighbour is a `&'a` only because each reads a
+    /// long-lived loop field; this one is computed per dispatch.
+    pub host_tool_names: Vec<String>,
 }
 
 /// The `subagent` dispatch's outcome (the `SubagentOutcome` mapping).
@@ -338,6 +344,7 @@ pub(crate) async fn dispatch_subagent(
         parent.catalog,
         parent.agent_overrides,
         parent.space_cwd,
+        &parent.host_tool_names,
     );
     let (dispatch_rx, cancel) = dispatcher.dispatch(
         parent.session_id,
@@ -558,6 +565,7 @@ mod tests {
                 sink: &sink,
                 catalog: &catalog,
                 agent_overrides: None,
+                host_tool_names: Vec::new(),
             },
             &serde_json::json!({ "task": "the task" }),
             &CancellationToken::new(),
@@ -630,6 +638,7 @@ mod tests {
                 sink: &sink,
                 catalog: &catalog,
                 agent_overrides: None,
+                host_tool_names: Vec::new(),
             },
             &serde_json::json!({ "task": "the task" }),
             &CancellationToken::new(),
@@ -675,6 +684,7 @@ mod tests {
                 sink: &sink,
                 catalog: &catalog,
                 agent_overrides: None,
+                host_tool_names: Vec::new(),
             },
             &serde_json::json!({ "task": "the task" }),
             &CancellationToken::new(),

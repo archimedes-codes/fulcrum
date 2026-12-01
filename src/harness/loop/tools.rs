@@ -330,6 +330,11 @@ impl AgentLoop {
         params: &Value,
         turn: &CancellationToken,
     ) -> (ToolResult, Option<f64>) {
+        // Computed per dispatch (the registry is loop state, and this is the only
+        // consumer): the resolver needs the parent's HOST names so a definition's
+        // `tools:` list can narrow TO a host verb. Binding it first is a
+        // readability choice — the field is an owned `Vec<String>`.
+        let host_tool_names = self.host_tool_names();
         crate::harness::dispatch::dispatch_subagent(
             self.subagent.as_ref(),
             &crate::harness::dispatch::SubagentParent {
@@ -340,6 +345,7 @@ impl AgentLoop {
                 sink: &self.sink,
                 catalog: &self.catalog,
                 agent_overrides: self.packaged_agent_overrides.as_ref(),
+                host_tool_names,
             },
             params,
             turn,
