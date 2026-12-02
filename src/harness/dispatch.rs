@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::events::EventSink;
 use crate::harness::catalog::{Model, ModelCatalog};
+use crate::harness::launch::OverrideSource;
 use crate::harness::provider::ToolCall;
 use crate::subagent::{
     AgentNameResolution, LaunchConfig, SubagentCancel, SubagentFailureReason, SubagentOutcome,
@@ -338,14 +339,44 @@ pub(crate) async fn dispatch_subagent(
     // changes nothing here — it is the payload the UI reads: `Unmatched` is a
     // name that matched no definition, i.e. a child running the parent's config
     // under a label no one wrote down.
-    let (launch, name_resolution) = crate::harness::launch::resolve_launch(
+    let (launch, name_resolution, tools_refused) = crate::harness::launch::resolve_launch(
         &launch,
         &agent_name,
         parent.catalog,
         parent.agent_overrides,
         parent.space_cwd,
         &parent.host_tool_names,
+        parent.enabled_tools,
     );
+    // (ADR 0084) A `tools:` list the parent's `enabled_tools` emptied by
+    // INTERSECTION means the child would start with ZERO tools — every verb the
+    // definition asked for is switched off in this app's Settings. That is not a
+    // config to run, and it is not something the child can report (it fails
+    // every call it makes), so the dispatch REFUSES here, before the worker
+    // exists. The other two ways a list empties deliberately do NOT come here:
+    // a membership miss falls through to the parent's set (ADR 0067's typo
+    // defence) and a `deny` that empties is an intentional zero — both report
+    // `None` above, and the difference is the whole design.
+    if let Some(refusal) = tools_refused {
+        return (
+            ToolResult {
+                content: vec![ContentBlock::Text {
+                    text: format!(
+                        "refused: agent `{agent_name}` would start with zero tools — every tool in \
+                         its {source} `tools:` list is disabled in this app's settings: {dropped}. \
+                         Enable them, name different tools in the definition, or dispatch without \
+                         an agent name.",
+                        source = match refusal.source { OverrideSource::Override => "override", OverrideSource::File => "definition", OverrideSource::Parent => "parent" },
+                        dropped = refusal.dropped.join(", "),
+                    ),
+                }],
+                details: None,
+                is_error: true,
+            },
+            // Nothing was dispatched, so nothing was spent.
+            None,
+        );
+    }
     let (dispatch_rx, cancel) = dispatcher.dispatch(
         parent.session_id,
         parent.space_cwd,
@@ -777,5 +808,134 @@ mod tests {
         );
         cancel.cancel();
         cancel.cancel(); // idempotent, never panics
+    }
+
+    /// `HOME` restore guard (a scope-exit `Drop` — the restore happens even when
+    /// an assertion panics mid-test; the same pattern as the one in
+    /// `launch/tests/mod.rs`).
+    struct RestoreHome(Option<std::ffi::OsString>);
+    impl Drop for RestoreHome {
+        fn drop(&mut self) {
+            match self.0.take() {
+                Some(value) => unsafe { std::env::set_var("HOME", value) },
+                None => unsafe { std::env::remove_var("HOME") },
+            }
+        }
+    }
+
+    /// An intersection-emptied `tools:` list refuses at the DISPATCH, and the
+    /// child is never started: the parent reads an error naming the disabled
+    /// verbs and the rung that carried them, and the dispatcher is not invoked.
+    ///
+    /// Goes through the real disk path (`discover_agents`) rather than
+    /// `resolve_agent_launch`, because the refusal has to cross the resolver's
+    /// boundary to reach the tool result — that thread-out is what this pins.
+    ///
+    /// `#[allow(clippy::await_holding_lock)]` is INTENTIONAL and follows the
+    /// precedent of every `env_lock()`-holding `#[tokio::test]` in this crate
+    /// (`loop/tests/policy_gate.rs`, `loop/tests/param_rejection.rs`): the lock
+    /// is a `std::sync::Mutex` guarding a process-wide `HOME` mutation, tests
+    /// run single-threaded under `tokio::test`, and the guard must outlive the
+    /// `await` or `HOME` is restored mid-resolution.
+    #[allow(clippy::await_holding_lock)]
+    #[tokio::test]
+    async fn a_tools_list_the_parent_gate_empties_refuses_and_never_dispatches() {
+        let space = crate::test_support::ScratchDir::in_env_temp("harness-dispatch-gate-", "space");
+        let agent_file = space.path().join(".agents/agents/scout.md");
+        std::fs::create_dir_all(agent_file.parent().unwrap()).unwrap();
+        std::fs::write(
+            &agent_file,
+            "---\nname: scout\ndescription: Fast recon.\ntools: [read]\n---\nYou are a scout.\n",
+        )
+        .unwrap();
+
+        // `resolve_launch` calls `discover_agents(Some(space_cwd))`, which ALSO
+        // reads the user's `~/.pi/agent/agents` — a developer's real `scout.md`
+        // would shadow this fixture, so `HOME` points at an empty scratch dir for
+        // the whole set→assert→restore span under the env lock.
+        let empty_home =
+            crate::test_support::ScratchDir::in_env_temp("harness-dispatch-gate-home-", "home");
+        let _lock = crate::test_support::env_lock();
+        let original = std::env::var_os("HOME");
+        let _restore = RestoreHome(original.clone());
+        // SAFETY: the env lock is held for the whole set→assert→restore span, so
+        // no other thread mutates `HOME` concurrently.
+        unsafe { std::env::set_var("HOME", empty_home.path()) };
+
+        // A QUEUED dispatch that must never be popped — but it is RESOLVED up
+        // front, so a regression that does dispatch returns at once and the
+        // assertions below go red instead of the test hanging on a `select!`
+        // whose sender this test holds. The concrete handle is kept beside the
+        // `Arc` so the assertion can read the queue length —
+        // `Arc<dyn SubagentDispatcher>` has no `downcast_ref`.
+        let mock = Arc::new(MockDispatcher::new());
+        let (tx, rx) = tokio::sync::oneshot::channel::<SubagentOutcome>();
+        tx.send(SubagentOutcome::Completed {
+            output: "MUST NEVER BE DISPATCHED".to_string(),
+            metrics: crate::subagent::SubagentMetrics::default(),
+        })
+        .unwrap();
+        mock.queue(rx, SubagentCancel::none());
+        let dispatcher: Arc<dyn SubagentDispatcher> = mock.clone();
+        let enabled_tools = ["write".to_string()];
+        let sink: Arc<dyn EventSink> = Arc::new(NoopSink);
+        let catalog = ModelCatalog::default();
+        let model = test_model();
+        let (result, cost) = dispatch_subagent(
+            Some(&dispatcher),
+            &SubagentParent {
+                session_id: "p1",
+                space_cwd: space.path(),
+                model: &model,
+                // The app's Settings have `read` switched OFF — the verb the
+                // definition's `tools:` list asks for.
+                enabled_tools: Some(&enabled_tools[..]),
+                sink: &sink,
+                catalog: &catalog,
+                agent_overrides: None,
+                host_tool_names: Vec::new(),
+            },
+            &serde_json::json!({ "task": "the task", "agentName": "scout" }),
+            &CancellationToken::new(),
+        )
+        .await;
+
+        assert!(
+            result.is_error,
+            "a child that would start with zero tools is an ERROR tool result"
+        );
+        let ContentBlock::Text { text } = &result.content[0] else {
+            panic!("expected a text block, got {:?}", result.content);
+        };
+        assert!(
+            text.contains("zero tools"),
+            "the refusal says WHY it refused, got: {text}"
+        );
+        assert!(
+            text.contains("read"),
+            "the refusal names the dropped verb, got: {text}"
+        );
+        assert!(
+            text.contains("definition"),
+            "the refusal names the rung that carried the list, got: {text}"
+        );
+        assert!(
+            !text.contains("override") && !text.contains("parent"),
+            "the refusal names the DEFINITION rung and not one of the others, \
+             got: {text}"
+        );
+        // The label space is the three `OverrideSource` rungs, and the refusal
+        // must pick the one that SPOKE — `definition` here, asserted above by
+        // the word the message prints.
+        assert!(
+            cost.is_none(),
+            "nothing was dispatched, so nothing was spent"
+        );
+        assert_eq!(
+            mock.outcomes.lock().unwrap().len(),
+            1,
+            "the dispatcher was NOT invoked — the queued pair is still there, \
+             so the refusal happens BEFORE `dispatch`"
+        );
     }
 }

@@ -71,6 +71,37 @@ pub struct ResolvedLaunch {
     /// (ADR 0066's scope is the file), so this is `File` exactly when
     /// `launch.permission.is_some()`.
     pub permission_source: OverrideSource,
+    /// Set only when the `Override` or `File` rung asked for tools that the
+    /// parent's `enabled_tools` emptied by INTERSECTION. `None` when nothing was
+    /// refused — including the ADR 0067 typo case and the ADR 0084 `deny` case,
+    /// which are different causes with different semantics.
+    pub tools_refused: Option<ToolGateRefusal>,
+}
+
+/// A launch REFUSED because the parent's `enabled_tools` (the app's Settings
+/// allowlist) intersected away every tool a gated rung asked for — the child
+/// would start with zero tools, which is never what the definition's author
+/// meant and is not something the child can discover except by failing every
+/// call it makes.
+///
+/// A separate type (and a separate `ResolvedLaunch` field) rather than a
+/// variant of `AgentNameResolution`: that enum is a *name* verdict, and an
+/// emptied-by-the-gate list is a *capability* verdict. The two emptied causes
+/// this struct exists to distinguish from — a membership miss (ADR 0067, the
+/// list goes ABSENT) and a `deny` (ADR 0084, the list goes `Some(vec![])`) —
+/// both refuse nothing, so a `None` here does NOT mean "nothing was dropped".
+// `Debug` + `PartialEq` are not decoration: the two pre-existing `assert_eq!`s
+// on `resolve_launch`'s FULL return tuple (the `NoName` / `Unmatched` pins)
+// compare this type through the tuple, and the new refusal tests assert on
+// `dropped` / `source` with a message that prints it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolGateRefusal {
+    /// The dropped names, in the order the rung listed them.
+    pub dropped: Vec<String>,
+    /// Which rung carried the list that the gate emptied — the message the
+    /// dispatch returns names it, because the fix differs by rung (edit the
+    /// definition versus edit `settings.json`).
+    pub source: OverrideSource,
 }
 
 /// Which layer supplied a resolved field — the label space of the Agents modal
@@ -161,11 +192,17 @@ fn first_speaking<T>(
 /// degradation exist in exactly one place.
 ///
 /// `host_tool_names` (ADR 0126 (archimedes repo)) is the second half of
-/// `narrow`'s membership set — the caller's HOST tool names, the ones
+/// `narrow_gated`'s membership set — the caller's HOST tool names, the ones
 /// `tool_specs()` does not carry — so a definition's `tools:` list can narrow TO
 /// a host verb instead of emptying and widening past it. Both callers pass their
 /// OWN composed list (the dispatch the parent loop's, the modal its own), which
 /// is what keeps the modal from printing a narrowing the next dispatch drops.
+///
+/// `enabled_tools` is the PARENT's `enabled_tools` — the app's settings allowlist
+/// — and it is the third step of `narrow_gated` below: a gated rung that names
+/// only disabled verbs is emptied by INTERSECTION and REFUSES (see
+/// `ToolGateRefusal`). `None` = every tool is enabled, which is what the modal
+/// passes (it has no parent loop, so it has no parent's allowlist to consult).
 // (Step A.3) RAISED from `pub(crate)`: `commands/agents.rs` calls it (the
 // Agents modal's shared entry point, ADR 0068).
 pub fn resolve_agent_launch(
@@ -174,6 +211,7 @@ pub fn resolve_agent_launch(
     layer: &OverrideLayer<'_>,
     catalog: &ModelCatalog,
     host_tool_names: &[String],
+    enabled_tools: Option<&[String]>,
 ) -> ResolvedLaunch {
     // ── model ───────────────────────────────────────────────────────────
     // The explicit param is NEVER degraded (it is the model's current intent
@@ -291,7 +329,40 @@ pub fn resolve_agent_launch(
     // at compose time), and the strip holds whether or not the caller's host list
     // is empty. Pinned by `subagent_and_list_agents_are_stripped_even_when_the_
     // host_list_names_them`.
-    let narrow = |names: &[String]| {
+    //
+    // ── the third step: the parent's `enabled_tools` gate ────────────────────
+    // The gate is the THIRD step and runs on what membership LEFT, never on the
+    // input: guard → membership → gate, in that order and no earlier. Ordering it
+    // before membership would let a name that exists in NEITHER table be
+    // attributed to the app's Settings instead to the typo it is, and would
+    // convert ADR 0067's ABSENT fall-through into a refusal —
+    // `a_gate_never_turns_a_typo_list_into_a_refusal` pins that.
+    //
+    // THE RETURN VALUE IS THE WHOLE DECISION. `None` means "this rung has no
+    // opinion", which `first_speaking` reads by falling through to the NEXT rung;
+    // `Some(vec![])` means "this rung SPEAKS with zero tools". A gate-emptied
+    // list must therefore be `Some(vec![])` and NEVER `None`: the `None` arm of
+    // `subagent_flow.rs`'s three-way rule hands the child the PARENT'S list minus
+    // the guard, so a `None` here would make adding a restriction GRANT tools —
+    // the exact ADR 0084 inversion the `deny` tail below already refuses to commit
+    // (see its comment), reintroduced on a new axis. `an_override_emptied_by_the_
+    // gate_does_not_fall_through_to_the_file_rung` is the pin: with `None`, the
+    // File rung would speak and hand the child a verb the Override rung had just
+    // removed.
+    //
+    // ONE closure instance serves BOTH gated rungs (ADR 0068: one rule, both
+    // legs), so the `Override` rung cannot drift from the `File` rung; the third
+    // parameter carries the rung because the refusal must say which one spoke.
+    // `enabled_tools` and `OverrideSource` are both `Copy`, so they are passed
+    // rather than captured — a captured `enabled_tools` would be a borrow the
+    // two call sites could not both satisfy while holding their own `Option`.
+    let narrow_gated = |names: &Option<Vec<String>>,
+                        enabled_tools: Option<&[String]>,
+                        source: OverrideSource|
+     -> (Option<Vec<String>>, Option<ToolGateRefusal>) {
+        let Some(names) = names else {
+            return (None, None);
+        };
         let known: Vec<String> = names
             .iter()
             .filter(|name| {
@@ -302,24 +373,70 @@ pub fn resolve_agent_launch(
             })
             .cloned()
             .collect();
-        (!known.is_empty()).then_some(known)
+        // Step 2's verdict: an empty membership result is ABSENT (ADR 0067), and
+        // the gate never sees it.
+        if known.is_empty() {
+            return (None, None);
+        }
+        // Step 3. An EMPTY `enabled_tools` is "no opinion" — `[]` = ALL is the
+        // harness's convention (the expansion lives in `subagent_flow.rs`'s `None`
+        // arm, which reads the inherited-parent list), so an empty list must not
+        // refuse anything. `None` is likewise no opinion.
+        match enabled_tools {
+            Some(list) if !list.is_empty() => {
+                let gated: Vec<String> = known
+                    .iter()
+                    .filter(|name| crate::harness::dispatch::is_tool_enabled(enabled_tools, name))
+                    .cloned()
+                    .collect();
+                if gated.is_empty() {
+                    // Gate-emptied: the rung SPEAKS with zero tools and reports
+                    // the refusal (`Some` in, `Some` out — the same shape the
+                    // `deny` tail keeps below, for the same reason). `dropped` is
+                    // what the GATE removed (`known`, the membership survivors)
+                    // and NOT the rung's raw list: a name that membership already
+                    // dropped for existing in neither table would be blamed on the
+                    // app's settings here, and that is a second lie about the same
+                    // typo.
+                    return (
+                        Some(Vec::new()),
+                        Some(ToolGateRefusal {
+                            dropped: known,
+                            source,
+                        }),
+                    );
+                }
+                (Some(gated), None)
+            }
+            _ => (Some(known), None),
+        }
     };
+    // `first_speaking` carries only the WINNER's value plus its source, so a
+    // refusal cannot ride it — the two gated rungs are computed as PAIRS and the
+    // refusal is picked from the rung that actually won.
+    let (override_tools, override_refusal) = narrow_gated(
+        &layer.global.and_then(|o| o.tools.clone()),
+        enabled_tools,
+        OverrideSource::Override,
+    );
+    let (file_tools, file_refusal) = narrow_gated(&def.tools, enabled_tools, OverrideSource::File);
     let (tools, tools_source) = first_speaking([
         // The explicit list is passed VERBATIM — this layer is the only one
-        // that can hand a child zero tools (ADR 0067).
+        // that can hand a child zero tools (ADR 0067), and it is NEVER gated.
         (OverrideSource::Parent, explicit.tools.clone()),
-        (
-            OverrideSource::Override,
-            layer
-                .global
-                .and_then(|o| o.tools.as_ref())
-                .and_then(|t| narrow(t)),
-        ),
-        (
-            OverrideSource::File,
-            def.tools.as_ref().and_then(|t| narrow(t)),
-        ),
+        (OverrideSource::Override, override_tools),
+        (OverrideSource::File, file_tools),
     ]);
+    // The refusal belongs to the rung that SPOKE. An Override rung emptied by the
+    // gate never reports a refusal when a later File rung supplied the list — the
+    // dropped names were not dropped from the launch. The `Parent` arm can never
+    // carry one (the explicit param is never gated), but it must be written for
+    // exhaustiveness: a fourth rung is then a compile error here.
+    let tools_refused = match tools_source {
+        OverrideSource::Override => override_refusal,
+        OverrideSource::File => file_refusal,
+        OverrideSource::Parent => None,
+    };
     // (issue #101) A whole-tool `deny` in the file's `permission:` block drops
     // the tool from the child's advertised set BEFORE the wire — the
     // `subagent_flow` three-way rule re-advertises `launch.tools` VERBATIM, so
@@ -341,7 +458,7 @@ pub fn resolve_agent_launch(
     //     the parent's set, so narrowing-only holds.
     //
     // A list the deny empties yields `Some(vec![])` — ZERO tools — and NOT
-    // `None`. This is deliberately NOT `narrow`'s ADR 0067 emptied-means-ABSENT
+    // `None`. This is deliberately NOT `narrow_gated`'s ADR 0067 emptied-means-ABSENT
     // rule, and the distinction matters: ADR 0067 exists to stop a TYPO or a
     // STALE NAME in an allowlist from accidentally zeroing a child, i.e. it
     // guards against UNINTENDED narrowing. Here the emptiness is produced by a
@@ -417,6 +534,7 @@ pub fn resolve_agent_launch(
         thinking_source,
         tools_source,
         permission_source,
+        tools_refused,
     }
 }
 
@@ -468,10 +586,18 @@ fn tool_key_name(key: &ToolKey) -> Option<&'static str> {
 ///
 /// `host_tool_names` (ADR 0126 (archimedes repo)) is the caller's HOST tool
 /// surface — the names `tool_specs()` does not carry — forwarded to
-/// `resolve_agent_launch` so `narrow` can narrow TO a host verb. The dispatch
+/// `resolve_agent_launch` so `narrow_gated` can narrow TO a host verb. The dispatch
 /// passes the parent loop's `AgentLoop::host_tool_names()`; `&[]` is the honest
 /// "this session has no host tools" value, not a placeholder, and it reproduces
 /// the pre-ADR 0126 narrowing exactly.
+///
+/// `enabled_tools` is the parent's `enabled_tools`, forwarded to
+/// `resolve_agent_launch` so a gated rung naming only DISABLED verbs REFUSES.
+/// The return's THIRD element carries that refusal — today this function
+/// discarded everything but the launch, which left a refusal with no channel to
+/// the dispatch that has to report it. The two name-miss exits carry `None`: a
+/// name that resolved no definition gated nothing. `None` for the parameter
+/// itself means "everything is enabled".
 // (Step A.3) RAISED from `pub(crate)`: `commands/agents.rs` and the relocated
 // launch fixtures call it.
 pub fn resolve_launch(
@@ -481,12 +607,14 @@ pub fn resolve_launch(
     agent_overrides: Option<&std::collections::HashMap<String, AgentOverrideFields>>,
     space_cwd: &Path,
     host_tool_names: &[String],
-) -> (LaunchConfig, AgentNameResolution) {
+    enabled_tools: Option<&[String]>,
+) -> (LaunchConfig, AgentNameResolution, Option<ToolGateRefusal>) {
     let name = agent_name.trim();
     if name.is_empty() {
         // Deliberate config-less dispatch — NOT a miss. Pinned by
-        // `resolve_launch_with_an_empty_agent_name_short_circuits`.
-        return (launch.clone(), AgentNameResolution::NoName);
+        // `resolve_launch_with_an_empty_agent_name_short_circuits`. No definition
+        // was resolved, so nothing can have been gated: `None`.
+        return (launch.clone(), AgentNameResolution::NoName, None);
     }
     let Some(def) = crate::agents::discover_agents(Some(space_cwd))
         .into_iter()
@@ -495,7 +623,8 @@ pub fn resolve_launch(
         // (issue #47) The verbatim return is ADR 0020's and stays; what was
         // missing was that this exit was BYTE-IDENTICAL to the one above, so
         // nothing downstream could tell a typo from a deliberate nameless call.
-        return (launch.clone(), AgentNameResolution::Unmatched);
+        // A name that resolved NO definition gated nothing: `None`.
+        return (launch.clone(), AgentNameResolution::Unmatched, None);
     };
     // Read at DISPATCH time (ADR 0023's property, kept): the map arrives from
     // the parent loop's PACKAGED config, which the Supervisor overwrites on
@@ -504,9 +633,18 @@ pub fn resolve_launch(
     // process that never opened `settings.json`. A `None` layer (an old
     // envelope) is the same silent layer the missing/corrupt file used to be.
     let layer = override_layer(agent_overrides, name);
+    let resolved = resolve_agent_launch(
+        launch,
+        &def,
+        &layer,
+        catalog,
+        host_tool_names,
+        enabled_tools,
+    );
     (
-        resolve_agent_launch(launch, &def, &layer, catalog, host_tool_names).launch,
+        resolved.launch,
         AgentNameResolution::Matched,
+        resolved.tools_refused,
     )
 }
 
