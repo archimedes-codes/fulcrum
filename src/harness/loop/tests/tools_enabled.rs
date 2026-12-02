@@ -550,6 +550,209 @@ async fn list_agents_tool_flattens_block_scalar_descriptions() {
     );
 }
 
+// ── `list_agents` prints the EFFECTIVE tool set, not the frontmatter ───────────
+//
+// The `tools:` note used to be `a.tools.join(", ")` — the frontmatter VERBATIM.
+// That was already imprecise (an unknown name is dropped, `subagent` /
+// `list_agents` are stripped, and a list that empties out silently WIDENS to the
+// parent's whole set), and the narrowing gate makes it newly WRONG: a definition's
+// list is intersected with the parent's `enabled_tools`, and an intersection that
+// empties is REFUSED at dispatch. So the tool could print a verb the child cannot
+// receive, or print a whole list for an agent whose dispatch errors.
+//
+// These four tests pin the three rules leg uses (`narrow` in `launch.rs`: strip
+// the dispatch guard names, keep names present in `tool_specs()` ⊎
+// `host_tool_names()`; then `is_tool_enabled`) as the tool RENDERS them, in the
+// same order, plus the refusal sentence.
+
+/// A name the composed set does not carry is printed as LOST, not as available:
+/// `tools: read (no_such_tool: not available)`. `read` survives, so the survivor
+/// list still prints (the note is not all-or-nothing).
+#[allow(clippy::await_holding_lock)]
+#[tokio::test]
+async fn list_agents_notes_an_unknown_tool_as_not_available() {
+    let (provider, _calls) = ScriptedProvider::new(vec![]);
+    let (events_tx, _events_rx) = mpsc::unbounded_channel();
+    let turn_cancel = Arc::new(StdMutex::new(CancellationToken::new()));
+    let (settle_tx, _settle_rx) = watch::channel(0u64);
+    let (_space, loop_) = build_loop(
+        Box::new(provider),
+        events_tx,
+        turn_cancel,
+        settle_tx,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+    );
+    let empty_home =
+        crate::test_support::ScratchDir::in_env_temp("harness-list-agents-home-", "eff-unknown");
+    let _lock = crate::test_support::env_lock();
+    let original = std::env::var_os("HOME");
+    let _restore = RestoreHome(original.clone());
+    // SAFETY: the `ENV_LOCK` is held for the whole set→assert→restore
+    // span (the `env_lock` guard); no other thread mutates HOME
+    // concurrently.
+    unsafe {
+        std::env::set_var("HOME", empty_home.path());
+    }
+    let agent_file = loop_.space_cwd.join(".agents/agents/scout.md");
+    if let Some(parent) = agent_file.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(
+        &agent_file,
+        "---\nname: scout\ndescription: Fast recon.\ntools: [read, no_such_tool]\n---\nYou are a scout.\n",
+    )
+    .unwrap();
+    let result = loop_.list_agents_tool().await;
+    assert_eq!(
+        result_text(&result),
+        "scout (space): Fast recon. [tools: read (no_such_tool: not available)]",
+        "an unknown name is printed as LOST, never as a verb the child could call"
+    );
+}
+
+/// A name the composed set carries but `enabled_tools` switched off is printed as
+/// LOST: a definition naming `read, bash` under `enabled_tools = ["read"]` shows
+/// `tools: read (bash: not available)` — the SAME filter `dispatch_tool` gates on.
+#[allow(clippy::await_holding_lock)]
+#[tokio::test]
+async fn list_agents_notes_a_tool_the_parent_disabled_as_not_available() {
+    let (provider, _calls) = ScriptedProvider::new(vec![]);
+    let (events_tx, _events_rx) = mpsc::unbounded_channel();
+    let turn_cancel = Arc::new(StdMutex::new(CancellationToken::new()));
+    let (settle_tx, _settle_rx) = watch::channel(0u64);
+    let (_space, mut loop_) = build_loop(
+        Box::new(provider),
+        events_tx,
+        turn_cancel,
+        settle_tx,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+    );
+    loop_.set_enabled_tools(Some(vec!["read".to_string()]));
+    let empty_home =
+        crate::test_support::ScratchDir::in_env_temp("harness-list-agents-home-", "eff-disabled");
+    let _lock = crate::test_support::env_lock();
+    let original = std::env::var_os("HOME");
+    let _restore = RestoreHome(original.clone());
+    // SAFETY: the `ENV_LOCK` is held for the whole set→assert→restore
+    // span (the `env_lock` guard); no other thread mutates HOME
+    // concurrently.
+    unsafe {
+        std::env::set_var("HOME", empty_home.path());
+    }
+    let agent_file = loop_.space_cwd.join(".agents/agents/scout.md");
+    if let Some(parent) = agent_file.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(
+        &agent_file,
+        "---\nname: scout\ndescription: Fast recon.\ntools: [read, bash]\n---\nYou are a scout.\n",
+    )
+    .unwrap();
+    let result = loop_.list_agents_tool().await;
+    assert_eq!(
+        result_text(&result),
+        "scout (space): Fast recon. [tools: read (bash: not available)]",
+        "`bash` is reachable in the table but the PARENT switched it off, so the \
+         child could not receive it"
+    );
+}
+
+/// The refusal case: every named tool is lost, so a dispatch to this agent is
+/// REFUSED by the narrowing gate — and the tool says so instead of printing an
+/// empty `tools:` (which reads as "all tools" everywhere else in this system).
+#[allow(clippy::await_holding_lock)]
+#[tokio::test]
+async fn list_agents_says_when_a_definition_would_be_refused() {
+    let (provider, _calls) = ScriptedProvider::new(vec![]);
+    let (events_tx, _events_rx) = mpsc::unbounded_channel();
+    let turn_cancel = Arc::new(StdMutex::new(CancellationToken::new()));
+    let (settle_tx, _settle_rx) = watch::channel(0u64);
+    let (_space, mut loop_) = build_loop(
+        Box::new(provider),
+        events_tx,
+        turn_cancel,
+        settle_tx,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+    );
+    loop_.set_enabled_tools(Some(vec!["read".to_string()]));
+    let empty_home =
+        crate::test_support::ScratchDir::in_env_temp("harness-list-agents-home-", "eff-refused");
+    let _lock = crate::test_support::env_lock();
+    let original = std::env::var_os("HOME");
+    let _restore = RestoreHome(original.clone());
+    // SAFETY: the `ENV_LOCK` is held for the whole set→assert→restore
+    // span (the `env_lock` guard); no other thread mutates HOME
+    // concurrently.
+    unsafe {
+        std::env::set_var("HOME", empty_home.path());
+    }
+    let agent_file = loop_.space_cwd.join(".agents/agents/scout.md");
+    if let Some(parent) = agent_file.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(
+        &agent_file,
+        "---\nname: scout\ndescription: Fast recon.\ntools: [bash]\n---\nYou are a scout.\n",
+    )
+    .unwrap();
+    let result = loop_.list_agents_tool().await;
+    assert_eq!(
+        result_text(&result),
+        "scout (space): Fast recon. [tools: (none available — a dispatch to this \
+         agent would be refused)]",
+        "the refusal is stated in the tool's own output — the model is not invited \
+         to dispatch an agent that will error"
+    );
+}
+
+/// The other route to the refusal note is the GUARD and not the gate: a
+/// definition that names ONLY `subagent` loses it to the strip that hands no
+/// child a delegation route, so nothing survives and the same refusal sentence
+/// prints (the strip runs FIRST, so this holds with `enabled_tools = None`).
+#[allow(clippy::await_holding_lock)]
+#[tokio::test]
+async fn list_agents_says_a_subagent_only_definition_would_be_refused() {
+    let (provider, _calls) = ScriptedProvider::new(vec![]);
+    let (events_tx, _events_rx) = mpsc::unbounded_channel();
+    let turn_cancel = Arc::new(StdMutex::new(CancellationToken::new()));
+    let (settle_tx, _settle_rx) = watch::channel(0u64);
+    let (_space, loop_) = build_loop(
+        Box::new(provider),
+        events_tx,
+        turn_cancel,
+        settle_tx,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+    );
+    let empty_home =
+        crate::test_support::ScratchDir::in_env_temp("harness-list-agents-home-", "eff-guard");
+    let _lock = crate::test_support::env_lock();
+    let original = std::env::var_os("HOME");
+    let _restore = RestoreHome(original.clone());
+    // SAFETY: the `ENV_LOCK` is held for the whole set→assert→restore
+    // span (the `env_lock` guard); no other thread mutates HOME
+    // concurrently.
+    unsafe {
+        std::env::set_var("HOME", empty_home.path());
+    }
+    let agent_file = loop_.space_cwd.join(".agents/agents/scout.md");
+    if let Some(parent) = agent_file.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(
+        &agent_file,
+        "---\nname: scout\ndescription: Fast recon.\ntools: [subagent]\n---\nYou are a scout.\n",
+    )
+    .unwrap();
+    let result = loop_.list_agents_tool().await;
+    assert_eq!(
+        result_text(&result),
+        "scout (space): Fast recon. [tools: (none available — a dispatch to this \
+         agent would be refused)]",
+        "the dispatch guard strips `subagent` too, and an emptied list is the same \
+         refusal — it must NOT read as \"all tools\""
+    );
+}
+
 /// (issue #180 F1, generalised by ADR 0102 / issue #183 F1) EVERY advertised tool
 /// reaches an executor, and what reaches it PARTITIONS the advertised set:
 /// **registry set ⊎ loop-internal set = advertised set, and the two are disjoint.**
