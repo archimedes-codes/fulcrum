@@ -355,6 +355,11 @@ impl AgentLoop {
 
     /// The `list_agents` tool result: one line per discovered Agent
     /// definition (ADR 0020), or `"none"`.
+    ///
+    /// The `tools:` note is the EFFECTIVE set a child would get, not the
+    /// frontmatter verbatim — this is a CAPABILITY view for choosing an agent,
+    /// not a promise about a specific dispatch (the per-dispatch answer is
+    /// `ResolvedLaunch`; do not "fix" this into one).
     pub(super) async fn list_agents_tool(&self) -> ToolResult {
         let agents = crate::agents::discover_agents(Some(&self.space_cwd));
         let text = if agents.is_empty() {
@@ -372,8 +377,29 @@ impl AgentLoop {
                     if let Some(t) = &a.thinking {
                         notes.push(format!("thinking: {t}"));
                     }
-                    if let Some(t) = &a.tools {
-                        notes.push(format!("tools: {}", t.join(", ")));
+                    // An EMPTY frontmatter list is unreachable here —
+                    // `parse_tools` normalizes `[]` and `""` to `None` — so the
+                    // guard is the honest shape of the rule and not a live
+                    // branch: the refusal sentence claims the frontmatter NAMED
+                    // something and none of it survives.
+                    if let Some(t) = a.tools.as_ref().filter(|t| !t.is_empty()) {
+                        let (kept, dropped) = self.effective_child_tools(t);
+                        notes.push(if kept.is_empty() {
+                            // The narrowing gate REFUSES a dispatch whose tool
+                            // list empties, so say it HERE — an empty `tools:`
+                            // would read as "all tools" everywhere else.
+                            "tools: (none available — a dispatch to this agent \
+                             would be refused)"
+                                .to_string()
+                        } else if dropped.is_empty() {
+                            format!("tools: {}", kept.join(", "))
+                        } else {
+                            let losses: Vec<String> = dropped
+                                .iter()
+                                .map(|lost| format!("{lost}: not available"))
+                                .collect();
+                            format!("tools: {} ({})", kept.join(", "), losses.join(", "))
+                        });
                     }
                     if !notes.is_empty() {
                         line.push_str(&format!(" [{}]", notes.join(", ")));
@@ -388,5 +414,37 @@ impl AgentLoop {
             details: None,
             is_error: false,
         }
+    }
+
+    /// The `tools:` a child of this session would ACTUALLY receive: the
+    /// definition's frontmatter names run through the SAME three rules `narrow`
+    /// applies in `harness::launch`, in the SAME order — strip `subagent` /
+    /// `list_agents` (no layer may hand a child a delegation route), keep names
+    /// the COMPOSED set carries (`tool_specs()` ⊎ [`AgentLoop::host_tool_names`]),
+    /// then keep names that pass [`AgentLoop::is_tool_enabled`] (`None` = all).
+    ///
+    /// Returns `(survivors, losses)` in frontmatter order. The two are reported
+    /// apart because the note names the loss: a verb the child cannot get must
+    /// never print as a verb it can.
+    fn effective_child_tools(&self, names: &[String]) -> (Vec<String>, Vec<String>) {
+        let specs = super::tool_specs();
+        let host = self.host_tool_names();
+        let mut kept: Vec<String> = Vec::new();
+        let mut dropped: Vec<String> = Vec::new();
+        for name in names {
+            // The strip is FIRST and UNCONDITIONAL (a guard, not a filter), and
+            // the membership test is the COMPOSED set — a host verb is not in
+            // the table and would otherwise be reported lost.
+            let known = name != "subagent"
+                && name != "list_agents"
+                && (specs.iter().any(|s| s.name == *name)
+                    || host.iter().any(|host_name| host_name == name));
+            if known && self.is_tool_enabled(name) {
+                kept.push(name.clone());
+            } else {
+                dropped.push(name.clone());
+            }
+        }
+        (kept, dropped)
     }
 }
