@@ -606,6 +606,7 @@ impl AgentLoop {
                 // merely convenient: if a call site ever appears that can reach
                 // this line with announced calls open, this argument is false
                 // and this literal is what must change.
+                self.emit(RpcEvent::turn_failed);
                 self.settle_error(std::mem::take(turn_tool_results), &[]);
                 return TurnFlow::Return;
             }
@@ -845,6 +846,7 @@ impl AgentLoop {
         // Site 2 of the ten: `acc` IS in scope — this attempt announced rows
         // and is about to be abandoned without dispatching them, so its calls
         // close before the settle.
+        self.emit(RpcEvent::turn_failed);
         self.settle_error(
             std::mem::take(&mut state.turn_tool_results),
             &acc.tool_calls,
@@ -1127,6 +1129,7 @@ impl AgentLoop {
         // Site 4 of the ten: the budget is spent and this attempt is
         // abandoned for good — `acc` is in scope and its announced rows are
         // never dispatched, so they close before the settle.
+        self.emit(RpcEvent::turn_failed);
         self.settle_error(
             std::mem::take(&mut state.turn_tool_results),
             &acc.tool_calls,

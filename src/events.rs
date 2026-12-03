@@ -90,6 +90,11 @@ pub enum RpcEvent {
     /// unlabelled. `PROTOCOL_VERSION` stays 1 for that reason: this is a frame a
     /// stale peer drops, not a change to the shape of the exchange.
     turn_capped,
+    /// The turn settled via an error path (provider failure, unrecoverable
+    /// overflow, or exhausted retries) rather than a clean `end_turn` finish.
+    /// Emitted BEFORE `turn_end` so the desktop router maps the settle to
+    /// `StopReason::Error` instead of `StopReason::EndTurn`.
+    turn_failed,
     #[serde(rename_all = "camelCase")]
     turn_end {
         message: Value,
@@ -264,6 +269,7 @@ impl RpcEvent {
             RpcEvent::turn_start => std::borrow::Cow::Borrowed("turn_start"),
             RpcEvent::turn_truncated => std::borrow::Cow::Borrowed("turn_truncated"),
             RpcEvent::turn_capped => std::borrow::Cow::Borrowed("turn_capped"),
+            RpcEvent::turn_failed => std::borrow::Cow::Borrowed("turn_failed"),
             RpcEvent::turn_end { .. } => std::borrow::Cow::Borrowed("turn_end"),
             RpcEvent::message_start { .. } => std::borrow::Cow::Borrowed("message_start"),
             RpcEvent::message_end { .. } => std::borrow::Cow::Borrowed("message_end"),

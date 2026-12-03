@@ -1666,6 +1666,7 @@ impl AgentLoop {
                     // does not exist; `consume_stream`'s `ToolCall` arm never ran,
                     // so no `tool_call` row was opened. The previous-iteration
                     // argument is the same one recorded at site 5.
+                    self.emit(RpcEvent::turn_failed);
                     self.settle_error(std::mem::take(&mut state.turn_tool_results), &[]);
                     return;
                 }

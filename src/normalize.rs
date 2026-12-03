@@ -730,6 +730,10 @@ pub fn normalize(e: &RpcEvent, st: &mut TurnState) -> Vec<Value> {
             "messageId": st.cap_id(),
             "disposition": TURN_CAPPED_DISPOSITION,
         })],
+        // Error settle paths already emit their specific user-facing notice
+        // (`compaction_end`, `auto_retry_end`, etc.); `turn_failed` carries
+        // only the stop-reason disposition for the desktop router.
+        RpcEvent::turn_failed => Vec::new(),
         // (issue #190, the weld) Every harness one-liner is on its OWN id
         // (`{stamp}:notice:N`), NOT on the shared `{stamp}:system` key: a
         // same-`messageId` `agent_message_chunk` is APPENDED by the desktop

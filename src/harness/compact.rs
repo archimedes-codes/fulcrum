@@ -514,8 +514,16 @@ pub(crate) async fn run_compaction(
             } else {
                 String::new()
             };
+            // Emit the summary as a `User` message (not a second `System`
+            // message): all three provider wires hoist `System` messages into
+            // the top-level system prompt, so a `System` summary leaves a
+            // compacted mid-turn transcript starting on `Assistant(tool_calls)`
+            // with zero `User` messages — which conformant APIs reject with
+            // HTTP 400. `is_compaction_summary` still matches by prefix so both
+            // new `User` summaries and legacy stored `System` summaries fold
+            // identically on a subsequent compaction.
             let summary_msg = ChatMessage {
-                role: ChatRole::System,
+                role: ChatRole::User,
                 content: MessageContent::Text(format!("{SUMMARY_PREFIX}\n{summary}{record}")),
                 tool_call_id: None,
                 tool_calls: None,
@@ -620,6 +628,49 @@ fn summary_system_prompt(instructions: Option<&str>, dropped: usize) -> String {
 /// removed — the model is told, so it does not present a partial summary as
 /// the whole history, and the call carries its OWN output cap rather than
 /// riding the provider's default.
+/// Render the older messages as a plain-text transcript block for the
+/// summarization request. Passing raw `Assistant(tool_calls)` / `Tool` turns
+/// directly with `tools: []` and no trailing `User` turn causes models to
+/// mistake compaction for the next step of the agent loop and emit raw XML
+/// `<tool_call>` text instead of a summary.
+fn format_messages_for_summary(older: &[ChatMessage]) -> String {
+    let mut out = String::new();
+    for m in older {
+        let role = match m.role {
+            ChatRole::System => "System",
+            ChatRole::User => "User",
+            ChatRole::Assistant => "Assistant",
+            ChatRole::Tool => "Tool result",
+        };
+        out.push_str(role);
+        out.push_str(": ");
+        match &m.content {
+            MessageContent::Text(t) => out.push_str(t),
+            MessageContent::Blocks(blocks) => {
+                for (i, b) in blocks.iter().enumerate() {
+                    if i > 0 {
+                        out.push('\n');
+                    }
+                    match b {
+                        ContentBlock::Text { text } => out.push_str(text),
+                        ContentBlock::Image { .. } => out.push_str("[image]"),
+                    }
+                }
+            }
+        }
+        if let Some(calls) = &m.tool_calls {
+            for c in calls {
+                out.push_str(&format!(
+                    "\n[called tool `{}` with {}]",
+                    c.name, c.arguments
+                ));
+            }
+        }
+        out.push_str("\n\n");
+    }
+    out
+}
+
 pub(crate) async fn summarize(
     ctx: &CompactionCtx<'_>,
     older: &[ChatMessage],
@@ -632,8 +683,20 @@ pub(crate) async fn summarize(
         tool_call_id: None,
         tool_calls: None,
     };
-    let mut messages = vec![system];
-    messages.extend(older.iter().cloned());
+    let user = ChatMessage {
+        role: ChatRole::User,
+        content: MessageContent::Text(format!(
+            "Here is the conversation transcript to summarize. Do NOT continue the task or call \
+             any tools — respond only with a concise summary.\n\n\
+             <transcript>\n{}</transcript>\n\n\
+             Summarize the conversation above concisely, preserving decisions, file paths, and \
+             open tasks.",
+            format_messages_for_summary(older),
+        )),
+        tool_call_id: None,
+        tool_calls: None,
+    };
+    let messages = vec![system, user];
     let req = ModelRequest {
         model: ctx.model.id.clone(),
         messages,
@@ -1691,10 +1754,11 @@ mod tests {
             MessageContent::Text("the prompt".to_string()),
             "the system message is the original, verbatim"
         );
-        // The summary follows it.
+        // The summary follows it as a `User` message so post-compaction
+        // requests always start on a `User` turn after system hoisting.
         assert!(
-            matches!(messages[1].role, ChatRole::System),
-            "the summary is a system message at index 1"
+            matches!(messages[1].role, ChatRole::User),
+            "the summary is a user message at index 1"
         );
         match &messages[1].content {
             MessageContent::Text(t) => assert!(
@@ -1729,11 +1793,10 @@ mod tests {
         let mut harness = Harness::new(&provider, store);
         harness.messages = transcript_without_system();
         harness.run().await;
-        // No system message was seeded: the summary leads (today's
-        // behavior).
+        // No system message was seeded: the User summary leads.
         assert!(
-            matches!(harness.messages[0].role, ChatRole::System),
-            "the summary leads the compacted transcript"
+            matches!(harness.messages[0].role, ChatRole::User),
+            "the summary leads the compacted transcript as a User message"
         );
         match &harness.messages[0].content {
             MessageContent::Text(t) => assert!(
@@ -1786,11 +1849,11 @@ mod tests {
         ];
         harness.run().await;
         harness.run().await;
-        // The NEW summary leads (the old summary was FOLDED into it —
-        // not preserved verbatim at index 0).
+        // The NEW summary leads as a User message (the old summary was FOLDED
+        // into it — not preserved verbatim at index 0).
         assert!(
-            matches!(harness.messages[0].role, ChatRole::System),
-            "the new summary leads the compacted transcript"
+            matches!(harness.messages[0].role, ChatRole::User),
+            "the new summary leads the compacted transcript as a User message"
         );
         match &harness.messages[0].content {
             MessageContent::Text(t) => assert!(
@@ -2169,5 +2232,78 @@ mod tests {
             tool_call_id: None,
             tool_calls: None,
         }
+    }
+
+    #[tokio::test]
+    async fn summarize_wraps_older_messages_in_a_single_user_transcript_prompt() {
+        struct RecordingProvider {
+            recorded: Arc<std::sync::Mutex<Vec<Vec<ChatMessage>>>>,
+        }
+        #[async_trait::async_trait]
+        impl Provider for RecordingProvider {
+            async fn complete(
+                &self,
+                req: &ModelRequest,
+            ) -> Result<
+                std::pin::Pin<Box<dyn futures_util::Stream<Item = ProviderEvent> + Send>>,
+                ProviderError,
+            > {
+                self.recorded.lock().unwrap().push(req.messages.clone());
+                Ok(Box::pin(futures_util::stream::iter(vec![
+                    ProviderEvent::TextDelta("clean summary".to_string()),
+                    ProviderEvent::Done(FinishReason::Stop),
+                ])))
+            }
+        }
+        let recorded = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let provider = RecordingProvider {
+            recorded: recorded.clone(),
+        };
+        let (_dir, _db, store) = temp_store();
+        let model = fake_model("m");
+        let mut compactor = Compactor::new(CompactionConfig::default(), model.context_window);
+        let ctx = CompactionCtx {
+            session_id: "s1",
+            model: &model,
+            provider: &provider,
+            store: &store,
+            keep_recent_tokens: 1,
+            instructions: None,
+            compactor: &mut compactor,
+        };
+        let older = vec![
+            text_msg("check files"),
+            ChatMessage {
+                role: ChatRole::Assistant,
+                content: MessageContent::Text(String::new()),
+                tool_call_id: None,
+                tool_calls: Some(vec![crate::harness::provider::ToolCall {
+                    id: "tc1".to_string(),
+                    name: "read".to_string(),
+                    arguments: serde_json::json!({"path": "README.md"}),
+                    defect: None,
+                }]),
+            },
+            ChatMessage {
+                role: ChatRole::Tool,
+                content: MessageContent::Text("contents".to_string()),
+                tool_call_id: Some("tc1".to_string()),
+                tool_calls: None,
+            },
+        ];
+        let (summary, _) = summarize(&ctx, &older, 0, &CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(summary, "clean summary");
+        let sent = recorded.lock().unwrap().pop().unwrap();
+        assert_eq!(sent.len(), 2, "must send exactly [System, User]");
+        assert_eq!(sent[0].role, ChatRole::System);
+        assert_eq!(sent[1].role, ChatRole::User);
+        let MessageContent::Text(body) = &sent[1].content else {
+            panic!("expected text user prompt");
+        };
+        assert!(body.contains("<transcript>"));
+        assert!(body.contains("[called tool `read` with {\"path\":\"README.md\"}]"));
+        assert!(body.contains("Tool result: contents"));
     }
 }
