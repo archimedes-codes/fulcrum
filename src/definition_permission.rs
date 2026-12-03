@@ -143,6 +143,9 @@ impl Rules {
 /// name verbatim (opencode has keys this desktop has no policed twin for —
 /// `glob`, `grep`, `list`, `task`, `skill`, `lsp`; an unrecognised key is
 /// announced via [`FrontmatterNote::UnrecognizedToolKey`], NEVER dropped).
+/// FOUR of those eleven recognised keys (`ask`, `read_skill`, `web_search`,
+/// `fetch_content`) have an advertised `tool_specs()` twin and NO policed
+/// direction, so their whole-tool `deny` is a capability drop with no verdict.
 /// The two announcement spellings name the two CLASSES of unenforced pattern
 /// object: [`UnsupportedReason::BashPatternRules`] for `bash` command text and
 /// [`UnsupportedReason::PathPatternRules`] for the ten recognised path-taking
@@ -162,8 +165,26 @@ pub enum ToolKey {
     Grep,
     Ls,
     ReadSkill,
-    /// This is the `permission:`-block `ask:` KEY — a verdict-bearing tool key,
-    /// NOT the `ask` TOOL (the interactive prompt). Different spell.
+    /// The `permission:`-block `ask:` KEY and the advertised `ask` TOOL
+    /// (`tool_specs()`' interactive prompt) are THE SAME SPELLING AND THE SAME
+    /// STRING — deliberately. A whole-tool `ask: deny` therefore removes the
+    /// child's ability to prompt the person: a definition may refuse to be
+    /// allowed to interrupt the user. That is the intended meaning, not a
+    /// collision.
+    ///
+    /// It has NO GATE VERDICT: there is no `policed_direction` entry for `ask`,
+    /// so `policy_verdict` answers `None` and `definition_verdict` is never
+    /// reached for it. The drop from the child's advertised tool list is the
+    /// ONLY effect. That drop is also CONDITIONAL — it acts only where a `tools:`
+    /// list exists and names `ask` (see `harness::launch`'s §(f) comment); with
+    /// no `tools:` key the deny does nothing at all.
+    ///
+    /// `Ask` is ONE OF FOUR keys in this shape — with `ReadSkill`, `WebSearch`
+    /// and `FetchContent`: `tool_key_name` gives all four an advertised name and
+    /// `POLICIED_TOOLS` polices none of them. ADR 0128 in the ARCHIMEDES repo
+    /// states the class (fulcrum carries no `docs/decisions/`, so the ADR is not
+    /// resolvable from here by path). Pinned by
+    /// `harness::launch::tests::a_whole_tool_deny_drops_each_unpoliced_key_that_has_an_advertised_twin`.
     Ask,
     WebSearch,
     FetchContent,

@@ -449,6 +449,17 @@ pub fn resolve_agent_launch(
     //   * It acts only on a list the resolver PRODUCED. A whole-tool deny where
     //     `tools:` is ABSENT (the `None` rung — "no allowlist, whatever the
     //     parent offers") has no list to filter, so that leg is unhandled here.
+    //     WHAT "unhandled" COSTS depends on which of the two key classes the
+    //     denied name belongs to, and the difference is the whole point: for the
+    //     SEVEN `POLICIED_TOOLS` names the gate is still behind the missing list
+    //     and can still refuse the call at precedence row 4, so an unhandled leg
+    //     narrows nothing but loses nothing either. For the FOUR names with an
+    //     advertised twin and NO policed direction (`ask`, `read_skill`,
+    //     `web_search`, `fetch_content`) there is NOTHING behind it — no gate
+    //     verdict is ever produced for those tool names — so `tools:` absent
+    //     means the `deny` has no effect whatsoever, at either layer. It is not
+    //     a weaker narrowing; it is silence. Pinned in both directions by
+    //     `a_whole_tool_deny_drops_each_unpoliced_key_that_has_an_advertised_twin`.
     //   * The filter also runs over a list that came from the explicit
     //     `subagent` param. That is deliberate: a file may only ever make a
     //     child MORE restricted, so dropping a denied name from the explicit
@@ -540,8 +551,17 @@ pub fn resolve_agent_launch(
 
 /// The advertised `tool_specs()` NAME of a recognised `ToolKey`, `None` for
 /// an unrecognised one (they stay parsed + announced; their enforcement has no
-/// advertised twin). The name class is the `tool_specs()` set; a key NOT in it
-/// has no advertised name to drop.
+/// advertised twin).
+///
+/// The name class here is the `tool_specs()` set — ELEVEN names — and that set
+/// is a STRICT SUPERSET of the class that carries a VERDICT, `POLICIED_TOOLS`
+/// (`loop::gate`, SEVEN names: `bash` / `read` / `find` / `grep` / `ls` /
+/// `write` / `edit`). Say it plainly, because the superset direction is the one
+/// that misleads: a key IN this function is not thereby a policed key. For the
+/// FOUR names in the set difference (`ask`, `read_skill`, `web_search`,
+/// `fetch_content`) a whole-tool `deny` is CAPABILITY-ONLY — it drops the name
+/// from the child's advertised list and answers no gate verdict at all. A key
+/// NOT in this function at all has no advertised name to drop.
 fn tool_key_name(key: &ToolKey) -> Option<&'static str> {
     match key {
         ToolKey::Bash => Some("bash"),

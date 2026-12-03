@@ -4516,3 +4516,188 @@ async fn an_empty_parent_list_with_no_host_tools_expands_to_the_engine_names_alo
         "the guard still applies: {enabled:?}"
     );
 }
+
+/// THE TWO HOPS COMPOSED: the resolver's whole-tool `deny` drop, and the CHILD's
+/// actual `enabledTools`.
+///
+/// # Why this test exists
+///
+/// Nothing in the crate joined these two hops. The resolver-side tests assert
+/// `resolve_agent_launch`'s returned `launch.tools`; the `session-update` tests
+/// assert a child's advertised set for a wire whose `launch` came from a FIXTURE
+/// prompt. The four recognised keys with an advertised `tool_specs()` twin and
+/// no `POLICIED_TOOLS` entry (`ask`, `read_skill`, `web_search`,
+/// `fetch_content`) live entirely on this route — their whole-tool `deny` has NO
+/// gate verdict (`policed_direction` does not name them), so the drop out of the
+/// resolver IS their enforcement. A drop that never reached a real child's
+/// `enabled_tools` would be a deny that enforces nothing at all, and no existing
+/// test would notice.
+///
+/// # What it does NOT assert
+///
+/// It asserts the child's `enabledTools` only — NOT the `tool not enabled: <name>`
+/// refusal, which `harness::loop::tests::tools_enabled` already pins. A name
+/// absent from `enabled_tools` is the observable this route produces; the
+/// refusal's wording belongs to the executor's test file, and repeating it here
+/// would name this test for an assertion its body does not make.
+///
+/// # Why the wire is built INLINE (the fixture trap)
+///
+/// `started_payload_for_empty_parent_wire`'s docblock names it: `src/fixtures/worker.rs`
+/// hardcodes `parent_enabled_tools`, so no fixture arm can carry the input a
+/// given branch reads. Same trap one field over: that helper also hardcodes
+/// `launch: LaunchConfig::default()`, so NO existing fixture arm can carry a
+/// `launch.tools` NARROWED BY THE DENY. The wire is therefore composed here —
+/// `resolve_agent_launch`'s real output, handed to `dispatch_subagent` the way
+/// the helper hands in its own — and the observable is the
+/// `subagent-session-started` payload's `enabledTools`, which `subagent_flow.rs`
+/// writes as the child's resolved set (`child_tools`) verbatim.
+#[tokio::test]
+async fn a_dropped_advertised_twin_is_absent_from_the_child_s_enabled_tools() {
+    use crate::agents::{AgentDefinition, AgentScope};
+    use crate::definition_permission::{Action, PermissionBlock, Rules, ToolKey};
+    use crate::harness::launch::{resolve_agent_launch, OverrideLayer};
+
+    // The `Model` literal follows `test_env`'s nested `model` (the helpers
+    // `def_with` / `fake_model` live in the PRIVATE `harness::launch::tests`
+    // module and are not reachable from here — copying them is a compile error).
+    fn model(id: &str) -> Model {
+        Model {
+            id: id.to_string(),
+            provider: "fake".to_string(),
+            base_url: "http://fake/v1".to_string(),
+            api_key: "k".to_string(),
+            context_window: 100_000,
+            cost_per_mtok_in: 0.0,
+            cost_per_mtok_out: 0.0,
+            supports_tools: true,
+            supports_thinking: false,
+            thinking_levels: Vec::new(),
+            api: Some("openai-completions".to_string()),
+        }
+    }
+
+    let denied = ["ask", "read_skill", "web_search", "fetch_content"];
+
+    // The definition: a `tools:` list naming the survivor PLUS all four twins,
+    // and a `permission:` block denying all four whole-tool.
+    let def = AgentDefinition {
+        name: "scout".to_string(),
+        description: "Fast recon.".to_string(),
+        model: None,
+        thinking: None,
+        tools: Some(
+            std::iter::once("bash")
+                .chain(denied.iter().copied())
+                .map(str::to_string)
+                .collect(),
+        ),
+        permission: Some(PermissionBlock {
+            tools: vec![
+                (ToolKey::Ask, Rules::whole_tool(Action::Deny)),
+                (ToolKey::ReadSkill, Rules::whole_tool(Action::Deny)),
+                (ToolKey::WebSearch, Rules::whole_tool(Action::Deny)),
+                (ToolKey::FetchContent, Rules::whole_tool(Action::Deny)),
+            ],
+        }),
+        frontmatter_notes: Vec::new(),
+        system_prompt: "You are a scout.".to_string(),
+        scope: AgentScope::Space,
+        path: "/tmp/scout.md".to_string(),
+        shadowed: Vec::new(),
+    };
+    // The hop the fixture cannot express: the resolver's OWN output.
+    let catalog = ModelCatalog {
+        models: vec![model("m1")],
+        ..Default::default()
+    };
+    let resolved = resolve_agent_launch(
+        &LaunchConfig::default(),
+        &def,
+        &OverrideLayer { global: None },
+        &catalog,
+        &[],
+        None,
+    );
+    // The seam is real: the resolver DID drop all four and keep `bash`.
+    assert_eq!(
+        resolved.launch.tools,
+        Some(vec!["bash".to_string()]),
+        "precondition — the resolver dropped all four denied twins: {:?}",
+        resolved.launch.tools
+    );
+
+    let parent = "twin-parent";
+    let (manager, _crashes, _events, sinks) = make_manager(Some(Duration::from_secs(30)));
+    let sink_events = register_sink(&sinks, parent);
+    manager
+        .attach(parent, &test_env(parent, None))
+        .await
+        .expect("the parent attach completes");
+    manager.dispatch_subagent(
+        parent,
+        SubagentDispatchWire {
+            id: "twin-drop-1".to_string(),
+            parent_session_id: parent.to_string(),
+            parent_cwd: "/tmp/space".to_string(),
+            // Irrelevant to the arm this exercises (`launch.tools` is `Some`, so
+            // the VERBATIM arm runs), but the documented harness convention.
+            parent_enabled_tools: Vec::new(),
+            agent_name: "scout".to_string(),
+            name_resolution: AgentNameResolution::Matched,
+            // HOP 1 → HOP 2: the resolver's narrowed launch, verbatim.
+            launch: resolved.launch,
+            task: "the task".to_string(),
+            model_key: "fake/m1".to_string(),
+        },
+    );
+
+    // Bounded poll (a missing frame is a failure, not a hang).
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        let got: Vec<(String, Value)> = sink_events
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        if got.iter().any(|(e, _)| e == "subagent-session-started")
+            || tokio::time::Instant::now() >= deadline
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let got: Vec<(String, Value)> = sink_events
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let started = got
+        .iter()
+        .find(|(e, _)| e == "subagent-session-started")
+        .map(|(_, p)| p.clone())
+        .expect("the `subagent-session-started` fired on the parent's sink");
+    manager.detach(parent);
+
+    let enabled: Vec<String> = started["enabledTools"]
+        .as_array()
+        .expect("`enabledTools` is an array")
+        .iter()
+        .map(|t| {
+            t.as_str()
+                .expect("every entry is a name string")
+                .to_string()
+        })
+        .collect();
+
+    assert!(
+        enabled.iter().any(|t| t == "bash"),
+        "the name the deny did NOT touch is on the child: {enabled:?}"
+    );
+    for name in denied {
+        assert!(
+            !enabled.iter().any(|t| t == name),
+            "`{name}` is absent from the child's `enabledTools` — the whole-tool \
+             deny on an unpoliced key is enforced ONLY by this drop, so a name \
+             that survives here means the deny enforces nothing: {enabled:?}"
+        );
+    }
+}
