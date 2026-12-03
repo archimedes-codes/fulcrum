@@ -2539,8 +2539,9 @@ async fn a_whole_tool_bash_deny_refuses_at_the_gate_when_the_tool_is_still_offer
 /// (the resolver's drop, plus the `tools:`-absent no-op) and in
 /// `worker::manager::tests::a_dropped_advertised_twin_is_absent_from_the_child_s_enabled_tools`
 /// (the child's real `enabledTools`). Keep this assertion. `None` here is
-/// pinned RELATIVE TO `POLICIED_TOOLS`: it flips only if one of these four
-/// names gains a policed direction. The mapping decision — keeping `Ask` in
+/// pinned RELATIVE TO `POLICIED_TOOLS`: it flips when a policed direction
+/// appears for any name this loop asserts — the four recognised keys, or the
+/// unrecognised `task`. The mapping decision — keeping `Ask` in
 /// `tool_key_name` — is a different question and is guarded by the two pins
 /// named above, both of which DO flip if that arm is removed.
 #[allow(clippy::await_holding_lock)]

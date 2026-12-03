@@ -176,9 +176,12 @@ pub enum ToolKey {
     /// so `policy_verdict` answers `None` and `definition_verdict` is never
     /// reached for it. The drop from the child's advertised tool list is the
     /// ONLY effect. That drop is also CONDITIONAL — it acts only where a `tools:`
-    /// list exists and names `ask` (see the TWO HONEST LIMITS comment above the
-    /// whole-tool-deny drop in `resolve_agent_launch` (`harness::launch`)); with
-    /// no `tools:` key the deny does nothing at all.
+    /// list exists and names `ask` — and `tools:` is only ONE of the rungs that
+    /// can supply that list: the explicit `subagent` param and a Settings
+    /// override both can, and the filter runs over whichever rung WON (see the
+    /// TWO HONEST LIMITS comment above the whole-tool-deny drop in
+    /// `resolve_agent_launch` (`harness::launch`)). With no list from ANY rung,
+    /// the deny does nothing at all.
     ///
     /// `Ask` is ONE OF FOUR keys in this shape — with `ReadSkill`, `WebSearch`
     /// and `FetchContent`: `tool_key_name` gives all four an advertised name and

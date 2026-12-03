@@ -4537,12 +4537,14 @@ async fn an_empty_parent_list_with_no_host_tools_expands_to_the_engine_names_alo
 ///
 /// It asserts the child's `enabledTools` only — NOT the `tool not enabled: <name>`
 /// refusal. That wording is pinned by `harness::loop::tests::tools_enabled` for
-/// the names that DO have `enabled_tools` cases there (`bash` / `read` / `ls` /
-/// `mark_ready` / `subagent`), and the predicate behind it is name-generic
-/// (`is_tool_enabled`), so it holds for these four by construction rather than
-/// by a per-name pin. This test therefore deliberately stops at the child's
-/// `enabled_tools` rather than restating a refusal for `ask` / `read_skill` /
-/// `web_search` / `fetch_content`. A name absent from `enabled_tools` is the
+/// the names that DO have `enabled_tools` cases there (`bash` / `ls` /
+/// `mark_ready`, plus the `dispatch_subagent` alias for `subagent`; `read`
+/// appears there as the enabled-side contrast), and the predicate behind it is
+/// name-generic (`is_tool_enabled`), so it holds for these four by construction
+/// rather than by a per-name pin. This test therefore deliberately stops at the
+/// child's `enabled_tools` rather than restating a refusal for `ask` /
+/// `read_skill` / `web_search` / `fetch_content`. A name absent from
+/// `enabled_tools` is the
 /// observable this route produces; the refusal's wording belongs to the
 /// executor's test file, and repeating it here would name this test for an
 /// assertion its body does not make.
