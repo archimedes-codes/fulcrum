@@ -115,8 +115,9 @@ fn stricter_of_two(posture: Decision, definition: DefinitionVerdict) -> Decision
 /// `let dir = policed_direction(&tc.name)?;` and `POLICIED_TOOLS` names none of
 /// `read_skill` / `ask` / `web_search` / `fetch_content`, so it RETURNS for
 /// those four tool names long before `definition_verdict` is called below. Their
-/// whole-tool `deny` is enforced at the advertisement layer instead (see
-/// `harness::launch`'s §(f) comment).
+/// whole-tool `deny` is enforced at the advertisement layer instead (see the
+/// TWO HONEST LIMITS comment above the whole-tool-deny drop in
+/// `resolve_agent_launch` (`harness::launch`)).
 ///
 /// The four arms STAY ANYWAY, and deleting them is not available: this `match`
 /// is exhaustive over `ToolKey` and the projection is SHARED with the policed

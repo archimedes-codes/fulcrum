@@ -4536,10 +4536,16 @@ async fn an_empty_parent_list_with_no_host_tools_expands_to_the_engine_names_alo
 /// # What it does NOT assert
 ///
 /// It asserts the child's `enabledTools` only — NOT the `tool not enabled: <name>`
-/// refusal, which `harness::loop::tests::tools_enabled` already pins. A name
-/// absent from `enabled_tools` is the observable this route produces; the
-/// refusal's wording belongs to the executor's test file, and repeating it here
-/// would name this test for an assertion its body does not make.
+/// refusal. That wording is pinned by `harness::loop::tests::tools_enabled` for
+/// the names that DO have `enabled_tools` cases there (`bash` / `read` / `ls` /
+/// `mark_ready` / `subagent`), and the predicate behind it is name-generic
+/// (`is_tool_enabled`), so it holds for these four by construction rather than
+/// by a per-name pin. This test therefore deliberately stops at the child's
+/// `enabled_tools` rather than restating a refusal for `ask` / `read_skill` /
+/// `web_search` / `fetch_content`. A name absent from `enabled_tools` is the
+/// observable this route produces; the refusal's wording belongs to the
+/// executor's test file, and repeating it here would name this test for an
+/// assertion its body does not make.
 ///
 /// # Why the wire is built INLINE (the fixture trap)
 ///
@@ -4560,7 +4566,8 @@ async fn a_dropped_advertised_twin_is_absent_from_the_child_s_enabled_tools() {
 
     // The `Model` literal follows `test_env`'s nested `model` (the helpers
     // `def_with` / `fake_model` live in the PRIVATE `harness::launch::tests`
-    // module and are not reachable from here — copying them is a compile error).
+    // module and are not reachable from here — naming either from this module
+    // does not resolve).
     fn model(id: &str) -> Model {
         Model {
             id: id.to_string(),

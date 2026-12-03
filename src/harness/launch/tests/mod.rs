@@ -1632,7 +1632,7 @@ fn a_whole_tool_deny_drops_the_tool_from_the_resolved_launch() {
 ///   the missing list and can still be refused at row 4, but these four have NO
 ///   gate verdict at all — so `tools:` absent means the `deny` is a total no-op
 ///   at BOTH layers, and a reader cannot tell "narrowed" from "silent" anywhere
-///   else. See the §(f) honest-limit comment in `harness::launch`.
+///   else. See the TWO HONEST LIMITS comment at the drop in `resolve_agent_launch`.
 #[test]
 fn a_whole_tool_deny_drops_each_unpoliced_key_that_has_an_advertised_twin() {
     use crate::definition_permission::{Action, PermissionBlock, Rules, ToolKey};
@@ -1651,9 +1651,8 @@ fn a_whole_tool_deny_drops_each_unpoliced_key_that_has_an_advertised_twin() {
         (ToolKey::FetchContent, "fetch_content"),
     ];
 
-    // Named per iteration on purpose: a `for` loop whose assertions carry no key
-    // is the failure class `definition_permission.rs` documents (a loop that
-    // fails silently tells you a key broke but not WHICH one).
+    // Named per iteration on purpose: assert per key AND name the key in the
+    // failure message, so a silent arm cannot hide behind the loop.
     for (key, key_name) in four {
         let block = PermissionBlock {
             tools: vec![(key.clone(), Rules::whole_tool(Action::Deny))],
@@ -1675,7 +1674,7 @@ fn a_whole_tool_deny_drops_each_unpoliced_key_that_has_an_advertised_twin() {
              advertised set and leaves the untouched name alone"
         );
 
-        // The §(f) honest-limit half: no `tools:` key ⇒ no list to filter.
+        // The TWO HONEST LIMITS half: no `tools:` key ⇒ no list to filter.
         let mut bare = def_with(None, None, None);
         bare.permission = Some(PermissionBlock {
             tools: vec![(key, Rules::whole_tool(Action::Deny))],

@@ -553,8 +553,10 @@ pub fn resolve_agent_launch(
 /// an unrecognised one (they stay parsed + announced; their enforcement has no
 /// advertised twin).
 ///
-/// The name class here is the `tool_specs()` set — ELEVEN names — and that set
-/// is a STRICT SUPERSET of the class that carries a VERDICT, `POLICIED_TOOLS`
+/// The name class here is the ELEVEN names this function maps — a strict SUBSET
+/// of `tool_specs()`' table (NINETEEN engine-owned names, pinned by
+/// `tool_specs_advertises_the_nineteen_engine_owned_tools`) — and a strict
+/// SUPERSET of the class that carries a VERDICT, `POLICIED_TOOLS`
 /// (`loop::gate`, SEVEN names: `bash` / `read` / `find` / `grep` / `ls` /
 /// `write` / `edit`). Say it plainly, because the superset direction is the one
 /// that misleads: a key IN this function is not thereby a policed key. For the

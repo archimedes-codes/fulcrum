@@ -2538,9 +2538,11 @@ async fn a_whole_tool_bash_deny_refuses_at_the_gate_when_the_tool_is_still_offer
 /// `harness::launch::tests::a_whole_tool_deny_drops_each_unpoliced_key_that_has_an_advertised_twin`
 /// (the resolver's drop, plus the `tools:`-absent no-op) and in
 /// `worker::manager::tests::a_dropped_advertised_twin_is_absent_from_the_child_s_enabled_tools`
-/// (the child's real `enabledTools`). Keep this assertion even if the mapping is
-/// ever revisited: removing `ToolKey::Ask`'s mapping would flip it, and a
-/// visible flip is what distinguishes a decision from an accident.
+/// (the child's real `enabledTools`). Keep this assertion. `None` here is
+/// pinned RELATIVE TO `POLICIED_TOOLS`: it flips only if one of these four
+/// names gains a policed direction. The mapping decision — keeping `Ask` in
+/// `tool_key_name` — is a different question and is guarded by the two pins
+/// named above, both of which DO flip if that arm is removed.
 #[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn a_definition_ask_on_an_unpoliced_tool_stays_as_self() {
