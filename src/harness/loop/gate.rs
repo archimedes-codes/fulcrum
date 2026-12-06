@@ -108,6 +108,24 @@ fn stricter_of_two(posture: Decision, definition: DefinitionVerdict) -> Decision
 /// no advertised twin to police, so the match is exact-or-nothing (and the
 /// verdict it carries then has no policed direction to reach, see
 /// [`AgentLoop::definition_verdict`]).
+///
+/// THE SAME UNREACHABLE-ARM STORY APPLIES TO FOUR RECOGNISED KEYS. The
+/// `ReadSkill`, `Ask`, `WebSearch` and `FetchContent` arms can never be taken
+/// for their own names either: `policy_verdict` opens with
+/// `let dir = policed_direction(&tc.name)?;` and `POLICIED_TOOLS` names none of
+/// `read_skill` / `ask` / `web_search` / `fetch_content`, so it RETURNS for
+/// those four tool names long before `definition_verdict` is called below. Their
+/// whole-tool `deny` is enforced at the advertisement layer instead (see the
+/// TWO HONEST LIMITS comment above the whole-tool-deny drop in
+/// `resolve_agent_launch` (`harness::launch`)).
+///
+/// The four arms STAY ANYWAY, and deleting them is not available: this `match`
+/// is exhaustive over `ToolKey` and the projection is SHARED with the policed
+/// keys, so removing arms would change what the shared function means for every
+/// key, not just these four — and if a fifth-direction tool ever joins
+/// `POLICIED_TOOLS`, the arm for its key must already be here and correct. A
+/// reader tempted to "tidy" the unreachable arms: they are load-bearing for the
+/// type, not for the current verdict table.
 fn tool_key_matches(key: &ToolKey, tool: &str) -> bool {
     match key {
         ToolKey::Bash => tool == "bash",

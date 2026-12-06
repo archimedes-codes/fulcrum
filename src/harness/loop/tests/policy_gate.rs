@@ -2523,10 +2523,27 @@ async fn a_whole_tool_bash_deny_refuses_at_the_gate_when_the_tool_is_still_offer
 }
 
 /// (issue #101, the NAMED LIMITATION, pinned so it cannot regress into a panic
-/// or a silent drop) A recognized-but-un-policed tool key (`web_search`,
-/// `read_skill`, `subagent`, …) has no `policed_direction` twin: the gate
-/// early-returns `None` for it, so a `deny` there parses + announces (B1) and is
-/// NOT enforced here. `None` — not a panic, not a `Deny`, not a widened `Allow`.
+/// or a silent drop) The FOUR recognised keys that have an advertised
+/// `tool_specs()` twin but NO `POLICIED_TOOLS` entry — `ask`, `read_skill`,
+/// `web_search`, `fetch_content` — have no `policed_direction`: `policy_verdict`
+/// early-returns at its `let dir = policed_direction(&tc.name)?;` for all four,
+/// so `definition_verdict` is never even reached. A `deny` there parses +
+/// announces (B1) and is NOT enforced HERE. `None` — not a panic, not a `Deny`,
+/// not a widened `Allow`.
+///
+/// `None` is the CORRECT and load-bearing half of this pin, not a gap: the
+/// effect of these four keys' whole-tool `deny` lives at the ADVERTISEMENT
+/// layer, not the gate — the name disappears from the child's `enabled_tools`
+/// and `dispatch_tool` then refuses it. Pinned in
+/// `harness::launch::tests::a_whole_tool_deny_drops_each_unpoliced_key_that_has_an_advertised_twin`
+/// (the resolver's drop, plus the `tools:`-absent no-op) and in
+/// `worker::manager::tests::a_dropped_advertised_twin_is_absent_from_the_child_s_enabled_tools`
+/// (the child's real `enabledTools`). Keep this assertion. `None` here is
+/// pinned RELATIVE TO `POLICIED_TOOLS`: it flips when a policed direction
+/// appears for any name this loop asserts — the four recognised keys, or the
+/// unrecognised `task`. The mapping decision — keeping `Ask` in
+/// `tool_key_name` — is a different question and is guarded by the two pins
+/// named above, both of which DO flip if that arm is removed.
 #[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn a_definition_ask_on_an_unpoliced_tool_stays_as_self() {
@@ -2553,8 +2570,12 @@ async fn a_definition_ask_on_an_unpoliced_tool_stays_as_self() {
     );
     loop_.set_permission(Some(PermissionBlock {
         tools: vec![
-            (ToolKey::WebSearch, Rules::whole_tool(Action::Deny)),
+            // The four recognised-but-un-policed keys, all four spelled here
+            // so the CLASS is pinned and not two of its members.
+            (ToolKey::Ask, Rules::whole_tool(Action::Deny)),
             (ToolKey::ReadSkill, Rules::whole_tool(Action::Ask)),
+            (ToolKey::WebSearch, Rules::whole_tool(Action::Deny)),
+            (ToolKey::FetchContent, Rules::whole_tool(Action::Deny)),
             // An UNRECOGNISED key (opencode's `task`) — retained, and equally
             // unenforced (it has no advertised twin to police).
             (
@@ -2565,7 +2586,7 @@ async fn a_definition_ask_on_an_unpoliced_tool_stays_as_self() {
     }));
     bounded_prompt(&mut loop_, "go").await;
 
-    for name in ["web_search", "read_skill", "task"] {
+    for name in ["ask", "read_skill", "web_search", "fetch_content", "task"] {
         let tc = ToolCall {
             id: "t1".to_string(),
             name: name.to_string(),

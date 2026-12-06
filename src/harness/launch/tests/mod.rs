@@ -1615,6 +1615,88 @@ fn a_whole_tool_deny_drops_the_tool_from_the_resolved_launch() {
     );
 }
 
+/// (issue #101, the four-KEY class) The four recognised keys that have an
+/// advertised `tool_specs()` twin but NO `POLICIED_TOOLS` entry — `ask`,
+/// `read_skill`, `web_search`, `fetch_content` — have a whole-tool `deny` that
+/// is a CAPABILITY drop and nothing else: `tool_key_name` names them, so the
+/// advertisement route drops the name, while `policed_direction` does not, so
+/// the gate route never runs. Pinned here in BOTH directions the class lives or
+/// dies by.
+///
+/// * **The drop fires** for each of the four, exactly as it does for the policed
+///   seven (the test above pins `bash`).
+/// * **The drop is conditional.** With NO `tools:` key there is no list to
+///   filter, so the `deny` does NOTHING. This half is asserted here rather than
+///   left to the policed keys' tests because for THESE four it is the whole
+///   story: the seven policed names still have the gate verdict waiting behind
+///   the missing list and can still be refused at row 4, but these four have NO
+///   gate verdict at all — so `tools:` absent means the `deny` is a total no-op
+///   at BOTH layers, and a reader cannot tell "narrowed" from "silent" anywhere
+///   else. See the TWO HONEST LIMITS comment at the drop in `resolve_agent_launch`.
+#[test]
+fn a_whole_tool_deny_drops_each_unpoliced_key_that_has_an_advertised_twin() {
+    use crate::definition_permission::{Action, PermissionBlock, Rules, ToolKey};
+    let catalog = ModelCatalog {
+        models: vec![fake_model("m1")],
+        default_model: None,
+        compaction: CompactionConfig::default(),
+    };
+    // The set difference: `tool_key_name`'s 11 recognised names MINUS
+    // `POLICIED_TOOLS`' 7 policed names. Each pair is (the KEY, the advertised
+    // TOOL name it maps onto).
+    let four: [(ToolKey, &str); 4] = [
+        (ToolKey::Ask, "ask"),
+        (ToolKey::ReadSkill, "read_skill"),
+        (ToolKey::WebSearch, "web_search"),
+        (ToolKey::FetchContent, "fetch_content"),
+    ];
+
+    // Named per iteration on purpose: assert per key AND name the key in the
+    // failure message, so a silent arm cannot hide behind the loop.
+    for (key, key_name) in four {
+        let block = PermissionBlock {
+            tools: vec![(key.clone(), Rules::whole_tool(Action::Deny))],
+        };
+        let mut def = def_with(None, None, Some(&["bash", key_name]));
+        def.permission = Some(block);
+        let r = resolve_agent_launch(
+            &LaunchConfig::default(),
+            &def,
+            &OverrideLayer { global: None },
+            &catalog,
+            &[],
+            None,
+        );
+        assert_eq!(
+            r.launch.tools,
+            Some(vec!["bash".to_string()]),
+            "`{key_name}`: the whole-tool deny drops `{key_name}` from the \
+             advertised set and leaves the untouched name alone"
+        );
+
+        // The TWO HONEST LIMITS half: no `tools:` key ⇒ no list to filter.
+        let mut bare = def_with(None, None, None);
+        bare.permission = Some(PermissionBlock {
+            tools: vec![(key, Rules::whole_tool(Action::Deny))],
+        });
+        let r = resolve_agent_launch(
+            &LaunchConfig::default(),
+            &bare,
+            &OverrideLayer { global: None },
+            &catalog,
+            &[],
+            None,
+        );
+        assert_eq!(
+            r.launch.tools, None,
+            "`{key_name}`: with `tools:` ABSENT there is no list to filter, so \
+             the deny drops nothing — and because `{key_name}` has NO \
+             `policed_direction` entry there is no gate verdict behind it \
+             either, so the deny is a no-op at BOTH layers (not a narrowing)"
+        );
+    }
+}
+
 /// (issue #101, task05a) A file that does NOT speak about permissions carries
 /// `None` and reports `Parent` — and its tool list is untouched by the drop.
 #[test]
