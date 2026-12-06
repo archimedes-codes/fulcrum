@@ -185,7 +185,7 @@ pub enum ToolKey {
     ///
     /// `Ask` is ONE OF FOUR keys in this shape — with `ReadSkill`, `WebSearch`
     /// and `FetchContent`: `tool_key_name` gives all four an advertised name and
-    /// `POLICIED_TOOLS` polices none of them. ADR 0128 in the ARCHIMEDES repo
+    /// `POLICIED_TOOLS` polices none of them. ADR 0136 in the ARCHIMEDES repo
     /// states the class (fulcrum carries no `docs/decisions/`, so the ADR is not
     /// resolvable from here by path). Pinned by
     /// `harness::launch::tests::a_whole_tool_deny_drops_each_unpoliced_key_that_has_an_advertised_twin`.
