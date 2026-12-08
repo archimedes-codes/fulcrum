@@ -1209,3 +1209,109 @@ fn hanging_mate_completed() -> SubagentOutcome {
         },
     }
 }
+
+/// A `subagent` call with NO dispatcher still closes its row, as an ERROR.
+///
+/// THE REGRESSION THIS PIN EXISTS FOR, and it shipped: 0.12.2's early close keyed
+/// the sequential loop's skip on "a concurrent future existed for this index".
+/// Three of `dispatch_subagent_with_close`'s exits return BEFORE the hook runs —
+/// an absent dispatcher, a rejected `task`, a `tools:` refusal — so those rows
+/// were skipped by the loop AND never closed by the hook. Measured on the desktop
+/// side: `native_subagent_tool_without_a_manager_returns_an_error_result` went
+/// from passing on 0.12.1 to failing on 0.12.2 in the SAME tree, with the turn
+/// settling and no `tool_execution_end` emitted at all.
+///
+/// The fix is that the hook reports its own close through a shared flag, so the
+/// skip keys on "the row was closed" rather than "a future was created".
+///
+/// NON-VACUOUS by construction: on the pre-fix code this test fails at the first
+/// assert, having seen no close event whatsoever.
+#[tokio::test]
+async fn a_subagent_call_with_no_dispatcher_still_closes_as_an_error() {
+    let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+    let (provider, _calls) = ScriptedProvider::new(vec![
+        Some(vec![
+            ProviderEvent::ToolCall(ToolCall {
+                id: "tc_subagent".to_string(),
+                name: "subagent".to_string(),
+                arguments: json!({ "task": "do the task", "agentName": "fake" }),
+                defect: None,
+            }),
+            ProviderEvent::Done(FinishReason::ToolCalls),
+        ]),
+        Some(vec![
+            ProviderEvent::TextDelta("done".to_string()),
+            ProviderEvent::Done(FinishReason::Stop),
+        ]),
+    ]);
+
+    let (_space, mut loop_) = build_loop_with_dispatcher(
+        Box::new(provider),
+        events_tx,
+        Arc::new(StdMutex::new(CancellationToken::new())),
+        watch::channel(0u64).0,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+        Arc::new(TestSink {
+            updates: Arc::new(StdMutex::new(Vec::new())),
+        }),
+        // NO dispatcher — the shape the desktop's no-manager fixture drives.
+        None,
+        vec![fake_model("m1")],
+        None,
+    );
+
+    let drive = tokio::spawn(async move {
+        loop_.handle_prompt(&text_prompt("go")).await;
+    });
+
+    // WITNESS first: the row must have been ANNOUNCED, or "no close" would be a
+    // vacuous pass.
+    let mut opened: Vec<String> = Vec::new();
+    let mut close: Option<(bool, String)> = None;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        match tokio::time::timeout(remaining, events_rx.recv()).await {
+            Ok(Some(RpcEvent::tool_execution_start { tool_call_id, .. })) => {
+                opened.push(tool_call_id)
+            }
+            Ok(Some(RpcEvent::tool_execution_end {
+                result, is_error, ..
+            })) => {
+                close = Some((
+                    is_error,
+                    result["content"][0]["text"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_string(),
+                ));
+                break;
+            }
+            Ok(Some(RpcEvent::agent_settled)) => break,
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => break,
+        }
+    }
+    let _ = tokio::time::timeout(Duration::from_millis(500), drive).await;
+
+    assert_eq!(
+        opened,
+        vec!["tc_subagent".to_string()],
+        "the call was announced"
+    );
+    let (is_error, text) = close.expect(
+        "the row CLOSED — on the pre-fix code the turn settled with no \
+         `tool_execution_end` at all, which is the regression",
+    );
+    assert!(
+        is_error,
+        "no dispatcher is an error result, got is_error={is_error}"
+    );
+    assert!(
+        text.contains("not available"),
+        "the error names the reason, got: {text:?}"
+    );
+}

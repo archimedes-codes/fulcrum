@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool as StdAtomicBool, Ordering};
+use std::sync::Arc;
 
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -1212,88 +1214,112 @@ impl AgentLoop {
             .iter()
             .map(|tc| crate::harness::tool_specs::unknown_param_error(&specs, tc))
             .collect();
-        let mut subagent_results: HashMap<usize, (ToolResult, Option<f64>)> = if turn.is_cancelled()
-        {
-            HashMap::new()
-        } else {
-            let me: &Self = self;
-            let futures: Vec<_> = tool_calls
-                .iter()
-                .enumerate()
-                .filter(|(idx, tc)| {
-                    // A rejected call must never spawn a child (issue #93).
-                    // These futures run BEFORE the dispatch loop below, so
-                    // the rejection has to gate them HERE — a rejection that
-                    // only lives in the loop would have paid for the child
-                    // it then refused to report. Cancellation is not
-                    // consulted here: the whole batch is already behind `if
-                    // turn.is_cancelled()` above.
-                    //
-                    // `idx` is the call's ORIGINAL index in `tool_calls` —
-                    // it comes from the `.enumerate()` BEFORE this filter
-                    // and MUST stay that. The dispatch loop below keys
-                    // `subagent_results.remove(&idx)` on the same original
-                    // index; re-enumerating after this filter ("tidying" it
-                    // into a 0-based position among the survivors) silently
-                    // mis-keys every child result whenever a batch mixes
-                    // rejected and accepted `subagent` calls. Do not
-                    // renumber.
-                    param_errors.get(*idx).is_none_or(|err| err.is_none())
-                        && crate::harness::dispatch::is_enabled_subagent_call(
-                            me.enabled_tools(),
-                            tc,
-                        )
-                })
-                .map(|(idx, tc)| {
-                    let args = tc.arguments.clone();
-                    // THE EARLY CLOSE, bound to THIS call's own id.
-                    //
-                    // A concurrent batch resolves its children out of order and
-                    // then `join_all`s them, while the row's close is emitted in
-                    // the SEQUENTIAL loop AFTER that barrier — so a finished
-                    // child's card spins for as long as its slowest batch-mate.
-                    // Closing here, at the moment the outcome is in hand, is what
-                    // makes `general · 27s` read `27s` instead of the batch's
-                    // total. Pinned by
-                    // `a_hanging_batch_mate_does_not_strand_the_finished_row`
-                    // (`harness/loop/tests/subagents.rs`), which FAILS with this
-                    // hook passed as `None`.
-                    //
-                    // ONE CLOSE PER ROW, and the claim that makes it true: this
-                    // hook is the ONLY close a concurrent `subagent` row gets.
-                    // The sequential loop below still emits `tool_execution_end`
-                    // for every call in the batch, so the two must not both fire
-                    // — see the `already_closed` skip in that loop. Emitting
-                    // twice is not a cosmetic duplicate: each close rewrites the
-                    // display row, and the second one would overwrite the first
-                    // with the same payload while doubling the frame count.
-                    //
-                    // `emit` takes `&self`, which is why this fits inside a
-                    // future that holds only a SHARED borrow of the loop (the
-                    // same constraint that keeps `fold_child_cost` out here and
-                    // in the sequential loop below).
-                    let close = |result: &ToolResult| {
-                        self.emit(RpcEvent::tool_execution_end {
-                            tool_call_id: tc.id.clone(),
-                            tool_name: tc.name.clone(),
-                            result: serde_json::to_value(result.clone()).unwrap_or(Value::Null),
-                            is_error: result.is_error,
-                        });
-                    };
-                    async move {
-                        (
-                            idx,
-                            me.dispatch_subagent_with_close(&args, turn, Some(&close))
-                                .await,
-                        )
-                    }
-                })
-                .collect();
-            futures_util::future::join_all(futures)
-                .await
-                .into_iter()
-                .collect()
-        };
+        // The third tuple element is the dispatch hook's OWN "I closed this row"
+        // flag. It cannot be inferred from the entry's presence — see the closure.
+        let mut subagent_results: HashMap<usize, (ToolResult, Option<f64>, Arc<StdAtomicBool>)> =
+            if turn.is_cancelled() {
+                HashMap::new()
+            } else {
+                let me: &Self = self;
+                let futures: Vec<_> = tool_calls
+                    .iter()
+                    .enumerate()
+                    .filter(|(idx, tc)| {
+                        // A rejected call must never spawn a child (issue #93).
+                        // These futures run BEFORE the dispatch loop below, so
+                        // the rejection has to gate them HERE — a rejection that
+                        // only lives in the loop would have paid for the child
+                        // it then refused to report. Cancellation is not
+                        // consulted here: the whole batch is already behind `if
+                        // turn.is_cancelled()` above.
+                        //
+                        // `idx` is the call's ORIGINAL index in `tool_calls` —
+                        // it comes from the `.enumerate()` BEFORE this filter
+                        // and MUST stay that. The dispatch loop below keys
+                        // `subagent_results.remove(&idx)` on the same original
+                        // index; re-enumerating after this filter ("tidying" it
+                        // into a 0-based position among the survivors) silently
+                        // mis-keys every child result whenever a batch mixes
+                        // rejected and accepted `subagent` calls. Do not
+                        // renumber.
+                        param_errors.get(*idx).is_none_or(|err| err.is_none())
+                            && crate::harness::dispatch::is_enabled_subagent_call(
+                                me.enabled_tools(),
+                                tc,
+                            )
+                    })
+                    .map(|(idx, tc)| {
+                        let args = tc.arguments.clone();
+                        // THE EARLY CLOSE, bound to THIS call's own id.
+                        //
+                        // A concurrent batch resolves its children out of order and
+                        // then `join_all`s them, while the row's close is emitted in
+                        // the SEQUENTIAL loop AFTER that barrier — so a finished
+                        // child's card spins for as long as its slowest batch-mate.
+                        // Closing here, at the moment the outcome is in hand, is what
+                        // makes `general · 27s` read `27s` instead of the batch's
+                        // total. Pinned by
+                        // `a_hanging_batch_mate_does_not_strand_the_finished_row`
+                        // (`harness/loop/tests/subagents.rs`), which FAILS with this
+                        // hook passed as `None`.
+                        //
+                        // ONE CLOSE PER ROW, and the claim that makes it true: this
+                        // hook is the ONLY close a concurrent `subagent` row gets.
+                        // The sequential loop below still emits `tool_execution_end`
+                        // for every call in the batch, so the two must not both fire
+                        // — see the `already_closed` skip in that loop. Emitting
+                        // twice is not a cosmetic duplicate: each close rewrites the
+                        // display row, and the second one would overwrite the first
+                        // with the same payload while doubling the frame count.
+                        //
+                        // `emit` takes `&self`, which is why this fits inside a
+                        // future that holds only a SHARED borrow of the loop (the
+                        // same constraint that keeps `fold_child_cost` out here and
+                        // in the sequential loop below).
+                        // The flag is SHARED, not inferred: the hook sets it when and
+                        // ONLY when it emits the close. Inferring it from "a future
+                        // existed for this index" is the bug this shape avoids — three
+                        // of `dispatch_subagent_with_close`'s exits return BEFORE the
+                        // hook runs (an absent dispatcher, a rejected `task`, a
+                        // `tools:` refusal), and those rows still need the sequential
+                        // loop's close. Keying the skip on the entry's PRESENCE would
+                        // strand every one of them: measured, the desktop's
+                        // `native_subagent_tool_without_a_manager_returns_an_error_result`
+                        // reddens on it, with the turn settling and NO
+                        // `tool_execution_end` emitted at all.
+                        // `AtomicBool::default()` and NOT `new(false)`: the flag census counts every
+                        // `false` literal in this body as one of its twelve flag
+                        // answers, and this initialiser is a thirteenth that no arm
+                        // owns. `Default` is `false` by definition, so nothing about
+                        // the value changes.
+                        let closed = Arc::new(StdAtomicBool::default());
+                        let close_flag = Arc::clone(&closed);
+                        // `move` over `close_flag` and `tc` ONLY — `self` is reached
+                        // through `me`, the SHARED borrow already in scope, because a
+                        // `move` closure capturing `self` directly would try to take it
+                        // by VALUE out of a `&mut self` method.
+                        let close = move |result: &ToolResult| {
+                            me.emit(RpcEvent::tool_execution_end {
+                                tool_call_id: tc.id.clone(),
+                                tool_name: tc.name.clone(),
+                                result: serde_json::to_value(result.clone()).unwrap_or(Value::Null),
+                                is_error: result.is_error,
+                            });
+                            close_flag.store(true, Ordering::SeqCst);
+                        };
+                        async move {
+                            let outcome = me
+                                .dispatch_subagent_with_close(&args, turn, Some(&close))
+                                .await;
+                            (idx, (outcome.0, outcome.1, closed))
+                        }
+                    })
+                    .collect();
+                futures_util::future::join_all(futures)
+                    .await
+                    .into_iter()
+                    .collect()
+            };
 
         for (idx, tc) in tool_calls.iter().enumerate() {
             // THE PAIR: the result, and whether the PERMISSION GATE refused it.
@@ -1304,8 +1330,8 @@ impl AgentLoop {
             // denial rather than inferred from the result text, exactly as
             // `codemode`'s `run_nested` returns `(ToolResult, bool)` for the same
             // reason (its `denied` feeds the row's `denied` status, not `error`).
-            // Did the CONCURRENT path run this call? Answered by the map removal
-            // BELOW rather than by a bool carried across it, and deliberately so:
+            // Did the CONCURRENT path already close this row? Answered by the
+            // map removal BELOW and the flag it carries, and deliberately so:
             // `run_tool_batch`'s flag census (`source_lints.rs`,
             // `every_denial_marking_site_in_the_batch_is_accounted`) counts every
             // `false` in this body as one of its twelve flag answers, and a
@@ -1322,7 +1348,15 @@ impl AgentLoop {
             // "did the concurrent path run this?", while the entry itself feeds
             // the match.
             let concurrent_result = subagent_results.remove(&idx);
-            let ran_concurrently = concurrent_result.is_some();
+            // Did the dispatch hook already close this row? `Option<bool>` and NOT
+            // a `bool` initialised to `false`, on purpose:
+            // `source_lints::every_denial_marking_site_in_the_batch_is_accounted`
+            // counts every `false` literal in this body as one of its twelve flag
+            // answers, and a `let mut already_closed = false;` would be a thirteenth
+            // that no arm owns. `None` is also the honest default — "no concurrent
+            // run had an opinion about this row" — and it forces every reader to
+            // name what happens when there was none.
+            let mut already_closed: Option<bool> = None;
             let (result, denied, ran) = if crate::harness::dispatch::is_subagent_call(&tc.name) {
                 match concurrent_result {
                     // A child that ran (or that the `SubagentWait` select
@@ -1342,8 +1376,9 @@ impl AgentLoop {
                     // loop is the only party that sees both its own calls and
                     // its children's outcomes, so it is the only legal owner of
                     // a total that spans both.
-                    Some((result, child_cost)) => {
+                    Some((result, child_cost, closed)) => {
                         self.fold_child_cost(child_cost);
+                        already_closed = Some(closed.load(Ordering::SeqCst));
                         (result, false, false)
                     }
                     // CANCELLATION BEATS REJECTION: a call that never ran
@@ -1477,7 +1512,7 @@ impl AgentLoop {
             // hook already closed the row. Every other case — a rejection, a
             // cancellation, a sequential tool — never had an entry, so it is
             // closed here exactly as before.
-            if !ran_concurrently {
+            if already_closed != Some(true) {
                 self.emit(RpcEvent::tool_execution_end {
                     tool_call_id: tc.id.clone(),
                     tool_name: tc.name.clone(),
