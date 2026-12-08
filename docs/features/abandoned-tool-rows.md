@@ -659,3 +659,28 @@ neutralised — the concurrent path passing `None` for its hook — it FAILS**, 
 still strands its row until the turn settles; that is §5's dropped-frame residual and the reap-grace window
 `subagent_flow.rs` documents, and no close placement reaches it. Nor does this change the DESKTOP's rule for a row
 already orphaned before the fix (§9) — those stay open until the session closes.
+
+### 12.1 The regression the first cut of §12 shipped, and the rule it teaches
+
+**§12's first version keyed the sequential loop's close-skip on the WRONG predicate.** It skipped the close when
+`subagent_results` held an entry for the index — "a concurrent future existed for this call". That is not "the row was
+closed", and the difference is three early returns inside `dispatch_subagent_with_close`: an absent dispatcher, a
+rejected `task`, and a `tools:` refusal. All three return BEFORE `on_close` runs, so those rows were skipped by the loop
+and never closed by the hook — **the turn settled with no `tool_execution_end` at all**.
+
+Caught downstream, not here: the desktop's `native_subagent_tool_without_a_manager_returns_an_error_result` went from
+passing on 0.12.1 to failing on 0.12.2 **in the same tree** (both versions checked out in one worktree, one
+`cargo update --precise` apart — the attribution method that settles "did my change do this" without guessing). Its
+symptom was a 10 s `wait_for` timeout, and the tell that it was real rather than a stale fixture was the runtime: 0.02 s
+against 10 s is a test that never saw its event.
+
+**The rule: a skip must key on the action having happened, never on the attempt to perform it.** The hook now reports
+its own close through a shared `AtomicBool`, and the loop skips only on `Some(true)`. Pin:
+`a_subagent_call_with_no_dispatcher_still_closes_as_an_error`, non-vacuous — reverting the predicate to the presence
+check reddens it with "the turn settled with no `tool_execution_end` at all".
+
+**And the flag census fired a second time, on a different construct.** `let closed = Arc::new(StdAtomicBool::new(false))`
+is a 13th `false` in `run_tool_batch`'s body for `source_lints::every_denial_marking_site_in_the_batch_is_accounted`,
+exactly like the `let mut ran = false;` §12 already records. `StdAtomicBool::default()` is `false` by definition and
+keeps the census honest; the same trap is now recorded twice because it will keep coming — any new local in that
+function that holds a `false` reads as a dropped flag answer.
