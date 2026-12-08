@@ -1246,7 +1246,47 @@ impl AgentLoop {
                 })
                 .map(|(idx, tc)| {
                     let args = tc.arguments.clone();
-                    async move { (idx, me.dispatch_subagent(&args, turn).await) }
+                    // THE EARLY CLOSE, bound to THIS call's own id.
+                    //
+                    // A concurrent batch resolves its children out of order and
+                    // then `join_all`s them, while the row's close is emitted in
+                    // the SEQUENTIAL loop AFTER that barrier — so a finished
+                    // child's card spins for as long as its slowest batch-mate.
+                    // Closing here, at the moment the outcome is in hand, is what
+                    // makes `general · 27s` read `27s` instead of the batch's
+                    // total. Pinned by
+                    // `a_hanging_batch_mate_does_not_strand_the_finished_row`
+                    // (`harness/loop/tests/subagents.rs`), which FAILS with this
+                    // hook passed as `None`.
+                    //
+                    // ONE CLOSE PER ROW, and the claim that makes it true: this
+                    // hook is the ONLY close a concurrent `subagent` row gets.
+                    // The sequential loop below still emits `tool_execution_end`
+                    // for every call in the batch, so the two must not both fire
+                    // — see the `already_closed` skip in that loop. Emitting
+                    // twice is not a cosmetic duplicate: each close rewrites the
+                    // display row, and the second one would overwrite the first
+                    // with the same payload while doubling the frame count.
+                    //
+                    // `emit` takes `&self`, which is why this fits inside a
+                    // future that holds only a SHARED borrow of the loop (the
+                    // same constraint that keeps `fold_child_cost` out here and
+                    // in the sequential loop below).
+                    let close = |result: &ToolResult| {
+                        self.emit(RpcEvent::tool_execution_end {
+                            tool_call_id: tc.id.clone(),
+                            tool_name: tc.name.clone(),
+                            result: serde_json::to_value(result.clone()).unwrap_or(Value::Null),
+                            is_error: result.is_error,
+                        });
+                    };
+                    async move {
+                        (
+                            idx,
+                            me.dispatch_subagent_with_close(&args, turn, Some(&close))
+                                .await,
+                        )
+                    }
                 })
                 .collect();
             futures_util::future::join_all(futures)
@@ -1264,8 +1304,27 @@ impl AgentLoop {
             // denial rather than inferred from the result text, exactly as
             // `codemode`'s `run_nested` returns `(ToolResult, bool)` for the same
             // reason (its `denied` feeds the row's `denied` status, not `error`).
+            // Did the CONCURRENT path run this call? Answered by the map removal
+            // BELOW rather than by a bool carried across it, and deliberately so:
+            // `run_tool_batch`'s flag census (`source_lints.rs`,
+            // `every_denial_marking_site_in_the_batch_is_accounted`) counts every
+            // `false` in this body as one of its twelve flag answers, and a
+            // `let mut ran = false;` above the match is a THIRTEENTH that no arm
+            // owns. `subagent_results` holds one entry per call the futures
+            // dispatched, keyed on the call's ORIGINAL index and removed EXACTLY
+            // ONCE, so "this iteration took an entry" IS the witness — and it
+            // cannot drift from the arm that produced it.
+            // THE WITNESS, taken ONCE. `subagent_results` owns one entry per call
+            // the futures dispatched, keyed on the call's ORIGINAL index, and the
+            // removal below must be the ONLY one — a second `remove` for the same
+            // index finds nothing and silently downgrades every concurrent child
+            // to "not run". So the entry is held and its PRESENCE is what answers
+            // "did the concurrent path run this?", while the entry itself feeds
+            // the match.
+            let concurrent_result = subagent_results.remove(&idx);
+            let ran_concurrently = concurrent_result.is_some();
             let (result, denied, ran) = if crate::harness::dispatch::is_subagent_call(&tc.name) {
-                match subagent_results.remove(&idx) {
+                match concurrent_result {
                     // A child that ran (or that the `SubagentWait` select
                     // itself cancelled) keeps its own result — unchanged.
                     //
@@ -1403,12 +1462,29 @@ impl AgentLoop {
                 ran,
             ));
             turn_tool_results.push(result_value.clone());
-            self.emit(RpcEvent::tool_execution_end {
-                tool_call_id: tc.id.clone(),
-                tool_name: tc.name.clone(),
-                result: result_value,
-                is_error: result.is_error,
-            });
+            // ONE CLOSE PER ROW. A `subagent` call in a CONCURRENT batch has
+            // already been closed by the dispatch futures' own hook (see the
+            // `close` binding above), at the moment its child resolved rather
+            // than here after the batch barrier — that is the whole point of the
+            // hook. Emitting again would rewrite the same display row a second
+            // time and double the frame count, so the concurrent path skips this
+            // emission and keeps the transcript push and the persist below,
+            // which are NOT duplicates and must still run for every call.
+            //
+            // The discriminator is `concurrent_result`, taken above the match:
+            // `Some` means this iteration took the call's own entry out of
+            // `subagent_results`, so the concurrent path ran it and its dispatch
+            // hook already closed the row. Every other case — a rejection, a
+            // cancellation, a sequential tool — never had an entry, so it is
+            // closed here exactly as before.
+            if !ran_concurrently {
+                self.emit(RpcEvent::tool_execution_end {
+                    tool_call_id: tc.id.clone(),
+                    tool_name: tc.name.clone(),
+                    result: result_value,
+                    is_error: result.is_error,
+                });
+            }
             self.messages.push(ChatMessage {
                 role: ChatRole::Tool,
                 content: MessageContent::Blocks(result.content.clone()),

@@ -605,3 +605,57 @@ Either way the tests to re-check first are the ones that pin these paths' event 
 `turn_lifecycle::an_empty_stop_with_an_exhausted_budget_settles_as_an_error`, and
 `context_usage::a_failed_turn_still_measures_the_next_prompt` /
 `context_usage::a_cancelled_turn_still_measures_the_next_prompt`.
+
+## 12. The concurrent-batch stranding — a row whose child FINISHED — **fixed**
+
+§1's invariant covers an abandoned ATTEMPT and §5 covers a DROPPED frame. Neither reaches the shape an operator
+reported from the desktop, and it is a THIRD producer: a `subagent` batch where the child is alive, well and finished,
+and its PARENT's row is still open.
+
+**The symptom, verbatim from the report.** Four `subagent` cards in one feed, all reading `Delegating`, three of them
+for children that had finished minutes earlier — `general · 27s`, `general · 29s`, `general · 24s` beside
+`general · 9m53s · Todo: 7/13 · bash`. Each card's clock was CORRECT; the verb was the lie. Three finished children
+looked like three stuck ones.
+
+**The mechanism.** `run_tool_batch` (`turn.rs`) dispatches a batch's `subagent` calls CONCURRENTLY — a
+`futures_util::future::join_all` over the dispatch futures — and emits each row's `tool_execution_end` in the
+SEQUENTIAL loop AFTER that barrier. So a child whose outcome had been in hand for minutes still could not close its
+row until its slowest batch-mate returned. The stranding is bounded by the batch, not unbounded, which is why it reads
+as a slow delegate rather than a hang.
+
+**The fix.** The close moved to the moment the outcome lands. `dispatch_subagent_with_close` (`dispatch.rs`) takes an
+`on_close: Option<&(dyn Fn(&ToolResult) + Send + Sync)>` and calls it immediately after its `select!` resolves;
+`run_tool_batch`'s futures pass a closure that emits `tool_execution_end` for that call's own id. The SEQUENTIAL path
+(`dispatch_tool`) passes `None`, because there the close follows a few statements later with nothing stranded between.
+
+**ONE close per row, and the witness.** The sequential loop still emits a close for every call in the batch, so the two
+emitters must not both fire — a second emission rewrites the same display row and doubles the frame count. The
+discriminator is `subagent_results.remove(&idx)`, taken ONCE into `concurrent_result` and read twice: the entry feeds
+the match, and its PRESENCE (`ran_concurrently`) suppresses the sequential emission. Removing twice would be the bug —
+a second `remove` for the same index finds nothing and silently downgrades every concurrent child to "not run".
+
+Two traps this change walked through, recorded because both are live for the next reader:
+
+- **A `let mut ran = false;` above the match reddens
+  `source_lints::every_denial_marking_site_in_the_batch_is_accounted`.** That census counts every `false` in
+  `run_tool_batch`'s body as one of its twelve flag answers, and a bool local is a thirteenth that no arm owns. The
+  witness has to be derived from the map removal, not carried across the match as a flag.
+- **A test that pinned CLOSE-FRAME order had to be re-aimed, not relaxed.**
+  `subagent_batch_results_are_appended_in_original_order_regardless_of_completion_order` asserted the
+  `tool_execution_end` order was `t1, t2` — true only while every close waited on the barrier. It is now
+  `subagent_batch_closes_follow_completion_while_the_transcript_keeps_tool_call_order`, and it asserts BOTH halves:
+  closes in completion order (`t2, t1` — the fix), and the parent's `Tool` messages still in `tool_calls` order
+  (`t1, t2` — the claim the test existed for, read off the transcript rather than off the frames). Keeping the old
+  assertion would have pinned the bug back in place.
+
+**The pin, and its non-vacuity.** `a_hanging_batch_mate_does_not_strand_the_finished_row`
+(`harness/loop/tests/subagents.rs`): two `subagent` calls, the first child's outcome buffered and resolved, the second's
+oneshot receiver held and never sent or dropped (a genuinely hanging child — dropping the sender resolves the `select!`
+as `Cancelled` and tests the wrong thing). It asserts `closed == ["t1"]`: t1 closes, t2 does not. **With the fix
+neutralised — the concurrent path passing `None` for its hook — it FAILS**, reading `opened = ["t1","t2"]` and
+`closed = []`. Measured, not assumed.
+
+**What this does NOT fix, stated plainly so nobody reads §12 as closing the class.** A child that never resolves at all
+still strands its row until the turn settles; that is §5's dropped-frame residual and the reap-grace window
+`subagent_flow.rs` documents, and no close placement reaches it. Nor does this change the DESKTOP's rule for a row
+already orphaned before the fix (§9) — those stay open until the session closes.

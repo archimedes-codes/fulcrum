@@ -330,12 +330,35 @@ impl AgentLoop {
         params: &Value,
         turn: &CancellationToken,
     ) -> (ToolResult, Option<f64>) {
+        self.dispatch_subagent_with_close(params, turn, None).await
+    }
+
+    /// [`Self::dispatch_subagent`], plus the per-child EARLY CLOSE the
+    /// concurrent batch needs.
+    ///
+    /// `on_close` is called the instant this child's outcome is in hand, with
+    /// the `ToolResult` that outcome produced. The caller passes it only on the
+    /// CONCURRENT path (`run_tool_batch`), where a finished child would
+    /// otherwise sit at the `join_all` barrier with its card still spinning; the
+    /// sequential path (`dispatch_tool`) passes `None`, because there the close
+    /// follows a few statements later with nothing in between.
+    ///
+    /// The callback closes the row and NOTHING else. In particular it does not
+    /// fold the child's cost: that needs `&mut self` (`fold_child_cost`), which
+    /// these futures cannot hold, and the fold stays in `run_tool_batch`'s
+    /// sequential loop where its frame order is the batch's tool-call order.
+    pub(super) async fn dispatch_subagent_with_close(
+        &self,
+        params: &Value,
+        turn: &CancellationToken,
+        on_close: Option<&(dyn Fn(&ToolResult) + Send + Sync)>,
+    ) -> (ToolResult, Option<f64>) {
         // Computed per dispatch (the registry is loop state, and this is the only
         // consumer): the resolver needs the parent's HOST names so a definition's
         // `tools:` list can narrow TO a host verb. Binding it first is a
         // readability choice — the field is an owned `Vec<String>`.
         let host_tool_names = self.host_tool_names();
-        crate::harness::dispatch::dispatch_subagent(
+        crate::harness::dispatch::dispatch_subagent_with_close(
             self.subagent.as_ref(),
             &crate::harness::dispatch::SubagentParent {
                 session_id: &self.session_id,
@@ -349,6 +372,7 @@ impl AgentLoop {
             },
             params,
             turn,
+            on_close,
         )
         .await
     }

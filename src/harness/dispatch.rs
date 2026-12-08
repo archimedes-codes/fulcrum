@@ -267,6 +267,24 @@ enum SubagentWait {
     Cancelled,
 }
 
+/// [`dispatch_subagent_with_close`]'s no-hook form, for this module's own tests
+/// and for any caller that is NOT inside a concurrent batch (where a close a few
+/// statements later is the same close, with nothing stranded in between).
+///
+/// `#[cfg(test)]` ON PURPOSE, and the warning that prompted it is correct: the
+/// only production caller is the loop's own `dispatch_subagent_with_close`, so a
+/// non-test wrapper with no non-test caller is `dead_code`. The answer is to not
+/// keep the wrapper, not to `#[allow]` it.
+#[cfg(test)]
+pub(crate) async fn dispatch_subagent(
+    dispatcher: Option<&Arc<dyn SubagentDispatcher>>,
+    parent: &SubagentParent<'_>,
+    params: &Value,
+    turn: &CancellationToken,
+) -> (ToolResult, Option<f64>) {
+    dispatch_subagent_with_close(dispatcher, parent, params, turn, None).await
+}
+
 /// `subagent` dispatch: the parent's `SubagentDispatcher` (the
 /// `WorkerManager`'s `dispatch_subagent` flow — the child is a WORKER
 /// process; the ADR 0025 re-plumb — the in-process `AgentLoop` child
@@ -283,11 +301,50 @@ enum SubagentWait {
 /// cannot see the parent's accumulator, and a frame it wrote to the parent's
 /// store key would be a SECOND writer racing the parent's own frames — which is
 /// exactly the defect this seam removed.
-pub(crate) async fn dispatch_subagent(
+///
+/// AND [`dispatch_subagent_with_close`], plus the per-child CLOSE hook the
+/// concurrent batch needs.
+///
+/// `on_close` runs the instant THIS child's outcome is in hand, with the
+/// `ToolResult` that outcome produced, and BEFORE the caller's batch barrier
+/// sees anything. `None` on every path that is not a live dispatch (an absent
+/// dispatcher, a rejected `task`, a `tools:` refusal): there is no child, so
+/// there is nothing to close early, and the caller's own close still covers the
+/// row.
+///
+/// WHY THE CLOSE CANNOT WAIT FOR THE BATCH. `run_tool_batch` dispatches every
+/// `subagent` call CONCURRENTLY and then `join_all`s them, so a batch whose
+/// first child finished is still parked at that barrier while its last child
+/// runs — and the row's close is emitted in the SEQUENTIAL loop AFTER the
+/// barrier. Measured, not inferred:
+/// `a_hanging_batch_mate_does_not_strand_the_finished_row`
+/// (`harness/loop/tests/subagents.rs`) drives two `subagent` calls where the
+/// first child resolves and the second hangs, and on the pre-fix code it reads
+/// `opened = ["t1","t2"]` with `closed = []` — the finished child's card spins
+/// for as long as its batch-mate runs, which on the operator's corpus is the
+/// difference between `27s` and `9m53s`.
+///
+/// This is NOT the reap-grace race `subagent_flow.rs` documents (that one is a
+/// child's OWN row orphaned by the teardown window) and not the shape
+/// `close_announced_tool_calls` fixes (an attempt that announced calls and then
+/// DIED). Both are the child's or the attempt's rows; this is a PARENT row whose
+/// child is alive and well and merely slower than its batch-mates. The evidence
+/// that separates them is in the operator's database: 124 of 124 multi-child
+/// batches are all-settled or all-open, never partial — a per-child race would
+/// have produced partials.
+///
+/// The hook is a plain `&(dyn Fn …)` rather than a channel or a future because
+/// the close is a pure emission (the loop's `emit` takes `&self`) and the caller
+/// needs it at a point where it holds only a SHARED borrow of itself — the same
+/// constraint that puts `fold_child_cost` in the sequential loop instead of
+/// inside these futures. `Send + Sync` because those futures are spawned.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn dispatch_subagent_with_close(
     dispatcher: Option<&Arc<dyn SubagentDispatcher>>,
     parent: &SubagentParent<'_>,
     params: &Value,
     turn: &CancellationToken,
+    on_close: Option<&(dyn Fn(&ToolResult) + Send + Sync)>,
 ) -> (ToolResult, Option<f64>) {
     let Some(dispatcher) = dispatcher else {
         return (
@@ -416,7 +473,7 @@ pub(crate) async fn dispatch_subagent(
             SubagentWait::Cancelled
         }
     };
-    match outcome {
+    let (result, cost) = match outcome {
         SubagentWait::Completed { output, cost } => (
             ToolResult {
                 content: vec![ContentBlock::Text { text: output }],
@@ -463,7 +520,19 @@ pub(crate) async fn dispatch_subagent(
             // the parent simply has nothing to fold.
             None,
         ),
+    };
+    // THE EARLY CLOSE. This child's outcome is settled and its card is about to
+    // sit at the batch barrier waiting for slower siblings, so close its row
+    // HERE — see [`dispatch_subagent_with_close`]'s doc for the measurement that
+    // makes this necessary.
+    //
+    // `cancel.cancel()` is NOT repeated here on the `Cancelled` arm: the token is
+    // already cancelled on that path (it is the only way the arm is reached), and
+    // the dispatch arm's `Err(_)` has no child left to cancel.
+    if let Some(on_close) = on_close {
+        on_close(&result);
     }
+    (result, cost)
 }
 
 /// The parent-facing text for a **Dead Subagent** (ADR 0055) — the ONE place
