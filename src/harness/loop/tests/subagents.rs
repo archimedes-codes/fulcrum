@@ -588,11 +588,28 @@ async fn subagent_batch_a_turn_cancel_cancels_all_in_flight_subagents() {
     );
 }
 
-/// Parallel-batch ORDERING: a subagent that completes FIRST (t2, fast)
-/// must still be appended AFTER a slower one (t1) — the results are
-/// appended in the ORIGINAL `tool_calls` order, not completion order.
+/// Parallel-batch ORDERING: a fast child's row closes as soon as its outcome
+/// lands, while the parent's TRANSCRIPT still ends up in `tool_calls` order.
+///
+/// WHAT MOVED HERE, and why the old assertion is gone rather than relaxed: this
+/// test used to assert the order of the `tool_execution_end` FRAMES, which was
+/// t1-then-t2 only because every close was emitted in the sequential loop after
+/// the batch barrier. That coupling is exactly what the early close removed — a
+/// child whose outcome is in hand now closes its own row AT THAT MOMENT, so the
+/// fast child's card stops spinning instead of waiting for its slower batch-mate
+/// (pinned by
+/// `a_hanging_batch_mate_does_not_strand_the_finished_row`). Frame order is
+/// therefore COMPLETION order now, and asserting the old value would pin the
+/// bug back in place.
+///
+/// The claim this test exists for is untouched and is now stated directly: the
+/// parent's `Tool` messages — the thing the next model call is built from, and
+/// the reason a provider 400s on a mispaired tool result — are still appended in
+/// `tool_calls` order. `turn_tool_results` and the `ChatMessage::Tool` pushes
+/// both happen in the sequential loop, which iterates `tool_calls` in order and
+/// is unaffected by when each close was emitted.
 #[tokio::test]
-async fn subagent_batch_results_are_appended_in_original_order_regardless_of_completion_order() {
+async fn subagent_batch_closes_follow_completion_while_the_transcript_keeps_tool_call_order() {
     let (events_tx, mut events_rx) = mpsc::unbounded_channel();
     let (provider, _calls) = ScriptedProvider::new(vec![
         Some(vec![
@@ -630,6 +647,26 @@ async fn subagent_batch_results_are_appended_in_original_order_regardless_of_com
         None,
     );
     loop_.handle_prompt(&text_prompt("go")).await;
+
+    // THE CLAIM THIS TEST EXISTS FOR, and the one the early close does not touch:
+    // the parent's `Tool` messages — what the next model call is built from, and
+    // what makes a provider 400 on a mispaired tool result — stay in
+    // `tool_calls` order. Read off the transcript rather than off the frames,
+    // because frame order is now completion order (asserted below).
+    let tool_message_order: Vec<String> = loop_
+        .messages
+        .iter()
+        .filter(|m| m.role == ChatRole::Tool)
+        .filter_map(|m| m.tool_call_id.clone())
+        .collect();
+    assert_eq!(
+        tool_message_order,
+        vec!["t1".to_string(), "t2".to_string()],
+        "the parent's `Tool` messages are appended in the ORIGINAL `tool_calls` \
+         order (t1 before t2) even though t2's child finished first — the early \
+         close moves when a row settles, never what the model is re-sent"
+    );
+
     // Collect the `tool_execution_end` order (drain until `agent_settled`).
     let mut order = Vec::new();
     while let Ok(e) = events_rx.try_recv() {
@@ -644,17 +681,20 @@ async fn subagent_batch_results_are_appended_in_original_order_regardless_of_com
         }
     }
     // PROVE the reordering is real: the fast one (t2 / "b") completed
-    // FIRST (so appending t1-then-t2 is a genuine reordering, not a
-    // vacuous pass where t1 happened to finish first).
+    // FIRST, so the two orders below genuinely differ.
     assert_eq!(
         *completion_order.lock().unwrap(),
         vec!["b".to_string(), "a".to_string()],
-        "t2 (the fast one) completed before t1 — the append-order test is not vacuous"
+        "t2 (the fast one) completed before t1 — the ordering claim below is not vacuous"
     );
+    // The CLOSES are in completion order now, and that is the intended change:
+    // each child closes its own row the moment its outcome lands, which is what
+    // stops a finished child's card spinning behind a slower batch-mate.
     assert_eq!(
         order,
-        vec!["t1".to_string(), "t2".to_string()],
-        "results appended in the ORIGINAL `tool_calls` order (t1 before t2), even though t2 (the fast one) completed first"
+        vec!["t2".to_string(), "t1".to_string()],
+        "closes follow COMPLETION order (t2's child finished first) — the early \
+         close. Asserting t1-then-t2 here would pin the stranding bug back in."
     );
 }
 
@@ -1012,4 +1052,160 @@ async fn subagent_wait_a_turn_cancel_cancels_the_dispatch() {
     })
     .await
     .expect("the turn settled after the cancel");
+}
+
+/// A CONCURRENT batch whose first child finishes must not strand that child's
+/// card behind a slower batch-mate.
+///
+/// THE DEFECT, in the shape an operator reported: four `subagent` calls in one
+/// batch, three children ending within five seconds of each other and a fourth
+/// running on. All four PARENT rows read `Delegating` for the whole nine minutes
+/// the fourth child took, each carrying its own child's (correct) elapsed time —
+/// `general · 27s`, `29s`, `24s` beside `9m53s` — so three finished children
+/// looked like three stuck ones.
+///
+/// WHY IT HAPPENED: `run_tool_batch` dispatches a batch's `subagent` calls
+/// CONCURRENTLY and then `join_all`s them, while each row's close is emitted in
+/// the SEQUENTIAL loop AFTER that barrier. A child that finished therefore sat
+/// at the barrier with its card still spinning for as long as its slowest
+/// batch-mate.
+///
+/// The fixture is the minimal form of that: `t1`'s child resolves, `t2`'s never
+/// does (its oneshot receiver is held, never sent and never dropped — a genuinely
+/// hanging child, not a dropped sender, which resolves the `select!` as
+/// `Cancelled`). The batch cannot finish, so anything `t1` emits inside the
+/// observation window can only have come from the EARLY close.
+///
+/// NON-VACUITY, and it is the reason this test is worth having: with the fix
+/// neutralised (the concurrent path passing `None` for its close hook) this test
+/// FAILS, reading `opened = ["t1","t2"]` and `closed = []`. Measured, not
+/// assumed — a pin that passes on the broken thing is worse than no pin.
+///
+/// It also asserts t2 is NOT closed, which is the other half of the claim: the
+/// early close must not close a row whose child is still running.
+#[tokio::test]
+async fn a_hanging_batch_mate_does_not_strand_the_finished_row() {
+    let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+    let (provider, _calls) = ScriptedProvider::new(vec![
+        Some(vec![
+            ProviderEvent::ToolCall(ToolCall {
+                id: "t1".to_string(),
+                name: "subagent".to_string(),
+                arguments: json!({ "task": "first" }),
+                defect: None,
+            }),
+            ProviderEvent::ToolCall(ToolCall {
+                id: "t2".to_string(),
+                name: "subagent".to_string(),
+                arguments: json!({ "task": "second" }),
+                defect: None,
+            }),
+            ProviderEvent::Done(FinishReason::ToolCalls),
+        ]),
+        Some(vec![
+            ProviderEvent::TextDelta("done".to_string()),
+            ProviderEvent::Done(FinishReason::Stop),
+        ]),
+    ]);
+    let dispatcher = crate::harness::dispatch::MockDispatcher::new();
+    // t1: a real, buffered outcome — this child is FINISHED before the turn
+    // even starts, so its close has nothing to wait for.
+    let (tx1, rx1) = tokio::sync::oneshot::channel::<SubagentOutcome>();
+    dispatcher.queue(rx1, crate::subagent::SubagentCancel::none());
+    tx1.send(hanging_mate_completed())
+        .expect("the queued receiver is alive");
+    // t2: a receiver that is NEVER sent and NEVER dropped. Keeping the sender
+    // alive is what makes the child hang; dropping it would resolve the
+    // `select!` as `Cancelled` and this would test the wrong thing.
+    let (_keeper, rx2) = tokio::sync::oneshot::channel::<SubagentOutcome>();
+    dispatcher.queue(rx2, crate::subagent::SubagentCancel::none());
+
+    let turn_cancel = Arc::new(StdMutex::new(CancellationToken::new()));
+    let (_space, mut loop_) = build_loop_with_dispatcher(
+        Box::new(provider),
+        events_tx,
+        turn_cancel.clone(),
+        watch::channel(0u64).0,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+        Arc::new(TestSink {
+            updates: Arc::new(StdMutex::new(Vec::new())),
+        }),
+        Some(Arc::new(dispatcher) as Arc<dyn SubagentDispatcher>),
+        vec![fake_model("m1")],
+        None,
+    );
+
+    // Spawned rather than awaited: the batch cannot finish while t2 hangs, so
+    // awaiting `handle_prompt` here would never return.
+    let drive = tokio::spawn(async move {
+        loop_.handle_prompt(&text_prompt("go")).await;
+    });
+
+    // WITNESS + CLAIM, collected by hand: `wait_for_event` DISCARDS the events
+    // it passes over on the way to its predicate, and this test needs both the
+    // full open list and the full close list.
+    let (opened, closed) = drain_rows(&mut events_rx, Duration::from_millis(600)).await;
+
+    // Let the turn go, so a red run fails instead of hanging the suite.
+    turn_cancel
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .cancel();
+    let _ = tokio::time::timeout(Duration::from_millis(500), drive).await;
+
+    assert_eq!(
+        opened,
+        vec!["t1".to_string(), "t2".to_string()],
+        "both calls were ANNOUNCED - without that, a correct empty close list would make this test prove nothing",
+    );
+    assert_eq!(
+        closed,
+        vec!["t1".to_string()],
+        "t1's child FINISHED, so its row closes while t2 still runs, and t2's row does NOT because its child is still going. An empty close list is the reported symptom: `join_all` gated every close on every child, so a finished child's card spun for its batch-mate's whole duration.",
+    );
+}
+
+/// Every `(opens, closes)` id pair the turn emitted, in order, up to `window`.
+///
+/// Collected by hand rather than through `wait_for_event`, which discards the
+/// events it passes over. `agent_settled` ends the window early (a settled turn
+/// emits nothing more).
+async fn drain_rows(
+    events_rx: &mut mpsc::UnboundedReceiver<RpcEvent>,
+    window: Duration,
+) -> (Vec<String>, Vec<String>) {
+    let mut opened: Vec<String> = Vec::new();
+    let mut closed: Vec<String> = Vec::new();
+    let deadline = tokio::time::Instant::now() + window;
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return (opened, closed);
+        }
+        match tokio::time::timeout(remaining, events_rx.recv()).await {
+            Ok(Some(RpcEvent::tool_execution_start { tool_call_id, .. })) => {
+                opened.push(tool_call_id)
+            }
+            Ok(Some(RpcEvent::tool_execution_end { tool_call_id, .. })) => {
+                closed.push(tool_call_id)
+            }
+            Ok(Some(RpcEvent::agent_settled)) => return (opened, closed),
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => return (opened, closed),
+        }
+    }
+}
+
+/// The finished child's outcome in the fixture above.
+fn hanging_mate_completed() -> SubagentOutcome {
+    SubagentOutcome::Completed {
+        output: "the answer".to_string(),
+        metrics: crate::subagent::SubagentMetrics {
+            output: "the answer".to_string(),
+            input_tokens: 1,
+            output_tokens: 1,
+            cost: None,
+            duration_ms: 1,
+        },
+    }
 }
