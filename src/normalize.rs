@@ -70,6 +70,31 @@ pub struct TurnState {
     pub current_message_id: Option<String>,
     pub toolcall_args: HashMap<String, String>,
     pub announced_tool_calls: HashSet<String>,
+    /// The instant each ANNOUNCED tool call was announced, keyed by `toolCallId`,
+    /// in unix milliseconds (`now_ms()` — the same clock every `DisplayRow.created_at`
+    /// on this wire uses). Inserted ONLY on the frames that announce a row (the
+    /// first frame for an id), so a `tool_call_update` never moves a start.
+    ///
+    /// WHY THIS MAP EXISTS. The tool call's END is already on disk —
+    /// `Db::record_message` stamps its own `now_ms()` per statement and upserts
+    /// `created_at`, so a row's column is its last flush. What was destroyed was
+    /// the START: nothing on this wire carries a timing field, and `normalize`'s
+    /// tool-call arms had no instant to write. This map is the instant. It is
+    /// emitted as `tool_started_at` on the announce frame, so it rides the delta
+    /// log, the `session-update` frame AND the persisted payload with no struct
+    /// change.
+    ///
+    /// WALL CLOCK, NOT MONOTONIC, on purpose: the consumer subtracts it from
+    /// another wall-clock instant arriving over the wire. A monotonic reading
+    /// could not be compared to anything on the other side.
+    ///
+    /// LIFETIME: per-`TurnState`, and a `TurnState` lives for the life of the
+    /// `AgentLoop` — so this is per-session and NEVER cleared, exactly like
+    /// `announced_tool_calls` above (same order of monotonic growth, no
+    /// `remove`/`clear` anywhere in this file). A stale entry is unreachable
+    /// rather than wrong: a retried attempt re-announces under a NEW
+    /// `toolCallId`, and the abandoned-attempt close closes without re-announcing.
+    pub tool_started_at: HashMap<String, i64>,
     /// How many Retractions this turn has announced. The discard line needs a
     /// messageId UNIQUE per discard (ADR 0048) — two lines on the shared
     /// `system` key (today `{stamp}:system`) would weld into one bubble.
@@ -393,12 +418,23 @@ pub fn normalize(e: &RpcEvent, st: &mut TurnState) -> Vec<Value> {
                         return Vec::new();
                     };
                     st.announced_tool_calls.insert(id.to_string());
+                    // The ANNOUNCE stamp: the frame's `tool_started_at` and this
+                    // map's value are ONE `now_ms()` reading (bound, not written
+                    // through `st`), so they cannot drift. An UNCONDITIONAL
+                    // `insert`, never `.entry(..).or_insert(..)`: `or_insert` is
+                    // the natural idiom here and it is wrong — it would keep the
+                    // FIRST attempt's instant for an id an abandoned attempt
+                    // already announced, pinning a start from a call that never
+                    // ran.
+                    let started_at = now_ms();
+                    st.tool_started_at.insert(id.to_string(), started_at);
                     vec![json!({
                         "sessionUpdate": "tool_call",
                         "toolCallId": id,
                         "title": name,
                         "status": "in_progress",
                         "rawInput": {},
+                        "tool_started_at": started_at,
                     })]
                 }
                 // Accumulate the partial-args JSON fragments. For an
@@ -478,12 +514,19 @@ pub fn normalize(e: &RpcEvent, st: &mut TurnState) -> Vec<Value> {
                         })]
                     } else {
                         st.announced_tool_calls.insert(id.to_string());
+                        // Bound, not written through `st`: `id` is MOVED into
+                        // the frame below, so `st` is unreadable after it. An
+                        // unconditional `insert` (see site 1 for why
+                        // `or_insert` is wrong here).
+                        let started_at = now_ms();
+                        st.tool_started_at.insert(id.to_string(), started_at);
                         vec![json!({
                             "sessionUpdate": "tool_call",
                             "toolCallId": id,
                             "title": name,
                             "status": "in_progress",
                             "rawInput": tc.get("arguments"),
+                            "tool_started_at": started_at,
                         })]
                     }
                 }
@@ -523,12 +566,17 @@ pub fn normalize(e: &RpcEvent, st: &mut TurnState) -> Vec<Value> {
                 })]
             } else {
                 st.announced_tool_calls.insert(tool_call_id.clone());
+                // Bound, not written through `st`: `tool_call_id` is MOVED into
+                // the frame below. An unconditional `insert` — see site 1.
+                let started_at = now_ms();
+                st.tool_started_at.insert(tool_call_id.clone(), started_at);
                 vec![json!({
                     "sessionUpdate": "tool_call",
                     "toolCallId": tool_call_id,
                     "title": tool_name,
                     "status": "in_progress",
                     "rawInput": args,
+                    "tool_started_at": started_at,
                 })]
             }
         }
@@ -590,6 +638,13 @@ pub fn normalize(e: &RpcEvent, st: &mut TurnState) -> Vec<Value> {
             let id = st.id(&format!("compact:{}", st.compaction_seq));
             st.open_compaction_id = Some(id.clone());
             st.announced_tool_calls.insert(id.clone());
+            // Stamped like the other three announce sites so the invariant is
+            // "EVERY `tool_call` frame carries `tool_started_at`", with no
+            // exception to remember. Its CONSUMER IS NIL TODAY: the compaction
+            // card renders through `ToolCallCard`, not `WorkingGroupCard`, and
+            // gets no duration display.
+            let started_at = now_ms();
+            st.tool_started_at.insert(id.clone(), started_at);
             vec![
                 json!({
                     "sessionUpdate": "tool_call",
@@ -600,6 +655,7 @@ pub fn normalize(e: &RpcEvent, st: &mut TurnState) -> Vec<Value> {
                     // `manual` / `threshold` / `overflow` opened this card is
                     // information the one-liner never carried.
                     "rawInput": { "reason": reason },
+                    "tool_started_at": started_at,
                 }),
                 json!({
                     "sessionUpdate": "compaction_update",
@@ -1222,9 +1278,19 @@ mod normalize_tests {
             ),
             &mut st,
         );
-        assert_eq!(
-            start[0],
-            json!({ "sessionUpdate": "tool_call", "toolCallId": "tc1", "title": "bash", "status": "in_progress", "rawInput": { "cmd": "ls" } })
+        // The whole-frame pin is RESTRUCTURED rather than extended: the frame now
+        // also carries `tool_started_at`, whose value is a `now_ms()` reading, so
+        // there is no literal to write. Check the fields this test actually cares
+        // about, then the timing key separately.
+        assert_eq!(start[0]["sessionUpdate"], "tool_call");
+        assert_eq!(start[0]["toolCallId"], "tc1");
+        assert_eq!(start[0]["title"], "bash");
+        assert_eq!(start[0]["status"], "in_progress");
+        assert_eq!(start[0]["rawInput"], json!({ "cmd": "ls" }));
+        assert!(
+            start[0]["tool_started_at"].is_number(),
+            "the announce frame carries the call's START instant, got {}",
+            start[0]
         );
 
         let update = normalize(
@@ -1294,9 +1360,15 @@ mod normalize_tests {
             })),
             &mut st,
         );
-        assert_eq!(
-            end[0],
-            json!({ "sessionUpdate": "tool_call", "toolCallId": "chatcmpl-tool-x", "title": "bash", "status": "in_progress", "rawInput": { "cmd": "ls" } })
+        assert_eq!(end[0]["sessionUpdate"], "tool_call");
+        assert_eq!(end[0]["toolCallId"], "chatcmpl-tool-x");
+        assert_eq!(end[0]["title"], "bash");
+        assert_eq!(end[0]["status"], "in_progress");
+        assert_eq!(end[0]["rawInput"], json!({ "cmd": "ls" }));
+        assert!(
+            end[0]["tool_started_at"].is_number(),
+            "the announce frame carries the call's START instant, got {}",
+            end[0]
         );
 
         // `tool_execution_start` for the ANNOUNCED id: an UPDATE (the
@@ -1365,9 +1437,15 @@ mod normalize_tests {
             })),
             &mut st,
         );
-        assert_eq!(
-            end[0],
-            json!({ "sessionUpdate": "tool_call", "toolCallId": "tc1", "title": "bash", "status": "in_progress", "rawInput": { "cmd": "ls" } })
+        assert_eq!(end[0]["sessionUpdate"], "tool_call");
+        assert_eq!(end[0]["toolCallId"], "tc1");
+        assert_eq!(end[0]["title"], "bash");
+        assert_eq!(end[0]["status"], "in_progress");
+        assert_eq!(end[0]["rawInput"], json!({ "cmd": "ls" }));
+        assert!(
+            end[0]["tool_started_at"].is_number(),
+            "the announce frame carries the call's START instant, got {}",
+            end[0]
         );
 
         // `tool_execution_start` for the announced id: an update, not a
@@ -1379,6 +1457,73 @@ mod normalize_tests {
             &mut st,
         );
         assert_eq!(exec_start[0]["sessionUpdate"], "tool_call_update");
+    }
+
+    /// Every ANNOUNCE frame carries the call's own START instant
+    /// (`tool_started_at`), and only the announce frame does.
+    ///
+    /// WHY THIS EXISTS. A tool call's END is already persisted —
+    /// `Db::record_message` takes no timestamp argument and stamps its own
+    /// `now_ms()` per statement, so a row's `created_at` is its last flush. What
+    /// was destroyed was the START: no frame on this wire carried a timing field,
+    /// so a consumer holding the announce had no instant to measure from, and the
+    /// header's "duration" was a span of arrival stamps. The announce's
+    /// `tool_started_at` is the missing end of the pair.
+    ///
+    /// The second half is the half a future "helpful" change gets wrong: a
+    /// `tool_call_update` frame carries NO `tool_started_at`, because the merge
+    /// carries it in the ROW (see `the_start_instant_survives_a_later_update`),
+    /// not in the frame. Asserting the frame's absence is what stops someone
+    /// stamping the settle — which would put a SECOND start on a row that already
+    /// has one, and would move the start on every update.
+    #[test]
+    fn a_tool_call_announce_carries_its_start_instant() {
+        let mut st = TurnState::default();
+        let frames = normalize(
+            &ev(
+                json!({ "type": "tool_execution_start", "toolCallId": "tc1", "toolName": "bash", "args": { "cmd": "ls" } }),
+            ),
+            &mut st,
+        );
+        assert_eq!(frames.len(), 1, "one announce frame");
+        assert_eq!(frames[0]["sessionUpdate"], "tool_call");
+        assert!(
+            frames[0]["tool_started_at"].is_number(),
+            "the announce carries its START instant, got {}",
+            frames[0]
+        );
+        assert!(
+            frames[0]["tool_started_at"].as_i64().unwrap_or(0) > 0,
+            "the START is a real unix-ms instant, never the epoch's `0` (which would \
+             read as a 56-year duration), got {}",
+            frames[0]["tool_started_at"]
+        );
+        assert_eq!(
+            st.tool_started_at.get("tc1"),
+            frames[0]["tool_started_at"].as_i64().as_ref(),
+            "the frame's stamp and the remembered instant are the SAME `now_ms()` reading"
+        );
+
+        // The later frame for the SAME id is an UPDATE, and it carries no
+        // timing key of its own.
+        let later = normalize(
+            &ev(
+                json!({ "type": "tool_execution_update", "toolCallId": "tc1", "toolName": "bash", "args": {}, "partialResult": "out" }),
+            ),
+            &mut st,
+        );
+        assert_eq!(later[0]["sessionUpdate"], "tool_call_update");
+        assert!(
+            later[0].get("tool_started_at").is_none(),
+            "the UPDATE frame carries no start instant — the merge carries it in the \
+             ROW, and a second start on the same id would move the start, got {}",
+            later[0]
+        );
+        assert_eq!(
+            st.tool_started_at.get("tc1"),
+            frames[0]["tool_started_at"].as_i64().as_ref(),
+            "a later frame does not move the remembered start"
+        );
     }
 
     /// The bookkeeping one-liners (stable strings for tests) + the
@@ -2321,6 +2466,64 @@ mod compute_display_rows_tests {
         assert_eq!(after.len(), 1);
         assert_eq!(after[0].message_key, "m1#1", "the segment was not split");
         assert_eq!(after[0].payload_json, json!({ "text": "thinking" }));
+    }
+
+    /// `merge_json` carries the announce's `tool_started_at` into the ROW, so the
+    /// persisted payload keeps the START past the updates that follow it.
+    ///
+    /// This is the durability half of the stamp: a frame that carries the instant
+    /// is not enough, because the frame is transient — what a consumer reads back
+    /// after a restart is `payload_json`. The row's own `created_at` is re-stamped
+    /// by every later flush, so it cannot serve as the start; the key carried here
+    /// is the only start that survives.
+    #[test]
+    fn the_start_instant_survives_a_later_update() {
+        let text_acc = StdMutex::new(HashMap::new());
+        let tool_state = StdMutex::new(HashMap::new());
+        let thought_state = StdMutex::new(ThoughtState::default());
+
+        // The announce frame `normalize` writes, with a FIXED stamp so the
+        // equality below is an equality and not a tautology.
+        let announce = json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "t1",
+            "title": "run",
+            "status": "in_progress",
+            "rawInput": { "cmd": "ls" },
+            "tool_started_at": 1_700_000_000_000i64,
+        });
+        let rows = compute_display_rows(&announce, &text_acc, &tool_state, &thought_state);
+        assert_eq!(rows.len(), 1, "the announce writes one row");
+        assert_eq!(rows[0].kind, "tool-call");
+        assert_eq!(rows[0].message_key, "t1");
+        assert_eq!(
+            rows[0].payload_json["tool_started_at"],
+            announce["tool_started_at"]
+        );
+
+        // A partial update, then the settle: neither carries the key, and the
+        // merge is ADDITIVE and null-skipping, so the announce's stamp stands.
+        for patch in [
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": "t1", "rawOutput": "out" }),
+            json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "t1",
+                "status": "completed",
+                "rawOutput": "done",
+            }),
+        ] {
+            let rows = compute_display_rows(&patch, &text_acc, &tool_state, &thought_state);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(
+                rows[0].message_key, "t1",
+                "the update lands on the SAME row"
+            );
+            assert_eq!(
+                rows[0].payload_json["tool_started_at"], announce["tool_started_at"],
+                "the start survives a later update instead of being moved or dropped, got {}",
+                rows[0].payload_json
+            );
+        }
     }
 
     /// (ADR 0048) A Retraction empties the abandoned message's rows — text AND
