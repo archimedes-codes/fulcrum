@@ -684,3 +684,56 @@ is a 13th `false` in `run_tool_batch`'s body for `source_lints::every_denial_mar
 exactly like the `let mut ran = false;` §12 already records. `StdAtomicBool::default()` is `false` by definition and
 keeps the census honest; the same trap is now recorded twice because it will keep coming — any new local in that
 function that holds a `false` reads as a dropped flag answer.
+
+## 13. `tool_started_at` — the START instant on every `tool_call` announce — **recorded**
+
+**Status: recorded.** A durable note about a field this crate now emits, filed next to §5 and §9 because its residual is
+the same shape theirs are: something a storage option cannot repair.
+
+**The field.** Every frame whose `sessionUpdate` is `"tool_call"` — the ANNOUNCE frame, at all four sites that produce
+one in `normalize`'s `match` (the `Some("toolcall_start")` arm, the `Some("toolcall_end")` arm's not-yet-announced
+branch, the `RpcEvent::tool_execution_start` arm's not-yet-announced branch, and the `RpcEvent::compaction_start` arm,
+whose card is a tool card like any other and whose consumer is nil today) — carries `tool_started_at`, a unix-millisecond
+`now_ms()` reading: the instant the call was announced. It is written from ONE bound reading per site, so the key on the
+frame and the value in `TurnState::tool_started_at` are the same number and cannot drift. `merge_json`
+(`normalize.rs`, `merge_json`) is a shallow, null-skipping, ADDITIVE merge, so the key rides the delta log, the
+`session-update` wire frame and the persisted `payload_json` with no struct change and no migration — the same ride
+`payload["disposition"]` takes in `compute_display_rows`' agent-text arm, for the same reason: state the desktop holds
+in memory dies on restart.
+
+**WHY IT EXISTS, which is not "a duration field was missing".** The tool call's END is already on disk.
+`Db::record_message` (desktop, `src-tauri/src/storage/db/messages.rs`) takes no timestamp argument and stamps its own
+`now_ms()` per statement, upserting `created_at = excluded.created_at`, so a row that streamed N updates carries the
+instant of its LAST flush. What was destroyed was the START: nothing on this wire carried a timing field, so a consumer
+holding an announce had no instant to measure a duration from, and the desktop's group header printed a span of
+arrival stamps under a label that names elapsed work. The claim this replaces, quoted before it is cited: the desktop's
+own research report (`docs/research/tool-call-duration-start-not-end.md`, its §11) says the card that filed the defect
+had it backwards — *"the END is already on disk (as `created_at`, by accident and unpinned); the START is what is
+destroyed on hydrate"*. The stamp is the other end of that pair.
+
+**Why it is stamped in `normalize` and not in `compute_display_rows`.** A stamp written into the payload in
+`compute_display_rows` would be in no delta, and the engine's own
+`the_display_row_is_recoverable_by_replaying_the_deltas_alone` asserts a row's payload is reproducible from the logged
+deltas alone with `payload_json` deliberately discarded from the log. A stamp in the FRAME is part of the delta by
+construction, so that assertion is untouched — it feeds frames straight into `compute_display_rows` with no `normalize`
+in front, so no stamp is present in it at all.
+
+**The settle arm is deliberately NOT stamped.** `normalize`'s `RpcEvent::tool_execution_end` arm emits
+`{sessionUpdate, toolCallId, status, rawOutput}` and nothing else, and it must stay that way: the merge already carries
+the announce's start forward, the desktop derives the end from the update's own arrival, and a second timing key there
+would put a second end (or a second start, if it were re-used) on a row that already has one. Pinned from both sides —
+`a_tool_call_announce_carries_its_start_instant` (`normalize_tests`) asserts the frame's stamp, that it is a real
+non-zero instant, and that a following `tool_call_update` frame carries NO `tool_started_at`;
+`the_start_instant_survives_a_later_update` (`compute_display_rows_tests`) asserts the persisted payload keeps it past a
+partial update and a settle. The map's insert is UNCONDITIONAL rather than `.entry(..).or_insert(..)`, for the reason
+§3's first bullet gives about `announced_tool_calls`: `or_insert` would keep the FIRST attempt's instant for an id an
+abandoned attempt already announced, pinning a start from a call that never ran.
+
+**The residual no storage option fixes — an orphan has an end that never happened.** §5's dropped-frame residual and
+§12's stranding both end in a row whose settle never arrived. Such a row carries a start and no end, so its duration is
+UNKNOWN, not zero: the desktop must omit the time segment rather than print `0 seconds` (its formatter floors at 1, so
+`0` reads as "just now", and per OpenTelemetry's rule the desktop's report quotes, an unended span is a detectable state
+and never a zero). Nothing in this crate can manufacture the missing instant, because the instant is the frame that
+never arrived. Also recorded, same class as §9: a row written by an engine OLDER than the release that added this key
+has no `tool_started_at` in its `payload_json`, so it reads as no start either — the field is additive and forward-only,
+and a pre-existing row is not rewritten by anything here.
