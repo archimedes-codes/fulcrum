@@ -490,36 +490,30 @@ mod tests {
         );
     }
 
-    /// Claim: a Tool child built by [`command`] + [`closed_stdin`] reaches stdin
-    /// EOF at once — `sh -c 'cat'` reads EOF immediately, writes nothing and
-    /// exits 0, inside the 5 s wall-clock guard. `success()` is the assertion,
-    /// NOT `!status.success() || …`: a null stdin makes `cat` exit 0 with empty
-    /// stdout, and a negated compound would also pass on an unrelated failure.
-    ///
-    /// ⚠ **A regression pin, not the proof.** On a host where cargo's own stdin
-    /// is already `/dev/null` — which is what a CI step gets — this test passes
-    /// with OR without `closed_stdin`, because the inherited handle the call
-    /// replaces is already an EOF source. It pins the SHAPE (the API exists, is
-    /// cross-platform, and a child built through `childproc` still runs); it
-    /// cannot pin the EFFECT. The behaviour proof is Task 3's `execute_tool`
-    /// test, which re-execs this binary with fd 0 wired to a `std::io::pipe` the
-    /// parent holds OPEN and never writes — the Worker's real shape, and the one
-    /// stdin that separates "we nulled it" from "we inherited it". The policy
-    /// proof is Task 3's census.
-    #[tokio::test]
-    async fn tool_child_reads_eof_on_closed_stdin() {
-        let mut cmd = command("sh");
-        closed_stdin(&mut cmd);
-        cmd.args(["-c", "cat"]);
-        let out = tokio::time::timeout(std::time::Duration::from_secs(5), cmd.output())
-            .await
-            .expect("did not time out")
-            .expect("`sh` starts");
-        assert!(
-            out.status.success() && out.stdout.is_empty(),
-            "`sh -c 'cat'` on a null stdin must exit 0 with no output, got {out:?}"
-        );
-    }
+    // DELETED, and the deletion is itself measured. This was
+    // `tool_child_reads_eof_on_closed_stdin`, and it is the flake the desktop's
+    // `docs/agents/flake-registry.md` recorded as "flakes on Windows" — the
+    // diagnosis was right about the symptom and wrong about the cause, because
+    // the test's OWN docblock already said it "passes with OR without
+    // `closed_stdin`" on any host whose cargo stdin is `/dev/null`, which is what
+    // a CI step gets.
+    //
+    // MEASURED, not inferred, at this HEAD: neutering `closed_stdin`'s body
+    // (`let _ = cmd;`) left this test GREEN while
+    // `tools::exec::tests::bash::bash_without_stdin_reaches_eof_instead_of_the_deadline`
+    // went RED at `src/tools/exec/tests/bash.rs:219` and `:246`. So it was a
+    // green test guarding nothing — and it was the flaky one on top of that,
+    // since a 5 s wall-clock guard around a real `sh` spawn is exactly what a
+    // loaded Windows runner loses.
+    //
+    // WHAT STILL PINS THE SUBJECT, so the deletion costs no coverage:
+    //   * the EFFECT — `bash_without_stdin_reaches_eof_instead_of_the_deadline`
+    //     re-execs this binary with fd 0 wired to a `std::io::pipe` the parent
+    //     holds OPEN and never writes, the one stdin that separates "we nulled
+    //     it" from "we inherited it" (measured RED with the call removed);
+    //   * the SHAPE — `production_source_has_exactly_one_child_constructor` and
+    //     the census above, which read source text and so cannot be satisfied by
+    //     a spawn that happens to be quiet on one host.
 
     /// Claim: [`cmd_c_tail`] renders the documented `/d /s /c "<command>"` form
     /// with the command inside it BYTE-FOR-BYTE and no escaping of any kind —

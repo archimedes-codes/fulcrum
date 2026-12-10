@@ -317,10 +317,33 @@ mod tests {
     // ── the idle-based `read_timeout` (finding 4) ────────────────────
 
     /// A raw HTTP server: reads the request, writes the `200` headers, then
-    /// either DRIBBLES a body byte every 50 ms (a healthy slow stream) or
+    /// either DRIBBLES a body byte every 25 ms (a healthy slow stream) or
     /// stays SILENT (a stalled one). The `read_timeout` applies to the time
     /// BETWEEN BYTES on the body, so a dribble under the timeout completes
     /// and a silence over it errors.
+    ///
+    /// ## TWO RATIOS, and only one of them is the flake
+    ///
+    /// This pair of numbers carries two INDEPENDENT guarantees, and widening
+    /// the wrong one silently deletes the test:
+    ///
+    /// 1. **Gap ratio** — `read_timeout / dribble_gap` (200 ms / 25 ms = 8x).
+    ///    This is the LOAD MARGIN: a scheduler stall longer than it reads as
+    ///    "the slow stream was cut". It was 4x at 50 ms, which is what flaked
+    ///    on ubuntu (registry: CI runs `41944729705` and `41947586793`).
+    /// 2. **Span ratio** — `span / read_timeout` (80 x 25 ms / 200 ms = 10x).
+    ///    This is what makes the pre-fix `.timeout()` shape FAIL: a total
+    ///    request bound fires as soon as it is shorter than the 2 s span.
+    ///
+    /// MEASURED, because the obvious fix destroys guarantee 2: halving the gap
+    /// to 10 ms AND raising the bound to 500 ms (gap ratio 50x) took the test
+    /// from 2.25 s to 0.96 s and then **PASSED with `read_timeout` replaced by
+    /// `timeout`** — a healthy 400 ms stream fits inside a 500 ms total bound,
+    /// so the regression became unobservable. That is the "a pin that passes on
+    /// the broken thing" trap, and it is why the span, not the runtime, is the
+    /// number to protect. Holding the span at 2 s while halving the gap
+    /// (doubling the byte count) doubles the load margin at UNCHANGED runtime
+    /// and keeps both ratios intact.
     async fn raw_http_server(
         listener: tokio::net::TcpListener,
         dribble: bool,
@@ -350,10 +373,10 @@ mod tests {
                 return;
             }
             if dribble {
-                // Dribble a body byte every 50 ms for 2 s (a healthy slow
+                // Dribble a body byte every 25 ms for 2 s (a healthy slow
                 // stream — each byte is well under the 200 ms `read_timeout`).
-                for _ in 0..40 {
-                    tokio::time::sleep(Duration::from_millis(50)).await;
+                for _ in 0..80 {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
                     if stream.write_all(b"x").await.is_err() {
                         return;
                     }
@@ -368,12 +391,13 @@ mod tests {
         })
     }
 
-    /// (finding 4) A stream that DRIBBLES a byte every 50 ms (under the
+    /// (finding 4) A stream that DRIBBLES a byte every 25 ms (under the
     /// `read_timeout`) COMPLETES (a healthy slow stream is not cut — the
     /// pre-fix `.timeout()` was a TOTAL request bound that killed it), while
     /// a fully SILENT stream ERRORS (a stalled provider — the `read_timeout`
     /// fires). A short `read_timeout` (200 ms) is injected via `build_client`
-    /// (the production 5 min is too slow to test).
+    /// (the production 5 min is too slow to test). Read the `raw_http_server`
+    /// docblock's TWO RATIOS before touching either number.
     #[tokio::test]
     async fn a_slow_stream_completes_but_a_silent_stream_errors() {
         // Consume a `bytes_stream`, returning `(bytes, error)`: `error` is
@@ -396,8 +420,8 @@ mod tests {
             (body, error)
         }
 
-        // (1) Dribbling: a body byte every 50 ms for 2 s (under the 200 ms
-        //     `read_timeout`). The stream COMPLETES (40 bytes — not cut).
+        // (1) Dribbling: a body byte every 25 ms for 2 s (under the 200 ms
+        //     `read_timeout`). The stream COMPLETES (80 bytes — not cut).
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("the listener binds");
@@ -414,7 +438,7 @@ mod tests {
             error.is_none(),
             "the slow (dribbling) stream completes — it is NOT cut, got {error:?}"
         );
-        assert_eq!(body.len(), 40, "all 40 dribbled bytes were received");
+        assert_eq!(body.len(), 80, "all 80 dribbled bytes were received");
         let _ = server.await;
 
         // (2) Silent: no body bytes (over the 200 ms `read_timeout`). The
