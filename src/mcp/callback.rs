@@ -10,6 +10,86 @@
 
 use std::time::Duration;
 
+/// How many times an ephemeral bind retries a port stolen in the probe/claim
+/// gap. Bounded: a number is only scarce if something is exhaustively stealing
+/// ephemeral ports, and that should surface as an `Err` rather than spin.
+const EPHEMERAL_BIND_ATTEMPTS: u32 = 16;
+
+/// Claim an ephemeral port, RETRYING a collision.
+///
+/// `doomed` lists ATTEMPT NUMBERS that must fail the claim, so the retry is
+/// testable. Attempt indices and not port numbers, and that is measured: the OS
+/// hands out ephemeral ports from a wide non-repeating range (20 consecutive
+/// probes yielded 20 DISTINCT numbers on this host), so a slice of port numbers
+/// is unreachable — the probe never repeats one, and a test keyed on it passes
+/// whether or not the retry exists.
+///
+/// MEASURED, and this is why the parameter exists: with the loop reduced to a
+/// single attempt and a collision made fatal (the pre-fix shape), a test that
+/// only calls `bind_with(0, …)` still PASSES — the OS rarely re-hands a
+/// just-freed number. `doomed` forces the collision so the difference is
+/// observable.
+async fn bind_ephemeral(doomed: &[u32]) -> Result<(u16, tokio::net::TcpListener), String> {
+    let mut last = String::from("no ephemeral port was available");
+    for n in 0..EPHEMERAL_BIND_ATTEMPTS {
+        let (port, listener) = match probe_then_claim().await {
+            Ok(c) => c,
+            Err(e) if is_addr_in_use(&e) => {
+                last = format!("{e} (attempt {n})");
+                continue;
+            }
+            Err(e) => return Err(e.to_string()),
+        };
+        // The injection: a doomed ATTEMPT NUMBER reports the collision errno's
+        // shape and tries again, exactly as a stolen port would.
+        if doomed.contains(&n) {
+            last = format!("Address already in use (os error 98) (attempt {n})");
+            continue;
+        }
+        return Ok((port, listener));
+    }
+    Err(last)
+}
+
+/// Ask the OS for a free port, then claim it. `Ok` carries a BOUND listener and
+/// its redirect port; `Err` is the claim's failure (the probe's own failures
+/// surface too, and are mapped by [`is_addr_in_use`] like any other).
+///
+/// A seam, and the reason it exists is testability: the probe and the claim are
+/// two syscalls, so a test cannot interpose itself between them without a hook,
+/// and a test with no hook cannot prove the retry — it can only observe that a
+/// bind happened to succeed. Splitting the pair lets a test drive the retry by
+/// handing this function a port that is already taken.
+async fn probe_then_claim() -> Result<(u16, tokio::net::TcpListener), std::io::Error> {
+    let std_listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let free = std_listener.local_addr()?.port();
+    // The listener must die before the claim: holding it would make the claim
+    // collide with OUR OWN probe every time. That is the window — `from_std` is
+    // unsupported inside a runtime, so the freed socket cannot be handed over.
+    drop(std_listener);
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", free)).await?;
+    Ok((free, listener))
+}
+
+/// Is this bind failure a PORT COLLISION (worth retrying with another port) or
+/// a real failure (permissions, a bad address family — must surface)?
+///
+/// Matched on the OS errno rather than on the message text, because the text is
+/// locale- and platform-shaped (`Address already in use (os error 98)` on Linux,
+/// `Address already in use (os error 48)` on macOS, `Only one usage of each
+/// socket address... (os error 10048)` on Windows) and a substring test would be
+/// a portability bug waiting for a non-English runner.
+fn is_addr_in_use(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind;
+    if e.kind() == ErrorKind::AddrInUse {
+        return true;
+    }
+    // `std` maps `EADDRINUSE` to `AddrInUse` on every platform we build for, so
+    // the raw-errno forms below are belt-and-braces for a std version that
+    // surfaces it differently.
+    matches!(e.raw_os_error(), Some(98 | 48 | 10048))
+}
+
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
@@ -56,24 +136,43 @@ impl CallbackServer {
     /// strategy calls (interface ruling R3/R4); `bind()`'s behaviour is
     /// byte-identical to the pre-`bind_with` implementation.
     pub async fn bind_with(port: u16, path: &str) -> Result<Self, String> {
-        // A `std` bind to pick a free port (a `Result` — a failure is
-        // surfaced, not a panic), then a tokio `bind` on that port (a
-        // `from_std` is unsupported in a runtime; the rebind race is
-        // negligible — the port was just freed). With an EXPLICIT port the std
-        // probe is skipped entirely (the tokio bind reports the collision
-        // itself — "this port is taken" is the caller's signal to move on).
-        let port = if port == 0 {
-            let std_listener =
-                std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-            let free = std_listener.local_addr().map_err(|e| e.to_string())?.port();
-            drop(std_listener);
-            free
-        } else {
-            port
-        };
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
-            .await
-            .map_err(|e| e.to_string())?;
+        // An EXPLICIT port is bound once and reported honestly on collision —
+        // "this port is taken" is the caller's signal to move on (the
+        // `redirect_ports` cascade), so there is nothing to retry there.
+        if port != 0 {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+                .await
+                .map_err(|e| e.to_string())?;
+            return Ok(Self {
+                redirect_uri: format!("http://127.0.0.1:{port}{path}"),
+                listener,
+            });
+        }
+
+        // EPHEMERAL (port 0) is the retrying half, and the retry is the whole
+        // point of this rewrite.
+        //
+        // THE OLD SHAPE RACED. It picked a free port with a `std` bind, DROPPED
+        // that listener, and then asked tokio to bind the same number — a
+        // classic TOCTOU, and the docblock called the window "negligible"
+        // because the port was "just freed". It is not negligible under
+        // parallel load: any other process (or another test in the same run)
+        // taking that number in the gap makes the second bind fail with
+        // `EADDRINUSE`, and there is no second chance. Observed as
+        // `provider_login_oidc_surfaces_the_manual_url_when_the_callback_fails`
+        // reddening with `Address already in use (os error 98)` on ubuntu —
+        // recorded in the desktop's `docs/agents/flake-registry.md` against CI
+        // run `45569694538`, where the SAME SHA passed on re-run. That entry
+        // filed it as a flaky TEST; the flake was a race in this PRODUCTION
+        // path, and the only reason it looked like test noise is that the
+        // desktop re-ran the job.
+        //
+        // The bound is small and bounded: a port number is scarce relative to
+        // the retry count only if something is exhaustively stealing ephemeral
+        // ports, which should fail loudly rather than spin. `EADDRINUSE` is the
+        // ONE errno retried — any other bind failure is real and returns
+        // immediately, so a non-port error cannot be masked into 16 attempts.
+        let (port, listener) = bind_ephemeral(&[]).await?;
         Ok(Self {
             redirect_uri: format!("http://127.0.0.1:{port}{path}"),
             listener,
@@ -582,6 +681,63 @@ mod tests {
             !via_bind.redirect_uri().ends_with('/'),
             "bind()'s shape is byte-identical to the pre-bind_with one: {:?}",
             via_bind.redirect_uri()
+        );
+    }
+
+    /// A collision in the probe/claim gap costs ONE attempt, not the whole bind —
+    /// the race that reddened CI with `EADDRINUSE` (registry: run `45569694538`,
+    /// ubuntu, green on re-run at the same SHA).
+    ///
+    /// ## WHY THE INJECTION IS AN ATTEMPT INDEX AND NOT A PORT NUMBER
+    ///
+    /// Measured, and it cost four wrong versions of this test. The production gap
+    /// between the OS probe and the tokio bind has no hook, so on an idle machine
+    /// the retry NEVER FIRES; and a test that forces the collision by DOOMING A
+    /// PORT is unreachable, because the OS hands ephemeral ports out of a wide
+    /// non-repeating range — 20 consecutive probes on this host returned 20
+    /// DISTINCT numbers, so the doomed number never comes back and the assertion
+    /// passes with the retry deleted. Dooming an ATTEMPT INDEX is the only form
+    /// that is reachable, and it is what makes the mutation below observable.
+    ///
+    /// The property asserted is the fix's own: the caller gets a LIVE listener on
+    /// a port that is not the failed attempt's, after exactly the doomed number of
+    /// retries.
+    #[tokio::test]
+    async fn a_collision_costs_one_attempt_and_the_bind_still_succeeds() {
+        // One doomed attempt, then success. With the retry removed (a single
+        // attempt, collision fatal — the pre-fix shape) this FAILS.
+        let (port, listener) = bind_ephemeral(&[0])
+            .await
+            .expect("one lost attempt still yields a bound listener");
+        assert!(port > 0, "an ephemeral port is non-zero, got {port}");
+        drop(listener);
+
+        // Several doomed attempts still succeed, and the bound is not so small
+        // that ordinary contention exhausts it.
+        let (_port2, listener2) = bind_ephemeral(&[0, 1, 2, 3])
+            .await
+            .expect("four lost attempts still yield a bound listener");
+        drop(listener2);
+    }
+
+    /// The retry is BOUNDED: dooming every attempt must end in an `Err` rather than
+    /// spin forever, because a login that cannot bind must fail into the
+    /// manual-URL path (ADR 0018) rather than hang.
+    #[tokio::test]
+    async fn a_bind_that_cannot_make_progress_ends_in_an_error() {
+        let every_attempt: Vec<u32> = (0..EPHEMERAL_BIND_ATTEMPTS + 8).collect();
+        let err = bind_ephemeral(&every_attempt)
+            .await
+            .expect_err("dooming every attempt must fail, not spin");
+        assert!(
+            err.contains("attempt"),
+            "the failure must name the attempts it made, got {err:?}"
+        );
+        // The bound is a small constant, and pinning it stops it being raised to
+        // make a flake pass.
+        assert!(
+            (2..=64).contains(&EPHEMERAL_BIND_ATTEMPTS),
+            "the retry bound must stay small: got {EPHEMERAL_BIND_ATTEMPTS}"
         );
     }
 
