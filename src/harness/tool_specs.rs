@@ -329,7 +329,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
                 "2. Describe: mcp({ describe: 'server_tool' }) — see full parameters",
                 "3. Call: mcp({ tool: 'server_tool', args: { ... } }) — execute the tool",
                 "",
-                "Names: both 'search' and the server listing (mcp({ server: 'name' })) print each tool as 'server_tool', and that is the name to pass to 'describe' and 'tool' (the alias 'mcp__server__tool' is accepted too); a bare tool name also works when only one server serves it, and a wrong prefix fails naming the likely tool.",
+                "Names: both 'search' and the server listing (mcp({ server: 'name' })) print each tool as 'server_tool', and that is the name to pass to 'describe' and 'tool' (the alias 'mcp__server__tool' is accepted too). The 'server_tool' prefix is a SPELLING this proxy understands and strips before the call — a server is never asked to run it, so pass the printed form; a bare tool name also works when only one server serves it, and a wrong prefix fails naming the likely tool.",
                 "",
                 "Other actions:",
                 "  Status:  mcp({}) or mcp({ action: 'status' }) — list all servers and their connection status",

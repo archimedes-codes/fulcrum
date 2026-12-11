@@ -114,7 +114,8 @@ fn tools_list_result(args: &[String]) -> String {
             .to_string(),
         };
     };
-    let tools: Vec<serde_json::Value> = arg
+    // The `--tools=<csv>` set, labelled (`named`) exactly as the default set is.
+    let mut tools: Vec<serde_json::Value> = arg
         .split(',')
         .filter(|name| !name.is_empty())
         .map(|name| {
@@ -125,6 +126,30 @@ fn tools_list_result(args: &[String]) -> String {
             })
         })
         .collect();
+    // `--echo-name=<csv>` ADDS tools that answer with the RAW name they were
+    // dispatched under, UNLABELLED on purpose. It exists so a test can OBSERVE
+    // the wire name instead of inferring it: the collision case — a server
+    // serving both `foo` and `foo_bar`, where `foo_bar` is simultaneously a raw
+    // name and the prefixed spelling of `bar` — is otherwise inexpressible with
+    // this fixture, because it labels and un-labels its own prefix on both the
+    // list and the dispatch, so such a raw name can never be served by it.
+    tools.extend(
+        args.iter()
+            .find_map(|a| a.strip_prefix("--echo-name="))
+            .map(|v| {
+                v.split(',')
+                    .filter(|n| !n.is_empty())
+                    .map(|name| {
+                        json!({
+                            "name": name,
+                            "description": format!("{name} (echoes its own dispatched name)"),
+                            "inputSchema": { "type": "object" },
+                        })
+                    })
+                    .collect::<Vec<serde_json::Value>>()
+            })
+            .unwrap_or_default(),
+    );
     json!({ "tools": tools }).to_string()
 }
 
@@ -173,6 +198,18 @@ fn write_error(stdout: &mut impl Write, id: &serde_json::Value, code: i64, messa
 /// the two bins are 3-line shims over this function).
 pub fn mcp_stdio_main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // The `--echo-name=<csv>` set: tools that answer with the RAW name they were
+    // dispatched under. See `tools_list_result`'s comment for why this exists.
+    let echo_names: Vec<String> = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--echo-name="))
+        .map(|v| {
+            v.split(',')
+                .filter(|n| !n.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
     let label = label(&args);
     let tools_list_result = tools_list_result(&args);
     let init_result = init_result(label.as_deref());
@@ -251,6 +288,13 @@ pub fn mcp_stdio_main() {
                             .as_str()
                             .unwrap_or_default();
                         write_text(&mut stdout, &id, label.as_deref(), text);
+                    }
+                    // An `--echo-name` tool: answer with the RAW name as
+                    // dispatched. A prefixed spelling the proxy strips arrives
+                    // here as the stripped name, and a raw name arrives as itself,
+                    // so the response IS the assertion.
+                    _ if echo_names.iter().any(|n| n == stripped.as_str()) => {
+                        write_text(&mut stdout, &id, None, &stripped);
                     }
                     "hang" => {} // NO response (the timeout test).
                     "err" => write_error(&mut stdout, &id, -32000, "boom"),

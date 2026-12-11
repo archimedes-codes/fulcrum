@@ -677,7 +677,83 @@ pub async fn mcp_tool(
         // Resolve the server (an explicit `server`, or an exact raw-name
         // match across servers; a tie → the `server` param is required).
         let (server_name, raw_tool) = match &server {
-            Some(s) => (s.clone(), t.clone()),
+            // The scope names the server, so a `<server>_<tool>` spelling is
+            // AMBIGUOUS-FREE by construction and its prefix can be stripped
+            // here — the same resolution the unscoped tier below performs, and
+            // the one the printed name promises.
+            //
+            // Forwarding the prefixed name verbatim (the shape this line used
+            // to be) asked the server to run a name it never advertised on the
+            // wire, and it answered `-32602 unknown tool` for a tool that exists
+            // one spelling away — while `search`, the server listing and the
+            // tool spec all PRINT that prefixed form as "the name to pass".
+            //
+            // The strip is CONDITIONAL on the prefix naming the SCOPED server:
+            // `nope_echo` scoped to `ok` must not silently become `echo`.
+            // `resolve_prefixed` matches the KNOWN server names longest-first,
+            // so it never splits on a bare first `_` (a server named
+            // `github_enterprise` is not shadowed by `github`).
+            Some(s) => {
+                // Strip ONLY when the prefix is unambiguous about which tool the
+                // caller meant. Two spellings of one name can both be real — a
+                // server serving both `foo` and `foo_bar` makes `foo_bar` a valid
+                // RAW tool name AND the prefixed spelling of `bar` — and stripping
+                // unconditionally would silently redirect a call that used to work
+                // to a different tool. So the server's own tool set decides:
+                //
+                //   - the name is served RAW (`foo_bar` exists) → send it as-is.
+                //     The exact name the caller typed wins; it is what they asked
+                //     for, and it worked before this branch existed.
+                //   - the name is NOT served raw, and stripping yields a tool the
+                //     server DOES serve (`bar`) → strip. This is the case that
+                //     was broken: a printed name the server rejects.
+                //   - neither → forward verbatim and let the server be the
+                //     authority, so the error is its `-32602` rather than a
+                //     invented one.
+                //
+                // The list costs one `tools/list` on a cache miss (the manager
+                // caches it per connection), and only on the prefix-shaped path.
+                let known = vec![s.clone()];
+                let prefixed = is_prefix_shaped(t)
+                    .then(|| resolve_prefixed(t, &known))
+                    .flatten()
+                    .filter(|(resolved_server, _)| *resolved_server == s.as_str());
+                match prefixed {
+                    Some((_resolved, raw)) => {
+                        let t_name: &str = t;
+                        let served = manager
+                            .list_tools(s, cancel, std::time::Duration::from_secs(60))
+                            .await
+                            .unwrap_or_default();
+                        let served_raw = served.iter().any(|t| t.name == t_name);
+                        let served_stripped = served.iter().any(|t| t.name == raw);
+                        if served_raw {
+                            (s.clone(), t.clone())
+                        } else if served_stripped {
+                            (s.clone(), raw.to_string())
+                        } else {
+                            // Nothing in the list settles it: forward verbatim.
+                            //
+                            // KNOWN LIMIT, and it degrades to the OLD behaviour
+                            // rather than to a wrong answer: neither transport
+                            // follows `tools/list`'s `nextCursor` (no pagination
+                            // anywhere in this module), so on a server that
+                            // paginates, a tool beyond the first page is absent
+                            // from `served` and this falls through to verbatim —
+                            // which is exactly what the pre-fix code always did.
+                            // The strip is therefore an IMPROVEMENT that never
+                            // regresses: it fires only on evidence, and its
+                            // absence is the status quo.
+                            (s.clone(), t.clone())
+                        }
+                    }
+                    // Not a prefix, or a prefix naming some OTHER server:
+                    // forward verbatim and let the server be the authority (the
+                    // unscoped tier's rule for a prefix that names no known
+                    // server).
+                    None => (s.clone(), t.clone()),
+                }
+            }
             None => {
                 let all = collect_tools(manager, cancel).await;
                 let known = manager.server_names();
@@ -1308,6 +1384,186 @@ mod tests {
     }
 
     // ── the `server` param scopes the ANSWER, not just the failure wording ──
+
+    /// A server-SCOPED call carrying the `<server>_<tool>` spelling must reach
+    /// the server as the RAW tool name — the same thing the unscoped path does.
+    ///
+    /// THE BUG THIS PINS, observed live. `search` and the server listing both
+    /// PRINT the prefixed form (`forevermcp_list_auction_houses`) and the tool
+    /// spec advertises it as "the name to pass to `describe` and `tool`", while
+    /// the scoped branch forwarded it VERBATIM
+    /// (`Some(s) => (s.clone(), t.clone())`). The server was therefore asked to
+    /// run a name it never advertised on the wire and answered
+    /// `-32602 unknown tool` — for a tool that exists and is one spelling away.
+    /// Measured against a real server from inside a `codemode` script:
+    /// `forevermcp_list_auction_houses` → `unknown tool`, `list_auction_houses`
+    /// → live data. The prefix is a SPELLING this proxy understands, never a
+    /// name a server is asked to run — which is exactly what the unscoped tier's
+    /// own comment says, and what the scoped path was failing to honour.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_scoped_call_with_the_prefixed_spelling_reaches_the_server_as_the_raw_name() {
+        let (manager, _dir) = manager_with(&serde_json::json!({ "ok": "fake" }));
+        // The prefixed spelling, WITH the server named — the exact shape that
+        // failed live. `ok` serves `echo`, so this must succeed and echo.
+        let r = mcp_tool(
+            &manager,
+            &serde_json::json!({
+                "tool": "ok_echo",
+                "server": "ok",
+                "args": { "text": "scoped-prefixed" }
+            }),
+            &cancel(),
+        )
+        .await;
+        assert!(
+            !r.is_error,
+            "a scoped call carrying `<server>_<tool>` resolves to the raw tool and \
+             succeeds; forwarding the prefixed name verbatim makes the server answer \
+             `-32602 unknown tool`. Got: {:?}",
+            text(&r)
+        );
+        assert_eq!(text(&r), "scoped-prefixed");
+
+        // The alias spelling works scoped too (`mcp__<server>__<tool>`).
+        let r = mcp_tool(
+            &manager,
+            &serde_json::json!({
+                "tool": "mcp__ok__echo",
+                "server": "ok",
+                "args": { "text": "alias" }
+            }),
+            &cancel(),
+        )
+        .await;
+        assert!(
+            !r.is_error,
+            "the `mcp__server__tool` alias resolves scoped: {:?}",
+            text(&r)
+        );
+        assert_eq!(text(&r), "alias");
+
+        // AND the raw name still works scoped — the fix must not break the
+        // spelling that already worked.
+        let r = mcp_tool(
+            &manager,
+            &serde_json::json!({
+                "tool": "echo",
+                "server": "ok",
+                "args": { "text": "raw" }
+            }),
+            &cancel(),
+        )
+        .await;
+        assert!(
+            !r.is_error,
+            "the raw name is untouched by the fix: {:?}",
+            text(&r)
+        );
+        assert_eq!(text(&r), "raw");
+
+        // A prefix naming a DIFFERENT server is still a miss, scoped or not —
+        // stripping blindly would silently dispatch `ok_echo` while the caller
+        // claimed `nope_echo`, which is the shadow the unscoped tier refuses.
+        let r = mcp_tool(
+            &manager,
+            &serde_json::json!({
+                "tool": "nope_echo",
+                "server": "ok",
+                "args": { "text": "x" }
+            }),
+            &cancel(),
+        )
+        .await;
+        assert!(
+            r.is_error || text(&r).contains("not found") || text(&r).contains("unknown"),
+            "a prefix naming a server that does not own the tool must NOT silently \
+             dispatch it. Got: {:?}",
+            text(&r)
+        );
+        manager.close_all().await;
+    }
+
+    /// A server that serves BOTH `foo_bar` (raw) and `bar` keeps the RAW name when
+    /// the caller types `foo_bar` — stripping unconditionally would silently
+    /// redirect a working call to a DIFFERENT tool.
+    ///
+    /// This is the collision a review raised against the first shape of the prefix
+    /// strip: with `server: "foo"`, `tool: "foo_bar"`, `foo_bar` is simultaneously
+    /// (a) a real raw tool name and (b) the prefixed spelling of `bar`. Stripping
+    /// without checking would have sent `bar`, and the caller would have got a
+    /// different tool's answer with no indication.
+    ///
+    /// The fixture's `--echo-name=` set is what makes this observable: those tools
+    /// answer with the RAW name they were dispatched under, so the response IS the
+    /// wire name rather than an inference from "it did not error".
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_server_serving_both_names_keeps_the_exact_raw_name() {
+        // `--tools=bar` + `--echo-name=foo_bar` → the server serves BOTH `bar` and
+        // `foo_bar`, and `foo_bar` reports back the name it received.
+        let (manager, _dir) = manager_with(&serde_json::json!({
+            "foo": {
+                "command": fake_bin(),
+                "args": ["--tools=bar", "--echo-name=foo_bar"],
+            }
+        }));
+        let r = mcp_tool(
+            &manager,
+            &serde_json::json!({
+                "tool": "foo_bar",
+                "server": "foo",
+                "args": { "text": "x" }
+            }),
+            &cancel(),
+        )
+        .await;
+        assert_eq!(
+            text(&r),
+            "foo_bar",
+            "the server serves `foo_bar` RAW, so the typed name must win and reach it \
+             untouched — a strip here would have sent `bar` and answered with a \
+             different tool. The fixture echoes the name it received, so this compares \
+             WIRE names, not just success. Got: {:?}",
+            text(&r)
+        );
+        manager.close_all().await;
+    }
+
+    /// And the mirror case: a name the server does NOT serve raw, whose stripped
+    /// form it DOES serve, is stripped — the case that was broken.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_prefixed_spelling_is_stripped_when_only_the_stripped_form_is_served() {
+        // `bar` is served AND dispatchable (an `--echo-name` tool), `foo_bar` is
+        // NOT served at all — so the only way a scoped `foo_bar` call can succeed
+        // is by stripping. The echo tool reports the name it received, which is
+        // what proves the strip happened rather than merely that no error occurred.
+        let (manager, _dir) = manager_with(&serde_json::json!({
+            "foo": {
+                "command": fake_bin(),
+                "args": ["--tools=", "--echo-name=bar"],
+            }
+        }));
+        let r = mcp_tool(
+            &manager,
+            &serde_json::json!({
+                "tool": "foo_bar",
+                "server": "foo",
+                "args": { "text": "x" }
+            }),
+            &cancel(),
+        )
+        .await;
+        assert_eq!(
+            text(&r),
+            "bar",
+            "a prefixed spelling whose stripped form the server serves must be \
+             stripped and dispatched — this is the live failure (the server answered \
+             `-32602 unknown tool` for a name `search` had just printed). The fixture \
+             echoes the name it received, so `bar` here is the WIRE name and proves \
+             the strip. Got: {:?}",
+            text(&r)
+        );
+        manager.close_all().await;
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn a_describe_scoped_to_a_server_that_lacks_the_tool_is_a_scoped_miss() {
