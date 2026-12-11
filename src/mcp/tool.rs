@@ -694,19 +694,53 @@ pub async fn mcp_tool(
             // so it never splits on a bare first `_` (a server named
             // `github_enterprise` is not shadowed by `github`).
             Some(s) => {
+                // Strip ONLY when the prefix is unambiguous about which tool the
+                // caller meant. Two spellings of one name can both be real — a
+                // server serving both `foo` and `foo_bar` makes `foo_bar` a valid
+                // RAW tool name AND the prefixed spelling of `bar` — and stripping
+                // unconditionally would silently redirect a call that used to work
+                // to a different tool. So the server's own tool set decides:
+                //
+                //   - the name is served RAW (`foo_bar` exists) → send it as-is.
+                //     The exact name the caller typed wins; it is what they asked
+                //     for, and it worked before this branch existed.
+                //   - the name is NOT served raw, and stripping yields a tool the
+                //     server DOES serve (`bar`) → strip. This is the case that
+                //     was broken: a printed name the server rejects.
+                //   - neither → forward verbatim and let the server be the
+                //     authority, so the error is its `-32602` rather than a
+                //     invented one.
+                //
+                // The list costs one `tools/list` on a cache miss (the manager
+                // caches it per connection), and only on the prefix-shaped path.
                 let known = vec![s.clone()];
-                match is_prefix_shaped(t)
+                let prefixed = is_prefix_shaped(t)
                     .then(|| resolve_prefixed(t, &known))
                     .flatten()
-                {
-                    Some((resolved_server, raw)) if resolved_server == s.as_str() => {
-                        (s.clone(), raw.to_string())
+                    .filter(|(resolved_server, _)| *resolved_server == s.as_str());
+                match prefixed {
+                    Some((_resolved, raw)) => {
+                        let t_name: &str = t;
+                        let served = manager
+                            .list_tools(s, cancel, std::time::Duration::from_secs(60))
+                            .await
+                            .unwrap_or_default();
+                        let served_raw = served.iter().any(|t| t.name == t_name);
+                        let served_stripped = served.iter().any(|t| t.name == raw);
+                        if served_raw {
+                            (s.clone(), t.clone())
+                        } else if served_stripped {
+                            (s.clone(), raw.to_string())
+                        } else {
+                            // Nothing in the list settles it: forward verbatim.
+                            (s.clone(), t.clone())
+                        }
                     }
                     // Not a prefix, or a prefix naming some OTHER server:
                     // forward verbatim and let the server be the authority (the
                     // unscoped tier's rule for a prefix that names no known
                     // server).
-                    _ => (s.clone(), t.clone()),
+                    None => (s.clone(), t.clone()),
                 }
             }
             None => {
@@ -1433,6 +1467,88 @@ mod tests {
             r.is_error || text(&r).contains("not found") || text(&r).contains("unknown"),
             "a prefix naming a server that does not own the tool must NOT silently \
              dispatch it. Got: {:?}",
+            text(&r)
+        );
+        manager.close_all().await;
+    }
+
+    /// A server that serves BOTH `foo_bar` (raw) and `bar` keeps the RAW name when
+    /// the caller types `foo_bar` — stripping unconditionally would silently
+    /// redirect a working call to a DIFFERENT tool.
+    ///
+    /// This is the collision a review raised against the first shape of the prefix
+    /// strip: with `server: "foo"`, `tool: "foo_bar"`, `foo_bar` is simultaneously
+    /// (a) a real raw tool name and (b) the prefixed spelling of `bar`. Stripping
+    /// without checking would have sent `bar`, and the caller would have got a
+    /// different tool's answer with no indication.
+    ///
+    /// The fixture's `--echo-name=` set is what makes this observable: those tools
+    /// answer with the RAW name they were dispatched under, so the response IS the
+    /// wire name rather than an inference from "it did not error".
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_server_serving_both_names_keeps_the_exact_raw_name() {
+        // `--tools=bar` + `--echo-name=foo_bar` → the server serves BOTH `bar` and
+        // `foo_bar`, and `foo_bar` reports back the name it received.
+        let (manager, _dir) = manager_with(&serde_json::json!({
+            "foo": {
+                "command": fake_bin(),
+                "args": ["--tools=bar", "--echo-name=foo_bar"],
+            }
+        }));
+        let r = mcp_tool(
+            &manager,
+            &serde_json::json!({
+                "tool": "foo_bar",
+                "server": "foo",
+                "args": { "text": "x" }
+            }),
+            &cancel(),
+        )
+        .await;
+        assert_eq!(
+            text(&r),
+            "foo_bar",
+            "the server serves `foo_bar` RAW, so the typed name must win and reach it \
+             untouched — a strip here would have sent `bar` and answered with a \
+             different tool. The fixture echoes the name it received, so this compares \
+             WIRE names, not just success. Got: {:?}",
+            text(&r)
+        );
+        manager.close_all().await;
+    }
+
+    /// And the mirror case: a name the server does NOT serve raw, whose stripped
+    /// form it DOES serve, is stripped — the case that was broken.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_prefixed_spelling_is_stripped_when_only_the_stripped_form_is_served() {
+        // `bar` is served AND dispatchable (an `--echo-name` tool), `foo_bar` is
+        // NOT served at all — so the only way a scoped `foo_bar` call can succeed
+        // is by stripping. The echo tool reports the name it received, which is
+        // what proves the strip happened rather than merely that no error occurred.
+        let (manager, _dir) = manager_with(&serde_json::json!({
+            "foo": {
+                "command": fake_bin(),
+                "args": ["--tools=", "--echo-name=bar"],
+            }
+        }));
+        let r = mcp_tool(
+            &manager,
+            &serde_json::json!({
+                "tool": "foo_bar",
+                "server": "foo",
+                "args": { "text": "x" }
+            }),
+            &cancel(),
+        )
+        .await;
+        assert_eq!(
+            text(&r),
+            "bar",
+            "a prefixed spelling whose stripped form the server serves must be \
+             stripped and dispatched — this is the live failure (the server answered \
+             `-32602 unknown tool` for a name `search` had just printed). The fixture \
+             echoes the name it received, so `bar` here is the WIRE name and proves \
+             the strip. Got: {:?}",
             text(&r)
         );
         manager.close_all().await;

@@ -26,6 +26,24 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 /// request goes out unauthenticated and a 401 → `needs-auth`).
 pub type TokenProvider = Box<dyn Fn() -> Option<String> + Send + Sync>;
 
+/// A REFRESH seam: run the `refresh_token` grant for this server and hand back
+/// the rotated token, or `None` when there is nothing to refresh with.
+///
+/// WHY THE PROVIDER ALONE COULD NOT DO THIS. `usable_token_provider` decides
+/// whether a refresh is needed ONCE, while building the `TokenProvider`
+/// closure, and the closure it returns captures the resolved token BY VALUE
+/// (`Some(Box::new(move || Some(token.clone())))`). So a provider is a
+/// snapshot: re-reading it after a mid-session 401 returns the SAME expired
+/// string, and replaying the request sends an identical, still-rejected
+/// request. That is exactly the case a 401 retry exists for, which is why this
+/// seam exists separately — the refresh decision has to be re-runnable, and it
+/// is async, so it cannot be the sync `TokenProvider`.
+///
+/// `None` is the honest "cannot refresh": no refresh token stored, or the
+/// ADR 0015 public-client guard (no `client_secret`) — both decided inside
+/// `oauth::refresh`, which this must NOT duplicate.
+pub type TokenRefresher = Box<dyn Fn() -> Option<String> + Send + Sync>;
+
 /// The `needs-auth` marker: what an OAuth server's 401 maps to, and what
 /// `manager::ensure_connected` matches on to set `McpState::NeedsAuth`.
 ///
@@ -56,6 +74,11 @@ pub struct HttpClient {
     /// An OAuth server's token provider (the Task 5 seam; `None` for a
     /// non-OAuth server).
     get_token: Option<TokenProvider>,
+    /// The REFRESH seam (an OAuth server only; `None` when the server cannot be
+    /// refreshed). See [`TokenRefresher`] for why a re-read of `get_token` is
+    /// not enough: that closure is a snapshot taken while the connection was
+    /// built, so it keeps returning the expired token that just earned the 401.
+    refresh_token: Option<TokenRefresher>,
     /// An OAuth server (a 401 → the special `needs-auth` error, NOT a
     /// generic HTTP error).
     is_oauth: bool,
@@ -120,6 +143,7 @@ impl HttpClient {
             session_id: tokio::sync::Mutex::new(None),
             auth_header,
             get_token,
+            refresh_token: None,
             is_oauth: matches!(def.auth, AuthSpec::OAuth { .. }),
             static_headers: def.headers.clone(),
             next_id: std::sync::atomic::AtomicU64::new(1),
@@ -142,6 +166,18 @@ impl HttpClient {
         Ok(http)
     }
 
+    /// Attach the refresh seam (an OAuth server's only way to recover from a
+    /// mid-session 401 — see [`TokenRefresher`]).
+    ///
+    /// A setter rather than a fifth `connect` parameter for the same reason the
+    /// module's other seams are optional: the handshake needs only the provider,
+    /// and a caller that has no refresh capability (a test, a non-OAuth server)
+    /// simply never calls this, leaving the retry to fall back to `needs-auth`.
+    pub fn with_token_refresher(&mut self, refresh: TokenRefresher) -> &mut Self {
+        self.refresh_token = Some(refresh);
+        self
+    }
+
     /// `send_request` with ONE refresh-and-replay on a 401, which is what a
     /// SHORT-LIVED access token needs.
     ///
@@ -153,12 +189,12 @@ impl HttpClient {
     /// nothing to refresh WITH; it is simply no longer the answer to "your token
     /// expired mid-session".
     ///
-    /// THE REPLAY RE-READS THE PROVIDER, and that is the whole mechanism: the
-    /// provider closure is what `manager::usable_token_provider` builds, and on
-    /// the manager's side it runs the refresh grant when the stored token is
-    /// expired (issue #68's path). So a second read here picks up the rotated
-    /// token without this layer knowing anything about refresh grants, rotation,
-    /// or the ADR 0015 public-client guard — those stay in `oauth::refresh`.
+    /// THE REFRESH IS A GRANT, NOT A RE-READ. Re-reading `get_token` and replaying
+    /// looks like a fix and is not: that closure captures the resolved token by
+    /// value while the connection is built, so the replay sends the SAME expired
+    /// token and is rejected identically. This calls [`TokenRefresher`], which
+    /// re-runs the expiry check and the `refresh_token` grant, and replays with
+    /// the ROTATED token.
     ///
     /// BOUNDED TO ONE ATTEMPT, deliberately. A server that keeps answering 401 has
     /// either revoked the client or is rejecting the credential for a reason a
@@ -179,11 +215,20 @@ impl HttpClient {
     ) -> Result<Value, String> {
         match self.send_request(method, params.clone(), cancel).await {
             Err(e) if e == NEEDS_AUTH && self.is_oauth => {
-                // The provider is re-read by the retry itself (it is what
-                // `send_request` consults per request), so this branch only has
-                // to send the request again. A second 401 falls through to the
-                // `needs-auth` above unchanged.
-                self.send_request(method, params, cancel).await
+                // Run the grant FIRST. Without a refresher there is nothing to
+                // replay with, so the original `needs-auth` stands.
+                let Some(refresher) = &self.refresh_token else {
+                    return Err(e);
+                };
+                let Some(rotated) = refresher() else {
+                    return Err(NEEDS_AUTH.to_string());
+                };
+                // Replay under the ROTATED token. `send_request` reads the
+                // provider per request, so the rotated value has to be visible to
+                // it: hand the request its own provider rather than mutating
+                // shared state a concurrent call is also reading.
+                self.send_request_with_token(method, params, &rotated, cancel)
+                    .await
             }
             other => other,
         }
@@ -206,6 +251,35 @@ impl HttpClient {
         params: Value,
         cancel: &CancellationToken,
     ) -> Result<Value, String> {
+        self.send_request_inner(method, params, None, cancel).await
+    }
+
+    /// [`Self::send_request`] with an EXPLICIT token for this one request — the
+    /// replay path. `override_token` is `Some` only for the retry, so the shared
+    /// provider is never mutated: a concurrent call reads the same `get_token`
+    /// and must not see this request's rotated value, and this request must not
+    /// have to wait for anyone.
+    async fn send_request_with_token(
+        &self,
+        method: &str,
+        params: Value,
+        token: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Value, String> {
+        self.send_request_inner(method, params, Some(token.to_string()), cancel)
+            .await
+    }
+
+    /// The one implementation. `override_token` `Some` = send exactly this as the
+    /// `Authorization` value (prefixed by [`Self::authorization_value`], so the
+    /// scheme rule stays in one place); `None` = consult the provider.
+    async fn send_request_inner(
+        &self,
+        method: &str,
+        params: Value,
+        override_token: Option<String>,
+        cancel: &CancellationToken,
+    ) -> Result<Value, String> {
         let id = self
             .next_id
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -224,10 +298,15 @@ impl HttpClient {
         // The `Authorization` header: the static `Bearer` token, else (an
         // OAuth server) the current token from the provider (the Task 5
         // seam — `None` = unauthenticated → a 401 → `needs-auth`).
-        let auth = self
-            .auth_header
-            .clone()
-            .or_else(|| self.get_token.as_ref().and_then(|f| f()));
+        let auth = match override_token {
+            // The retry's rotated token. The static header still wins, matching
+            // the provider path's precedence.
+            Some(t) => self.auth_header.clone().or(Some(t)),
+            None => self
+                .auth_header
+                .clone()
+                .or_else(|| self.get_token.as_ref().and_then(|f| f())),
+        };
         if let Some(a) = Self::authorization_value(&auth) {
             req = req.header("Authorization", a);
         }
@@ -1484,7 +1563,7 @@ mod tests {
             *r.lock().unwrap() += 1;
             Some("a-token".to_string())
         });
-        let client = HttpClient::connect(
+        let mut client = HttpClient::connect(
             &http_def(
                 &format!("http://{addr}/mcp"),
                 AuthSpec::OAuth {
@@ -1503,6 +1582,19 @@ mod tests {
         )
         .await
         .expect("the handshake succeeds — only `tools/list` is rejected");
+        // THE REFRESHER, and this is the part an earlier draft of this test left
+        // out. Without one the retry correctly declines to replay — there is
+        // nothing to replay WITH — so the test would be asserting that a client
+        // with no refresh capability recovers, which is the opposite of the rule.
+        // The returned value is what the replay must carry, so `rotated-token`
+        // being the wire token on attempt 2 is the assertion that the GRANT ran
+        // rather than the same expired token being resent.
+        let grants = Arc::new(Mutex::new(0u32));
+        let g = grants.clone();
+        client.with_token_refresher(Box::new(move || {
+            *g.lock().unwrap() += 1;
+            Some("rotated-token".to_string())
+        }));
 
         let outcome = client.list_tools(&cancel()).await;
         let server_saw = *sent.lock().unwrap();
@@ -1525,6 +1617,28 @@ mod tests {
         );
         let tools = outcome.expect("the retry succeeded");
         assert_eq!(tools.len(), 1, "the replayed call returns the tool set");
+        // (3) THE GRANT RAN, and the replay carried the ROTATED token — proving
+        // this is a refresh and not the same expired credential sent twice.
+        // Compared on the lowercased line, as the Bearer tests do.
+        assert_eq!(
+            *grants.lock().unwrap(),
+            1,
+            "the refresher must run exactly once for one replay"
+        );
+        let header = recorded
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|h| {
+                h.to_lowercase()
+                    .contains("authorization: bearer rotated-token")
+            })
+            .count();
+        assert!(
+            header >= 1,
+            "the replay must carry the REFRESHED token on the wire, not the expired              one — a resend of the same token is rejected identically and would make              this retry cosmetic. Requests carrying the rotated token: {header}. \nAll \n---\n{}",
+            recorded.lock().unwrap().join("\n---\n")
+        );
     }
 
     /// The `Bearer` prefix ON THE WIRE for a static-header auth spec. Every
