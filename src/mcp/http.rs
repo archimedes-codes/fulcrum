@@ -172,7 +172,7 @@ impl HttpClient {
             .auth_header
             .clone()
             .or_else(|| self.get_token.as_ref().and_then(|f| f()));
-        if let Some(a) = auth {
+        if let Some(a) = Self::authorization_value(&auth) {
             req = req.header("Authorization", a);
         }
         for (k, v) in self.static_headers.iter() {
@@ -285,8 +285,58 @@ impl HttpClient {
         Err("the SSE stream ended before a response".to_string())
     }
 
+    /// The `Authorization` header VALUE for one request: the scheme prefix,
+    /// applied exactly once.
+    ///
+    /// THE BUG THIS EXISTS TO PREVENT, observed live against a real MCP server.
+    /// `connect` builds the STATIC `AuthSpec::Bearer` header as
+    /// `format!("Bearer {t}")`, but the OAuth `TokenProvider` closure yields a
+    /// BARE token (`manager::usable_token_provider` closes over `stored.token`,
+    /// a raw JWT) — and this helper did not exist, so both send paths attached
+    /// it VERBATIM. Measured with one valid token against a spec-strict server:
+    /// `Authorization: <token>` → `401 no bearer token`, `Bearer <token>` →
+    /// `200 OK`, `Bearer Bearer <token>` → `401`. The OAuth flow itself
+    /// COMPLETED (DCR, PKCE, callback and token exchange all succeeded and the
+    /// token was stored) and every request after it still 401'd → `needs-auth`,
+    /// so the user was asked to authenticate again forever. The stored
+    /// credential was never wrong; the header was.
+    ///
+    /// WHY IT IS A FUNCTION AND NOT `format!` AT EACH SITE. `send_request` and
+    /// `send_notification` each build this header independently, so the defect
+    /// was in TWO places and a fix to either alone would have left the other
+    /// sending a bare token. That same split is what produced the bug: one
+    /// branch knew about the prefix and the other did not. Deriving it in one
+    /// place is what keeps the two from drifting again — and it makes the
+    /// doubling case impossible rather than merely untested.
+    ///
+    /// IDEMPOTENT ON PURPOSE. A token that ALREADY carries a scheme passes
+    /// through unchanged, so a provider that hands over a formatted value cannot
+    /// produce `Bearer Bearer <t>` — which a strict server rejects exactly as
+    /// hard as the bare form. The comparison looks at the first
+    /// SPACE-DELIMITED token only, so a token whose VALUE happens to contain the
+    /// word "bearer" is not mistaken for a scheme.
+    ///
+    /// `None` and an empty value both mean "send no header at all": an empty
+    /// `Authorization: ` is not a credential, and sending one is worse than
+    /// sending nothing because it reads as an attempted authentication.
+    fn authorization_value(auth: &Option<String>) -> Option<String> {
+        let token = auth.as_deref()?;
+        if token.trim().is_empty() {
+            return None;
+        }
+        let has_scheme = token
+            .split_whitespace()
+            .next()
+            .is_some_and(|first| first.eq_ignore_ascii_case("bearer"));
+        if has_scheme {
+            Some(token.to_string())
+        } else {
+            Some(format!("Bearer {token}"))
+        }
+    }
+
     /// A notification (NO `id` — no response expected; best-effort).
-    async fn send_notification(&self, method: &str) -> Result<(), String> {
+    pub async fn send_notification(&self, method: &str) -> Result<(), String> {
         let body = json!({ "jsonrpc": "2.0", "method": method });
         let mut req = self.client.post(&self.url);
         req = req.header("Content-Type", "application/json");
@@ -298,11 +348,12 @@ impl HttpClient {
                 req = req.header("Mcp-Session-Id", sid);
             }
         }
-        if let Some(a) = self
-            .auth_header
-            .clone()
-            .or_else(|| self.get_token.as_ref().and_then(|f| f()))
-        {
+        if let Some(a) = Self::authorization_value(
+            &self
+                .auth_header
+                .clone()
+                .or_else(|| self.get_token.as_ref().and_then(|f| f())),
+        ) {
             req = req.header("Authorization", a);
         }
         for (k, v) in self.static_headers.iter() {
@@ -1205,6 +1256,98 @@ mod tests {
                 r,
                 Err("no such tool (code -32601)".to_string()),
                 "a JSON-RPC `error` arriving over the {transport} transport surfaces in the pinned shape"
+            );
+        }
+    }
+
+    /// The `Bearer` prefix ON THE WIRE for an **OAuth** server — the token
+    /// arrives through the `TokenProvider` closure rather than the static
+    /// `Authorization` header, and the two used to be built by different code
+    /// (`connect` wraps the static one in `format!("Bearer {t}")`; the closure's
+    /// value was attached VERBATIM in both `send_request` and
+    /// `send_notification`).
+    ///
+    /// THE FAILURE THIS PINS IS REAL AND WAS OBSERVED LIVE. Against a
+    /// spec-strict MCP server, a raw JWT in `Authorization` is rejected with
+    /// `401 no bearer token` — measured three ways against one such server with
+    /// one valid token: `<token>` → 401, `Bearer <token>` → 200, `Bearer Bearer
+    /// <token>` → 401. So the OAuth flow COMPLETES (DCR, PKCE, callback, token
+    /// exchange all succeed and the token is stored) and every request AFTER it
+    /// still 401s → `needs-auth` → the user is asked to authenticate again,
+    /// forever. The stored credential was never the problem; the header was.
+    ///
+    /// Why no existing test caught it: the static-header test above
+    /// (`http_bearer_prefix_on_the_wire_for_a_static_header_spec`) pins the
+    /// OTHER branch and its own docblock disclaims this one ("NOT the OAuth
+    /// path, which is `http_401_on_an_oauth_server_is_needs_auth`'s
+    /// territory") — but that test only drives `get_token: None`, so it asserts
+    /// the 401 MAPPING and never reads the `Authorization` header on the
+    /// success path. Nothing in the suite ever asserted what an OAuth token
+    /// looks like on the wire.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn http_oauth_token_carries_the_bearer_prefix_on_the_wire() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("the listener binds");
+        let addr = listener.local_addr().expect("the listener has an address");
+        let handler: Arc<Mutex<TestHandler>> = Arc::new(Mutex::new(json_handler("")));
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let server = http_server(listener, handler, recorded.clone());
+        // The provider hands over a BARE token — exactly what
+        // `manager::usable_token_provider` closes over (`stored.token`, a raw
+        // JWT from `mcp-auth.json`). The prefix is the transport's job.
+        let get_token: TokenProvider = Box::new(|| Some("oauth-access-token".to_string()));
+        let client = HttpClient::connect(
+            &http_def(
+                &format!("http://{addr}/mcp"),
+                AuthSpec::OAuth {
+                    grant_type: Some("authorization_code".into()),
+                    client_id: None,
+                    client_secret: None,
+                    scope: None,
+                    redirect_uri: None,
+                    client_name: None,
+                    authorization_server_url: None,
+                },
+            ),
+            Duration::from_secs(5),
+            &cancel(),
+            Some(get_token),
+        )
+        .await
+        .expect("the handshake completes");
+        let _ = client
+            .list_tools(&cancel())
+            .await
+            .expect("tools/list answers");
+        let headers = recorded.lock().unwrap().clone();
+        server.abort();
+        assert!(
+            headers.len() >= 3,
+            "the handshake + the notification + tools/list were recorded, got {}",
+            headers.len()
+        );
+        // THE PREFIX, on EVERY request — `send_request` AND `send_notification`
+        // each build this header independently, so a fix applied to only one of
+        // them leaves the other sending a bare token (the notification's
+        // identical code path is why this loop is not just `headers[0]`).
+        // Compared on the LOWERCASED line, as the static test does: the header
+        // NAME's casing is reqwest's, and what is pinned is the `bearer ` prefix
+        // plus the token.
+        for (i, h) in headers.iter().enumerate() {
+            let lower = h.to_lowercase();
+            assert!(
+                lower.contains("authorization: bearer oauth-access-token"),
+                "request {i} must carry `Authorization: Bearer <token>` — a bare token is \
+                 rejected by a spec-strict server (`401 no bearer token`), which sends the \
+                 user back through the whole auth flow. Got:\n{h}"
+            );
+            // And NOT doubled: `Bearer Bearer <t>` is as rejected as the bare
+            // form, so a fix that wrapped BOTH the static and the provider
+            // branch would fail here rather than quietly.
+            assert!(
+                !lower.contains("authorization: bearer bearer"),
+                "request {i} doubles the prefix, which is rejected just as hard. Got:\n{h}"
             );
         }
     }
