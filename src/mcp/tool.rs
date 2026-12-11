@@ -677,7 +677,38 @@ pub async fn mcp_tool(
         // Resolve the server (an explicit `server`, or an exact raw-name
         // match across servers; a tie → the `server` param is required).
         let (server_name, raw_tool) = match &server {
-            Some(s) => (s.clone(), t.clone()),
+            // The scope names the server, so a `<server>_<tool>` spelling is
+            // AMBIGUOUS-FREE by construction and its prefix can be stripped
+            // here — the same resolution the unscoped tier below performs, and
+            // the one the printed name promises.
+            //
+            // Forwarding the prefixed name verbatim (the shape this line used
+            // to be) asked the server to run a name it never advertised on the
+            // wire, and it answered `-32602 unknown tool` for a tool that exists
+            // one spelling away — while `search`, the server listing and the
+            // tool spec all PRINT that prefixed form as "the name to pass".
+            //
+            // The strip is CONDITIONAL on the prefix naming the SCOPED server:
+            // `nope_echo` scoped to `ok` must not silently become `echo`.
+            // `resolve_prefixed` matches the KNOWN server names longest-first,
+            // so it never splits on a bare first `_` (a server named
+            // `github_enterprise` is not shadowed by `github`).
+            Some(s) => {
+                let known = vec![s.clone()];
+                match is_prefix_shaped(t)
+                    .then(|| resolve_prefixed(t, &known))
+                    .flatten()
+                {
+                    Some((resolved_server, raw)) if resolved_server == s.as_str() => {
+                        (s.clone(), raw.to_string())
+                    }
+                    // Not a prefix, or a prefix naming some OTHER server:
+                    // forward verbatim and let the server be the authority (the
+                    // unscoped tier's rule for a prefix that names no known
+                    // server).
+                    _ => (s.clone(), t.clone()),
+                }
+            }
             None => {
                 let all = collect_tools(manager, cancel).await;
                 let known = manager.server_names();
@@ -1308,6 +1339,104 @@ mod tests {
     }
 
     // ── the `server` param scopes the ANSWER, not just the failure wording ──
+
+    /// A server-SCOPED call carrying the `<server>_<tool>` spelling must reach
+    /// the server as the RAW tool name — the same thing the unscoped path does.
+    ///
+    /// THE BUG THIS PINS, observed live. `search` and the server listing both
+    /// PRINT the prefixed form (`forevermcp_list_auction_houses`) and the tool
+    /// spec advertises it as "the name to pass to `describe` and `tool`", while
+    /// the scoped branch forwarded it VERBATIM
+    /// (`Some(s) => (s.clone(), t.clone())`). The server was therefore asked to
+    /// run a name it never advertised on the wire and answered
+    /// `-32602 unknown tool` — for a tool that exists and is one spelling away.
+    /// Measured against a real server from inside a `codemode` script:
+    /// `forevermcp_list_auction_houses` → `unknown tool`, `list_auction_houses`
+    /// → live data. The prefix is a SPELLING this proxy understands, never a
+    /// name a server is asked to run — which is exactly what the unscoped tier's
+    /// own comment says, and what the scoped path was failing to honour.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_scoped_call_with_the_prefixed_spelling_reaches_the_server_as_the_raw_name() {
+        let (manager, _dir) = manager_with(&serde_json::json!({ "ok": "fake" }));
+        // The prefixed spelling, WITH the server named — the exact shape that
+        // failed live. `ok` serves `echo`, so this must succeed and echo.
+        let r = mcp_tool(
+            &manager,
+            &serde_json::json!({
+                "tool": "ok_echo",
+                "server": "ok",
+                "args": { "text": "scoped-prefixed" }
+            }),
+            &cancel(),
+        )
+        .await;
+        assert!(
+            !r.is_error,
+            "a scoped call carrying `<server>_<tool>` resolves to the raw tool and \
+             succeeds; forwarding the prefixed name verbatim makes the server answer \
+             `-32602 unknown tool`. Got: {:?}",
+            text(&r)
+        );
+        assert_eq!(text(&r), "scoped-prefixed");
+
+        // The alias spelling works scoped too (`mcp__<server>__<tool>`).
+        let r = mcp_tool(
+            &manager,
+            &serde_json::json!({
+                "tool": "mcp__ok__echo",
+                "server": "ok",
+                "args": { "text": "alias" }
+            }),
+            &cancel(),
+        )
+        .await;
+        assert!(
+            !r.is_error,
+            "the `mcp__server__tool` alias resolves scoped: {:?}",
+            text(&r)
+        );
+        assert_eq!(text(&r), "alias");
+
+        // AND the raw name still works scoped — the fix must not break the
+        // spelling that already worked.
+        let r = mcp_tool(
+            &manager,
+            &serde_json::json!({
+                "tool": "echo",
+                "server": "ok",
+                "args": { "text": "raw" }
+            }),
+            &cancel(),
+        )
+        .await;
+        assert!(
+            !r.is_error,
+            "the raw name is untouched by the fix: {:?}",
+            text(&r)
+        );
+        assert_eq!(text(&r), "raw");
+
+        // A prefix naming a DIFFERENT server is still a miss, scoped or not —
+        // stripping blindly would silently dispatch `ok_echo` while the caller
+        // claimed `nope_echo`, which is the shadow the unscoped tier refuses.
+        let r = mcp_tool(
+            &manager,
+            &serde_json::json!({
+                "tool": "nope_echo",
+                "server": "ok",
+                "args": { "text": "x" }
+            }),
+            &cancel(),
+        )
+        .await;
+        assert!(
+            r.is_error || text(&r).contains("not found") || text(&r).contains("unknown"),
+            "a prefix naming a server that does not own the tool must NOT silently \
+             dispatch it. Got: {:?}",
+            text(&r)
+        );
+        manager.close_all().await;
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn a_describe_scoped_to_a_server_that_lacks_the_tool_is_a_scoped_miss() {
