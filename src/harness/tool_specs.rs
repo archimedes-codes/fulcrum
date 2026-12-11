@@ -63,6 +63,14 @@ const BASH_DESCRIPTION: &str = "Run a shell command (cmd.exe /d /s /c; the strin
 /// reddens the Windows CI leg. `the_codemode_description_never_names_another_advertised_tool`
 /// keeps the ban visible from Linux. Hence `Evaluate`, `callable`, `discover`,
 /// `built-in` — never `read`, `reads`, `thread`, `spread`, `already`.
+///
+/// The MCP sentence ("PREFER this tool for MCP servers…") was added because
+/// codemode's real strength for MCP is that a nested call costs NO turn of its
+/// own: one script can search a server, inspect a schema and call several tools
+/// in a single step, where direct calls cost one tool row each and cannot branch
+/// on what an earlier call returned. It also states the one thing a script
+/// cannot do — `mcp` action `auth` — so a model does not discover the refusal by
+/// trying it mid-script.
 const CODEMODE_DESCRIPTION: &str = "Evaluate a JavaScript program and return its final \
     value. The program runs in an embedded JavaScript VM with memory, stack and wall-clock \
     limits; those limits bound the run, they are not a permission boundary. The program may \
@@ -70,7 +78,12 @@ const CODEMODE_DESCRIPTION: &str = "Evaluate a JavaScript program and return its
     and discover the full callable set through `ALL_TOOLS` / `searchTools` / `describeTool`. \
     Every nested call passes the same policy gate as a direct call, so a script cannot \
     reach past a denial — and a script that calls a gated tool in a loop can prompt you \
-    once per call.";
+    once per call. PREFER this tool for MCP servers: each nested call costs no turn of its \
+    own, so a script can search a server, inspect a schema and call several tools in ONE step \
+    instead of one tool row per call — and it can branch on a result, so a second call need \
+    not repeat the first one's work. MCP tools are reached as \
+    `tools.mcp({ server, tool, args })`; note `mcp` action `auth` is NOT callable from a \
+    script (it opens a browser and waits on a human), so authorize outside the script first.";
 
 /// The tool specs sent to the model (the built-ins + the suite tools —
 /// the schemas mirror the `tools.ts` override). `pub(crate)` so the
@@ -338,6 +351,8 @@ pub fn tool_specs() -> Vec<ToolSpec> {
                 "  Auth:    mcp({ action: 'auth', server: 'name' }) — run the interactive OAuth flow",
                 "",
                 "Use 'server' to disambiguate when two servers export a tool with the same name.",
+                "",
+                "BATCHING — prefer the `codemode` tool for MCP work: a nested call costs no turn of its own, so one script can search, inspect a schema and call several tools in ONE step instead of one tool row per call, and it can branch on a result so a second call need not repeat the first one's work. From inside a script the same calls are `tools.mcp({ server, tool, args })`. Everything here works that way EXCEPT `action: 'auth'`, which a script may not call (it opens a browser and waits on a human) — authorize outside the script first.",
             ]
             .join("\n"),
             parameters: json!({
@@ -1567,6 +1582,77 @@ mod tests {
         );
     }
 
+    /// Both descriptions POINT AT EACH OTHER for MCP batching, and say so in the
+    /// direction a model actually reads them.
+    ///
+    /// Why this is worth a pin rather than prose: codemode's real strength for MCP
+    /// is invisible from either description alone. A nested call costs no turn of
+    /// its own, so one script can search a server, inspect a schema and call
+    /// several tools in ONE step — where direct calls cost one tool row each and
+    /// cannot branch on what an earlier call returned. Without the sentence in
+    /// BOTH places, a model reading only `mcp` never learns it can batch, and a
+    /// model reading only `codemode` does not know MCP is the case to reach for it.
+    ///
+    /// Each half also carries the ONE exception, because a model that discovers
+    /// `mcp` action `auth` is refused only by trying it mid-script has already lost
+    /// the turn: `interactive_args` (`loop/codemode.rs`) refuses it, so both
+    /// descriptions say to authorize outside the script.
+    #[test]
+    fn the_mcp_and_codemode_descriptions_point_at_each_other_for_batching() {
+        let specs = tool_specs();
+        let codemode = specs
+            .iter()
+            .find(|s| s.name == "codemode")
+            .expect("`codemode` is advertised")
+            .description
+            .clone();
+        let mcp = specs
+            .iter()
+            .find(|s| s.name == "mcp")
+            .expect("`mcp` is advertised")
+            .description
+            .clone();
+
+        // codemode says MCP is the case to reach for it, and gives the call shape.
+        assert!(
+            codemode.contains("MCP servers") && codemode.contains("tools.mcp("),
+            "`codemode` should say MCP work is what to prefer it FOR and name the call \
+             shape `tools.mcp(...)`. got {codemode:?}"
+        );
+        // mcp points back at codemode by NAME — a model reading only `mcp` has no
+        // other way to learn batching exists.
+        assert!(
+            mcp.contains("codemode"),
+            "`mcp` should point at the `codemode` tool for batching. got {mcp:?}"
+        );
+        // BOTH name the one thing a script cannot do, so neither sends a model to
+        // discover the refusal by hitting it.
+        for (name, text) in [("codemode", &codemode), ("mcp", &mcp)] {
+            assert!(
+                text.contains("auth") && text.to_lowercase().contains("script"),
+                "`{name}` should state that the `auth` action is not callable from a \
+                 script (interactive_args refuses it), so the model authorizes outside \
+                 first. got {text:?}"
+            );
+        }
+    }
+
+    /// The `codemode` description carries the SAME ban as `bash`'s — `read`
+    /// and `subagent` may not appear as substrings, on any platform — for the
+    /// same reason, with one extra sharpness: `codemode`'s own prose is ABOUT
+    /// calling other tools, so the ban is far easier to trip by accident than
+    /// `bash`'s is (a sentence saying what the script may "read" is the natural
+    /// phrasing this forbids). `worker_e2e.rs`'s enabled-only `<tools>` section
+    /// renders every advertised description, so the trip is a Windows-CI-only
+    /// failure without this pin.
+    ///
+    /// NOTE the ban this asserts is LOWERCASE-ONLY, and it is now STRICTER than
+    /// what it guards: the desktop's `worker_e2e.rs` replaced its
+    /// `!tools_section.contains("read")` substring test with an ENUMERATED NAMES
+    /// comparison (issue #180 F1 called the substring form vacuous — any tool
+    /// whose description merely said "read a board" would satisfy it while proving
+    /// nothing). So `Reads` would pass the desktop's check today; this pin still
+    /// refuses only the lowercase spelling, which is the conservative direction.
     /// The `codemode` description carries the SAME ban as `bash`'s — `read`
     /// and `subagent` may not appear as substrings, on any platform — for the
     /// same reason, with one extra sharpness: `codemode`'s own prose is ABOUT
