@@ -126,7 +126,7 @@ pub enum Inbound {
     ///
     /// EVERY field is an `Option` with `#[serde(default)]`, so a Worker that
     /// predates a field ignores it and a Supervisor that only knows about one
-    /// of the three cannot wipe the other two: `None` means "leave it alone".
+    /// of the five cannot wipe the others: `None` means "leave it alone".
     #[serde(rename = "config-update", rename_all = "camelCase")]
     ConfigUpdate {
         #[serde(default)]
@@ -136,6 +136,19 @@ pub enum Inbound {
         #[serde(default)]
         agent_overrides:
             Option<std::collections::HashMap<String, crate::config_types::AgentOverrideFields>>,
+        /// (ADR 0140) The tool allowlist the session should offer from its
+        /// NEXT turn. `None` = leave the running allowlist alone (`[]` on the
+        /// wire is NOT "all tools" here — that expansion happens at
+        /// `StartEnv` construction, and `Some(vec![])` legitimately means NO
+        /// tools).
+        #[serde(default)]
+        enabled_tools: Option<Vec<String>>,
+        /// (ADR 0140) The rendered system prompt, REPLACING the session's
+        /// leading one. `None` = leave it alone. The Supervisor renders it
+        /// because the Worker cannot: `build_main_prompt` needs `config_dir`,
+        /// a private field with no accessor.
+        #[serde(default)]
+        system_prompt: Option<String>,
     },
     #[serde(rename = "abort")]
     Abort,
@@ -1277,6 +1290,8 @@ mod tests {
                 file_policy,
                 web,
                 agent_overrides,
+                enabled_tools: _,
+                system_prompt: _,
             } => {
                 assert_eq!(
                     file_policy.map(|p| p.reads),
@@ -1314,6 +1329,8 @@ mod tests {
                 file_policy,
                 web,
                 agent_overrides,
+                enabled_tools: _,
+                system_prompt: _,
             } => {
                 assert_eq!(
                     file_policy.map(|p| p.reads),
@@ -1334,6 +1351,8 @@ mod tests {
                 file_policy,
                 web,
                 agent_overrides,
+                enabled_tools: _,
+                system_prompt: _,
             } => {
                 assert!(file_policy.is_none() && web.is_none() && agent_overrides.is_none());
             }
@@ -1437,6 +1456,11 @@ mod tests {
                         tools: Some(vec!["read".to_string()]),
                     },
                 )])),
+                // (ADR 0140) BOTH new fields set here. This case list is a
+                // `vec![]` enumerated by hand, so a field omitted from it is
+                // a round-trip hole the codec would hide.
+                enabled_tools: Some(vec!["read".to_string(), "write".to_string()]),
+                system_prompt: Some("a rendered prompt".to_string()),
             },
             // (ADR 0102 / issue #183 F2) The generic host-tool answer. This list is
             // enumerated BY HAND — see the warning at `every_outbound_variant_round_trips`

@@ -99,6 +99,10 @@ pub enum ControlCmd {
         web: Option<crate::web::config::WebSettings>,
         agent_overrides:
             Option<std::collections::HashMap<String, crate::config_types::AgentOverrideFields>>,
+        // (ADR 0140) The tool allowlist and the rendered prompt, the two
+        // Settings knobs a running session must see without a restart.
+        enabled_tools: Option<Vec<String>>,
+        system_prompt: Option<String>,
     },
 }
 
@@ -1130,7 +1134,7 @@ impl AgentLoop {
     ///
     /// `Some` OVERWRITES that field, `None` LEAVES IT ALONE: the frame's fields
     /// are optional precisely so a Supervisor that only knows about one of the
-    /// three cannot wipe the other two.
+    /// five cannot wipe the others.
     ///
     /// `file_policy` / `web` are re-applied to the permission cluster HERE
     /// rather than waiting for the next `handle_prompt`'s `refresh`, so the
@@ -1152,6 +1156,8 @@ impl AgentLoop {
         agent_overrides: Option<
             std::collections::HashMap<String, crate::config_types::AgentOverrideFields>,
         >,
+        enabled_tools: Option<Vec<String>>,
+        system_prompt: Option<String>,
     ) {
         if file_policy.is_some() {
             self.packaged_file_policy = file_policy;
@@ -1161,6 +1167,18 @@ impl AgentLoop {
         }
         if agent_overrides.is_some() {
             self.packaged_agent_overrides = agent_overrides;
+        }
+        // (ADR 0140) The tool allowlist. `None` means "leave it alone", NOT
+        // "all tools" — the distinction matters because a session narrowed to
+        // `Some(vec![])` must not widen back on an unrelated Settings save.
+        if enabled_tools.is_some() {
+            self.set_enabled_tools(enabled_tools);
+        }
+        // (ADR 0140) The rendered prompt. Applied AFTER the tool list so the
+        // order matches how the Supervisor renders: its `<tools>` section is
+        // built from the list pushed in the SAME frame.
+        if let Some(prompt) = system_prompt {
+            self.replace_system_prompt(prompt);
         }
         // Re-apply the per-turn cluster from the (possibly updated) packaged
         // state. UNCONDITIONAL on purpose: `refresh` is idempotent, so there is
@@ -1316,6 +1334,68 @@ impl AgentLoop {
         self.persist_system_message();
     }
 
+    /// REPLACE the leading system message with `text` (ADR 0140) — the
+    /// `config-update` push's prompt half, for a session whose prompt was
+    /// rendered at start and must now reflect changed Settings.
+    ///
+    /// **This REPLACES; [`Self::prepend_system`] STACKS.** That method is
+    /// documented "call AT MOST ONCE per session" precisely because a second
+    /// call leaves `[sp2, sp1, ...]` — two prompts, the older one still
+    /// leading every model call. A live reload needs the opposite property,
+    /// so it needs its own entry point rather than a loosened contract on the
+    /// existing one.
+    ///
+    /// Safe to call REPEATEDLY, and idempotent: an unchanged `text` writes
+    /// nothing. That matters because the desktop saves the COMPLETE settings
+    /// document on every control change, so an unrelated toggle re-sends the
+    /// same prompt on every live session.
+    ///
+    /// A transcript with NO leading system message is left ALONE (no row is
+    /// invented): the pushed prompt belongs to a main session, and a
+    /// `FreshChild` with no reduced message must not acquire a seq-0 row — a
+    /// transcript record of a prompt the model never received.
+    ///
+    /// The seq-0 row is rewritten directly rather than through
+    /// [`Self::persist_system_message`], whose `len == 1` guard exists to keep
+    /// `prepend_system`'s AT-MOST-ONCE contract honest and would (correctly)
+    /// refuse here: a resumed transcript has N > 1 rows and seq 0 is still the
+    /// system row. The store's seq-0 write is an UPSERT on
+    /// `(session_id, seq)`, so this REWRITES that row instead of appending.
+    pub fn replace_system_prompt(&mut self, text: String) {
+        let unchanged = match self.messages.first() {
+            Some(ChatMessage {
+                role: ChatRole::System,
+                content: MessageContent::Text(existing),
+                ..
+            }) => existing == &text,
+            _ => false,
+        };
+        if unchanged {
+            return;
+        }
+        match self.messages.first_mut() {
+            Some(m) if matches!(m.role, ChatRole::System) => {
+                m.content = MessageContent::Text(text);
+            }
+            // No leading system message (empty transcript, or a session that
+            // never had one): nothing to replace, and nothing is created.
+            _ => return,
+        }
+        self.compactor.reestimate(&self.messages);
+        self.last_context_tokens = self.compactor.context_tokens();
+        self.emit_context_usage();
+        // The seq-0 rewrite. Deliberately NOT `persist_system_message` — see
+        // this method's docs for why its `len == 1` guard must not be relaxed.
+        if let Some(m) = self.messages.first() {
+            let content_json = serde_json::to_string(m).unwrap_or_default();
+            if let Err(e) = self
+                .store
+                .insert_message(&self.session_id, 0, "system", &content_json)
+            {
+                eprintln!("harness: system prompt persist failed: {e}");
+            }
+        }
+    }
     /// Seed the provider transcript (resume: `SessionStore::load_messages`
     /// restores the stored transcript BEFORE the first model call — the
     /// `Compactor` is re-estimated on the loaded context).
@@ -1446,7 +1526,15 @@ impl AgentLoop {
                         file_policy,
                         web,
                         agent_overrides,
-                    }) => self.apply_config_update(file_policy, web, agent_overrides),
+                        enabled_tools,
+                        system_prompt,
+                    }) => self.apply_config_update(
+                        file_policy,
+                        web,
+                        agent_overrides,
+                        enabled_tools,
+                        system_prompt,
+                    ),
                     None => break,
                 },
                 p = self.prompt_queue.recv() => match p {
