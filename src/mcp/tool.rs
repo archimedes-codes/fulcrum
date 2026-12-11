@@ -733,6 +733,17 @@ pub async fn mcp_tool(
                             (s.clone(), raw.to_string())
                         } else {
                             // Nothing in the list settles it: forward verbatim.
+                            //
+                            // KNOWN LIMIT, and it degrades to the OLD behaviour
+                            // rather than to a wrong answer: neither transport
+                            // follows `tools/list`'s `nextCursor` (no pagination
+                            // anywhere in this module), so on a server that
+                            // paginates, a tool beyond the first page is absent
+                            // from `served` and this falls through to verbatim —
+                            // which is exactly what the pre-fix code always did.
+                            // The strip is therefore an IMPROVEMENT that never
+                            // regresses: it fires only on evidence, and its
+                            // absence is the status quo.
                             (s.clone(), t.clone())
                         }
                     }

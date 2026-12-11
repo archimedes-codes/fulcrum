@@ -36,13 +36,36 @@ pub type TokenProvider = Box<dyn Fn() -> Option<String> + Send + Sync>;
 /// snapshot: re-reading it after a mid-session 401 returns the SAME expired
 /// string, and replaying the request sends an identical, still-rejected
 /// request. That is exactly the case a 401 retry exists for, which is why this
-/// seam exists separately — the refresh decision has to be re-runnable, and it
-/// is async, so it cannot be the sync `TokenProvider`.
+/// seam exists separately — the refresh decision has to be re-runnable.
+///
+/// # Why this is ASYNC, and why that is not a style choice
+///
+/// `oauth::refresh` awaits, so a sync seam would have to bridge the await — and
+/// the only bridge available from inside a Tokio worker is `block_on`, which
+/// PANICS there. Measured, not assumed: `Builder::new_current_thread().build()`
+/// inside a spawned task on a multi-thread runtime dies with
+///
+/// ```text
+/// Cannot start a runtime from within a runtime. This happens because a function
+/// (like `block_on`) attempted to block the current thread while the thread is
+/// being used to drive asynchronous tasks.
+/// ```
+///
+/// so a sync seam would have turned every mid-session 401 into a panic instead
+/// of a refresh. An earlier revision of this commit shipped exactly that.
+///
+/// The seam is therefore an `async fn` on a boxed future, and the caller AWAITS
+/// it — `send_request_with_refresh` is already async, so nothing is blocked and
+/// no second runtime is ever constructed.
 ///
 /// `None` is the honest "cannot refresh": no refresh token stored, or the
 /// ADR 0015 public-client guard (no `client_secret`) — both decided inside
 /// `oauth::refresh`, which this must NOT duplicate.
-pub type TokenRefresher = Box<dyn Fn() -> Option<String> + Send + Sync>;
+pub type TokenRefresher = Box<
+    dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>> + Send>>
+        + Send
+        + Sync,
+>;
 
 /// The `needs-auth` marker: what an OAuth server's 401 maps to, and what
 /// `manager::ensure_connected` matches on to set `McpState::NeedsAuth`.
@@ -220,7 +243,10 @@ impl HttpClient {
                 let Some(refresher) = &self.refresh_token else {
                     return Err(e);
                 };
-                let Some(rotated) = refresher() else {
+                // AWAITED, never blocked: the seam is an async fn precisely so
+                // this cannot become a nested-runtime panic (see
+                // [`TokenRefresher`]).
+                let Some(rotated) = refresher().await else {
                     return Err(NEEDS_AUTH.to_string());
                 };
                 // Replay under the ROTATED token. `send_request` reads the
@@ -1489,6 +1515,14 @@ mod tests {
         }
     }
 
+    /// The 401 retry test's refresher is a STUB, which is right for an HTTP-layer
+    /// test — it isolates the transport's replay behaviour from the grant. What it
+    /// does NOT cover is the MANAGER's seam, and that gap is why a `block_on`
+    /// bridge in the refresher survived to review: the stub never built a runtime,
+    /// so nothing panicked here. The manager-side test that does
+    /// (`the_real_seams_run_on_a_multi_thread_runtime_without_a_nested_runtime` in
+    /// `manager.rs`) awaits the REAL seam on a multi-thread runtime, which is the
+    /// production shape and the one that panics on a nested runtime.
     /// A 401 on a MID-SESSION request refreshes and replays instead of ending in
     /// `needs-auth`.
     ///
@@ -1592,8 +1626,11 @@ mod tests {
         let grants = Arc::new(Mutex::new(0u32));
         let g = grants.clone();
         client.with_token_refresher(Box::new(move || {
-            *g.lock().unwrap() += 1;
-            Some("rotated-token".to_string())
+            let g = g.clone();
+            Box::pin(async move {
+                *g.lock().unwrap() += 1;
+                Some("rotated-token".to_string())
+            })
         }));
 
         let outcome = client.list_tools(&cancel()).await;

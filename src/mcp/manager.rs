@@ -529,38 +529,30 @@ async fn usable_token_seams(
         let token = token.clone();
         Box::new(move || Some(token.clone()))
     };
-    // The refresher. It is a SYNC closure by the seam's type, so the async grant
-    // is bridged with `block_on` on a DEDICATED current-thread runtime rather
-    // than the caller's: `oauth::refresh` awaits, and this runs on whatever task
-    // the transport happens to be on — blocking THAT runtime would stall every
-    // other request it hosts. The grant is short (one HTTP round trip) and the
-    // retry is bounded to one attempt, so the stall is bounded too.
+    // The refresher: an async seam, so the grant is AWAITED on the caller's own
+    // runtime. It is deliberately NOT a `block_on` bridge — that panics inside a
+    // Tokio worker ("Cannot start a runtime from within a runtime", measured),
+    // which would turn every mid-session 401 into a crash.
     let name = server_name.to_string();
     let path = auth_file.to_path_buf();
     let refresher: TokenRefresher = Box::new(move || {
-        let rt = match tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        {
-            Ok(rt) => rt,
-            Err(e) => {
-                eprintln!("mcp: {name}: building the refresh runtime failed: {e}");
+        let name = name.clone();
+        let path = path.clone();
+        Box::pin(async move {
+            let mut map = oauth::load_credentials(&path);
+            let Some(fresh) = map.remove(&name) else {
+                // The entry is GONE (another Worker's teardown, or a manual edit).
+                // Nothing to spend, so this is the honest "cannot refresh".
                 return None;
+            };
+            if !fresh.is_expired(oauth::now_epoch_secs()) {
+                // Someone already refreshed it — hand back the live token and skip
+                // the grant rather than spending a refresh token that did not need
+                // spending.
+                return Some(fresh.token);
             }
-        };
-        let mut map = oauth::load_credentials(&path);
-        let Some(fresh) = map.remove(&name) else {
-            // The entry is GONE (another Worker's teardown, or a manual edit).
-            // Nothing to spend, so this is the honest "cannot refresh".
-            return None;
-        };
-        if !fresh.is_expired(oauth::now_epoch_secs()) {
-            // Someone already refreshed it — hand back the live token and skip
-            // the grant entirely rather than spending a refresh token that did
-            // not need spending.
-            return Some(fresh.token);
-        }
-        rt.block_on(refresh_and_persist(fresh, name.clone(), path.clone()))
+            refresh_and_persist(fresh, name, path).await
+        })
     });
     Some((provider, refresher))
 }
@@ -2260,6 +2252,64 @@ mod tests {
             }
         })
         .to_string()
+    }
+
+    /// The REAL manager seams survive being awaited on a MULTI-THREAD runtime —
+    /// the shape that panicked, and the reason the refresher seam is async.
+    ///
+    /// A review of this commit was right that a sync refresher bridging the async
+    /// grant with `block_on` is a PANIC rather than a workaround: building and
+    /// blocking a runtime inside a Tokio worker dies with "Cannot start a runtime
+    /// from within a runtime" (measured — a
+    /// `Builder::new_current_thread().build()` in a spawned task on a 2-thread
+    /// runtime panics with that exact text). An earlier revision of this commit
+    /// shipped exactly that, and the HTTP-layer test could not see it because its
+    /// refresher was a stub that never built a runtime.
+    ///
+    /// This awaits the REAL seam on the caller's own multi-thread runtime — the
+    /// production shape, since `send_request_with_refresh` runs inside a worker.
+    /// A regression back to a `block_on` bridge reddens HERE, on the real seam,
+    /// instead of only in a live session.
+    ///
+    /// The store holds an UNEXPIRED token, so the refresher takes the
+    /// "already refreshed" path and spends no grant: the point is the await, not
+    /// the network.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_real_seams_are_awaitable_on_a_multi_thread_runtime() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let auth_file = dir.path().join("mcp-auth.json");
+        let stored = oauth::StoredAuth {
+            client_id: "cid".into(),
+            client_secret: Some("sec".into()),
+            token: "live-token".into(),
+            refresh_token: Some("rt".into()),
+            // Comfortably in the future: the refresher must hand this back
+            // WITHOUT running a grant (which would need a reachable auth server).
+            expires_at: Some(oauth::now_epoch_secs() + 3600),
+            auth_server_url: "https://auth.invalid".into(),
+            scope: None,
+        };
+        oauth::store_credentials(&auth_file, "a", stored).expect("the store writes");
+
+        let (provider, refresher) = usable_token_seams("a", &auth_file)
+            .await
+            .expect("the seams build");
+        assert_eq!(
+            provider().as_deref(),
+            Some("live-token"),
+            "the provider hands back the stored token"
+        );
+
+        // THE AWAIT. Reaching the assertion below at all IS the test: a nested
+        // runtime panics before any value exists, so a `block_on` regression fails
+        // here rather than returning a wrong token.
+        let rotated = refresher().await;
+        assert_eq!(
+            rotated.as_deref(),
+            Some("live-token"),
+            "the refresher returns the live token and spends no grant when the token \
+             is not expired"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
