@@ -25,6 +25,7 @@ use tokio_util::sync::CancellationToken;
 use super::super::*;
 use super::support::*;
 use crate::harness::provider::{FinishReason, ModelRequest, ProviderError, ProviderEvent};
+use crate::harness::r#loop::tests::compaction_overflow::large_transcript;
 use crate::harness::retry::RetryPolicy;
 
 /// A provider that records the tool specs of EVERY request it served — the
@@ -220,4 +221,135 @@ impl Provider for ArcCloneProvider {
     ) -> Result<futures_util::stream::BoxStream<'static, ProviderEvent>, ProviderError> {
         self.0.complete(req).await
     }
+}
+
+/// (Greptile PR #56 P1, `loop.rs` ~1493 — the drain loop's token swap.)
+/// The drain's `Compact` arm REPLACES the shared turn token (its fresh
+/// arming). The `select!` below the drain must watch the CURRENT shared
+/// token, not the one captured BEFORE the drain — otherwise a Stop
+/// during the compaction (`cancel_turn` cancels whatever is in the
+/// shared mutex) leaves the loop parked on the stale pre-Compact token,
+/// the turn-cancel arm never fires, and the user's next prompt is
+/// either swallowed by `handle_prompt`'s cancelled-token guard or (once
+/// the loop finally un-parks) wakes on a token that no longer matches.
+///
+/// Deterministic sequencing (no sleeps, no Worker): the `Compact` is
+/// enqueued BEFORE `run()` is spawned, so the drain runs it and the
+/// `select!` parks watching the POST-Compact token. The summary script
+/// hangs, so the compaction is genuinely in flight when the Stop is
+/// issued (after `compaction_start`). The Stop cancels the token in the
+/// SHARED mutex — exactly `cancel_turn`'s path — and then the "next
+/// prompt" is sent.
+///
+/// What the assertions prove:
+/// - `compaction_end { aborted: true }`: the Stop cancelled the token
+///   the drain armed and the loop watched. Pre-fix the loop watched the
+///   PRE-Compact token; the compaction would still abort (it races its
+///   own local clone), so this alone is the shared-mutex pin, not the
+///   stale-watch proof.
+/// - the next prompt's turn SETTLES and makes a model call (script 2):
+///   the post-Stop prompt was NOT discarded — it was not swallowed by
+///   `handle_prompt`'s cancelled-token guard (the stale-cancel state),
+///   and exactly TWO model calls prove the summary was attempted once
+///   and the turn ran once (no double-run, no zero-call swallow).
+///
+/// What it does NOT prove: the exact `select!`-park moment at which the
+/// Stop lands relative to the drain (the Stop is issued after
+/// `compaction_start`, which the drain's own arm emits — so the Stop
+/// cannot precede the swap), nor the real-user interleave where the
+/// Stop arrives between the prompt's send and its dequeue (that race is
+/// `handle_prompt`'s guard + the turn-cancel arm's drain, both pinned
+/// elsewhere — `turn_lifecycle::a_drained_queued_prompt_settles_the_pending_turn`).
+#[tokio::test]
+async fn a_stop_during_compaction_does_not_swallow_the_next_prompt() {
+    // Script 1 = the compaction summary: HANGS (in flight when the Stop
+    // lands). Script 2 = the post-Stop prompt's turn: a clean reply
+    // (the prompt was NOT swallowed).
+    let (provider, calls) = ScriptedProvider::new(vec![
+        None,
+        Some(vec![ProviderEvent::TextDelta("ok".to_string())]),
+    ]);
+    let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+    let turn_cancel = Arc::new(StdMutex::new(CancellationToken::new()));
+    let (_space, mut loop_) = build_loop(
+        Box::new(provider),
+        events_tx,
+        turn_cancel.clone(),
+        watch::channel(0u64).0,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+    );
+    // Large enough that the summary is attempted (the script-1 call
+    // hangs, so the compaction is genuinely in flight at the Stop).
+    loop_.messages = large_transcript(3);
+
+    // The Compact is enqueued BEFORE `run()`: the drain runs it (arming
+    // and swapping the shared token) before the `select!` can park.
+    loop_
+        .control_tx
+        .send(ControlCmd::Compact { instructions: None })
+        .await
+        .expect("the loop's control queue is open");
+    // `run()` takes the loop by value; the senders are cloned out for
+    // the post-Stop prompt below (the loop's `send_prompt` borrows
+    // `self`).
+    let prompt_tx = loop_.prompt_tx.clone();
+
+    let session_cancel = loop_.cancel.clone();
+    let join = tokio::spawn(loop_.run());
+
+    wait_for_event(&mut events_rx, SETTLE_MS, |e| {
+        matches!(e, RpcEvent::compaction_start { .. })
+    })
+    .await
+    .expect("the drained compaction started");
+
+    // The Stop (`cancel_turn` / `Inbound::Abort`): cancels whatever
+    // token is in the SHARED mutex — the POST-Compact token the drain
+    // armed (and that the fixed `select!` re-reads).
+    turn_cancel
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone()
+        .cancel();
+
+    let end = wait_for_event(&mut events_rx, SETTLE_MS, |e| {
+        matches!(e, RpcEvent::compaction_end { .. })
+    })
+    .await
+    .expect("the cancelled compaction still ended");
+    assert!(
+        matches!(&end, RpcEvent::compaction_end { aborted: true, .. }),
+        "the Stop cancelled the token the compaction armed, got {end:?}"
+    );
+
+    // The NEXT prompt — sent only after the Stop was observed (`send_prompt`
+    // clones the queue sender internally; `run()` owns the loop now). It
+    // must NOT be swallowed by `handle_prompt`'s cancelled-token guard:
+    // the loop's turn-cancel arm re-armed the shared token, so this
+    // turn runs to a clean settle.
+    prompt_tx
+        .send(text_prompt("next"))
+        .await
+        .expect("the loop's prompt queue is open");
+    wait_for_event(&mut events_rx, SETTLE_MS, |e| {
+        matches!(e, RpcEvent::agent_settled)
+    })
+    .await
+    .expect(
+        "the prompt sent after a Stop during compaction settled — 
+         pre-fix the loop could watch the stale pre-Compact token and 
+         the next prompt hit the cancelled-token guard",
+    );
+
+    // Exactly two model calls: the cancelled summary + the post-Stop
+    // turn. Zero would mean the prompt was swallowed; three a double-run.
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "exactly the cancelled summary call + the post-Stop turn's call"
+    );
+
+    session_cancel.cancel();
+    let _ = tokio::time::timeout(Duration::from_secs(5), join).await;
+    let _ = drain_events(&mut events_rx);
 }

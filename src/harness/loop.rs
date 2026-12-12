@@ -1456,10 +1456,6 @@ impl AgentLoop {
             if self.cancel.is_cancelled() {
                 break;
             }
-            // The current turn token (bound — the `select!` polls its
-            // `cancelled()` future; a temporary would be dropped at the
-            // end of the statement).
-            let turn_cancel = self.turn_cancel_token();
             // (Greptile PR #56, "Settings miss the next turn") DRAIN the
             // control queue BEFORE the `select!` can dequeue a prompt:
             // the two queues (`prompt_tx` / `control_tx`) are INDEPENDENT,
@@ -1510,6 +1506,21 @@ impl AgentLoop {
             if self.cancel.is_cancelled() {
                 break;
             }
+            // The current turn token (bound — the `select!` polls its
+            // `cancelled()` future; a temporary would be dropped at the
+            // end of the statement). Read AFTER the control-queue drain
+            // (Greptile PR #56 P1): a drained `Compact` arm REPLACES the
+            // shared token (its arming), so a capture taken BEFORE the
+            // drain would be STALE — a Stop during the compaction
+            // (`cancel_turn` cancels whatever is in the shared mutex) would
+            // leave the `select!` waiting on the pre-Compact token forever:
+            // the turn-cancel arm never fires to re-arm, and the user's
+            // NEXT prompt then hits `handle_prompt`'s cancelled-token guard
+            // and is discarded. The drain only runs at the idle turn
+            // boundary, so nothing in flight races this read. Same
+            // expression as `cancel_turn`/`handle_prompt` (the shared
+            // mutex), so a Stop cancels exactly the token watched here.
+            let turn_cancel = self.turn_cancel_token();
             tokio::select! {
                 // The SESSION teardown (`close_session` — the loop task
                 // ends; the driver tears the session down).
