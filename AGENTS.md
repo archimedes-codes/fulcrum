@@ -43,20 +43,23 @@ bash scripts/check-rquickjs-allocator.sh                   # + --self-test to pr
 bash scripts/check-schema-drift.sh                         # + --self-test: neither repo's tests can see the other's DDL
 bash scripts/check-no-stray-processes.sh                   # + --self-test: leak guards ask per-pid, never whole-table
 bash scripts/check-versions.sh                             # + --self-test: the version lives in two members and nothing ties them
+bash scripts/check-lock-yanked.sh                          # + --self-test: cargo trusts a lock it already has and never re-validates it
 ```
 
-All three guards run in CI, and none is a full-strength gate yet, so do not read the
+All four guards run in CI, and none is a full-strength gate yet, so do not read the
 bar as one: `check-schema-drift.sh` runs in `.github/workflows/schema-drift.yml`, where
 the **cross-repo half is not yet wired** — the desktop has no comparator step, so only
 the fulcrum-side leg runs, and the desktop leg REFUSES with a named reason (exit 2)
 rather than passing on an empty comparison. `check-no-stray-processes.sh` runs in
-`ci.yml` after `cargo test` and is **enforced on unix only; the Windows leg is
+`ci.yml` after the test step and is **enforced on unix only; the Windows leg is
 advisory** — it reports every live match and kills nothing, because no bash-accessible
 mechanism there reads another process's environment to attribute it to this run.
 `check-versions.sh` runs in `ci.yml`'s `scripts` job (one OS, no cargo — it is pure text
 tooling, the shape `schema-drift.yml` reasons for) and without `--tag`; the tag half of
 its agreement is enforced by `release.yml`, the only place a tag exists. See
-*Releasing* for what that guard is for. In every
+*Releasing* for what that guard is for. `check-lock-yanked.sh` runs in `ci.yml`'s
+`lint-test` matrix, after `cargo test --locked`, behind a `cargo fetch` — see
+**`--locked` is not a yank guard** below. In every
 workflow the `--self-test` step runs BEFORE the live check, so a guard that has lost the
 ability to fail reddens the run instead of printing a green nobody earned.
 
@@ -307,6 +310,65 @@ panic stays in the Worker — and must never become `abort`. It is also load-bea
 cannot set its own profile: cargo reads profiles from the workspace root only, so the daemon inherits `unwind` and a
 supervisor survives a worker panic. A `panic = "abort"` daemon would take the whole supervisor down with the first
 worker that panicked.
+
+## `--locked` is not a yank guard, and a release shipped four yanked versions proving it
+
+`v0.12.9` published with `serde`, `serde_core` and `serde_derive` at `1.0.229` and
+`pin-project-lite` at `0.2.17` in its `Cargo.lock` — all four yanked. This is not a new
+failure: the tree had already fixed exactly it once, in `64355eb` ("chore: un-yank the
+release lock"), and **PR #56 reverted it without meaning to**. Its branch was cut from
+`5d4e6d1`, which already contained `64355eb`, so the branch had the fix and then moved
+all four back down in its own lock edits.
+
+**Nothing in the repo could see it, and the obvious hardening does not help.** Measured
+against the exact `Cargo.lock` that shipped `0.12.9` (the yanked versions with their
+correct checksums, verbatim from `a8646e7`) on a clean tree:
+
+| Command | Result |
+| --- | --- |
+| `cargo check --locked` | **exit 0 — misses it** |
+| `cargo metadata --locked` | **exit 0 — misses it** |
+| `cargo package --list` | **exit 0 — misses it**, no yank line in stderr at all |
+| `cargo update --offline --workspace` | **exit 0 — misses it**, rewrites 9 lines |
+| `cargo publish -p fulcrum-harness --dry-run` | reports all four, **exit 0** |
+
+The reason is one sentence: **cargo trusts a lock it already has and never re-resolves
+it.** `--locked` asserts the lock still matches the *manifests* — it does not validate a
+single third-party entry. And the yanked state is not reachable by ordinary means: cargo
+itself refuses to resolve to a yanked version (`cargo update --precise 1.0.229` prints
+"version 1.0.229 is yanked" and exits 1), so it can only arrive by a hand-edit or a bad
+merge — after which every build path trusts the recorded checksum and ships it. The one
+path that reports it is `cargo publish`, as a warning on stderr, on the exact command
+that published.
+
+So `cargo test --locked` was added to `ci.yml`, and it is worth having for what it *does*
+catch — measured, planting a manifest version the lock does not carry makes
+`cargo check --locked` exit 101 where a bare `cargo check` exits 0 having silently
+rewritten the file. **It is not the yank guard and the two are not interchangeable.**
+
+`scripts/check-lock-yanked.sh` is that guard. It reads cargo's own **sparse index cache**
+(`$CARGO_HOME/registry/index/index.crates.io-*/.cache/<2>/<2>/<name>`, the layout keyed
+by name length: `1/<n>`, `2/<n>`, `3/<first>/<n>`, else `<n[:2]>/<n[2:4]>/<n>`) rather
+than the crates.io HTTP API, and both choices are load-bearing: the API is a network
+dependency in a gate whose job is to run anywhere, and it makes the verdict a function of
+when it ran (a version yanked today passes a run from yesterday). The cache is offline
+and is the data cargo resolves against — measured, all 291 third-party locked packages
+are answerable from it. Its blob is `\0`-separated JSON with cargo's ETag framing, so the
+parse is per-record and keyed on each record's own `vers`: every crate in this graph has
+*some* yanked version in its history, and a whole-file `grep '"yanked":true'` cannot
+attribute a flag to a version.
+
+**A cache miss is a refusal (exit 2), never a pass.** The cache only holds what cargo has
+fetched, so a cold `CARGO_HOME` or a brand-new dependency has no record — reporting that
+as clean would be the vacuous-green class this repo refuses everywhere else. Hence the
+`cargo fetch` in front of the CI step: it makes the refusal impossible for the reason
+that matters while keeping the guard honest for everyone else.
+
+Verified by mutation, on the real cache and not only on fixtures: against the shipped
+`0.12.9` lock the guard exits **1** naming all four; against today's lock it exits **0**
+over 291 packages. The `--self-test` plants a fixture index in the real blob shape and
+covers the clean pin, the yanked pin, the unanswered version, an empty lock, a missing
+lock, a missing `--index-dir`, and the 2- and 3-character cache-path branches.
 
 ## Releasing
 

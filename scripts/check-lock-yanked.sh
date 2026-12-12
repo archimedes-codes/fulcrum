@@ -1,0 +1,556 @@
+#!/usr/bin/env bash
+#
+# Fail if `Cargo.lock` pins a version that crates.io has yanked.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+# WHY THIS EXISTS — A REAL RELEASE SHIPPED ONE
+# ─────────────────────────────────────────────────────────────────────────────
+# `v0.12.9` published with four yanked entries in its lock: `serde`,
+# `serde_core` and `serde_derive` at 1.0.229 and `pin-project-lite` at 0.2.17.
+# The tree had already fixed exactly this once — commit `64355eb` ("chore:
+# un-yank the release lock") raised all four — and PR #56 moved them straight
+# back down. That was not a decision: its branch was cut from `5d4e6d1`, which
+# ALREADY CONTAINED `64355eb`, so the branch had the fix and then reverted it.
+# Nothing in the repo could see it happen.
+#
+# WHY NO EXISTING GATE CAUGHT IT, MEASURED ON THIS CHECKOUT (not reasoned about).
+# Each row below was run against the EXACT `Cargo.lock` that shipped `0.12.9`
+# (the yanked versions with their correct checksums, taken verbatim from
+# `a8646e7`) on a clean tree:
+#
+#   cargo check --locked ............ exit 0   MISSES IT
+#   cargo metadata --locked ......... exit 0   MISSES IT
+#   cargo package --list ............ exit 0   MISSES IT (no yank line at all)
+#   cargo update --offline --workspace  exit 0   MISSES IT, rewrites 9 lines
+#   cargo publish -p fulcrum-harness --dry-run ... REPORTS IT, exit 0
+#
+# So `--locked` in CI — the obvious hardening, and the one this repo was going to
+# add for this reason — would NOT have caught it. `--locked` asserts the lock
+# still matches the MANIFESTS; it does not re-validate a single third-party
+# entry, and cargo will not re-resolve a lock it already has. The yanked state is
+# reachable only by a hand-edit or a bad merge (cargo itself REFUSES to resolve
+# to a yanked version — `cargo update --precise 1.0.229` says "version 1.0.229 is
+# yanked" and exits 1), and once it is in the file, every build path trusts the
+# recorded checksum and ships it.
+#
+# The ONE cargo path that reports it is `cargo publish`, and only as a WARNING on
+# stderr — which is precisely the command that put `0.12.9` on crates.io, with
+# the warning scrolling past in a successful publish. A guard cannot live there:
+# publishing is a human act, not a CI step, and `release.yml` deliberately has no
+# build stage.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+# WHAT THIS GUARD READS, AND WHY THE OBVIOUS SOURCE IS A TRAP
+# ─────────────────────────────────────────────────────────────────────────────
+# The natural source is the crates.io HTTP API (`/api/v1/crates/<name>`, which
+# carries a `yanked` boolean per version). It is NOT used, for two reasons that
+# are both disqualifying in CI:
+#
+#   1. It is a NETWORK dependency in a gate whose whole job is to be runnable
+#      anywhere. A rate-limited or unreachable index must not be able to turn
+#      this green — and, worse, must not turn it RED for a clean tree.
+#   2. It makes the guard's verdict a function of the moment it ran. A version
+#      yanked TODAY passes a guard run YESTERDAY. That is not a flaky check, it
+#      is a check that answers a different question than the one asked.
+#
+# So the witness is cargo's OWN sparse index cache
+# (`~/.cargo/registry/index/index.crates.io-*/.cache/<2>/<2>/<name>`), which
+# records `"yanked": true|false` per version. Measured on this checkout: all 291
+# third-party locked packages are answerable from it, offline, with no network
+# call at all. It is the same data cargo resolves against.
+#
+# ⚠ A CACHE MISS IS A REFUSAL, NEVER A PASS. The cache only holds crates cargo
+# has actually fetched, so a cold `CARGO_HOME`, a fresh CI runner before the
+# cache step, or a package added to the graph since the last fetch will not have
+# an entry. Reporting "not in cache" as clean would be the vacuous-green class
+# this repo refuses everywhere else (`check-rquickjs-allocator.sh`'s `-p` form,
+# `check-versions.sh`'s hardcoded member list, `childproc.rs`'s blind census
+# root): a guard that cannot see the thing it polices would print green over a
+# yanked lock and be trusted forever. So an unanswerable package exits 2 with
+# its name printed, and the fix is to fetch (`cargo fetch`), not to ignore.
+#
+# ⚠ AND THE PARSE IS NOT A GREP. The cache file is a sparse-HTTP blob: an ETag
+# line, then NUL-separated JSON records, one per version. `"yanked"` also appears
+# as a substring nowhere else, but a naive `grep -o '"yanked":true'` across the
+# raw bytes cannot tell WHICH VERSION a flag belongs to — and every crate in this
+# graph has some yanked version somewhere in its history (this one had 291 clean
+# entries alongside four yanked). The record is parsed per line, keyed on its own
+# `vers` field, and only that record's flag is read.
+#
+# Usage: check-lock-yanked.sh [repo-root] [--self-test] [--verbose] [--index-dir DIR]
+#   repo-root    the checkout whose Cargo.lock is read (default: .)
+#   --index-dir  read the sparse index cache from DIR instead of $CARGO_HOME.
+#                This is the seam the self-test plants a fixture index through:
+#                it is the SAME matching logic re-invoked, never a second
+#                implementation, which is the shape check-rquickjs-allocator.sh's
+#                `--input` uses for the same reason.
+#   --self-test  plant fixture locks and a fixture index, and prove THIS guard —
+#                re-invoked — can still fail, that a crate with BOTH a yanked
+#                and a clean version is judged on its own, and that a cache miss
+#                is refused rather than passed
+#   --verbose    list every checked package, not just the failures
+#
+# Exit codes: 0 no locked version is yanked; 1 at least one IS yanked;
+# 2 the check could not be run honestly (no lock, no cargo index cache, or a
+# locked package the cache cannot answer for) — refused, never passed.
+
+set -euo pipefail
+
+usage() {
+  cat >&2 <<'USAGE'
+usage: check-lock-yanked.sh [repo-root] [--self-test] [--verbose] [--index-dir DIR]
+USAGE
+}
+
+die() {
+  printf 'error: %s\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+repo_root=""
+self_test=false
+verbose=false
+index_override=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    --self-test)
+      self_test=true
+      shift
+      ;;
+    --index-dir)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        usage
+        die "--index-dir requires a value (a sparse index cache directory)"
+      fi
+      index_override="$2"
+      shift 2
+      ;;
+    --index-dir=*)
+      index_override="${1#--index-dir=}"
+      if [[ -z "$index_override" ]]; then
+        usage
+        die "--index-dir requires a value (a sparse index cache directory)"
+      fi
+      shift
+      ;;
+    --verbose | -v)
+      verbose=true
+      shift
+      ;;
+    -*)
+      usage
+      die "unknown argument: $1"
+      ;;
+    *)
+      if [[ -n "$repo_root" ]]; then
+        usage
+        die "unexpected argument: $1"
+      fi
+      repo_root="$1"
+      shift
+      ;;
+  esac
+done
+
+repo_root="${repo_root:-.}"
+
+if [[ ! -d "$repo_root" ]]; then
+  die "repo root is not a directory: $repo_root" 2
+fi
+
+lock="$repo_root/Cargo.lock"
+if [[ ! -f "$lock" ]]; then
+  die "no Cargo.lock at $lock — refusing to certify a lock this could not read" 2
+fi
+
+# --- the index cache ---------------------------------------------------------
+
+# The sparse index cache root. `$CARGO_HOME` wins when set (it is what cargo
+# itself honours), else the default. Globbed rather than named: the directory
+# carries a hash of the index URL (`index.crates.io-1949cf8c6b5b557f`), which is
+# cargo-internal and changes with the registry config — a hardcoded suffix would
+# be a blind root the day that changes.
+index_cache_roots() {
+  local home="${CARGO_HOME:-$HOME/.cargo}"
+  local d
+  for d in "$home"/registry/index/index.crates.io-*/.cache; do
+    [[ -d "$d" ]] && printf '%s\n' "$d"
+  done
+}
+
+cache_file_for() {
+  local root="$1" name="$2" n="${1#}"
+  n="${name,,}"
+  # crates.io's sparse layout, by name length: 1 -> `1/<n>`, 2 -> `2/<n>`,
+  # 3 -> `3/<first>/<n>`, else `<n[:2]>/<n[2:4]>/<n>`.
+  local len=${#n} rel
+  case "$len" in
+    1) rel="1/$n" ;;
+    2) rel="2/$n" ;;
+    3) rel="3/${n:0:1}/$n" ;;
+    *) rel="${n:0:2}/${n:2:2}/$n" ;;
+  esac
+  [[ -f "$root/$rel" ]] && printf '%s\n' "$root/$rel"
+}
+
+# Prints the `yanked` flag for ONE name+version from the cache: `true`, `false`,
+# or nothing when the cache cannot answer. Reads the blob with `tr` so a NUL
+# byte becomes a newline and each JSON record lands on its own line, then keys
+# each record on its own `"vers"` — never a whole-file substring match, which
+# cannot tell which version a flag belongs to.
+read_yanked_flag() {
+  local file="$1" name="$2" want="$3"
+  tr '\0' '\n' <"$file" |
+    LC_ALL=C awk -v name="$name" -v want="$want" '
+      {
+        # Each record is one JSON object on one line. Pull `vers` and `yanked`
+        # out of it and compare against the package we are asking about.
+        if (match($0, /"name":"[^"]*"/)) {
+          rec_name = substr($0, RSTART + 8, RLENGTH - 9)
+        } else { rec_name = "" }
+        if (match($0, /"vers":"[^"]*"/)) {
+          rec_vers = substr($0, RSTART + 8, RLENGTH - 9)
+        } else { next }
+        if (rec_name != name || rec_vers != want) next
+        if ($0 ~ /"yanked":true/)  { print "true";  exit }
+        if ($0 ~ /"yanked":false/) { print "false"; exit }
+        print "unknown"; exit
+      }
+    '
+}
+
+# --- the lock's package list -------------------------------------------------
+
+# Emits `<name> <version>` for every `[[package]]` block, skipping the workspace's
+# own members (they are not on any registry, so no cache entry can exist for them
+# and asking would be a guaranteed false refusal). `awk` rather than a regex over
+# the whole file because a lock is a flat list of blocks: a name/version pair has
+# to be paired INSIDE one block or `serde`'s version can be read onto
+# `serde_json`'s name.
+locked_packages() {
+  awk '
+    function flush() { if (name != "" && ver != "") print name, ver; name = ""; ver = "" }
+    /^[[:space:]]*\[\[package\]\]/ { flush(); next }
+    /^[[:space:]]*\[/ { flush(); next }
+    /^[[:space:]]*name[[:space:]]*=/ {
+      if (match($0, /"[^"]*"/)) name = substr($0, RSTART + 1, RLENGTH - 2)
+      next
+    }
+    /^[[:space:]]*version[[:space:]]*=/ {
+      if (match($0, /"[^"]*"/)) ver = substr($0, RSTART + 1, RLENGTH - 2)
+      next
+    }
+    END { flush() }
+  ' "$lock"
+}
+
+# The workspace's own package names, read from the manifests so the skip list is
+# derived rather than hardcoded — a third member added tomorrow is skipped
+# automatically instead of being reported as a cache miss forever.
+workspace_members() {
+  {
+    if [[ -f "$repo_root/Cargo.toml" ]]; then
+      awk '
+        /^[[:space:]]*\[/ { section = $1; next }
+        section == "[package]" && /^[[:space:]]*name[[:space:]]*=/ {
+          if (match($0, /"[^"]*"/)) print substr($0, RSTART + 1, RLENGTH - 2)
+        }
+      ' "$repo_root/Cargo.toml"
+    fi
+    local toml
+    while IFS= read -r toml; do
+      [[ -f "$toml" ]] || continue
+      awk '
+        /^[[:space:]]*\[/ { section = $1; next }
+        section == "[package]" && /^[[:space:]]*name[[:space:]]*=/ {
+          if (match($0, /"[^"]*"/)) print substr($0, RSTART + 1, RLENGTH - 2)
+        }
+      ' "$toml"
+    done < <(find "$repo_root" -mindepth 2 -maxdepth 3 -name Cargo.toml \
+              -not -path '*/target/*' 2>/dev/null | sort -u)
+  } | sort -u
+}
+
+# --- the check ---------------------------------------------------------------
+
+# --- the self-test -----------------------------------------------------------
+#
+# The guard is re-invoked, never re-implemented: a second copy of the matching
+# logic here would prove nothing about the shipped one. The fixture index is a
+# real sparse-cache blob — NUL-separated JSON records, the shape cargo writes —
+# so the parser is exercised on its actual input format rather than on a
+# convenience format invented for the test.
+
+self_test_root=""
+self_test_failures=0
+
+self_test_cleanup() {
+  if [[ -n "$self_test_root" && -d "$self_test_root" ]]; then
+    rm -rf -- "$self_test_root"
+  fi
+}
+
+expect_exit() {
+  local what="$1" want="$2"
+  shift 2
+  local got=0 output
+  # `|| got=$?` and NOT `if ! output=$(...)`: under `if !`, the `!` inverts the
+  # status so `$?` inside the branch is 0, and the harness would report
+  # "expected 1, got 0" for a script that correctly exited 1 — a false FAIL that
+  # looks like a broken guard rather than a broken test.
+  output="$("$@" 2>&1)" || got=$?
+  if [[ "$got" == "$want" ]]; then
+    printf 'ok   %s (exit %s)\n' "$what" "$got"
+  else
+    printf 'FAIL %s\n' "$what"
+    printf '       expected exit %s, got %s\n' "$want" "$got"
+    printf '       output: %s\n' "${output:-<empty>}"
+    self_test_failures=$((self_test_failures + 1))
+  fi
+}
+
+# Writes one sparse-index-cache blob for `name`, one JSON record per version.
+# The ETag line and the NUL separator are cargo's own framing; a guard that
+# parsed line-delimited JSON instead would find nothing here.
+plant_index_record() {
+  local root="$1" name="$2"
+  shift 2
+  local rel n="$name" len
+  len=${#n}
+  case "$len" in
+    1) rel="1/$n" ;;
+    2) rel="2/$n" ;;
+    3) rel="3/${n:0:1}/$n" ;;
+    *) rel="${n:0:2}/${n:2:2}/$n" ;;
+  esac
+  mkdir -p "$root/$(dirname "$rel")"
+  # The two leading NULs are cargo's own framing (an empty first field before the
+  # ETag line); copying them is what makes this blob byte-shape-identical to a
+  # real one, so the parser is exercised on the format and not on a variant.
+  printf '\0\0etag: "fixture"\0' >"$root/$rel"
+  local vers yank
+  for pair in "$@"; do
+    vers="${pair%%:*}"
+    yank="${pair##*:}"
+    printf '{"name":"%s","vers":"%s","deps":[],"cksum":"0000000000000000000000000000000000000000000000000000000000000000","features":{},"yanked":%s,"pubtime":"2020-01-01T00:00:00Z"}\0' \
+      "$name" "$vers" "$yank" >>"$root/$rel"
+  done
+}
+
+# A minimal two-member workspace in this repo's shape, so the member-skip path is
+# exercised rather than assumed.
+plant_fixture_workspace() {
+  local root="$1"
+  mkdir -p "$root/daemon"
+  cat >"$root/Cargo.toml" <<'FIXTURE'
+[workspace]
+resolver = "2"
+members = ["daemon"]
+
+[package]
+name = "engine"
+version = "9.9.9"
+edition = "2021"
+
+[dependencies]
+somecrate = "1"
+FIXTURE
+  cat >"$root/daemon/Cargo.toml" <<'FIXTURE'
+[package]
+name = "daemon"
+version = "9.9.9"
+edition = "2021"
+FIXTURE
+}
+
+run_self_test() {
+  local script
+  script="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$(basename -- "${BASH_SOURCE[0]}")"
+
+  self_test_root="$(mktemp -d)"
+  trap self_test_cleanup EXIT
+
+  local index="$self_test_root/index"
+
+  # `somecrate` carries BOTH a yanked and a clean version. That is the shape the
+  # whole guard turns on: every real crate has yanked versions in its history, so
+  # a guard that could not tell WHICH version is locked would be permanently red.
+  plant_index_record "$index" somecrate '1.0.0:false' '1.0.1:true'
+  # A three-character name, to exercise the `3/<first>/<n>` layout branch.
+  plant_index_record "$index" abc '2.0.0:true'
+  # A two-character name, for the `2/<n>` branch.
+  plant_index_record "$index" zz '3.0.0:false'
+
+  # A lock that pins a YANKED version.
+  local yanked_lock="$self_test_root/yanked"
+  plant_fixture_workspace "$yanked_lock"
+  cat >"$yanked_lock/Cargo.lock" <<'FIXTURE'
+version = 4
+
+[[package]]
+name = "engine"
+version = "9.9.9"
+
+[[package]]
+name = "daemon"
+version = "9.9.9"
+
+[[package]]
+name = "somecrate"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0000000000000000000000000000000000000000000000000000000000000000"
+FIXTURE
+
+  # The same lock, pinned at the CLEAN version. Byte-identical apart from one
+  # digit, which is what makes it a pair rather than two unrelated fixtures.
+  local clean_lock="$self_test_root/clean"
+  cp -r "$yanked_lock" "$clean_lock"
+  sed -i 's/^version = "1.0.1"$/version = "1.0.0"/' "$clean_lock/Cargo.lock"
+
+  # A lock naming a version the index has never heard of — the cache-miss case.
+  local miss_lock="$self_test_root/miss"
+  cp -r "$yanked_lock" "$miss_lock"
+  sed -i 's/^version = "1.0.1"$/version = "7.7.7"/' "$miss_lock/Cargo.lock"
+
+  # The `3/<first>/<n>` and `2/<n>` layout branches, each on its own name. Based
+  # on the CLEAN lock, so the only yanked entry in each is the one added here:
+  # copied from the yanked lock instead, `somecrate` would dominate and both
+  # cases would exit 1 for a reason the case name does not describe.
+  local three_lock="$self_test_root/three-char" two_lock="$self_test_root/two-char"
+  cp -r "$clean_lock" "$three_lock"; cp -r "$clean_lock" "$two_lock"
+  printf '\n[[package]]\nname = "abc"\nversion = "2.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "0"\n' >>"$three_lock/Cargo.lock"
+  printf '\n[[package]]\nname = "zz"\nversion = "3.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "0"\n' >>"$two_lock/Cargo.lock"
+
+  # A lock with no third-party packages at all.
+  local empty_lock="$self_test_root/empty"
+  plant_fixture_workspace "$empty_lock"
+  printf 'version = 4\n\n[[package]]\nname = "engine"\nversion = "9.9.9"\n\n[[package]]\nname = "daemon"\nversion = "9.9.9"\n' >"$empty_lock/Cargo.lock"
+
+  expect_exit "a lock pinning a clean version passes" 0 \
+    bash "$script" "$clean_lock" --index-dir "$index"
+  expect_exit "a lock pinning a YANKED version fails" 1 \
+    bash "$script" "$yanked_lock" --index-dir "$index"
+  expect_exit "a version the index cannot answer is REFUSED, not passed" 2 \
+    bash "$script" "$miss_lock" --index-dir "$index"
+  expect_exit "a lock with no third-party packages is refused, not passed" 2 \
+    bash "$script" "$empty_lock" --index-dir "$index"
+  expect_exit "a missing Cargo.lock is refused, not passed" 2 \
+    bash "$script" "$self_test_root/nope" --index-dir "$index"
+  expect_exit "an --index-dir that does not exist is refused, not passed" 2 \
+    bash "$script" "$clean_lock" --index-dir "$self_test_root/no-index"
+
+  # The layout branches: `abc` (3 chars, `3/a/abc`) and `zz` (2 chars, `2/zz`)
+  # both live at different cache paths, and both must actually be FOUND. A guard
+  # that only handled the >=4-char form would refuse these — loudly, which is the
+  # point of pinning them.
+  expect_exit "a 3-char name's cache path is found and judged" 1 \
+    bash "$script" "$three_lock" --index-dir "$index"
+  expect_exit "a 2-char name's cache path is found and judged clean" 0 \
+    bash "$script" "$two_lock" --index-dir "$index"
+
+  # THE TRAP THIS GUARD EXISTS FOR, stated as a case. `serde`-shaped history: a
+  # crate with a yanked version AND a clean one, where a whole-file substring
+  # match cannot attribute the flag. The clean lock must pass DESPITE the crate
+  # having a yanked version in the same blob.
+  expect_exit "a crate with a yanked version in its history is not condemned for the clean pin" 0 \
+    bash "$script" "$clean_lock" --index-dir "$index"
+
+  if ((self_test_failures > 0)); then
+    printf '\nself-test: %s case(s) FAILED — the lock-yank guard cannot be trusted to fail\n' "$self_test_failures" >&2
+    return 1
+  fi
+  printf '\nself-test: all cases behaved (the guard has teeth)\n'
+  return 0
+}
+
+if [[ "$self_test" == true ]]; then
+  run_self_test
+  exit $?
+fi
+
+mapfile -t members < <(workspace_members)
+
+is_member() {
+  local n
+  for n in "${members[@]}"; do
+    [[ "$n" == "$1" ]] && return 0
+  done
+  return 1
+}
+
+mapfile -t roots < <(index_cache_roots)
+if [[ -n "$index_override" ]]; then
+  # An explicit `--index-dir` replaces the discovery, it does not add to it: a
+  # fixture run must not be able to fall back to the REAL cache and answer from
+  # it, which would make the fixture cases pass for the wrong reason.
+  if [[ ! -d "$index_override" ]]; then
+    die "index dir does not exist: $index_override" 2
+  fi
+  roots=("$index_override")
+fi
+if [[ ${#roots[@]} -eq 0 ]]; then
+  die "no cargo sparse index cache found under \${CARGO_HOME:-~/.cargo}/registry/index — refusing to report a yank status this cannot read. Run \`cargo fetch\` (or set CARGO_HOME) so the index is local." 2
+fi
+
+yanked_found=0
+unanswered=0
+checked=0
+
+while read -r name version; do
+  [[ -n "$name" ]] || continue
+  if is_member "$name"; then
+    continue
+  fi
+  checked=$((checked + 1))
+
+  flag=""
+  file=""
+  for root in "${roots[@]}"; do
+    cand="$(cache_file_for "$root" "$name" || true)"
+    if [[ -n "$cand" ]]; then
+      file="$cand"
+      break
+    fi
+  done
+
+  if [[ -n "$file" ]]; then
+    flag="$(read_yanked_flag "$file" "$name" "$version" || true)"
+  fi
+
+  case "$flag" in
+    true)
+      printf 'yanked: %s %s\n' "$name" "$version"
+      yanked_found=$((yanked_found + 1))
+      ;;
+    false)
+      $verbose && printf 'ok      %s %s\n' "$name" "$version"
+      ;;
+    *)
+      printf 'unanswered: %s %s (no index-cache record for this version)\n' "$name" "$version" >&2
+      unanswered=$((unanswered + 1))
+      ;;
+  esac
+done < <(locked_packages)
+
+if ((checked == 0)); then
+  die "the lock yielded no third-party packages to check — refusing to call that clean" 2
+fi
+
+if ((unanswered > 0)); then
+  printf '\n' >&2
+  die "$unanswered of $checked locked package(s) could not be answered from the cargo index cache; refusing to certify them. Run \`cargo fetch\` to populate the index, then re-run." 2
+fi
+
+if ((yanked_found > 0)); then
+  printf '\n' >&2
+  die "$yanked_found yanked version(s) in Cargo.lock. Fix with: cargo update --package <name> (see this repo's 64355eb for the shape of the commit)" 1
+fi
+
+printf 'lock is clean: %s third-party package(s) checked against the cargo index cache, none yanked\n' "$checked"
+exit 0

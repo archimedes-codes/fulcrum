@@ -85,8 +85,53 @@ jobs:
       # green after someone deleted `tests/fixture_bins.rs`. The failure is meant
       # to be loud.
 
+      # `--locked` asserts the lock still matches the MANIFESTS, so a bump that
+      # forgot the lock reddens the PR that caused it instead of self-healing on
+      # the next build. Measured on this checkout: planting a manifest version the
+      # lock does not carry makes `cargo check --locked` exit 101 while a bare
+      # `cargo check` exits 0 having silently rewritten the file.
+      #
+      # ⚠ `--locked` IS NOT A YANK GUARD, and it is not one here. It does not
+      # re-validate a single third-party entry — cargo trusts a lock it already
+      # has and never re-resolves it. Measured against the EXACT `Cargo.lock` that
+      # shipped `v0.12.9` (four yanked entries, valid checksums):
+      # `cargo check --locked`, `cargo metadata --locked` and `cargo package
+      # --list` ALL exit 0 on it. That gap is what `check-lock-yanked.sh` below
+      # exists for, and the two steps are not interchangeable — do not drop one
+      # because the other is present.
       - name: cargo test
-        run: cargo test
+        run: cargo test --locked
+
+      # The yanked-lock guard, and WHY IT IS A SEPARATE SCRIPT AND NOT A FLAG.
+      # `v0.12.9` published with `serde`/`serde_core`/`serde_derive` 1.0.229 and
+      # `pin-project-lite` 0.2.17 pinned in its lock — all four yanked. The tree
+      # had already fixed exactly that once (`64355eb`), and PR #56 reverted it:
+      # its branch was cut from a commit that already contained the fix. Nothing
+      # could see it happen, because the only cargo path that reports a yanked
+      # lock entry is `cargo publish`, and it reports it as a WARNING — on the
+      # command that published.
+      #
+      # ORDER IS LOAD-BEARING, the pairing every guard step here uses: the
+      # self-test runs BEFORE the live check, so a guard that has lost the ability
+      # to fail reddens the run instead of printing a green nobody earned. A
+      # live-only run cannot demonstrate the failure at all — the lock is clean
+      # today, so the real check has nothing to complain about.
+      - name: Prove the lock-yank guard can fail
+        shell: bash
+        run: bash scripts/check-lock-yanked.sh --self-test
+
+      - name: Check Cargo.lock pins no yanked version
+        shell: bash
+        # `cargo fetch` first, deliberately. The guard reads cargo's own sparse
+        # index cache rather than the crates.io HTTP API — offline, and the same
+        # data cargo resolves against — and that cache only holds crates cargo has
+        # fetched. On a cold runner the guard would REFUSE (exit 2) rather than
+        # pass, which is the correct verdict but would make a green run depend on
+        # cache warmth. Fetching makes the refusal impossible for the reason that
+        # matters and keeps the guard honest for everyone else.
+        run: |
+          cargo fetch
+          bash scripts/check-lock-yanked.sh
 
       # Detect daemon/worker processes this run lost track of. WHY A CHECK AND NOT A
       # TEST: per-test guards ask only "is the pid I spawned gone?"; nobody asks
