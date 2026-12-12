@@ -1362,23 +1362,34 @@ impl AgentLoop {
     /// system row. The store's seq-0 write is an UPSERT on
     /// `(session_id, seq)`, so this REWRITES that row instead of appending.
     pub fn replace_system_prompt(&mut self, text: String) {
+        // A COMPACTION SUMMARY at index 0 (a legacy pre-ADR-0017 resume / a
+        // child with no system message: the summary rode there as a `System`
+        // row) is CONVERSATION state, not prompt state — `is_compaction_summary`
+        // is the crate's own predicate for it. The pushed prompt must NOT
+        // clobber it, so the method treats such a head as "no replaceable
+        // system prompt": unchanged (the early return below) AND unreplaceable
+        // (the replace arm's guard), making it a no-op for a summary.
+        let replaceable_head = matches!(self.messages.first(), Some(m)
+            if matches!(m.role, ChatRole::System) && !compact::is_compaction_summary(m));
         let unchanged = match self.messages.first() {
             Some(ChatMessage {
                 role: ChatRole::System,
                 content: MessageContent::Text(existing),
                 ..
-            }) => existing == &text,
+            }) if replaceable_head => existing == &text,
             _ => false,
         };
         if unchanged {
             return;
         }
         match self.messages.first_mut() {
-            Some(m) if matches!(m.role, ChatRole::System) => {
+            Some(m) if matches!(m.role, ChatRole::System) && !compact::is_compaction_summary(m) => {
                 m.content = MessageContent::Text(text);
             }
-            // No leading system message (empty transcript, or a session that
-            // never had one): nothing to replace, and nothing is created.
+            // No replaceable leading system prompt: an empty transcript, a
+            // session that never had one, or a compaction summary at index 0
+            // (conversation state — the pushed prompt must not clobber it).
+            // Nothing is replaced and nothing is created.
             _ => return,
         }
         self.compactor.reestimate(&self.messages);
