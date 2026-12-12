@@ -392,6 +392,20 @@ version = "$member_version"
 FIXTURE
 }
 
+# Rewrites a file in place, portably. `sed -i` is GNU-only: BSD sed reads `-i`'s
+# NEXT ARGUMENT as the backup suffix, so `sed -i 's/…/' FILE` consumes the
+# expression as the script and dies with `sed: invalid command code f`. Every
+# fixture rewrite below goes through here instead, so this script is correct
+# wherever it runs rather than only on the one OS its job happens to use.
+#
+# Usage: rewrite_file <file> <awk-program>
+rewrite_file() {
+  local file="$1" prog="$2" tmp
+  tmp="$file.tmp.$$"
+  awk "$prog" "$file" >"$tmp"
+  mv -- "$tmp" "$file"
+}
+
 run_self_test() {
   local script
   script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
@@ -423,7 +437,9 @@ run_self_test() {
   plant_workspace "$third" "0.1.0" "0.1.0"
   mkdir -p "$third/extra"
   printf '[package]\nname = "extra"\nversion = "9.9.9"\n' >"$third/extra/Cargo.toml"
-  sed -i 's/members = \["daemon"\]/members = ["daemon", "extra"]/' "$third/Cargo.toml"
+  rewrite_file "$third/Cargo.toml" '
+    /members = \["daemon"\]/ { print "members = [\"daemon\", \"extra\"]"; next } { print }
+  '
   printf '\n[[package]]\nname = "extra"\nversion = "9.9.9"\n' >>"$third/Cargo.lock"
   expect_exit "a THIRD member nobody added to a list is still caught" 1 bash "$script" "$third"
 
@@ -453,7 +469,12 @@ FIXTURE
   # a `--locked` build step would fail there.
   local stale="$self_test_root/stale-lock"
   plant_workspace "$stale" "0.1.0" "0.1.0"
-  sed -i '0,/^version = "0.1.0"/s//version = "0.0.9"/' "$stale/Cargo.lock"
+  # `0,/re/` and the empty `s//` reuse are GNU-isms too, so the first-match-only
+  # behaviour is expressed explicitly: rewrite the FIRST line that matches and
+  # leave every later one alone.
+  rewrite_file "$stale/Cargo.lock" '
+    !done && /^version = "0.1.0"$/ { print "version = \"0.0.9\""; done = 1; next } { print }
+  '
   expect_exit "a lock left behind by the bump fails, naming cargo as the fix" 1 bash "$script" "$stale"
 
   # THE VACUITY FLOORS: each is "the check could not look", and each must REFUSE
@@ -471,7 +492,7 @@ FIXTURE
 
   local nover="$self_test_root/no-version"
   plant_workspace "$nover" "0.1.0" "0.1.0"
-  sed -i '/^version = "0.1.0"/d' "$nover/daemon/Cargo.toml"
+  rewrite_file "$nover/daemon/Cargo.toml" '!/^version = "0.1.0"$/ { print }'
   expect_exit "a member manifest with no [package] version is refused" 2 bash "$script" "$nover"
 
   local nolock="$self_test_root/no-lock"

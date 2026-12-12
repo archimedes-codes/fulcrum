@@ -383,10 +383,13 @@ because the author's shell was bash 5.3:
   `sed: invalid command code f`. The portable form is `sed 's/…/' F >F.tmp && mv
   F.tmp F`.
 
-No other guard in this repo uses a bash-4 feature or `sed -i`, which is why none of them
-hit this — and `check-versions.sh` does carry three `sed -i` calls that would fail the
-same way, invisible today only because its job is single-OS (`ci.yml`'s `scripts` job,
-one runner). Do not move that job into the matrix without fixing them.
+No other guard in this repo uses a bash-4 feature, which is why none of them hit this.
+`check-versions.sh` DID carry three `sed -i` calls — plus a GNU-only `0,/re/` range and
+an empty `s//` reuse — that would have failed the same way, invisible only because its
+job is single-OS (`ci.yml`'s `scripts` job, one runner). They now go through a
+`rewrite_file` helper built on `awk > tmp && mv`, and the resulting fixture trees are
+byte-identical to what the `sed` calls produced (`diff -r`, not merely "the self-test
+still passes"). So moving that job into the matrix is no longer a trap.
 
 ## Releasing
 
