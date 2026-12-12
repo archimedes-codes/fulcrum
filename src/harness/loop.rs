@@ -1460,6 +1460,56 @@ impl AgentLoop {
             // `cancelled()` future; a temporary would be dropped at the
             // end of the statement).
             let turn_cancel = self.turn_cancel_token();
+            // (Greptile PR #56, "Settings miss the next turn") DRAIN the
+            // control queue BEFORE the `select!` can dequeue a prompt:
+            // the two queues (`prompt_tx` / `control_tx`) are INDEPENDENT,
+            // so a plain `select!` polls BOTH ready arms in random order
+            // and a prompt can win even when its `config-update` was
+            // ENQUEUED EARLIER — the whole turn then ran on the stale
+            // `enabled_tools` / system prompt. Applying every control
+            // command already sitting in the queue first makes the bound
+            // deterministic: a push whose send COMPLETED before the
+            // prompt's send is in force for that prompt's turn.
+            // (A push that races the prompt — no arrival order defined —
+            // still keeps ADR 0030 Deviation 4's documented next-prompt
+            // bound: it lands in a later iteration, before the NEXT
+            // prompt's turn.)
+            while let Ok(cmd) = self.control_queue.try_recv() {
+                match cmd {
+                    ControlCmd::SetModel(m) => self.set_model(m),
+                    ControlCmd::SetThinkingLevel(l) => self.set_thinking_level(l),
+                    ControlCmd::Compact { instructions } => {
+                        // The SAME arming as the `select!` arm below —
+                        // this drain only runs at IDLE (the turn
+                        // boundary), so there is no in-flight turn to
+                        // swap the token out from under.
+                        let turn = {
+                            let fresh = CancellationToken::new();
+                            *self.turn_cancel.lock().unwrap_or_else(|p| p.into_inner()) =
+                                fresh.clone();
+                            fresh
+                        };
+                        self.run_compaction(CompactionReason::Manual, false, instructions, &turn)
+                            .await;
+                    }
+                    ControlCmd::ConfigUpdate {
+                        file_policy,
+                        web,
+                        agent_overrides,
+                        enabled_tools,
+                        system_prompt,
+                    } => self.apply_config_update(
+                        file_policy,
+                        web,
+                        agent_overrides,
+                        enabled_tools,
+                        system_prompt,
+                    ),
+                }
+            }
+            if self.cancel.is_cancelled() {
+                break;
+            }
             tokio::select! {
                 // The SESSION teardown (`close_session` — the loop task
                 // ends; the driver tears the session down).
