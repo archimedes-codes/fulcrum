@@ -38,6 +38,55 @@ const BASH_DESCRIPTION: &str =
 /// runs on the Windows CI leg. `the_bash_description_never_names_another_advertised_tool`
 /// keeps that constraint visible from Linux. It rules out `already`, `reads`,
 /// `reading`, `thread`, `spread` — hence "takes", not "reads".
+///
+/// The foreground-preference sentence ("Prefer a foreground call whose output
+/// is redirected to a file…") is there because of a MEASUREMENT, not a worry.
+/// Provenance: `docs/research/windows-child-console-window.md` in the
+/// `archimedes-codes/archimedes` desktop repo, measured 2026-11-06 by issue
+/// #156's harness on real hardware (Win11 Pro 10.0.26300), over 8,685 real
+/// `bash` tool calls. It recorded the rate at which a call came back carrying
+/// "a background process still held the output pipe open", bucketed by the
+/// shape that spawned it: plain **15%** (1,418 of 8,685 overall, 16.3%),
+/// `start /b` **63%**, `Start-Process` **9/10**, `start /min` **26/26 = 100%**.
+/// Read the gradient rather than the top number: the cost tracks the EMITTER,
+/// not the creation flag — every shape that detaches a descendant inherits a
+/// held pipe, and `CREATE_NO_WINDOW` does not touch pipes. A real session
+/// faced the 15% baseline, fled to the 100% shape (`start "title" /min
+/// wrapper.bat`, five times), and its own post-mortem named the better
+/// primitive as available all along: "a foreground invocation with output
+/// redirected to a file". That sentence is now given to the model, and the
+/// concrete `> build.log 2>&1` spelling rides with it so the shape is copyable.
+///
+/// The second cost the sentence names — a visible console window per child —
+/// is also measured, and it is a REFUTED-flag measurement, not an unmeasured
+/// worry, which is why it is stated flatly and never as a "may". Same doc,
+/// same 2026-11-06 stamp: `CREATE_NO_WINDOW` + plain `cmd` → **0/3** visible
+/// windows, but `CREATE_NO_WINDOW` + `start "" cmd /c` → **3/3** visible
+/// windows, because `start` without `/b` passes `CREATE_NEW_CONSOLE` by design
+/// and the child allocates its own console. The flag's TREE-WIDE reach is
+/// therefore refuted by direct observation on the exact allocating-descendant
+/// case, so no creation flag rescues a backgrounded child. (`start /min` is
+/// worse still: a minimized `ConsoleWindowClass` window 3/3, which a naive
+/// `IsWindowVisible`-plus-on-screen-rect oracle silently misses.)
+///
+/// Why this is description text and not a better runtime note: the fix cannot
+/// be made at runtime here. `exec/bash.rs`'s `PIPE_HELD_SUCCESS` has a
+/// `#[cfg(unix)]` arm that can say the process group was SIGKILLed, and a
+/// `#[cfg(not(unix))]` arm that deliberately claims NOTHING about the
+/// descendant — there is no negative-pid SIGKILL on Windows, and the
+/// pipe-holder is by construction still alive when the note is written. The
+/// note can only report the damage after the timeout has already been burned.
+/// The description is the only lever, so the guidance lives here.
+///
+/// Placement: after the two `start` traps and before the `timeout /t` →
+/// `ping -n` workaround, so the three compose — the traps say what a
+/// background launch costs, this sentence says which shape to use instead,
+/// and the workaround says how to WAIT in that foreground shape (`timeout /t`
+/// cannot run here, so waiting is `ping -n`). Nothing in the sentence tells
+/// the model to background, so it cannot contradict the workaround.
+///
+/// The Windows literal carries no `issue #` identifier (pinned below) and no
+/// `sh -c` promise; both constraints bind this sentence too.
 #[cfg(not(unix))]
 const BASH_DESCRIPTION: &str = "Run a shell command (cmd.exe /d /s /c; the string reaches \
     cmd.exe EXACTLY as written, so write quoting the way cmd.exe expects it), capturing \
@@ -46,7 +95,11 @@ const BASH_DESCRIPTION: &str = "Run a shell command (cmd.exe /d /s /c; the strin
     appearing — never by the launcher's exit code; and `start` of a batch file can fail with \
     \"The process cannot access the file because it is being used by another process\" — a \
     known, not-yet-understood limitation, not proof the command \
-    failed; `timeout /t` cannot run here (this child has no console input) — wait with \
+    failed; Prefer a foreground call whose output is redirected to a file \
+    (`> build.log 2>&1`): a background launch costs a visible console window \
+    per child AND a detached descendant holds the output pipe open, so the call \
+    burns its whole timeout reporting a pipe instead of your build; \
+    `timeout /t` cannot run here (this child has no console input) — wait with \
     `ping -n 20 127.0.0.1 > NUL`.";
 
 /// The `codemode` tool description — the ONE literal (ADR 0017: the prompt's
@@ -1503,6 +1556,23 @@ mod tests {
     /// honest. The Unix arm's exact-equality assertion is also the guard that
     /// moving the literal into a const did not disturb one byte of the sentence
     /// every Linux and macOS session prompt carries.
+    ///
+    /// The Windows arm's last three assertions pin a SECOND claim, and the
+    /// reason they sit here rather than in a test of their own is that this is
+    /// the test whose subject is "is the sentence the model is given true of,
+    /// and useful on, the platform it runs on". The foreground-preference
+    /// sentence is the same kind of object as the `cmd.exe /d /s /c` clause
+    /// above it: guidance that must be honest about this platform's real cost.
+    ///
+    /// And the fix CANNOT be a better runtime note, which is why it is guidance
+    /// in the description at all. `exec/bash.rs`'s `PIPE_HELD_SUCCESS` has a
+    /// `#[cfg(unix)]` arm that can say the process group was SIGKILLed and a
+    /// `#[cfg(not(unix))]` arm that deliberately claims NOTHING about the
+    /// descendant, because there is no negative-pid SIGKILL on Windows and the
+    /// pipe-holder is by construction still alive when the note is written. The
+    /// runtime note can therefore only ever report the damage after the timeout
+    /// has already been burned; the only lever left is to steer the model away
+    /// from the shape that causes it. Hence a pin on the ADVERTISED text.
     #[test]
     fn the_bash_description_names_the_shell_this_platform_actually_runs() {
         let d = bash_description();
@@ -1545,6 +1615,49 @@ mod tests {
                  project-tracker identifier — a number the model cannot follow and \
                  the user has no way to open is noise in shipped model text, and it \
                  goes stale the moment the tracker moves, got {d:?}"
+            );
+            // The FOREGROUND preference, pinned as the CLAIMS it makes rather than
+            // as the sentence's bytes, so the wording can still be improved without
+            // reddening this. A session under output-pipe pressure faces a 15%
+            // pipe-death rate on a plain foreground call and can "fix" it by
+            // backgrounding — which costs 63% under `start /b`, 9/10 under
+            // `Start-Process` and 26/26 = 100% under `start /min`, and burns the
+            // whole tool timeout doing it. The three claims below are the sentence
+            // that steers the model off that shape: the preferred shape itself (and
+            // the concrete redirection spelling to copy), the held-pipe consequence,
+            // and the visible-window cost. Measured 2026-11-06 over 8,685 calls —
+            // see the doc comment on the `#[cfg(not(unix))]` literal for the
+            // provenance, and the test's own doc for why the runtime note cannot
+            // carry this instead.
+            assert!(
+                d.contains("foreground") && d.contains("2>&1"),
+                "the Windows description must steer the model to the shape that \
+                 actually escapes the pipe deadline — a FOREGROUND call whose output \
+                 is redirected to a file — and must give the concrete spelling \
+                 (`> build.log 2>&1`), because a model under output-pipe pressure \
+                 otherwise flees to a background shape whose hit rate is 26/26 = \
+                 100% against a plain call's 15% and burns the whole tool timeout on \
+                 the pipe instead of on the build. `2>&1` is the redirect, not a bare \
+                 word, so the shape is copyable rather than merely mentioned. got {d:?}"
+            );
+            assert!(
+                d.contains("output pipe"),
+                "the Windows description must NAME the consequence of backgrounding — \
+                 a detached descendant holds the OUTPUT PIPE open — or the model has no \
+                 reason to prefer the foreground shape: the held pipe is what turns a \
+                 command that already exited 0 into a full-timeout run, and on Windows \
+                 nothing is killed to end the capture (the `#[cfg(not(unix))]` \
+                 `PIPE_HELD_SUCCESS` claims no kill, because there is no negative-pid \
+                 SIGKILL here). got {d:?}"
+            );
+            assert!(
+                d.contains("console window"),
+                "the Windows description must name the second cost of backgrounding — \
+                 one VISIBLE CONSOLE WINDOW per child — and must state it flatly rather \
+                 than as a possibility: `CREATE_NO_WINDOW`'s reach into an allocating \
+                 descendant was measured on real hardware and REFUTED, `start \"\" cmd /c` \
+                 under the flag giving 3/3 visible windows. A \"may\" here would let the \
+                 model treat the window as a maybe and background anyway. got {d:?}"
             );
         }
     }
