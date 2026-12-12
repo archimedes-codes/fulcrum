@@ -184,8 +184,11 @@ index_cache_roots() {
 }
 
 cache_file_for() {
-  local root="$1" name="$2" n="${1#}"
-  n="${name,,}"
+  local root="$1" name="$2" n
+  # Lower-cased by hand, not with `${name,,}`: that is bash 4+ and
+  # `macos-latest` runs bash 3.2 at /bin/bash, which is what `bash scripts/…`
+  # in CI resolves to.
+  n="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
   # crates.io's sparse layout, by name length: 1 -> `1/<n>`, 2 -> `2/<n>`,
   # 3 -> `3/<first>/<n>`, else `<n[:2]>/<n[2:4]>/<n>`.
   local len=${#n} rel
@@ -205,8 +208,12 @@ cache_file_for() {
 # cannot tell which version a flag belongs to.
 read_yanked_flag() {
   local file="$1" name="$2" want="$3"
+  # Lower-cased by hand: `${name,,}` is bash 4+ and `macos-latest` runs bash 3.2
+  # at /bin/bash, which is what `bash scripts/…` in CI resolves to.
+  local lower
+  lower="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
   tr '\0' '\n' <"$file" |
-    LC_ALL=C awk -v name="$name" -v want="$want" '
+    LC_ALL=C awk -v name="$lower" -v want="$want" '
       {
         # Each record is one JSON object on one line. Pull `vers` and `yanked`
         # out of it and compare against the package we are asking about.
@@ -409,14 +416,22 @@ FIXTURE
 
   # The same lock, pinned at the CLEAN version. Byte-identical apart from one
   # digit, which is what makes it a pair rather than two unrelated fixtures.
+  #
+  # Written through a temp file rather than `sed -i`: GNU sed takes `-i EXPR
+  # FILE`, BSD sed takes `-i SUFFIX EXPR FILE` and reads the EXPRESSION as the
+  # backup suffix, so `sed -i 's/…/'` fails on macOS with
+  # `sed: 1: "…": invalid command code f`. `sed … > tmp && mv` is the form that
+  # means the same thing on both, and the self-test runs on the whole matrix.
   local clean_lock="$self_test_root/clean"
   cp -r "$yanked_lock" "$clean_lock"
-  sed -i 's/^version = "1.0.1"$/version = "1.0.0"/' "$clean_lock/Cargo.lock"
+  sed 's/^version = "1.0.1"$/version = "1.0.0"/' "$clean_lock/Cargo.lock" >"$clean_lock/Cargo.lock.tmp" &&
+    mv "$clean_lock/Cargo.lock.tmp" "$clean_lock/Cargo.lock"
 
   # A lock naming a version the index has never heard of — the cache-miss case.
   local miss_lock="$self_test_root/miss"
   cp -r "$yanked_lock" "$miss_lock"
-  sed -i 's/^version = "1.0.1"$/version = "7.7.7"/' "$miss_lock/Cargo.lock"
+  sed 's/^version = "1.0.1"$/version = "7.7.7"/' "$miss_lock/Cargo.lock" >"$miss_lock/Cargo.lock.tmp" &&
+    mv "$miss_lock/Cargo.lock.tmp" "$miss_lock/Cargo.lock"
 
   # The `3/<first>/<n>` and `2/<n>` layout branches, each on its own name. Based
   # on the CLEAN lock, so the only yanked entry in each is the one added here:
@@ -474,17 +489,18 @@ if [[ "$self_test" == true ]]; then
   exit $?
 fi
 
-mapfile -t members < <(workspace_members)
+# `mapfile` is bash 4+ and `macos-latest` runs bash 3.2 at /bin/bash, so the
+# member list is read with a plain while-read into a newline-joined string and
+# matched with `grep -qx` instead. Same verdict, one fewer bash-version
+# dependency; the other guards in this repo use no bash-4 feature for the same
+# reason.
+members_text="$(workspace_members)"
 
 is_member() {
-  local n
-  for n in "${members[@]}"; do
-    [[ "$n" == "$1" ]] && return 0
-  done
-  return 1
+  printf '%s\n' "$members_text" | grep -qxF -- "$1"
 }
 
-mapfile -t roots < <(index_cache_roots)
+roots_text="$(index_cache_roots)"
 if [[ -n "$index_override" ]]; then
   # An explicit `--index-dir` replaces the discovery, it does not add to it: a
   # fixture run must not be able to fall back to the REAL cache and answer from
@@ -492,9 +508,9 @@ if [[ -n "$index_override" ]]; then
   if [[ ! -d "$index_override" ]]; then
     die "index dir does not exist: $index_override" 2
   fi
-  roots=("$index_override")
+  roots_text="$index_override"
 fi
-if [[ ${#roots[@]} -eq 0 ]]; then
+if [[ -z "$roots_text" ]]; then
   die "no cargo sparse index cache found under \${CARGO_HOME:-~/.cargo}/registry/index — refusing to report a yank status this cannot read. Run \`cargo fetch\` (or set CARGO_HOME) so the index is local." 2
 fi
 
@@ -511,13 +527,14 @@ while read -r name version; do
 
   flag=""
   file=""
-  for root in "${roots[@]}"; do
+  while IFS= read -r root; do
+    [[ -n "$root" ]] || continue
     cand="$(cache_file_for "$root" "$name" || true)"
     if [[ -n "$cand" ]]; then
       file="$cand"
       break
     fi
-  done
+  done <<<"$roots_text"
 
   if [[ -n "$file" ]]; then
     flag="$(read_yanked_flag "$file" "$name" "$version" || true)"

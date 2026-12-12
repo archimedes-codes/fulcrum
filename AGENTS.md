@@ -370,6 +370,24 @@ over 291 packages. The `--self-test` plants a fixture index in the real blob sha
 covers the clean pin, the yanked pin, the unanswered version, an empty lock, a missing
 lock, a missing `--index-dir`, and the 2- and 3-character cache-path branches.
 
+**A guard added to the `lint-test` matrix runs on macOS, and that is bash 3.2.** Two
+portability bugs shipped in the first version of this script and only CI found them,
+because the author's shell was bash 5.3:
+
+- `mapfile` (and `readarray`) are **bash 4+**; `macos-latest`'s `/bin/bash` is **3.2**,
+  and the step's `bash scripts/…` resolves to exactly that. Rewritten as a
+  while-read into a newline-joined string plus `grep -qxF`.
+- `${name,,}` is **bash 4+** too. Replaced with `tr '[:upper:]' '[:lower:]'`.
+- `sed -i 's/…/' FILE` is **GNU-only**. BSD sed reads `-i`'s next argument as the
+  *backup suffix*, so the expression becomes the script and sed dies with
+  `sed: invalid command code f`. The portable form is `sed 's/…/' F >F.tmp && mv
+  F.tmp F`.
+
+No other guard in this repo uses a bash-4 feature or `sed -i`, which is why none of them
+hit this — and `check-versions.sh` does carry three `sed -i` calls that would fail the
+same way, invisible today only because its job is single-OS (`ci.yml`'s `scripts` job,
+one runner). Do not move that job into the matrix without fixing them.
+
 ## Releasing
 
 **The version lives in TWO manifests plus the lock file, and nothing in the build ties them
