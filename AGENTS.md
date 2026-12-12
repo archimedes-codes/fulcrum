@@ -46,7 +46,7 @@ bash scripts/check-versions.sh                             # + --self-test: the 
 bash scripts/check-lock-yanked.sh                          # + --self-test: cargo trusts a lock it already has and never re-validates it
 ```
 
-All four guards run in CI, and none is a full-strength gate yet, so do not read the
+All five guards run in CI, and none is a full-strength gate yet, so do not read the
 bar as one: `check-schema-drift.sh` runs in `.github/workflows/schema-drift.yml`, where
 the **cross-repo half is not yet wired** — the desktop has no comparator step, so only
 the fulcrum-side leg runs, and the desktop leg REFUSES with a named reason (exit 2)
@@ -364,15 +364,40 @@ as clean would be the vacuous-green class this repo refuses everywhere else. Hen
 `cargo fetch` in front of the CI step: it makes the refusal impossible for the reason
 that matters while keeping the guard honest for everyone else.
 
+**⚠ "Is this a registry package?" is answered by `source`, never by the name.** The
+first version of this guard skipped workspace members by comparing each lock block's
+`name` against the manifests' `[package] name`s. That is a name-keyed skip over a
+namespace where two different packages can share a name, and it fails in a way this
+repo's own layout makes reachable: a member named after a crates.io package it also
+depends on makes the skip swallow the member's *registry* entry too. Measured with a
+fixture: the guard exited **2** — "the lock yielded no third-party packages to check" —
+over a lock that was perfectly checkable, and would have kept refusing forever.
+
+The lock already carries the real discriminator and no manifest is needed to read it.
+Measured on this checkout: both workspace member blocks have **no** `source` line, and
+all **291** third-party blocks have one. Keying `locked_packages` on `source` deleted
+the manifest read, the derived member list, and the collision at once — and a renamed
+dependency turns out not to be a case at all, because cargo normalises the rename away
+and writes the lock entry under the REAL package name (measured: `real-serde =
+{ package = "serde" }` produces `name = "serde"` in the lock).
+
+The `--self-test` pins the collision as a case, and the pin was proven by reverting the
+fix: with the name-based skip restored the case reddens (6 failures), with `source`
+keyed it passes. A vacuity floor firing is the *safe* direction here — it refused rather
+than passed — but "refuses forever over a checkable lock" is still a bug, and it is the
+kind that gets an `--allow-*` flag invented for it later.
+
 Verified by mutation, on the real cache and not only on fixtures: against the shipped
 `0.12.9` lock the guard exits **1** naming all four; against today's lock it exits **0**
 over 291 packages. The `--self-test` plants a fixture index in the real blob shape and
 covers the clean pin, the yanked pin, the unanswered version, an empty lock, a missing
-lock, a missing `--index-dir`, and the 2- and 3-character cache-path branches.
+lock, a missing `--index-dir`, the member-name/registry-crate collision, and the 2- and
+3-character cache-path branches. Ten cases.
 
 **A guard added to the `lint-test` matrix runs on macOS, and that is bash 3.2.** Two
 portability bugs shipped in the first version of this script and only CI found them,
 because the author's shell was bash 5.3:
+
 
 - `mapfile` (and `readarray`) are **bash 4+**; `macos-latest`'s `/bin/bash` is **3.2**,
   and the step's `bash scripts/…` resolves to exactly that. Rewritten as a

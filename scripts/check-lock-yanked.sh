@@ -239,9 +239,33 @@ read_yanked_flag() {
 # the whole file because a lock is a flat list of blocks: a name/version pair has
 # to be paired INSIDE one block or `serde`'s version can be read onto
 # `serde_json`'s name.
+# Emits `<name> <version>` for every `[[package]]` block that has a `source` line,
+# i.e. every block that names a REGISTRY package.
+#
+# ⚠ THE DISCRIMINATOR IS `source`, NOT THE NAME, AND THAT IS THE WHOLE POINT.
+# An earlier version skipped workspace members by comparing each block's name
+# against the manifests' `[package] name`s. That is wrong in a way this repo's own
+# layout makes reachable: the skip is keyed on a NAME, but two different packages
+# can share one. A workspace member literally named `serde` — or any future member
+# whose name collides with a crates.io package it also depends on — would make the
+# name-based skip swallow the MEMBER's *registry* entry too, and the yanked version
+# behind it would go unchecked.
+#
+# Measured on this checkout: the lock distinguishes the two cases without needing
+# any manifest at all. Both workspace members carry NO `source` line, and all 291
+# third-party blocks carry one. `source` is therefore the field that actually means
+# "this came from a registry", and keying on it removes the manifest read, the
+# member list, and the collision, in one move.
+#
+# The lock is a flat list of blocks, so a name/version pair has to be paired INSIDE
+# one block or `serde`'s version can be read onto `serde_json`'s name. `awk` rather
+# than a regex over the whole file for that reason.
 locked_packages() {
   awk '
-    function flush() { if (name != "" && ver != "") print name, ver; name = ""; ver = "" }
+    function flush() {
+      if (name != "" && ver != "" && has_source) print name, ver
+      name = ""; ver = ""; has_source = 0
+    }
     /^[[:space:]]*\[\[package\]\]/ { flush(); next }
     /^[[:space:]]*\[/ { flush(); next }
     /^[[:space:]]*name[[:space:]]*=/ {
@@ -252,35 +276,9 @@ locked_packages() {
       if (match($0, /"[^"]*"/)) ver = substr($0, RSTART + 1, RLENGTH - 2)
       next
     }
+    /^[[:space:]]*source[[:space:]]*=/ { has_source = 1; next }
     END { flush() }
   ' "$lock"
-}
-
-# The workspace's own package names, read from the manifests so the skip list is
-# derived rather than hardcoded — a third member added tomorrow is skipped
-# automatically instead of being reported as a cache miss forever.
-workspace_members() {
-  {
-    if [[ -f "$repo_root/Cargo.toml" ]]; then
-      awk '
-        /^[[:space:]]*\[/ { section = $1; next }
-        section == "[package]" && /^[[:space:]]*name[[:space:]]*=/ {
-          if (match($0, /"[^"]*"/)) print substr($0, RSTART + 1, RLENGTH - 2)
-        }
-      ' "$repo_root/Cargo.toml"
-    fi
-    local toml
-    while IFS= read -r toml; do
-      [[ -f "$toml" ]] || continue
-      awk '
-        /^[[:space:]]*\[/ { section = $1; next }
-        section == "[package]" && /^[[:space:]]*name[[:space:]]*=/ {
-          if (match($0, /"[^"]*"/)) print substr($0, RSTART + 1, RLENGTH - 2)
-        }
-      ' "$toml"
-    done < <(find "$repo_root" -mindepth 2 -maxdepth 3 -name Cargo.toml \
-              -not -path '*/target/*' 2>/dev/null | sort -u)
-  } | sort -u
 }
 
 # --- the check ---------------------------------------------------------------
@@ -447,6 +445,42 @@ FIXTURE
   plant_fixture_workspace "$empty_lock"
   printf 'version = 4\n\n[[package]]\nname = "engine"\nversion = "9.9.9"\n\n[[package]]\nname = "daemon"\nversion = "9.9.9"\n' >"$empty_lock/Cargo.lock"
 
+  # A lock whose member block has the SAME NAME as a registry package it also
+  # depends on. This is the collision that a name-based member skip got wrong: the
+  # member and the registry entry share a name, so skipping by name swallowed the
+  # registry entry too and the yanked version went unchecked. The lock carries the
+  # real discriminator — a member block has NO `source` line, a registry block
+  # always does — so `locked_packages` keys on `source` and the collision is inert.
+  local collide="$self_test_root/member-name-collides"
+  plant_fixture_workspace "$collide"
+  cat >"$collide/Cargo.toml" <<'FIXTURE'
+[workspace]
+resolver = "2"
+members = ["daemon"]
+
+[package]
+name = "somecrate"
+version = "9.9.9"
+edition = "2021"
+FIXTURE
+  cat >"$collide/Cargo.lock" <<'FIXTURE'
+version = 4
+
+[[package]]
+name = "somecrate"
+version = "9.9.9"
+
+[[package]]
+name = "daemon"
+version = "9.9.9"
+
+[[package]]
+name = "somecrate"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0000000000000000000000000000000000000000000000000000000000000000"
+FIXTURE
+
   expect_exit "a lock pinning a clean version passes" 0 \
     bash "$script" "$clean_lock" --index-dir "$index"
   expect_exit "a lock pinning a YANKED version fails" 1 \
@@ -476,6 +510,13 @@ FIXTURE
   expect_exit "a crate with a yanked version in its history is not condemned for the clean pin" 0 \
     bash "$script" "$clean_lock" --index-dir "$index"
 
+  # THE COLLISION CASE, stated as a case. A member named after a registry crate it
+  # also depends on must NOT stop the registry entry from being checked. Before the
+  # `source`-keyed rewrite this exited 2 ("no third-party packages") — a lock that
+  # was perfectly checkable, refused forever, for a name collision.
+  expect_exit "a member whose name collides with a registry crate is still checked" 1 \
+    bash "$script" "$collide" --index-dir "$index"
+
   if ((self_test_failures > 0)); then
     printf '\nself-test: %s case(s) FAILED — the lock-yank guard cannot be trusted to fail\n' "$self_test_failures" >&2
     return 1
@@ -488,17 +529,6 @@ if [[ "$self_test" == true ]]; then
   run_self_test
   exit $?
 fi
-
-# `mapfile` is bash 4+ and `macos-latest` runs bash 3.2 at /bin/bash, so the
-# member list is read with a plain while-read into a newline-joined string and
-# matched with `grep -qx` instead. Same verdict, one fewer bash-version
-# dependency; the other guards in this repo use no bash-4 feature for the same
-# reason.
-members_text="$(workspace_members)"
-
-is_member() {
-  printf '%s\n' "$members_text" | grep -qxF -- "$1"
-}
 
 roots_text="$(index_cache_roots)"
 if [[ -n "$index_override" ]]; then
@@ -520,9 +550,6 @@ checked=0
 
 while read -r name version; do
   [[ -n "$name" ]] || continue
-  if is_member "$name"; then
-    continue
-  fi
   checked=$((checked + 1))
 
   flag=""
