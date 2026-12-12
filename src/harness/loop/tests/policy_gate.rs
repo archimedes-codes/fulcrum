@@ -621,7 +621,7 @@ async fn a_settings_edit_between_prompts_changes_the_next_turns_gating() {
         "allow",
     ))
     .expect("the edited document parses");
-    loop_.apply_config_update(Some(edited.file_policy.clone()), None, None);
+    loop_.apply_config_update(Some(edited.file_policy.clone()), None, None, None, None);
 
     // Turn 2: the SAME out-of-boundary read is now a Deny — no prompt,
     // an error result. A per-session (or per-process) snapshot of the
@@ -1848,7 +1848,7 @@ async fn a_settings_rule_edit_between_prompts_changes_the_next_turns_gating() {
         &deny_rule("~/.agents/skills"),
     ))
     .expect("the edited document parses");
-    loop_.apply_config_update(Some(edited.file_policy.clone()), None, None);
+    loop_.apply_config_update(Some(edited.file_policy.clone()), None, None, None, None);
 
     bounded_prompt(&mut loop_, "two").await;
     assert_eq!(
@@ -3041,5 +3041,348 @@ async fn a_permission_denial_is_never_a_refusal_run() {
         results[0]["content"][0]["text"], "permission denied",
         "and the denial itself is unchanged — the fix excludes it from the run, \
          it does not soften what the model reads"
+    );
+}
+
+/// (ADR 0140) `replace_system_prompt` REPLACES the leading system message, and
+/// calling it twice leaves exactly ONE — the property `prepend_system` cannot
+/// offer, because it is documented "call AT MOST ONCE" and stacks a second
+/// copy (`[sp2, sp1, ...]`).
+///
+/// The seq-0 ROW is the half that a transcript-level assertion can miss: the
+/// in-memory replace can be right while the persisted prompt a RESUME replays
+/// is still the old one. `MemoryStore` records what the loop handed the seam,
+/// so both halves are asserted here.
+#[tokio::test]
+async fn replace_system_prompt_replaces_rather_than_stacking() {
+    let (provider, _calls) = ScriptedProvider::new(vec![Some(Vec::new())]);
+    let (_space, mut loop_) = build_loop(
+        Box::new(provider),
+        mpsc::unbounded_channel().0,
+        Arc::new(StdMutex::new(CancellationToken::new())),
+        watch::channel(0u64).0,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+    );
+    loop_.prepend_system("ORIGINAL PROMPT".to_string());
+    assert_eq!(loop_.messages.len(), 1, "the fixture's starting transcript");
+
+    loop_.replace_system_prompt("PUSHED PROMPT".to_string());
+    assert_eq!(loop_.messages.len(), 1, "REPLACED, not stacked");
+    assert!(
+        matches!(&loop_.messages[0].content, MessageContent::Text(t) if t == "PUSHED PROMPT"),
+        "index 0 carries the pushed text: {:?}",
+        loop_.messages[0].content
+    );
+    assert!(
+        matches!(loop_.messages[0].role, ChatRole::System),
+        "and it is still the LEADING system message"
+    );
+
+    // A SECOND push (the user edits Settings twice) must still be exactly one
+    // system message — this is the regression the whole method exists for.
+    loop_.replace_system_prompt("SECOND PUSH".to_string());
+    assert_eq!(loop_.messages.len(), 1, "still one after a second push");
+    assert!(
+        matches!(&loop_.messages[0].content, MessageContent::Text(t) if t == "SECOND PUSH"),
+        "and it carries the NEWEST text"
+    );
+}
+
+/// The persisted seq-0 row follows the in-memory replace, because a RESUME
+/// replays the row — a correct in-memory prompt with a stale row would look
+/// right for the rest of this process and be wrong on the next launch.
+#[tokio::test]
+async fn replace_system_prompt_rewrites_the_persisted_seq_zero_row() {
+    let (provider, _calls) = ScriptedProvider::new(vec![Some(Vec::new())]);
+    let (_space, mut loop_, db) = build_loop_with_db(
+        Box::new(provider),
+        mpsc::unbounded_channel().0,
+        Arc::new(StdMutex::new(CancellationToken::new())),
+        watch::channel(0u64).0,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+        vec![fake_model("m1")],
+        None,
+    );
+    loop_.prepend_system("ORIGINAL".to_string());
+    loop_.replace_system_prompt("PUSHED".to_string());
+
+    // The transcript the store would replay on a resume. `MemoryStore` keys by
+    // `(session_id, seq)`, so a second write to seq 0 REPLACES — a duplicate
+    // would show up as two rows rather than a rewritten one.
+    let rows = db.transcript(&loop_.session_id);
+    let seq_zero: Vec<_> = rows.iter().filter(|(seq, _, _)| *seq == 0).collect();
+    assert_eq!(
+        seq_zero.len(),
+        1,
+        "exactly one seq-0 row — the write is a rewrite, not an append: {rows:?}"
+    );
+    assert!(
+        seq_zero[0].2.contains("PUSHED"),
+        "the persisted row carries the pushed prompt: {}",
+        seq_zero[0].2
+    );
+    assert!(
+        !seq_zero[0].2.contains("ORIGINAL"),
+        "and NOT the text it replaced: {}",
+        seq_zero[0].2
+    );
+}
+
+/// An unchanged prompt writes nothing — the idempotence the per-turn
+/// `permissions.refresh` precedent next door establishes, applied to the one
+/// field whose rewrite is observable.
+///
+/// Worth pinning because Settings saves the COMPLETE document on EVERY control
+/// change: without this, toggling a switch in Appearance would rewrite the
+/// system prompt on every live session and bump the transcript each time.
+///
+/// The assertion is on the WRITE the store receives, not the row's final
+/// state: an identical-text rewrite leaves the row BYTE-IDENTICAL (same text,
+/// same serialization) and `MemoryStore` collapses by `(session_id, seq)`, so
+/// a content comparison is vacuous — mutation-verified (deleting the early
+/// return kept every content assertion green). The guard's only observable is
+/// the write ITSELF: [`WriteCountingStore`] counts the seq-0 upserts, and a
+/// deleted early return re-upserts the row and this test reddens.
+#[tokio::test]
+async fn replace_system_prompt_with_identical_text_does_not_rewrite() {
+    let (provider, _calls) = ScriptedProvider::new(vec![Some(Vec::new())]);
+    let (_space, mut loop_, db) = build_loop_with_db(
+        Box::new(provider),
+        mpsc::unbounded_channel().0,
+        Arc::new(StdMutex::new(CancellationToken::new())),
+        watch::channel(0u64).0,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+        vec![fake_model("m1")],
+        None,
+    );
+    loop_.prepend_system("SAME".to_string());
+    let before = loop_.messages.clone();
+
+    // THE PIN: swap in a store that COUNTS the writes, then push the identical
+    // text. The early return must fire BEFORE any store write: a deleted
+    // guard re-serializes and re-upserts the seq-0 row, and the counter sees
+    // it — the one observable the guard has (the row's final state cannot
+    // tell: an identical rewrite is byte-identical, and `MemoryStore`
+    // collapses by `(session_id, seq)`).
+    let counter = WriteCountingStore::new(db.clone() as Arc<dyn crate::harness::store::Store>);
+    loop_.store = Arc::new(counter.clone());
+    let writes_before = counter.seq_zero_writes(&loop_.session_id);
+
+    loop_.replace_system_prompt("SAME".to_string());
+
+    assert_eq!(
+        loop_.messages.len(),
+        before.len(),
+        "an identical push leaves the transcript's shape alone"
+    );
+    assert!(
+        matches!(&loop_.messages[0].content, MessageContent::Text(t) if t == "SAME"),
+        "and its text"
+    );
+    assert_eq!(
+        counter.seq_zero_writes(&loop_.session_id),
+        writes_before,
+        "the early return fired — NO seq-0 write happened during the identical \
+         push (a deleted guard re-upserts the row and this count moves)"
+    );
+    // The row itself is untouched too (the shape half of the pin).
+    let seq_zero: Vec<_> = db
+        .transcript(&loop_.session_id)
+        .into_iter()
+        .filter(|(seq, _, _)| *seq == 0)
+        .collect();
+    assert_eq!(
+        seq_zero.len(),
+        1,
+        "exactly one seq-0 row — the write is never duplicated: {seq_zero:?}"
+    );
+    assert!(
+        seq_zero[0].2.contains("SAME"),
+        "and it still carries the prompt: {}",
+        seq_zero[0].2
+    );
+}
+
+/// A `Store` wrapper that COUNTS the `insert_message` writes per `(session,
+/// seq)` (delegating every call to the inner store), so a test can assert a
+/// write NEVER HAPPENED — the one observable an idempotence guard has that a
+/// row's final state cannot give: an identical rewrite leaves the row
+/// byte-identical and `MemoryStore` collapses by `(session_id, seq)`.
+#[derive(Clone)]
+struct WriteCountingStore {
+    counts: Arc<StdMutex<HashMap<(String, u64), usize>>>,
+    inner: Arc<dyn crate::harness::store::Store>,
+}
+
+impl WriteCountingStore {
+    fn new(inner: Arc<dyn crate::harness::store::Store>) -> Self {
+        Self {
+            counts: Arc::new(StdMutex::new(HashMap::new())),
+            inner,
+        }
+    }
+
+    /// The `insert_message` write count for one `(session_id, seq)` so far.
+    fn seq_zero_writes(&self, session_id: &str) -> usize {
+        self.counts
+            .lock()
+            .unwrap()
+            .get(&(session_id.to_string(), 0))
+            .copied()
+            .unwrap_or(0)
+    }
+}
+
+impl crate::harness::store::Store for WriteCountingStore {
+    fn insert_message(
+        &self,
+        session_id: &str,
+        seq: u64,
+        role: &str,
+        content_json: &str,
+    ) -> Result<(), crate::seams::StoreError> {
+        *self
+            .counts
+            .lock()
+            .unwrap()
+            .entry((session_id.to_string(), seq))
+            .or_insert(0) += 1;
+        self.inner
+            .insert_message(session_id, seq, role, content_json)
+    }
+
+    fn load_messages(
+        &self,
+        session_id: &str,
+    ) -> Result<Vec<crate::provider_types::ChatMessage>, crate::seams::StoreError> {
+        self.inner.load_messages(session_id)
+    }
+
+    fn clear_messages(&self, session_id: &str) -> Result<(), crate::seams::StoreError> {
+        self.inner.clear_messages(session_id)
+    }
+
+    fn replace_messages(
+        &self,
+        session_id: &str,
+        rows: &[(u64, String, String)],
+    ) -> Result<(), crate::seams::StoreError> {
+        self.inner.replace_messages(session_id, rows)
+    }
+
+    fn persist_display(
+        &self,
+        session_id: &str,
+        rows: &[crate::harness::store::DisplayRow],
+    ) -> Result<(), crate::seams::StoreError> {
+        self.inner.persist_display(session_id, rows)
+    }
+
+    fn record_context_usage(
+        &self,
+        session_id: &str,
+        used: u64,
+        window: u64,
+    ) -> Result<(), crate::seams::StoreError> {
+        self.inner.record_context_usage(session_id, used, window)
+    }
+}
+
+/// A COMPACTION SUMMARY at index 0 (a legacy pre-ADR-0017 resume / a child
+/// with no system message: the compaction's summary rode there as a `System`
+/// row) is CONVERSATION state, not prompt state — the pushed prompt must NOT
+/// clobber it. The method is a no-op for a summary: neither the in-memory row
+/// nor the persisted seq-0 row is touched, and no row is appended.
+#[tokio::test]
+async fn replace_system_prompt_leaves_a_compaction_summary_at_index_zero_alone() {
+    let (provider, _calls) = ScriptedProvider::new(vec![Some(Vec::new())]);
+    let (_space, mut loop_, db) = build_loop_with_db(
+        Box::new(provider),
+        mpsc::unbounded_channel().0,
+        Arc::new(StdMutex::new(CancellationToken::new())),
+        watch::channel(0u64).0,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+        vec![fake_model("m1")],
+        None,
+    );
+    // The legacy shape `run_compaction` documents (compact.rs): a summary at
+    // index 0 carrying `ChatRole::System` — `is_compaction_summary`'s own
+    // prefix, so the predicate matches it exactly as a real one would.
+    let summary = ChatMessage {
+        role: ChatRole::System,
+        content: MessageContent::Text(format!(
+            "{}\nThe user asked about the deploy script.",
+            compact::SUMMARY_PREFIX
+        )),
+        tool_call_id: None,
+        tool_calls: None,
+    };
+    loop_.load_transcript(vec![summary.clone()]);
+
+    loop_.replace_system_prompt("PUSHED PROMPT".to_string());
+
+    assert_eq!(loop_.messages.len(), 1, "no row was appended or dropped");
+    assert!(
+        compact::is_compaction_summary(&loop_.messages[0]),
+        "index 0 still carries the compaction summary — the pushed prompt \
+         must not clobber conversation state: {:?}",
+        loop_.messages[0].content
+    );
+    assert_eq!(
+        loop_.messages[0], summary,
+        "the summary is byte-for-byte intact"
+    );
+    let rows = db.transcript(&loop_.session_id);
+    assert!(
+        rows.iter()
+            .all(|(_, _, json)| !json.contains("PUSHED PROMPT")),
+        "the pushed prompt never reached the store either: {rows:?}"
+    );
+
+    // THE PIN (store half): plant the summary as the PERSISTED seq-0 row the
+    // way a legacy compaction wrote it (a real compaction's `replace_messages`
+    // rewrite leaves the summary at seq 0), then push. A missing guard would
+    // upsert the PUSHED text over that row — the `(session_id, seq)` collapse
+    // keeps the row COUNT at 1, so the row's CONTENT is the only observable.
+    let summary_json = serde_json::to_string(&summary).expect("the summary serializes");
+    db.insert_message(&loop_.session_id, 0, "system", &summary_json)
+        .expect("the fixture plants the legacy seq-0 summary row");
+
+    loop_.replace_system_prompt("PUSHED PROMPT".to_string());
+
+    let rows_after = db.transcript(&loop_.session_id);
+    let seq_zero: Vec<_> = rows_after.iter().filter(|(seq, _, _)| *seq == 0).collect();
+    assert_eq!(
+        seq_zero.len(),
+        1,
+        "the legacy transcript keeps its single seq-0 row: {rows_after:?}"
+    );
+    assert_eq!(
+        seq_zero[0].2, summary_json,
+        "the PERSISTED seq-0 row is byte-for-byte the summary — a missing \
+         guard would have overwritten it with the pushed prompt: {}",
+        seq_zero[0].2
+    );
+}
+
+/// A session with NO leading system message (a `FreshChild` with no reduced
+/// prompt) must not acquire one: the pushed prompt belongs to the MAIN session,
+/// and inventing a seq-0 row for a child would be a transcript record of a
+/// prompt the model never received.
+#[tokio::test]
+async fn replace_system_prompt_is_a_no_op_on_an_empty_transcript() {
+    let (provider, _calls) = ScriptedProvider::new(vec![Some(Vec::new())]);
+    let (_space, mut loop_) = build_loop(
+        Box::new(provider),
+        mpsc::unbounded_channel().0,
+        Arc::new(StdMutex::new(CancellationToken::new())),
+        watch::channel(0u64).0,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+    );
+    assert!(loop_.messages.is_empty(), "the fixture starts empty");
+    loop_.replace_system_prompt("PUSHED".to_string());
+    assert!(
+        loop_.messages.is_empty(),
+        "no system message is CREATED — there was no leading one to replace"
     );
 }

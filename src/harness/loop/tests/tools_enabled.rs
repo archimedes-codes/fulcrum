@@ -1983,3 +1983,59 @@ fn host_tool_names_names_exactly_the_registry_entries_the_table_does_not_carry()
          a missing registry"
     );
 }
+
+/// (ADR 0140) A `config-update` push carries the tool allowlist, so a Settings
+/// toggle reaches an ALREADY-RUNNING loop — no restart, no reload.
+///
+/// The pushed value lands through `set_enabled_tools`, the SAME setter-driven,
+/// per-turn field `advertised_specs` filters from. That is what makes this one
+/// line of code rather than a registry reconstruction: the registry is the
+/// construction-time COMPOSED set and stays untouched, while what the model is
+/// offered changes on the very next model call.
+#[tokio::test]
+async fn a_config_update_push_changes_the_advertised_tools_without_a_restart() {
+    let (provider, _calls) = ScriptedProvider::new(vec![Some(Vec::new())]);
+    let (_space, mut loop_) = build_loop(
+        Box::new(provider),
+        mpsc::unbounded_channel().0,
+        Arc::new(StdMutex::new(CancellationToken::new())),
+        watch::channel(0u64).0,
+        RetryPolicy::new_with(5, Duration::from_millis(1)),
+    );
+    loop_.set_enabled_tools(Some(vec!["read".to_string()]));
+    let names = |l: &AgentLoop| -> Vec<String> {
+        l.advertised_specs().into_iter().map(|s| s.name).collect()
+    };
+    assert_eq!(names(&loop_), vec!["read".to_string()], "the start value");
+
+    // The Supervisor saves Settings with `write` newly enabled.
+    loop_.apply_config_update(
+        None,
+        None,
+        None,
+        Some(vec!["read".to_string(), "write".to_string()]),
+        None,
+    );
+    assert_eq!(
+        names(&loop_),
+        vec!["read".to_string(), "write".to_string()],
+        "the push WIDENS the advertised set — the direction a static-registry \
+         filter could not do, which is why the push must not go through the \
+         registry at all"
+    );
+
+    // And the narrowing direction, from the same seam.
+    loop_.apply_config_update(None, None, None, Some(vec![]), None);
+    assert!(
+        names(&loop_).is_empty(),
+        "`Some(vec![])` is NO tools, not \"no opinion\" — the harness convention"
+    );
+
+    // `None` means LEAVE IT ALONE: the last push handed the loop an empty
+    // allowlist, so an all-`None` frame must not silently widen it back to ALL.
+    loop_.apply_config_update(None, None, None, None, None);
+    assert!(
+        names(&loop_).is_empty(),
+        "a `None` allowlist leaves the field alone — it never means \"reset to ALL\""
+    );
+}

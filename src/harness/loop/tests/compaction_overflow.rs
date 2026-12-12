@@ -143,7 +143,7 @@ async fn a_skipped_compaction_reports_no_shrink() {
 /// A transcript large enough that `older` is non-empty (three ~20 000
 /// token messages — over the default `keep_recent_tokens` budget), so a
 /// compaction actually attempts the summary call.
-fn large_transcript(n: usize) -> Vec<ChatMessage> {
+pub(super) fn large_transcript(n: usize) -> Vec<ChatMessage> {
     (0..n)
         .map(|i| ChatMessage {
             role: ChatRole::User,

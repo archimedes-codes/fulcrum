@@ -826,12 +826,12 @@ impl WorkerHandle {
         })
     }
 
-    /// Push the three live-reload desktop-config fields (Fulcrum T3) — the
+    /// Push the five live-reload desktop-config fields (Fulcrum T3 + ADR 0140) — the
     /// `config-update` frame, the twin of [`Self::send_config`] for the
     /// APP-level settings rather than the per-session composer controls.
     ///
     /// `None` for any field means "leave that one alone", so a caller that only
-    /// knows about one of the three cannot wipe the other two. That is also why
+    /// knows about one of the five cannot wipe the others. That is also why
     /// this takes the three values instead of a whole settings document: the frame is
     /// additive on purpose, and an older Worker that never heard of a field
     /// ignores it rather than decoding garbage.
@@ -848,11 +848,15 @@ impl WorkerHandle {
         agent_overrides: Option<
             std::collections::HashMap<String, crate::config_types::AgentOverrideFields>,
         >,
+        enabled_tools: Option<Vec<String>>,
+        system_prompt: Option<String>,
     ) -> Result<(), WorkerError> {
         self.send_inbound_frame(Inbound::ConfigUpdate {
             file_policy,
             web,
             agent_overrides,
+            enabled_tools,
+            system_prompt,
         })
     }
 

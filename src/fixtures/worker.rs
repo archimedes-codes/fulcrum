@@ -1360,6 +1360,8 @@ pub fn worker_main() {
                 file_policy,
                 web,
                 agent_overrides,
+                enabled_tools,
+                system_prompt,
             } => {
                 let mut payload = serde_json::json!({ "sessionId": sid });
                 if let Some(p) = file_policy {
@@ -1370,6 +1372,16 @@ pub fn worker_main() {
                 }
                 if let Some(o) = agent_overrides {
                     payload["agentOverrides"] = serde_json::to_value(&o).unwrap_or_default();
+                }
+                // (ADR 0140) The two new fields are ECHOED, not just
+                // destructured: the fixture's whole job is to prove the frame
+                // is encoded and decoded compatibly across a real pipe, and a
+                // field it ignores is a field a parity test cannot see.
+                if let Some(t) = enabled_tools {
+                    payload["enabledTools"] = serde_json::to_value(&t).unwrap_or_default();
+                }
+                if let Some(sp) = system_prompt {
+                    payload["systemPrompt"] = serde_json::to_value(&sp).unwrap_or_default();
                 }
                 emit(
                     &mut stdout,

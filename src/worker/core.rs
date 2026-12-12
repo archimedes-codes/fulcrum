@@ -820,6 +820,8 @@ impl WorkerCore {
                 file_policy,
                 web,
                 agent_overrides,
+                enabled_tools,
+                system_prompt,
             } => {
                 // (Fulcrum T3) The live-reload push → the loop's control
                 // queue. An ALL-`None` frame is dropped here rather than sent:
@@ -828,13 +830,25 @@ impl WorkerCore {
                 // "only send what changed" shape the `Config` arm above uses
                 // for its two optional commands).
                 if let Some(ctl) = &self.loop_control {
-                    if file_policy.is_some() || web.is_some() || agent_overrides.is_some() {
+                    if file_policy.is_some()
+                        || web.is_some()
+                        || agent_overrides.is_some()
+                        // (ADR 0140) The two new fields MUST be listed
+                        // here or a frame carrying only a tool-allowlist
+                        // change is silently discarded before it reaches
+                        // the loop — the push would look implemented and
+                        // do nothing.
+                        || enabled_tools.is_some()
+                        || system_prompt.is_some()
+                    {
                         if let Err(e) = ctl
                             .control_tx
                             .send(ControlCmd::ConfigUpdate {
                                 file_policy,
                                 web,
                                 agent_overrides,
+                                enabled_tools,
+                                system_prompt,
                             })
                             .await
                         {
