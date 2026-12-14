@@ -12,3 +12,4 @@ pub(super) mod support;
 mod tool_row_settle;
 mod tools_enabled;
 mod turn_lifecycle;
+mod unpoliced_key_class;

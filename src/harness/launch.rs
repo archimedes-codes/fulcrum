@@ -564,7 +564,7 @@ pub fn resolve_agent_launch(
 /// `fetch_content`) a whole-tool `deny` is CAPABILITY-ONLY — it drops the name
 /// from the child's advertised list and answers no gate verdict at all. A key
 /// NOT in this function at all has no advertised name to drop.
-fn tool_key_name(key: &ToolKey) -> Option<&'static str> {
+pub(crate) fn tool_key_name(key: &ToolKey) -> Option<&'static str> {
     match key {
         ToolKey::Bash => Some("bash"),
         ToolKey::Read => Some("read"),
