@@ -2734,7 +2734,9 @@ mod rollup_tests {
 /// set. `settled_outcome` is the decision itself, extracted from `drive_subagent`
 /// precisely so it can be driven without a Worker process, a pump and four
 /// `watch`es — so the arm gets a real assertion at the point it is made, and the
-/// end-to-end leg is named below as the follow-up rather than claimed here.
+/// end-to-end leg was named as the follow-up rather than claimed here. It has
+/// since landed: `a_truncated_child_that_streamed_nothing_is_not_completed_empty`
+/// in `manager::tests` now carries it.
 ///
 /// That grain is also the right one for the tool-activity EXEMPTION's POSITIVE
 /// leg (`settled_outcome`'s

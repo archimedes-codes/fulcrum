@@ -918,7 +918,14 @@ async fn a_truncated_child_keeps_its_partial_text_on_the_failed_path() {
 /// cannot even see one: `SubagentOutcome::Completed` carries no such field), so
 /// a child that announced `tool_execution_start` and settled empty was reported
 /// FAILED to the parent while its own empty answer was the honest result. The
-/// two channels must agree, and this pin fails if either leg drifts.
+/// two channels must agree, and this pin fails if either leg drifts. That
+/// agreement is true by construction at the second leg, not by anything the
+/// second leg re-checks: `finish_subagent` maps the outcome to `status` with a
+/// plain `match` and no reclassification of its own, so it cannot disagree with
+/// the ack on its own. The split guard B produced lived further downstream, in
+/// the requester's `Inbound::SubagentResult` arm, which this test never
+/// executes — `core::tests::an_empty_completed_reaches_the_waiter_unreclassified`
+/// pins that arm at its own grain.
 ///
 /// Where the grain is right: the unit-level leg lives in
 /// `settled_outcome_tests::the_cap_arm_leaves_the_other_two_dispositions_alone`,
@@ -958,10 +965,16 @@ async fn a_child_that_ran_a_tool_and_settled_empty_is_completed() {
              {error:?}",
         ),
     }
-    // The SECOND CHANNEL, the point of the pair: `finish_subagent` derives the
-    // lifecycle `status` from the SAME outcome the parent just received, so a
-    // disposition that disagrees with the ack is the guard-B split this fix
-    // removed.
+    // The SECOND CHANNEL, the point of the pair. `finish_subagent` maps the
+    // outcome to `status` with a plain `match` and no reclassification of its
+    // own, so the `completed` asserted below is guard A's disposition
+    // surfacing on the second channel — not a second check that guard B's
+    // split has stayed fixed. Guard B's split lived downstream, in the
+    // requester's `Inbound::SubagentResult` arm, which this test never
+    // executes; it is pinned at that grain by
+    // `core::tests::an_empty_completed_reaches_the_waiter_unreclassified`.
+    // The assertion stays for what it DOES pin: the parent's sink reports
+    // `completed` for an empty `Completed`, a leg with no other coverage.
     let closed = wait_for_closed(&sink_events).await;
     assert_eq!(
         closed["status"], "completed",
