@@ -31,9 +31,8 @@
 //! `packaged_settings` built that) — and that reason is gone: `override_layer` now
 //! takes the `HashMap<String, AgentOverrideFields>` directly and `packaged_settings`
 //! is deleted. Once no crate file named them, they failed the rule above: `Settings`
-//! embeds nothing the crate needs, and the shipped daemon (`fulcrum/src/**`) never
-//! named either type at all. Keeping them here would mean a desktop-only setting costs
-//! an irreversible `cargo publish` instead of a desktop commit.
+//! embeds nothing the crate needs. Keeping them here would mean a desktop-only setting
+//! costs an irreversible `cargo publish` instead of a desktop commit.
 //!
 //! **The break is for SOURCE, not for the WIRE.** Both types were reachable only
 //! through the five SEPARATE fields the crate actually consumes on

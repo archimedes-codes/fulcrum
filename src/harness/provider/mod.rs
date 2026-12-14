@@ -64,11 +64,7 @@ pub use types::{cost_usd_from_usage, parse_error_chunk, WireToolCall};
 ///   diagnostics.log`). It covers the case `eprintln!` cannot: from the naming
 ///   pass this code runs in the SUPERVISOR, whose stderr is inherited and never
 ///   persisted — and on a Windows release build the GUI subsystem discards it
-///   outright. **That is the *desktop's* Supervisor.** The standalone daemon
-///   (`fulcrum serve`) arms neither channel — nothing in `fulcrum/src/` calls
-///   `diagnostics::init` or `debuglog::init_from_env` — so in a `fulcrum serve`
-///   deployment this line reaches neither file, only whatever the daemon does
-///   with the process's stderr.
+///   outright.
 /// * The `eprintln!` half is what covers the WORKER **when the Worker is
 ///   unarmed**: the Worker's stderr is drained by a dedicated task in
 ///   `worker/client.rs` (`debuglog::log_truncated("worker-stderr:", &line)`), so
@@ -79,7 +75,7 @@ pub use types::{cost_usd_from_usage, parse_error_chunk, WireToolCall};
 ///   `start` envelope's `diagnosticsDir` (`worker/core.rs`,
 ///   `StartEnv::with_diagnostics_dir`), so a Worker whose Supervisor sent that key
 ///   writes this line to `diagnostics.log` **and** to stderr, and one whose
-///   Supervisor did not — an old Supervisor, the `fulcrum serve` daemon, every
+///   Supervisor did not — an old Supervisor, every
 ///   `StartEnv::from_parts` fixture — gets the old silence on the `record` side
 ///   and the var-gated stderr line on the other. That supersedes ADR 0110's
 ///   "What this does not fix" for the wire path. DO NOT delete the `eprintln!` as

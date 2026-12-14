@@ -263,10 +263,8 @@ fn estimate_message_tokens(m: &ChatMessage) -> u32 {
 /// both re-serialize the whole `ChatMessage` into `native_messages.content_json`
 /// — which is what lets a RESUME rebuild the honest refusal sentence — and
 /// `IpcStore::insert_message` (`worker/store.rs`) forwards that string verbatim
-/// as `StoreFrame::Insert`, and the daemon's `store_frame`
-/// (`fulcrum/src/serve.rs`) puts the same `content_json` on the socket as a
-/// `{"type":"transcript-insert","contentJson":…}` frame. So a defect costs the
-/// disk AND a broadcast to every socket client. Both are real and intended, and
+/// as `StoreFrame::Insert`. So a defect costs disk and IPC framing, both real
+/// and intended, and
 /// both are costs of the store, not of the summary request. Counting `raw` here
 /// would charge the summary budget for bytes the summary call never sends, and
 /// `raw` is precisely the field a truncated 8 MB argument stream fills, so the

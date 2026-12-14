@@ -305,29 +305,11 @@ pub struct StartEnv {
     /// worse of the two, because it moves the lossy conversion INTO the Worker's
     /// `init(PathBuf::from(s))` instead of failing at the Supervisor's encode.
     ///
-    /// # Where the value can come from, stated honestly
+    /// # Where the value can come from
     ///
-    /// It is NOT true that this value never comes from typed input. On the
-    /// `fulcrum serve` surface it is: `serve.rs`'s `start_env` parses the client's
-    /// `start` payload with `serde_json::from_value::<StartEnv>` and forwards it
-    /// VERBATIM, so a `fulcrum serve` CLIENT can set `diagnosticsDir` and cause a
-    /// Worker to `create_dir_all` and append `diagnostics.log` at a path the client
-    /// chose. The daemon arms nothing of its own — it just does not strip what
-    /// arrived.
-    ///
-    /// Two mitigations are real, and they are the reason this is documented rather
-    /// than closed: (1) a socket peer whose uid is not the daemon's is refused at
-    /// accept (`TransportError::PeerIdentity`, `transport::unix`), so the reachable
-    /// set is same-uid only — and a same-uid process can already open any file this
-    /// field could name, so the field grants no write the peer did not already have;
-    /// (2) what lands in that file is only ever counts, a closed wire-enum name and
-    /// sanitised ids (`log_wire`, `emit_harness_line`, the settle line, `pump.rs`'s
-    /// lag line — each re-verified per site), never prompt text, tool arguments or
-    /// model output, so the worst a client achieves is a stray file of numbers (plus
-    /// an unbounded-but-rotated `diagnostics.log`, the same rotation `debuglog`
-    /// already accepts). What is NOT real is "never from typed input", and this doc
-    /// used to claim it. If the residual ever bites, the follow-up is an error around
-    /// the `encode_line` `.expect` — not a type change here.
+    /// What lands in `diagnostics.log` is only ever counts, a closed wire-enum
+    /// name and sanitised ids (`log_wire`, `emit_harness_line`, the settle line,
+    /// `pump.rs`'s lag line), never prompt text, tool arguments or model output.
     #[serde(default)]
     pub diagnostics_dir: Option<std::path::PathBuf>,
     /// (ADR 0102 / issue #183 F2) The specs of the tools whose SUBSTANCE lives in
@@ -368,20 +350,6 @@ pub struct StartEnv {
     /// in would make that bundle's doc a lie. Subagent inheritance is therefore an
     /// explicit line in `subagent_flow.rs` (`with_host_tools(parent_env.host_tools…)`),
     /// not a serde default doing it by accident.
-    ///
-    /// # The daemon surface, stated honestly (the reason the loud refusal exists)
-    ///
-    /// `serve.rs`'s `start_env` parses the client's `start` payload and forwards it
-    /// VERBATIM, so a `fulcrum serve` CLIENT can set `hostTools` and have them
-    /// ADVERTISED to the model — while the daemon has no way to ANSWER them (its
-    /// `on_event` carries no inbound writer). That is exactly the
-    /// advertised-but-dead shape, and the same situation `diagnostics_dir`'s doc
-    /// records for its own field. Two mitigations are real: a socket peer whose uid
-    /// is not the daemon's is refused at accept (`TransportError::PeerIdentity`), so
-    /// the reachable set is same-uid only — a peer that can already run this code
-    /// itself; and the unhosted case answers a `ToolResult::fail` through the
-    /// daemon's `host-tool-unsupported` refusal rather than a silent park, so the
-    /// worst a client achieves is a tool that fails with a reason.
     #[serde(default)]
     pub host_tools: Vec<crate::provider_types::ToolSpec>,
 }

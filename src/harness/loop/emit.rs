@@ -381,8 +381,8 @@ impl AgentLoop {
     /// `the_toolcall_end_frame_carries_only_id_name_and_arguments`, the request
     /// wire by `tool_call_display_wire_stays_flat` — so do NOT "simplify" that
     /// frame back to `"toolCall": display_tc`: `ToolCall`'s derived `Serialize`
-    /// emits `defect` whenever it is `Some`, and every `RpcEvent` is re-broadcast
-    /// verbatim to every socket client by the daemon. That whitelist is the whole
+    /// emits `defect` whenever it is `Some`, and every `RpcEvent` travels on
+    /// the event channel to subscribers. That whitelist is the whole
     /// reason this struct's extra field is inert rather than a leak.)
     pub(super) fn normalized_for_display(&self, tc: &ToolCall) -> ToolCall {
         if tc.name != "ask" {

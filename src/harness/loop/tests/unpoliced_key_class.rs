@@ -45,7 +45,7 @@
 //! `&str`, not over the enum, so it is not in this story at all: a new variant
 //! with no key spelling simply cannot be constructed, because that match is its
 //! only constructor and nothing outside its own module builds a concrete
-//! variant (measured over `src/` and `fulcrum/src/`).
+//! variant (measured over `src/`).
 //!
 //! That is a real backstop, and it is the one that answers "someone widened
 //! `ToolKey`". It is NOT this test's, and this file no longer pretends

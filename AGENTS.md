@@ -1,21 +1,10 @@
 # AGENTS.md
 
-This repo is a two-member Cargo workspace. `fulcrum-harness` — the agent engine extracted from
+`fulcrum-harness` is the agent engine extracted from
 [`archimedes-codes/archimedes`](https://github.com/archimedes-codes/archimedes), the
 desktop app (renamed from `archimedes-codes/desktop` after the extraction): the tool loop, provider clients, tools
 and sandbox, the MCP client, and the out-of-process worker. A library. It knows nothing about windows, trays, or
-the UI that renders it. Beside it sits `fulcrum-harness-daemon` (package name; its bin,
-lib and directory are all still `fulcrum`), the `fulcrum serve` daemon — **it runs**: one binary with two modes
-(`fulcrum serve` is the supervisor, `fulcrum --worker` the child it spawns, a self-exec of the same executable), a
-listener on a unix socket or a Windows named pipe, the SQLite file, and the accept loop that multiplexes clients onto
-supervised worker processes (ADR 0091). What it does *not* do yet is listed in
-`fulcrum/src/serve.rs:89-95` — no `attach`/replay (T10), no graceful shutdown frame so `run` never returns and
-`WorkerManager::reap_all` is unwired, and no authentication (T13). It is a member rather than a rev-pinned consumer so
-it links the engine by `path = ".."` and cannot drift from it.
-
-Everything below is about `fulcrum-harness` unless it says otherwise — and that qualification matters, because the
-guards that police it (`boundary_pins`, the manifest pin) stop at its own directory. See
-*`boundary_pins` does not see the sibling member*.
+the UI that renders it.
 
 ## The one rule that defines this crate
 
@@ -40,35 +29,23 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --all -- --check
 cargo check --target x86_64-pc-windows-gnu --all-targets   # the only local Windows proof available
 bash scripts/check-rquickjs-allocator.sh                   # + --self-test to prove it has teeth
-bash scripts/check-schema-drift.sh                         # + --self-test: neither repo's tests can see the other's DDL
 bash scripts/check-no-stray-processes.sh                   # + --self-test: leak guards ask per-pid, never whole-table
-bash scripts/check-versions.sh                             # + --self-test: the version lives in two members and nothing ties them
+bash scripts/check-versions.sh                             # + --self-test: checks manifest(s), Cargo.lock, and --tag agreement
 bash scripts/check-lock-yanked.sh                          # + --self-test: cargo trusts a lock it already has and never re-validates it
 ```
 
-All five guards run in CI, and none is a full-strength gate yet, so do not read the
-bar as one: `check-schema-drift.sh` runs in `.github/workflows/schema-drift.yml`, where
-the **cross-repo half is not yet wired** — the desktop has no comparator step, so only
-the fulcrum-side leg runs, and the desktop leg REFUSES with a named reason (exit 2)
-rather than passing on an empty comparison. `check-no-stray-processes.sh` runs in
-`ci.yml` after the test step and is **enforced on unix only; the Windows leg is
-advisory** — it reports every live match and kills nothing, because no bash-accessible
-mechanism there reads another process's environment to attribute it to this run.
-`check-versions.sh` runs in `ci.yml`'s `scripts` job (one OS, no cargo — it is pure text
-tooling, the shape `schema-drift.yml` reasons for) and without `--tag`; the tag half of
-its agreement is enforced by `release.yml`, the only place a tag exists. See
-*Releasing* for what that guard is for. `check-lock-yanked.sh` runs in `ci.yml`'s
-`lint-test` matrix, after `cargo test --locked`, behind a `cargo fetch` — see
-**`--locked` is not a yank guard** below. In every
-workflow the `--self-test` step runs BEFORE the live check, so a guard that has lost the
-ability to fail reddens the run instead of printing a green nobody earned.
+All four guards run in CI: `check-no-stray-processes.sh` runs in `ci.yml` after the test step and is **enforced on
+unix only; the Windows leg is advisory** — it reports every live match and kills nothing, because no bash-accessible
+mechanism there reads another process's environment to attribute it to this run. `check-versions.sh` runs in `ci.yml`'s
+`scripts` job (one OS, no cargo — it is pure text tooling) and without `--tag`; the tag half of its agreement is
+enforced by `release.yml`, the only place a tag exists. See *Releasing* for what that guard is for.
+`check-lock-yanked.sh` runs in `ci.yml`'s `lint-test` matrix, after `cargo test --locked`, behind a `cargo fetch` —
+see **`--locked` is not a yank guard** below. In every workflow the `--self-test` step runs BEFORE the live check, so a
+guard that has lost the ability to fail reddens the run instead of printing a green nobody earned.
 
 No `cargo build --all-targets` line, and that is not an oversight: `--all-targets` on the clippy and Windows checks
 already builds the whole graph, and CI deliberately has **no** build step before its test step (see the
 `fixture_bins` bullet below — a build step there would hide the deletion of the file the fixture tests depend on).
-
-Every bare command above runs **both members**, and that is a manifest guarantee, not cargo's default — see
-*`default-members` is what makes the bare gates reach the daemon*.
 
 CI runs the full bar on **ubuntu, windows and macos**. A platform that has never been compiled is an untested
 platform: this crate carries deliberate `#[cfg(unix)]` / `#[cfg(target_os = "linux")]` process hygiene, and two
@@ -82,12 +59,9 @@ the fixture binaries **by path** (a lib's unit tests get no `CARGO_BIN_EXE_*`). 
 the suite goes red with `ENOENT` — **1335 passed / 66 failed, 50 `No such file or directory` messages, re-measured on
 this branch by deleting the file and running cold**. That is the trap's only witness, so **do not "fix" it by adding a
 `cargo build --all-targets` step to CI**: the build step materialises the bins regardless, and the suite would stay
-green after the file was gone — re-arming the exact thing the file exists to prevent. `ci.yml` says the same thing at
-line 60 and forbids the step. Nothing here argues for cold-target fragility: measured on this branch, a `target/` that
-had never existed and no build step at all gives **1406 passed / 0 failed / 1 ignored** — the same total from
-`cargo test -p fulcrum-harness` (1401 lib + the 5 in `fixture_bins.rs`) and from bare `cargo test`, which additionally
-builds and runs the `fulcrum` member's targets — its totals are whatever the `test result:`
-lines of that run print, and this file does not copy them.
+green after the file was gone — re-arming the exact thing the file exists to prevent. `ci.yml` says the same thing and
+forbids the step. A bare `cargo test` from a cold `target/` dir with no prior build step builds the fixture binaries
+and runs the entire suite cleanly.
 
 **The two fixture bins are `fake_worker_core` and `fake_mcp_stdio_core`.** The bodies live in `src/fixtures/` as
 ordinary lib code; each bin is a three-line `main`.
@@ -103,21 +77,6 @@ and **a dependency's bins are not built by the dependent**, so the
 collision cannot happen from the desktop's checkout anymore. **The suffix is still load-bearing, because re-adding this
 package to the desktop's `members` — a normal move for local engine work — re-arms the collision silently.** Renaming
 these bins to drop the suffix is the way to reintroduce a bug that produced wrong test results with a green suite.
-
-**Renaming the daemon's PACKAGE must not rename its BIN.** `scripts/check-no-stray-processes.sh`
-watches `MATCH_IMAGES=(fulcrum fake_worker_core fake_mcp_stdio_core)` by matching the **full basename of
-the first `args=` element** (`is_watched_image`, an exact match — never a prefix). A daemon image renamed
-to the package name fails that match, and then fails the only other branch that reaches a verdict,
-`image_truncation_collision`, because `fulcrum-harness-daemon`[:15] is `fulcrum-harness`, not `fulcrum`.
-Control then falls to a bare `continue`: the process is skipped **with no accounting at all** — not a
-candidate, not `COLLISION_COUNT`, not a `left-alone:` line — so the census prints `clean: the process
-table was read; 0 candidate(s)` over a leaked daemon and the summary gives no hint it happened. Verified
-by sourcing both predicates and calling them, and by reading the dispatch in `enumerate_unix`
-(`if … elif … else continue`), not by reasoning about the arithmetic. That is the vacuous-green class this
-file refuses elsewhere (`-p`'s subtree form, a blind census root). The package rename is therefore
-confined to `[package] name`; `[[bin]] name`, `[lib] name`, the on-disk `target/debug/fulcrum`, the
-self-exec and the member path `members = ["fulcrum"]` all stay, and the daemon spawns *itself* via
-`current_exe()` (`fulcrum/src/worker_factory.rs`), so the image name is also the worker's identity.
 
 **`Path::is_file()` does not append `EXE_SUFFIX`; `CreateProcessW` does.** A fixture path built without the suffix
 spawns fine and fails an existence check. `test_support::fixture_bin()` owns the suffix; `target_debug_dir()` names a
@@ -136,17 +95,6 @@ helper moved into a non-`tests/` module. `boundary_pins` obfuscates its own need
 `harness/loop.rs` carries a `#[cfg(test)]` on a `use` at line 54, so its production region is 53 lines and contains
 neither `McpManager::new` site. Picking the wrong one silently changes what is policed.
 
-**The daemon's scanner is a third behaviour, and it is deliberately weaker on string literals.**
-`fulcrum/tests/boundary.rs::scan` runs `strip_string_literals(strip_comments(…))`; the engine's `crate_code` strips
-comments only. Measured with the same planted file in the engine's tree (`pub const LEAK: &str = "rusqlite::Connection";`):
-the engine's `no_code_names_the_sqlite_driver_or_the_desktop_package` **reddens** on it and the daemon's
-`the_engine_tree_still_carries_no_sqlite_driver` — which scans the same directory for the same needle — **passes**. That
-is not a hole in the invariant (the engine's pin holds it) but it is a real difference in what each guard reports, and it
-means the daemon's reverse pin cannot be the sole witness for anything whose only occurrence is inside a string. The
-stripping is justified in that file's own comment: `db/schema.rs` cites the desktop's source path in docs, and a name
-inside a literal cannot become a dependency. Do not "unify" the two scanners to make the daemon's fire — that would put
-`schema.rs`'s prose citations into the daemon's crosshairs.
-
 **A renamed package does not move the census's root label — and if you move only half of it, the census fails loudly.**
 `source_roots()` labels the engine's tree with the constant `"fulcrum-harness/"` (was `"fulcrum-core/"`), and
 `assert_root_floors` pairs a tally with its floor **by that label**, so a half-moved label is caught, not tolerated.
@@ -157,92 +105,12 @@ The census's claim that a stale prefix is RED rather than "0 sites, all clear" s
 is a label, not a derived path — `CARGO_PKG_NAME` feeds only `member_entry_names_us`, which matches `members` entries,
 and those are directory paths, so the rename could not have quietly re-pointed a walk root.
 
-**`default-members = [".", "fulcrum"]` in the root `Cargo.toml` is what makes the bare gates reach the daemon, and
-deleting it fails nothing.** Because the workspace root is *also* a package, cargo resolves `workspace_default_members`
-to `fulcrum-harness` **alone** — `cargo metadata` reports exactly one default member without that line — so every command
-that does not name a package is package-scoped to the engine and compiles the daemon not at all. Measured on this
-branch with a planted `E0308` type error in `fulcrum/src/transport/frame.rs`, a module `main.rs` never references:
-
-| Command (the form CI, or a developer, actually types) | without the line | with the line |
-| --- | --- | --- |
-| `cargo clippy --all-targets -- -D warnings` | **exit 0**, no `E0308` anywhere | **exit 101**, `E0308` twice |
-| `cargo clippy --workspace --all-targets -- -D warnings` | exit 101 | exit 101 |
-| `cargo test` | **exit 0**, the member is never built | **exit 101** |
-| `cargo tree -e features` (the allocator guard) | 0 `rusqlite` lines | 6 `rusqlite` lines |
-
-So removing the line silently UN-GATES the entire member: every CI step stays green over a member that does not
-compile. It is the same failure class this repo refuses elsewhere — the vacuous `-p` form of
-`check-rquickjs-allocator.sh`, a blind census root. Note the asymmetry when you edit the manifest: `members` pulls a
-root `[package]` in implicitly, so `"."` there buys nothing (and is banned for the census reason in the manifest
-comment), but `default-members` contains no implicit anything — a package absent from it is simply never built by a
-bare command, which is exactly how the member went invisible. Fixing this in the manifest rather than by adding
-`--workspace` to `ci.yml` is deliberate: the manifest fixes every bare invocation, a developer's local `cargo test`
-included; widening CI alone leaves the local run blind. Do not add `--workspace` to CI on top of it.
-
-**The same mechanism, not package breadth, is what puts the daemon's dependencies inside the rquickjs allocator
-guard.** A new workspace member's dependencies do **not** automatically fall inside `check-rquickjs-allocator.sh` —
-the guard runs a bare `cargo tree -e features`, and with the root package resolving as the sole default member that
-tree never contained `rusqlite` or any of the daemon's graph (measured: 0 `rusqlite` lines without the line, 6 with
-it). The guard covers the daemon's dependency graph **only because `default-members` lists both packages**. If you
-change either half of that pairing, re-run the guard and check it still sees the daemon.
-
-**`boundary_pins` does not see the sibling member.** `crate_code()` walks `{CARGO_MANIFEST_DIR}/src`
-(`src/boundary_pins.rs:166-209`) and the manifest pin reads only `{CARGO_MANIFEST_DIR}/Cargo.toml` (`:302-328`), so
-`fulcrum/src/` is outside the walk and `fulcrum/Cargo.toml` is never opened. The daemon may import `rusqlite` —
-intended, it owns the disk and ADR 0091 keeps the disk out of the engine — and a `tauri` import there would be invisible
-to *these* pins. That is the shape, not an open hole: **the daemon carries its own pins over its own tree**, in
-`fulcrum/tests/boundary.rs` (12 tests), which forbid the UI framework, its `_plugin` crates, the desktop package and
-`crate::config::`/`crate::storage::` paths inside `fulcrum/src/`, while naming the SQLite driver as legal here. So do
-not widen `boundary_pins` to walk the sibling: it would fail on the daemon's legitimate `rusqlite`, and the fix for that
-would be an allowlist that weakens the engine's pin. Two pin sets, two trees, neither reading the other.
-
-**The same one-tree blindness applies to `childproc`'s census, and there it WAS an open hole.** The census walks the
-engine's `src/` and — only in the workspace-member layout — the desktop's `src-tauri/src`, so invariants A (one
-constructor) and B (one owner of the creation flags) never opened `fulcrum/src/` either. `worker_factory.rs` cited that
-census as the witness for its own one-line delegation, and measured, the citation was false: a raw constructor plus a
-second `creation_flags` caller planted in `fulcrum/src/serve.rs` left every census test green — all 10 in
-`childproc::tests`, invariants A and B included. The daemon's share
-of the invariant is now pinned by `the_daemon_builds_no_child_outside_the_engine_constructor` in that same file, over
-three call forms (the raw constructor, the creation flags, `raw_arg`), with a positive half asserting the Worker is
-still spawned by delegation so the absence pin cannot be satisfied by deleting the capability. Its flag needle is
-deliberately BROADER than invariant B's — no leading `.`, so a UFCS call fires too. When you add a pin here, note the
-file's own trap: it is the scanner, so a needle written out in prose fires on itself (`the_scanner_source_contains_no_needle`
-audits this file's whole source, comments included, and it caught exactly that during this change).
-
-**The schema-shape pin is the fulcrum↔desktop contract — `schema-sha.txt` is an artifact, not a build output.** The
-daemon's four tables are a transcription of the desktop's and the daemon opens a different file, so a DDL change on
-either side is invisible to the other at runtime; `schema-sha.txt` (five sections: four tables + `idx_messages_session`,
-per-column `name:type` in declaration order) is what makes that drift loud, via `the_pinned_schema_fingerprint_matches_the_shipped_file`
-in `fulcrum/tests/db.rs` and `scripts/check-schema-drift.sh` in `.github/workflows/schema-drift.yml`. Update it in the
-SAME commit as a lockstep DDL change so the two diffs are reviewed together, and do **not** regenerate it from a fork
-or a local experiment — both the guard and the tests refuse a comparison that cannot name all five keys, so a
-hand-tuned pin reddens the contract rather than blessing the fork. Note what it deliberately does not pin (flags,
-the `UNIQUE` keys, the cascades, the SELECT-list subsets — the desktop's `SPACE_COLUMNS` is 4 of `spaces`' 5 columns,
-and comparing subsets false-positives on `spaces.sort_order`).
-
-**The cross-repo leg is not running, and the reason it is not running changed under the docs.** Two states, and the
-paragraph that used to describe them was true of a pin the desktop no longer holds:
-
-- **Still true:** the desktop has no comparator step. `ls` its `.github/workflows/` — `ci.yml` and `release.yml`,
-  neither naming `check-schema-drift` — so only the fulcrum-side leg runs, and `schema-drift.yml`'s green is legitimately
-  green for the one comparison it actually makes. "A change to the desktop's DDL makes some check fail" is still not met.
-- **Obsolete as of this commit:** the stated *reason*. It explained the absence by naming the desktop's pin —
-  `78e59543`, a rev that publishes no `fulcrum` member and no schema, so the desktop leg genuinely had to refuse. That
-  was true when written and it is the reason the guard's refusal path exists. It is no longer the reason the leg does
-  not run.
-
-State the durable fact, not the desktop's current pin — that sentence has gone stale twice by naming it. The boundary
-lives in *our* history, which does not move: the `fulcrum/` member first appears at `38a9986` (PR #2) and
-`schema-sha.txt` first appears at `26d7648` (PR #10), so **any fulcrum ref at or after `26d7648` — `v0.1.0` included —
-publishes a fingerprint worth comparing.** Only pre-T9 revs like `78e59543` carry no schema at all. That is why
-the old refusal reason was not merely stale but already obsolete at the rev the desktop pinned before the tag
-(`2ed5f5a6` contains `26d7648`, verified with `merge-base --is-ancestor`): the leg is **absent, not refusing**, the
-weaker state and the more actionable one. Verify with `ls <desktop>/.github/workflows/` — the only question that
-matters, and the one that can change.
-
-Say "the desktop has no comparator step", not "it refuses". The `--self-test` still runs first in `schema-drift.yml`,
-so a guard that has lost the ability to fail reddens the run. None of this widens `boundary_pins` — the daemon's
-`rusqlite` is legal and the engine's pin stays exactly where it is.
+**When this repo has `[workspace]` members beside the root package, `default-members` is load-bearing.** Because a
+workspace root that is *also* a `[package]` makes cargo resolve `workspace_default_members` to the root package
+**alone**, bare `cargo test`, `cargo clippy --all-targets -- -D warnings`, and `cargo tree -e features` (the allocator
+guard) will silently skip every workspace member unless `default-members` explicitly lists `"."` and every member.
+Unlike `members` (where `"."` is implicit and forbidden by `childproc`'s census matcher), `default-members` has no
+implicit root entry. Keep `default-members` in lockstep with `members` whenever workspace members exist.
 
 ## The census (`childproc`)
 
@@ -262,13 +130,12 @@ The cargo-idiomatic shape for this repo is a pure `[workspace]` manifest at the 
 `fulcrum-harness/` subdirectory. **It is the shape the grounding report recommended and it panics the census.** The two
 shapes:
 
-- **Layout A (this repo):** `fulcrum-harness`'s `[package]` stays at the root, `src/` and `tests/` beside it, plus the
-  `fulcrum` member. Census passes.
+- **Layout A (this repo):** `fulcrum-harness`'s `[package]` stays at the root, `src/` and `tests/` beside it (with any
+  workspace members under subdirectories). Census passes.
 - **Layout B:** move `src/` and `tests/` into `fulcrum-harness/`, put a pure `[workspace]` at the root. Census panics.
 
-Reproduced on this branch in a scratch tree (`fulcrum-harness/` moved down one level, root manifest reduced to
-`[workspace] resolver = "2"` + `members = ["fulcrum-harness", "fulcrum"]` + the `[profile.release]` block, the member's
-path dep repointed to `../fulcrum-harness`), running `cargo test -p fulcrum-harness --lib -- childproc::tests`:
+Reproduced on a scratch tree (`fulcrum-harness/` moved down one level under a pure `[workspace]` root), running
+`cargo test -p fulcrum-harness --lib -- childproc::tests`:
 
 ```
 test result: FAILED. 5 passed; 5 failed; 1 ignored; 1392 filtered out
@@ -292,12 +159,11 @@ Measured, the panic reddens **five**: `production_process_group_kill_lives_only_
 too, so treat `the census resolved the wrong root … src-tauri/src is not a directory` as "you have created Layout B"
 and move `src/` and `tests/` back to the root.
 
-`members` lists **only `"fulcrum"`, never `"."`** — and the reason is the census, not cargo syntax. Cargo accepts
-`"."` in `members` and dedupes it against the implicit root member (measured), so it is not an error; but
+When `[workspace]` is present, `members` must never list `"."` — and the reason is the census, not cargo syntax. Cargo
+accepts `"."` in `members` and dedupes it against the implicit root member (measured), so it is not an error; but
 `member_entry_names_us` compares `rel == entry || package == entry` and `relative_to_manifest` returns the **empty
 string** for a root package, so `"."` matches nothing and would be a lie waiting for the ancestor walk to change shape.
-Write the form that is true, not the form that happens not to be read. The root `Cargo.toml`'s `[workspace]` comment
-carries the same finding in full; the two must agree.
+Write the form that is true, not the form that happens not to be read.
 
 Wanting Layout B is legitimate — it just is not a move, it is a change to `source_roots()` that must first teach the
 census a workspace root need not hold a desktop tree, with its own vacuity proof.
@@ -306,10 +172,7 @@ census a workspace root need not hold a desktop tree, with its own vacuity proof
 
 `[profile.release]` is copied from the desktop workspace root because cargo reads profiles from the workspace root
 only; a standalone build silently gets defaults without it. `panic = "unwind"` is the ADR 0025 consequence — a Worker
-panic stays in the Worker — and must never become `abort`. It is also load-bearing for the `fulcrum` member, which
-cannot set its own profile: cargo reads profiles from the workspace root only, so the daemon inherits `unwind` and a
-supervisor survives a worker panic. A `panic = "abort"` daemon would take the whole supervisor down with the first
-worker that panicked.
+panic stays in the Worker — and must never become `abort`.
 
 ## `--locked` is not a yank guard, and a release shipped four yanked versions proving it
 
@@ -418,30 +281,20 @@ still passes"). So moving that job into the matrix is no longer a trap.
 
 ## Releasing
 
-**The version lives in TWO manifests plus the lock file, and nothing in the build ties them
-together.** `Cargo.toml` (the root, which is the `fulcrum-harness` package) and
-`fulcrum/Cargo.toml` each declare a `version`, and `Cargo.lock` mirrors both. A path
-dependency inside one workspace resolves by PATH and never by version, so two members that
-disagree still compile, still pass every test, and still ship — the drift is invisible until
-something reads one of the two numbers out loud. Three things do read one: the daemon's
-`hello` answer carries `serverVersion` from `env!("CARGO_PKG_VERSION")`
-(`fulcrum/src/serve.rs:2309`), the engine sends the same macro as its `User-Agent`
-(`src/harness/provider/transport.rs:19`) and as MCP `clientInfo.version`
-(`src/mcp/http.rs:125`). So a bump is not cosmetic: it changes bytes on the wire. No test
-asserts the literal value — every read goes through the macro — which is what makes a bump
-test-safe; a future test that hardcodes `0.1.0` would be the first thing to break on the
-next bump, and that is the wrong shape of pin.
+**The version lives in `Cargo.toml` (and any workspace member manifests) plus `Cargo.lock`.** In a multi-member
+workspace, path dependencies resolve by PATH and never by version, so two members that disagree still compile and pass
+every test. Even in a single-package layout, `Cargo.lock` and the release tag can drift from `Cargo.toml`. The engine
+sends `env!("CARGO_PKG_VERSION")` as its `User-Agent` (`src/harness/provider/transport.rs:19`) and as MCP
+`clientInfo.version` (`src/mcp/http.rs:125`), so a bump changes bytes on the wire. No test asserts the literal value —
+every read goes through the macro — which is what makes a bump test-safe; a future test that hardcodes a version
+number would be the first thing to break on the next bump, and that is the wrong shape of pin.
 
-`bash scripts/check-versions.sh` is the tie. It enumerates the members from the root
-manifest rather than naming the two known paths — a check that hardcodes them reads two
-versions and passes green over a third member nobody added, the vacuous-pass class this repo
-records at `check-rquickjs-allocator.sh`'s `-p` form and `childproc.rs`'s blind-census
-witnesses — and fewer than two version-bearing members is a refusal (exit 2), not a pass.
-Both readers are `[package]`-section-aware, because `[workspace.dependencies.<name>]` puts a
-line-start `version` in the same file and a naive first-match grep can report a dependency's
-version as the crate's own; `--self-test` plants that decoy so the regression is caught
-rather than tolerated. It also checks the lock, whose drift cargo self-heals on the next
-build but which would fail a `--locked` build on the release commit itself.
+`bash scripts/check-versions.sh` is the tie. It enumerates the root `[package]` and any `[workspace] members` from the
+root manifest rather than hardcoding paths, and zero version-bearing members is a refusal (exit 2), not a pass. Both
+readers are `[package]`-section-aware, because `[workspace.dependencies.<name>]` puts a line-start `version` in the
+same file and a naive first-match grep can report a dependency's version as the crate's own; `--self-test` plants that
+decoy so the regression is caught rather than tolerated. It also checks `Cargo.lock`, whose drift cargo self-heals on
+the next build but which would fail a `--locked` build on the release commit itself.
 
 **`v0.1.0` is the first release of this repo, and the numbering restarts from the desktop's.**
 The manifests carried `0.11.0` because that was the desktop's version at extraction, and one
@@ -490,20 +343,10 @@ desktop takes the engine as a **crates.io source dependency**, not an executable
 unsigned tarball that looks like a supported install channel is worse than none. `cargo publish` is also not part of
 the workflow, but the engine **is** on crates.io now: `fulcrum-harness` 0.1.0 was published by
 hand from `b52ce68`, and that name is burned permanently — crates.io supports neither rename nor
-delete, the same property that made `fulcrum-core` unusable. `fulcrum-harness-daemon` is NOT
-published and declares `publish = false`. Note the bare forms are NOT free — `fulcrum` is a
+delete, the same property that made `fulcrum-core` unusable. Note the bare forms are NOT free — `fulcrum` is a
 profiler crate and `fulcrum-core` is a seven-crate "Fulcrum AI agent framework" family — which
-is what the two renames moved off; see *The name*
-in the README. Because `default-members` lists both packages, a bare
-`cargo publish` at this root verifies the daemon too; the daemon now declares `publish = false`,
-which makes that command say *"`fulcrum-harness-daemon` cannot be published"* instead of the
-misleading "all dependencies must have a version requirement … `fulcrum-harness` does not specify a
-version" that it used to print. Do not resolve that by adding `version = "0.1.0"` to the daemon's
-`fulcrum-harness = { path = ".." }` just to silence it: that field is absent on purpose, because a
-path dep inside one workspace cannot be built in two versions at once, and pinning a version gives
-the daemon a second version line to keep in step. Publish the engine explicitly with
-`cargo publish -p fulcrum-harness`, never bare, and never by editing `default-members` — that line is
-what makes the bare gates reach the daemon.
+is what the rename moved off; see *The name* in the README. Publish explicitly with
+`cargo publish -p fulcrum-harness`.
 
 **Verifying a publish: extract the `.crate` OUTSIDE any repo, or you get a false failure.** The five
 census tests named in *The census* above are layout-aware, and `cargo publish --dry-run` only
@@ -521,9 +364,7 @@ Two other publish facts worth not rediscovering: `--dry-run` never reaches crate
 checks, so an invalid `categories` slug uploads-fails while the dry-run is clean (check slugs against
 `https://crates.io/api/v1/categories` — `development-tools::testing` and `web-programming::http-clients`
 do NOT exist; the engine's four were checked), and cargo **strips `[workspace]` and prunes the lock**
-when packaging, so the shipped manifest has no `members = ["fulcrum"]` and its 283-package lock holds
-no entry for the never-published daemon. A consumer therefore cannot resolve a package that will never
-exist on the registry. The workflow's two jobs are to refuse a version the tree does not carry, and to
+when packaging. The workflow's two jobs are to refuse a version the tree does not carry, and to
 create the release. Its `workflow_dispatch` mode rehearses the gate on a branch and creates
 nothing — and it prints that it created nothing, so a green rehearsal is never mistaken for a
 shipped release.
@@ -539,7 +380,7 @@ guarantee without depending on the workflow list staying still.
 **Skill-executable step** (the `release` skill reads this file at Step 1 and applies release
 instructions at Step 5, so this is written to be executed, not just read): after the skill's
 automated bump, run `bash scripts/check-versions.sh` from the repo root and require it to
-print `versions match: X.Y.Z` before tagging. The bump commit covers **both manifests and
+print `versions match: X.Y.Z` before tagging. The bump commit covers **the manifest(s) and
 `Cargo.lock`** — `cargo check` refreshes the lock, and committing it in the same commit is
 what the guard then proves. The values stay bare `X.Y.Z`, no `v` prefix (the tag carries the
 `v`; the check rejects a `v`-prefixed manifest version because the two are not

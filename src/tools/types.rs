@@ -92,8 +92,8 @@ impl ToolResult {
     /// but it is not the LAST word. A late real `tool_execution_end` can still
     /// arrive off the frame ring after the teardown, and the `DisplayUpsert`
     /// frame that the child's own emit pipeline derives from it hits the same
-    /// wholesale overwrite (`fulcrum/src/db/mod.rs`'s
-    /// `ON CONFLICT … DO UPDATE SET payload_json = excluded.payload_json`), so
+    /// wholesale overwrite (`ON CONFLICT … DO UPDATE SET payload_json =
+    /// excluded.payload_json`), so
     /// that row REPLACES this claim with the tool's actual result. (It is the
     /// upsert that writes, not the raw `RpcEvent` — a bare event reaches the
     /// persister's socket half only, never the display table.) That makes the

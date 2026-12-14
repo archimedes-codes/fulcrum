@@ -133,9 +133,9 @@ jobs:
           cargo fetch
           bash scripts/check-lock-yanked.sh
 
-      # Detect daemon/worker processes this run lost track of. WHY A CHECK AND NOT A
+      # Detect worker/fixture processes this run lost track of. WHY A CHECK AND NOT A
       # TEST: per-test guards ask only "is the pid I spawned gone?"; nobody asks
-      # "are there leftover daemon/worker processes from THIS run nobody is
+      # "are there leftover worker/fixture processes from THIS run nobody is
       # tracking?" — a test that crashes before recording a pid, or spawns a
       # grandchild it never tracked, passes every existing assertion and still leaks.
       # The env marker (exported on every leg) is the discriminator: the census kills
@@ -156,8 +156,7 @@ jobs:
       # `shell: bash` is not decoration: on windows-latest GitHub's default shell is
       # pwsh, and without it these steps invoke `bash.exe` from PATH as a pwsh command
       # line — the very Git-for-Windows bash the census header reasons about, reached
-      # by an assumption the step never states. Same explicit shell as the guard steps
-      # in schema-drift.yml.
+      # by an assumption the step never states.
       #
       # The census's own self-test, split by leg ON PURPOSE. Do not "helpfully"
       # collapse these two steps into one, and do not add `--allow-skips` to the
@@ -192,7 +191,7 @@ jobs:
         shell: bash
         run: bash scripts/check-no-stray-processes.sh --self-test --allow-skips "setsid absent on macOS and on Git-for-Windows bash, so self-test cases I and M cannot plant a process here; the ubuntu leg runs this same self-test WITHOUT the flag and proves those paths"
 
-      - name: Check for stray daemon/worker processes from this run
+      - name: Check for stray worker/fixture processes from this run
         shell: bash
         run: bash scripts/check-no-stray-processes.sh
 
@@ -208,11 +207,11 @@ jobs:
       - name: Check the rquickjs build graph
         run: bash scripts/check-rquickjs-allocator.sh
 
-  # The shell guards that need neither cargo nor a matrix, on one OS — the shape
-  # `schema-drift.yml` reasons for: this check is text-only (awk + grep), and its
-  # portability is proven by its own `--self-test`, not by three copies of the same
-  # file read on three platforms. Kept OUT of the `lint-test` matrix so a matrix leg
-  # stays about the `cfg(unix)`/`cfg(windows)` process hygiene it exists for.
+  # The shell guards that need neither cargo nor a matrix, on one OS: this check
+  # is text-only (awk + grep), and its portability is proven by its own
+  # `--self-test`, not by three copies of the same file read on three platforms.
+  # Kept OUT of the `lint-test` matrix so a matrix leg stays about the
+  # `cfg(unix)`/`cfg(windows)` process hygiene it exists for.
   scripts:
     name: Shell scripts
     runs-on: ubuntu-latest
@@ -226,14 +225,15 @@ jobs:
       # ORDER IS LOAD-BEARING, the pairing every guard step in this repo uses: the
       # self-test runs BEFORE the live check, so a guard that has lost the ability
       # to fail reddens the run instead of printing a green nobody earned. A
-      # live-only run cannot demonstrate the failure at all — both manifests and
-      # the lock agree today, so the real check has nothing to complain about.
+      # live-only run cannot demonstrate the failure at all — the manifest(s) and
+      # lock agree today, so the real check has nothing to complain about.
       - name: Prove the version guard can fail
         run: bash scripts/check-versions.sh --self-test
 
       # No `--tag` here: a PR or a branch push has no tag to fold in. The tag half
       # of the agreement is enforced by `release.yml`, which is the only place a tag
-      # exists; this step catches the drift the day it is introduced, so a bump that
-      # missed a member reddens its own PR rather than the release.
-      - name: Check the workspace members agree on one version
+      # exists; this step catches manifest/lock or multi-member version drift the
+      # day it is introduced, so a bump that missed a file reddens its own PR
+      # rather than the release.
+      - name: Check package manifest(s) and Cargo.lock agree on one version
         run: bash scripts/check-versions.sh

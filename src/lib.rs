@@ -71,14 +71,10 @@ pub mod web;
 // block at the bottom of this file).
 //
 // `provider_auth` is HERE now (T7/S7.1 + S7.2) — see the module's own docs and
-// the block below. The S3 RULING that kept it out measured the crate's need at one
-// item (`headers::expand_map`) and zero consumers for every other submodule;
-// that was true of T5's consumers and false of T9's daemon, which must
-// authenticate providers itself (`status.md` RE-SCOPE). The seam S3 cancelled
-// with it (`ProviderSource`) landed in S7.2 — `budget.rs` moved, and with it the
-// two `load_settings` edges that justified the seam — so the crate now owns
-// SEVEN of the desktop's nine files in that directory, and reads no settings
-// file to do it.
+// the block below. The seam S3 cancelled (`ProviderSource`) landed in S7.2 —
+// `budget.rs` moved, and with it the two `load_settings` edges that justified
+// the seam — so the crate now owns SEVEN of the desktop's nine files in that
+// directory, and reads no settings file to do it.
 pub mod codemode;
 pub mod interactive;
 pub mod mcp;

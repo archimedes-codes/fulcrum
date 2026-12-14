@@ -728,10 +728,8 @@ impl AgentLoop {
                             // malformed payload's `raw` text (unbounded, and
                             // model-supplied) on a wire this frame reaches:
                             // `EmitPipeline::run` sends every `RpcEvent` on the
-                            // events channel and the daemon
-                            // (`fulcrum/src/serve.rs`'s `Event` arm) re-broadcasts
-                            // the event verbatim to every subscribed socket
-                            // client. Building the object from named fields makes
+                            // events channel to subscribers. Building the object
+                            // from named fields makes
                             // the display wire flat BY CONSTRUCTION — the same
                             // discipline `WireToolCall`'s serializer uses on the
                             // request side — so a field added to `ToolCall` later

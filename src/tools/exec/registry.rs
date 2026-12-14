@@ -261,10 +261,9 @@ impl ToolExecutor for NativeTool {
 /// A `HostTool` with no channel ([`HostTool::detached`]) REFUSES LOUDLY. That is not a
 /// stub awaiting a real body — it is the answer for a loop handed host specs with no
 /// Worker channel to put them on, and the loudness is the point: an unhosted tool must
-/// answer a `ToolResult::fail`, never a silent park (the daemon's
-/// `host-tool-unsupported` refusal in `fulcrum/src/serve.rs` is the same discipline,
-/// and a parked answer on a path with no Supervisor is a hang until the turn is
-/// cancelled). [`host_entries`] builds detached entries and that refusal is its pinned
+/// answer a `ToolResult::fail`, never a silent park (a parked answer on a path with no
+/// Supervisor is a hang until the turn is cancelled). [`host_entries`] builds detached
+/// entries and that refusal is its pinned
 /// contract;
 /// [`host_entries_attached`](crate::worker::host_tools::host_entries_attached) — the
 /// composition a Worker actually runs — replaces only the executor.
@@ -427,8 +426,8 @@ pub fn builtins() -> Vec<ToolEntry> {
 ///
 /// # Why BOTH channels get it
 ///
-/// `eprintln!` is the only thing an UNARMED Worker writes (an old Supervisor, the
-/// `fulcrum serve` daemon, every `StartEnv::from_parts` fixture — `diagnostics` is
+/// `eprintln!` is the only thing an UNARMED Worker writes (an old Supervisor,
+/// every `StartEnv::from_parts` fixture — `diagnostics` is
 /// unarmed until a host injects a directory), and `diagnostics::record` is what an
 /// ARMED Worker and any other host receives. `loop.rs`'s settle line keeps both for
 /// the identical reason and states the rule: neither half is redundant, and deleting

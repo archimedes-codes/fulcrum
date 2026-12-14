@@ -5,16 +5,16 @@ name: Release
 # proved on a branch instead of discovered on a tag.
 #
 # WHAT THIS RELEASES: a GitHub release object and its notes. Nothing else. There
-# is deliberately no build stage — this repo is a library plus the `fulcrum`
-# binary, and today no consumer installs an artifact: the desktop consumes the
-# engine as a crates.io version dependency (`fulcrum-harness = "X.Y.Z"` in its
-# `src-tauri/Cargo.toml`, no `rev`, no `tag`, resolved from the registry index),
-# which compiles from source and reads nothing off the release page. The version
-# is not a label for all that: a version requirement can only match a published
-# version, so a BREAKING release that is never published leaves the desktop on
-# the old number and structurally unable to take the change. A build stage would
-# invent consumers before they exist, and an unsigned tarball nobody installs is
-# worse than none: it looks like a supported install channel.
+# is deliberately no build stage — this repo is a Rust library crate (or family
+# of crates), and today no consumer installs a prebuilt binary: the desktop
+# consumes the engine as a crates.io version dependency (`fulcrum-harness =
+# "X.Y.Z"` in its `src-tauri/Cargo.toml`, no `rev`, no `tag`, resolved from the
+# registry index), which compiles from source and reads nothing off the release
+# page. The version is not a label for all that: a version requirement can only
+# match a published version, so a BREAKING release that is never published leaves
+# the desktop on the old number and structurally unable to take the change. A
+# build stage would invent consumers before they exist, and an unsigned tarball
+# nobody installs is worse than none: it looks like a supported install channel.
 #
 # So the two things this workflow is FOR are (1) refusing to announce a version
 # the tree does not carry, and (2) creating the release. Everything else is a
@@ -64,14 +64,11 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      # THE GATE, and it runs before anything is created. A release whose two
-      # manifests disagree is a release announcing a number the tree does not
-      # carry — a path dependency in one workspace resolves by PATH, never by
-      # version, so the disagreement COMPILES and nothing else in the repo
-      # notices. `--tag` folds the tag into the same agreement: two manifests
-      # agreeing on `0.1.0` under a `v0.1.1` tag produces a tag no git
-      # dependency pinned by `tag` + `version` can resolve, which is exactly the
-      # pinning scheme this repo is moving the desktop onto.
+      # THE GATE, and it runs before anything is created. A release whose
+      # manifest(s), Cargo.lock, or tag disagree announces a number the tree
+      # does not carry — and in a multi-member workspace, path dependencies
+      # resolve by PATH, never by version, so disagreement COMPILES and nothing
+      # else in the repo notices. `--tag` folds the tag into the same agreement.
       #
       # `$GITHUB_REF_NAME` is passed as a quoted argument, never interpolated
       # into the script text — a tag name is attacker-visible input the moment

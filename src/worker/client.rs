@@ -144,18 +144,15 @@ pub enum WorkerInboundEvent {
     /// The Worker registered its oneshot BEFORE emitting the frame and is parked on it,
     /// racing the turn token. The desktop answers with
     /// [`Inbound::HostToolResponse`](crate::worker::protocol::Inbound::HostToolResponse)
-    /// through the handle's inbound writer (`WorkerHandle::send_inbound_frame`); the
-    /// daemon carries a loud refusal instead
-    /// (`fulcrum/src/serve.rs`'s `host-tool-unsupported` arm), because it has no host to
-    /// answer from and its `on_event` carries no inbound writer at all.
+    /// through the handle's inbound writer (`WorkerHandle::send_inbound_frame`); a
+    /// Supervisor that cannot serve a host tool should refuse loudly rather than
+    /// parking the Worker.
     ///
-    /// # This is the crate-side SOURCE break, and it is a third one
+    /// # This is a crate-side SOURCE break for exhaustive matches
     ///
-    /// The rule this variant's docblock has always stated: every exhaustive `match`
-    /// over this enum must change with it, and there are exactly two consumers — the
-    /// daemon's `worker_frame` (in this repo) and the desktop's `route_event` (which
-    /// must therefore land its arm in the SAME commit that bumps the crate pin).
-    /// `WorkerInboundEvent` has no `_` arm in either, which is what makes the pairing
+    /// Every exhaustive `match` over this enum must handle it — notably the desktop's
+    /// `route_event` (which must land its arm in the SAME commit that bumps the crate
+    /// pin). `WorkerInboundEvent` has no `_` arm there, which makes the pairing
     /// structural rather than a convention. The wire is unaffected: a new `type` is
     /// additive and `PROTOCOL_VERSION` stays 1.
     ///
@@ -293,9 +290,9 @@ impl Clone for WorkerHandle {
 /// A GENUINE read error ends it (a pipe that dies mid-read has nothing left
 /// to say) — as does EOF. An `InvalidData` (one line of the stream is not
 /// valid UTF-8) does NOT: that one line is dropped and the drain continues.
-/// See the arm below for why continuing cannot spin, and for why this channel
-/// takes the permissive rule where the daemon's frame reader takes the strict
-/// one.
+/// See the arm below for why continuing cannot spin, and for why this
+/// diagnostic channel takes the permissive rule instead of tearing down the
+/// stream.
 fn spawn_pipe_reader<R, F>(pipe: R, mut on_line: F) -> tokio::task::JoinHandle<()>
 where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
@@ -338,13 +335,10 @@ where
                 // the next read starts at the NEXT line — continuing cannot
                 // busy-loop.
                 //
-                // WHY THE PERMISSIVE RULE HERE, AND NOT THERE: the daemon's
-                // frame reader (`fulcrum/src/transport/frame.rs`, the
-                // `String::from_utf8(bytes) else { break }` in its reader
-                // task) deliberately ENDS the stream on a non-UTF-8 line, and
-                // says so — a socket is a PROTOCOL channel, and a byte stream
-                // that is not text is not a peer worth resyncing with. This is
-                // the opposite kind of channel: a DIAGNOSTIC one, whose only
+                // WHY THE PERMISSIVE RULE HERE: a protocol frame reader ends
+                // the stream on non-UTF-8 bytes, because a byte stream that is
+                // not text is not a peer worth resyncing with. This is the
+                // opposite kind of channel: a DIAGNOSTIC one, whose only
                 // consumer is the log a supporter reads when a Worker dies. A
                 // diagnosis must not be suppressed by bytes in an UNRELATED
                 // line — one stray byte from a raw dump or a truncated

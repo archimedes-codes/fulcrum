@@ -55,7 +55,7 @@
 //! once, beside the `debuglog::init_from_env()` call it already makes. A host that
 //! never calls `init` gets the old silence and nothing else.
 //!
-//! There are now THREE kinds of host, and which one a process is decides whether
+//! There are TWO kinds of host, and which one a process is decides whether
 //! anything is written at all:
 //!
 //! * the **desktop Supervisor**, which calls `init` in its own `run()`;
@@ -64,11 +64,9 @@
 //!   that makes the harness's tool-call-drop and silent-settle lines reachable in a
 //!   shipped build — before it, every `init` in the crate was `#[cfg(test)]` and
 //!   `record` was a silent no-op inside a Worker. A Worker whose envelope carries no
-//!   directory (an old Supervisor, `fulcrum serve`, any `StartEnv::from_parts`
-//!   fixture) stays UNARMED, which is the deliberate default and the reason not one
-//!   test needed editing to add the field;
-//! * the **`fulcrum serve` daemon**, which arms neither this channel nor `debuglog`
-//!   — recorded in `harness/provider/mod.rs`, and unchanged here.
+//!   directory (an old Supervisor, any `StartEnv::from_parts` fixture) stays
+//!   UNARMED, which is the deliberate default and the reason not one test needed
+//!   editing to add the field.
 //!
 //! Why the module still refuses to resolve `dirs::data_dir()` itself, and why the
 //! Worker in particular may not: the pump's frame-drop line is reached by an

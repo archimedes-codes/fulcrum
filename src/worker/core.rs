@@ -733,7 +733,7 @@ impl WorkerCore {
                 // therefore loses no line that exists today.
                 //
                 // The arming is deliberately ONE-WAY: it arms, and never disarms.
-                // `None` (every fixture, every old envelope, the daemon) leaves the
+                // `None` (every fixture, every old envelope) leaves the
                 // target exactly as it found it — which is unarmed, because nothing
                 // else in this process arms it. Two reasons, the second measured:
                 //   * A `Start` that carries no directory must not be able to switch
@@ -999,9 +999,9 @@ impl WorkerCore {
                 // ordinary reason it is absent is that the turn was cancelled and
                 // `HostToolCleanup` already removed the entry — so a Supervisor that
                 // answers late is answering a call that no longer exists, which is
-                // routine on the daemon path (nothing answers there at all) and on the
-                // old-Supervisor window. Removal-before-send for the same reason as
-                // above: the entry is consumed by the answer.
+                // routine after a cancelled turn or on an old-Supervisor window.
+                // Removal-before-send for the same reason as above: the entry is
+                // consumed by the answer.
                 if let Some(tx) = self
                     .pending_host_tool_calls
                     .lock()
@@ -2278,9 +2278,8 @@ mod tests {
     }
 
     /// (F2) An answer for an id nobody parked on is IGNORED — no panic, no frame, no
-    /// error. That is the ordinary case on the daemon path (nothing ever answers a
-    /// `host-tool-call` there, so by the time a late answer arrives the turn has been
-    /// cancelled and `HostToolCleanup` already removed the entry), and it is the same
+    /// error. That is the ordinary case when a late answer arrives after the turn has
+    /// been cancelled and `HostToolCleanup` already removed the entry, and it is the same
     /// discipline the task handler states verbatim.
     #[tokio::test]
     async fn a_host_tool_response_for_an_unknown_id_is_ignored() {
@@ -2293,7 +2292,7 @@ mod tests {
             .await;
         assert!(
             frames.is_empty(),
-            "a stale answer produces NO frame — the daemon's refusal is the diagnosis,              not a second frame here"
+            "a stale answer produces NO frame — it is ignored silently"
         );
         assert!(
             core.pending_host_tool_calls.lock().await.is_empty(),

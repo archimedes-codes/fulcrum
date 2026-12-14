@@ -1,20 +1,14 @@
 #!/usr/bin/env bash
 #
-# Fail the CI run when a fulcrum daemon or worker outlives the test suite.
+# Fail the CI run when a fulcrum worker or MCP test fixture outlives the test suite.
 #
 # ─────────────────────────────────────────────────────────────────────────────
 # WHY A CENSUS AND NOT A TEST
 # ─────────────────────────────────────────────────────────────────────────────
-# Every existing leak guard in this repo is PER-PID and LOCAL: `Spawned::drop`
-# kills and reaps its own child, and each daemon test asserts
-# `pid_is_reaped(daemon_pid)` for the pid it recorded. Each of those asks "is the
-# specific pid I spawned gone?". Nobody asks "are there leftover daemon/worker
-# processes from THIS run that nobody is tracking?". A test that crashes before
-# recording a pid, or that spawns a grandchild it never tracked, passes every
-# existing assertion and still leaks. During T9 development 34 stray
-# `fulcrum serve` daemons accumulated on a developer machine, some 5.5 hours old.
-# `fulcrum serve` never exits on its own (`serve::run` never returns), so ANY
-# `fulcrum` still alive after the suite is by construction a process the run lost.
+# Per-test leak guards ask only "is the specific pid I spawned gone?". Nobody
+# asks "are there leftover worker/fixture processes from THIS run that nobody is
+# tracking?". A test that crashes before recording a pid, or that spawns a
+# grandchild it never tracked, passes every existing assertion and still leaks.
 # This census is the whole-table form of the per-run question, and it must run
 # AFTER `cargo test` — that is when leaks materialise.
 #
@@ -26,31 +20,29 @@
 # The CI job exports `FULCRUM_CI_RUN_MARKER` — a value derived from
 # `github.run_id` + `github.run_attempt` — into the environment shared by every
 # step of the leg, BEFORE `cargo test` runs. The marker is inherited by every
-# process the suite spawns. The spawn paths this was verified against:
-#   * `fulcrum/tests/serve.rs` `Daemon::start` (+ the competing-daemon and bad-db
-#     `Command::new(BIN)` sites) — no `.env()`/`.envs()`/`env_clear()`;
-#   * `fulcrum/tests/worker_mode.rs` `Spawned::args` — same;
-#   * daemon→worker: `fulcrum/src/worker_factory.rs` → `WorkerHandle::spawn` →
-#     `src/worker/client.rs` `build_command_with` → `childproc::command` (no env
-#     mutation) + `EnvPatch::apply` from `hostenv::for_child()`, which is an EMPTY
-#     patch under `cargo test` (current_exe is `target/debug/deps/…`, never under
-#     `$APPDIR`), and `apply` only ever `env_remove`s/`env`s its OWN keys.
+# process the suite spawns:
+#   * `WorkerHandle::spawn` → `src/worker/client.rs` `build_command_with` →
+#     `childproc::command` (no env mutation) + `EnvPatch::apply` from
+#     `hostenv::for_child()`, which is an EMPTY patch under `cargo test`
+#     (current_exe is `target/debug/deps/…`, never under `$APPDIR`), and `apply`
+#     only ever `env_remove`s/`env`s its OWN keys;
+#   * MCP stdio tests spawning `fake_mcp_stdio_core`.
 # `env_clear()` exists in the tree only in `hostenv.rs`'s own unit-test fixture and
-# in `src/tools/exec/tests/bash_hostenv.rs` — neither on a daemon/worker spawn path.
+# in `src/tools/exec/tests/bash_hostenv.rs` — neither on a worker/fixture spawn path.
 #
 #   A process belongs to THIS run iff its own environment contains the line
 #   `FULCRUM_CI_RUN_MARKER=<this run's exact value>`.
 #
 # The VALUE match (not mere presence) is what makes a locally-exported marker
-# useless to a developer's own `fulcrum`, and it is why an unrelated `fulcrum` on a
-# self-hosted runner is reported `left-alone` and never killed. The env read is the
-# load-bearing proof that a candidate is a daemon/worker of THIS run.
+# useless to somebody else's process, and it is why an unrelated fixture process on
+# a self-hosted runner is reported `left-alone` and never killed. The env read is
+# the load-bearing proof that a candidate is a worker/fixture of THIS run.
 #
 # THE ONE MUTATION THAT WOULD SILENTLY BLIND THIS CENSUS: a spawn path that starts
 # calling `env_clear()`. A marker-less child is indistinguishable from somebody
 # else's process and would be left alone forever. If you add `env_clear()` to a
-# daemon or worker spawn path, this guard stops seeing that process — re-grep
-# `env_clear` across src/ and fulcrum/ when that area moves.
+# worker/fixture spawn path, this guard stops seeing that process — re-grep
+# `env_clear` across src/ when that area moves.
 #
 # ─────────────────────────────────────────────────────────────────────────────
 # WHY `ps`, AND WHY `pgrep -x` IS NOT USED
@@ -74,9 +66,9 @@
 #
 # THE FIX, AND WHY IT IS EXACT: enumerate with `ps -eo pid=,ppid=,stat=,comm=,args=`
 # — whose `args=` column is the UNTRUNCATED argv — and match the FULL BASENAME OF
-# THE FIRST ARGV ELEMENT of `args=`. FIRST element, because the daemon's argv ends in
-# `--worker-exe /path/to/fake_worker_core` and a basename taken from ANY element
-# would classify the daemon's own argument as a second candidate. FULL basename,
+# THE FIRST ARGV ELEMENT of `args=`. FIRST element, because a process's later args
+# can carry a path ending in a watched image name and a basename taken from ANY
+# element would double-count that argument as a second candidate. FULL basename,
 # because that restores the exactness `comm` destroyed: `fake_worker_corruptor` is
 # rejected, `fake_worker_core` is not. Self-test Case B2 (the 19-char
 # `fake_mcp_stdio_core` must be caught) and Case B3 (`fake_worker_corruptor`, same
@@ -89,15 +81,9 @@
 # (full names, matched against ps's untruncated `args=`, NEVER against `comm`)
 # ─────────────────────────────────────────────────────────────────────────────
 #   unix image            comm (15, truncated)   spawned by
-#   fulcrum               fulcrum                serve.rs x17 + worker_mode.rs x3
-#   fake_worker_core      fake_worker_cor        the daemon's --worker-exe child
+#   fake_worker_core      fake_worker_cor        the engine's worker/supervisor tests
 #   fake_mcp_stdio_core   fake_mcp_stdio_        the engine's fixture/MCP tests
 # The comm column is documented for readers ONLY; this script never matches on it.
-# `fake_mcp_stdio_core` is in the match set but is the census's epsilon, not its
-# primary target — the engine's fixture tests spawn it, not the daemon tests — so
-# matching it catches an engine-suite leak (second-order) at the price of a larger
-# false-positive surface on developer machines. It stays at primary severity; the
-# difference is documented, not special-cased.
 # The `_core` suffix is load-bearing (workspace members share one target/debug/ and
 # cargo only WARNS on a bin-name collision) — never shorten these names.
 #
@@ -109,12 +95,12 @@
 # process handles, outside this script's file set). A parent-PID-tree discriminator
 # (Get-CimInstance Win32_Process) cannot attribute a process to THIS job on a
 # self-hosted runner either: a candidate's ancestry bottoms out in the runner agent,
-# which also hosts a developer's concurrently-running `fulcrum.exe` — attributing by
-# ancestry is a false-positive machine for the exact violation issue #5 names. So on
-# Windows EVERY live image match is reported as a leak and NOTHING is ever killed.
+# which also hosts a developer's concurrently-running fixture — attributing by
+# ancestry is a false-positive machine. So on Windows EVERY live image match is
+# reported as a leak and NOTHING is ever killed.
 # CONSEQUENCE, STATED PLAINLY: issue #5's "fail the run" criterion is ENFORCED ON
 # UNIX ONLY. The Windows leg reports and cannot attribute, so on a SELF-HOSTED
-# Windows runner a developer's concurrent `fulcrum.exe` could redden this step.
+# Windows runner a concurrent `fake_worker_core.exe` could redden this step.
 # Accepted because every runner this repo uses today is hosted (a clean image by
 # GitHub's contract) and the alternative is no Windows census at all. The seam to
 # revisit if a self-hosted Windows runner appears is a compiled env-reading helper.
@@ -373,8 +359,8 @@ refuse_self_test_only_env_seams() {
 
 # The images the census watches, in FULL (see the header: matched against ps's
 # untruncated argv, never against the 15-char comm).
-MATCH_IMAGES=(fulcrum fake_worker_core fake_mcp_stdio_core)
-MATCH_IMAGES_WINDOWS=(fulcrum.exe fake_worker_core.exe fake_mcp_stdio_core.exe)
+MATCH_IMAGES=(fake_worker_core fake_mcp_stdio_core)
+MATCH_IMAGES_WINDOWS=(fake_worker_core.exe fake_mcp_stdio_core.exe)
 
 # The discriminator's NAME. The value is this run's secret, the name is public.
 # Kept in one place so the CI workflow and this script cannot drift apart silently.
@@ -415,7 +401,7 @@ marker_from_env() {
   if [[ -z "$marker" ]]; then
     {
       echo "error: $MARKER_NAME is not exported, so this census REFUSES (exit 2) — and refusal is not a pass"
-      echo "  this guard answers exactly one question: 'did a daemon or worker of THIS run"
+      echo "  this guard answers exactly one question: 'did a worker/fixture process of THIS run"
       echo "  outlive the test suite?'. The marker is how a candidate is PROVEN to belong to"
       echo "  this run (its own environment must carry this run's exact value), so without a"
       echo "  marker there is no question to ask — reporting 'clean' here would be a census"
@@ -1348,12 +1334,12 @@ census() {
   fi
 
   {
-    echo "error: $leaks daemon/worker process(es) of THIS run outlived the test suite"
+    echo "error: $leaks worker/fixture process(es) of THIS run outlived the test suite"
     if [[ "$platform" == "windows" ]]; then
       echo "  ⚠ WINDOWS LEG IS ADVISORY: issue #5's 'fail the run' criterion is ENFORCED ON UNIX"
       echo "    ONLY. Windows cannot read another process's environment from bash, so this leg"
       echo "    cannot prove a match belongs to this run and therefore kills NOTHING. On a"
-      echo "    self-hosted Windows runner a developer's own fulcrum.exe can redden this step."
+      echo "    self-hosted Windows runner a concurrent fake_worker_core.exe can redden this step."
     fi
   } >&2
 
@@ -1403,10 +1389,9 @@ census() {
     if ((residual == 0)); then
       echo "  the census killed them; nothing of this run is left in the table now."
     fi
-    echo "  a leaked 'fulcrum serve' never exits by itself, so each of these would have outlived"
-    echo "  the job. Find the test that lost its child: the per-test guards (Spawned::drop,"
-    echo "  pid_is_reaped) only ask about the pid each test recorded — this census is the only"
-    echo "  guard that asks about the whole table."
+    echo "  each of these would have outlived the job. Find the test that lost its child:"
+    echo "  per-test guards only ask about the pid each test recorded — this census is the"
+    echo "  only guard that asks about the whole table."
     if ((survivors > 0)); then
       printf '  %s of them could NOT be reaped (see the leak: lines above)\n' "$survivors"
     fi
@@ -2459,18 +2444,16 @@ run_self_test() {
   # kept alive long enough to be looked at at all.
   #
   # bash is the image this repo has ALREADY MEASURED as plantable on all three runners:
-  # Case L copies bash, names it `fulcrum`, and relies on it staying alive while its child
-  # runs the census — on ubuntu, macOS and Git-for-Windows bash alike. Naming a bash copy
-  # `fake_worker_core` gives the same durability while keeping argv[0] EXACTLY the watched
-  # image name, which is what the census matches (full basename of the FIRST argv element,
-  # Cases B2/B3/J), so the plant stays visible and the case stays non-vacuous. Blocking on
-  # a FIFO costs no CPU and takes no dependency on any coreutils binary's argument
-  # handling; the plant leaves only when the harness (or the census) makes it.
-  for bin in fake_worker_core fulcrum; do
-    if cp "$(command -v bash 2>/dev/null || echo /nonexistent)" "$live/$bin" 2>/dev/null; then
-      chmod +x "$live/$bin"
-    fi
-  done
+  # Case L copies bash, names it `fake_worker_core`, and relies on it staying alive while
+  # its child runs the census — on ubuntu, macOS and Git-for-Windows bash alike. Naming a
+  # bash copy `fake_worker_core` gives the same durability while keeping argv[0] EXACTLY
+  # the watched image name, which is what the census matches (full basename of the FIRST
+  # argv element, Cases B2/B3/J), so the plant stays visible and the case stays non-vacuous.
+  # Blocking on a FIFO costs no CPU and takes no dependency on any coreutils binary's
+  # argument handling; the plant leaves only when the harness (or the census) makes it.
+  if cp "$(command -v bash 2>/dev/null || echo /nonexistent)" "$live/fake_worker_core" 2>/dev/null; then
+    chmod +x "$live/fake_worker_core"
+  fi
   # The plants block on these (see plant_blocking), so they are created HERE — before the
   # plant probe or any case can reach them. A plant whose FIFO does not exist cannot open
   # it, exits at once, and the harness would then report its OWN ordering bug as a census
@@ -2519,11 +2502,9 @@ run_self_test() {
   # without this probe R would run its linux-shaped census on a machine with no /proc
   # and go red for having no Linux procfs.
   [[ -r "/proc/$$/environ" ]] || cap_proc_env=0
-  # Whether `$live/fulcrum` ends up being a real BASH (Case L's parent) — Case R
-  # depends on L's plant, and `-x` alone cannot tell L's bash copy from the
-  # fake_worker_core copy the loop above also leaves in that directory, so L sets this
-  # itself when it has actually replaced the file with bash.
-  local live_fulcrum_is_bash=0
+  # Whether `$live/lineage/fake_worker_core` ends up being a real BASH (Case L's parent) —
+  # Case R depends on L's plant, so L sets this itself when it has created the copy.
+  local live_parent_is_bash=0
   # A `ps` that cannot enumerate makes every live case ungradeable by construction: the
   # plant is unobservable and the census reads nothing. This is the Windows/Git-Bash
   # shape — cygwin's `ps` EXISTS, so `command -v ps` passes, and `ps -eo …` exits 1.
@@ -2661,19 +2642,19 @@ run_self_test() {
 
   # ---- Case C: a DIFFERENT marker value is not this run ----------------------
   d="$(new_fixture other-marker)"
-  printf '%s\n' '4400 1 S /tmp/build/fulcrum serve --socket /tmp/x.sock' >"$d/stream.txt"
+  printf '%s\n' '4400 1 S /tmp/build/fake_worker_core --worker' >"$d/stream.txt"
   printf '%s\n' "4400 $MARKER_NAME=999999-9" >"$d/env.txt"
-  expect_exit "C  a daemon carrying a DIFFERENT marker value is left alone" 0 \
+  expect_exit "C  a worker carrying a DIFFERENT marker value is left alone" 0 \
     env CENSUS_MODE=fixture CENSUS_PLATFORM=linux CENSUS_FIXTURE_DIR="$d" bash "$script" --self-test --census
-  expect_output_has "C  names it as left-alone" "left-alone: 4400 fulcrum"
+  expect_output_has "C  names it as left-alone" "left-alone: 4400 fake_worker_core"
 
   # ---- Case D: no marker at all ----------------------------------------------
   d="$(new_fixture no-marker)"
-  printf '%s\n' '4500 1 S /home/dev/checkout/target/debug/fulcrum serve --db /tmp/a.db' >"$d/stream.txt"
+  printf '%s\n' '4500 1 S /home/dev/checkout/target/debug/fake_worker_core --worker' >"$d/stream.txt"
   printf '%s\n' '4500 PATH=/usr/bin HOME=/home/dev' >"$d/env.txt"
-  expect_exit "D  a daemon with no marker in its env is left alone" 0 \
+  expect_exit "D  a worker with no marker in its env is left alone" 0 \
     env CENSUS_MODE=fixture CENSUS_PLATFORM=linux CENSUS_FIXTURE_DIR="$d" bash "$script" --self-test --census
-  expect_output_has "D  reports it as left-alone" "left-alone: 4500 fulcrum"
+  expect_output_has "D  reports it as left-alone" "left-alone: 4500 fake_worker_core"
 
   # ---- Case E: no marker exported at all = REFUSAL, never clean --------------
   expect_exit "E  no $MARKER_NAME exported is a refusal, never a pass" 2 \
@@ -2702,8 +2683,8 @@ run_self_test() {
 
   d="$(new_fixture win-leak)"
   printf '%s\n' '"Image Name","PID","Session Name","Session#","Mem Usage"' \
-    '"fulcrum.exe","8620","Console","1","25,872 K"' >"$d/stream.txt"
-  expect_exit "G  a tasklist row for fulcrum.exe is an ADVISORY leak (and nothing is killed)" 1 \
+    '"fake_worker_core.exe","8620","Console","1","25,872 K"' >"$d/stream.txt"
+  expect_exit "G  a tasklist row for fake_worker_core.exe is an ADVISORY leak (and nothing is killed)" 1 \
     env CENSUS_MODE=fixture CENSUS_PLATFORM=windows CENSUS_FIXTURE_DIR="$d" bash "$script" --self-test --census
   expect_output_has "G  the windows leak is labelled advisory" "advisory"
   expect_output_has "G  the windows leg states what is enforced where" "ENFORCED ON UNIX"
@@ -3394,14 +3375,14 @@ QLEVEL
 
   # ---- Case K: unreadable provenance is a REFUSAL, never clean ---------------
   d="$(new_fixture unreadable-linux)"
-  printf '%s\n' '4800 1 S /tmp/build/fulcrum serve --socket /tmp/s.sock' >"$d/stream.txt"
+  printf '%s\n' '4800 1 S /tmp/build/fake_worker_core --worker' >"$d/stream.txt"
   printf '%s\n' '4800 UNREADABLE' >"$d/env.txt"
   expect_exit "K  a candidate whose provenance cannot be read makes the census REFUSE (linux)" 2 \
     env CENSUS_MODE=fixture CENSUS_PLATFORM=linux CENSUS_FIXTURE_DIR="$d" bash "$script" --self-test --census
-  expect_output_has "K  it is named as unreadable, not as clean" "unreadable: 4800 fulcrum"
+  expect_output_has "K  it is named as unreadable, not as clean" "unreadable: 4800 fake_worker_core"
 
   d="$(new_fixture unreadable-macos)"
-  printf '%s\n' '4900 1 S /tmp/build/fulcrum serve --socket /tmp/s.sock' >"$d/stream.txt"
+  printf '%s\n' '4900 1 S /tmp/build/fake_worker_core --worker' >"$d/stream.txt"
   # The control probe reads the census's own pid, which in fixture mode carries the
   # marker; only the candidate's env is unreadable — that is the macOS shape.
   printf '%s\n' "4900 UNREADABLE" >"$d/env.txt"
@@ -3409,7 +3390,7 @@ QLEVEL
     env CENSUS_MODE=fixture CENSUS_PLATFORM=macos CENSUS_FIXTURE_DIR="$d" bash "$script" --self-test --census
 
   d="$(new_fixture control-macos)"
-  printf '%s\n' '5000 1 S /tmp/build/fulcrum serve --socket /tmp/s.sock' >"$d/stream.txt"
+  printf '%s\n' '5000 1 S /tmp/build/fake_worker_core --worker' >"$d/stream.txt"
   printf '%s\n' "5000 $MARKER_NAME=$marker" >"$d/env.txt"
   # CENSUS_FIXTURE_CONTROL_UNREADABLE emulates the platform refusing even the
   # census's own env read: the control probe fails and the whole census refuses
@@ -3429,7 +3410,7 @@ QLEVEL
   # exist, so each probe state now carries its own diagnosis — and each branch is
   # pinned here, because the live macOS reader cannot run on this Linux box.
   d="$(new_fixture control-no-marker)"
-  printf '%s\n' '5010 1 S /tmp/build/fulcrum serve --socket /tmp/s.sock' >"$d/stream.txt"
+  printf '%s\n' '5010 1 S /tmp/build/fake_worker_core --worker' >"$d/stream.txt"
   printf '%s\n' "5010 $MARKER_NAME=$marker" >"$d/env.txt"
   expect_exit "K2 the read SUCCEEDED and the marker genuinely was not in it still refuses" 2 \
     env CENSUS_MODE=fixture CENSUS_PLATFORM=macos CENSUS_FIXTURE_CONTROL_STATE=no-marker-in-own-env CENSUS_FIXTURE_DIR="$d" bash "$script" --self-test --census
@@ -3439,7 +3420,7 @@ QLEVEL
   expect_output_has "K2 it points at the real cause (the marker was not exported)" "not exported into this step"
 
   d="$(new_fixture control-no-env)"
-  printf '%s\n' '5020 1 S /tmp/build/fulcrum serve --socket /tmp/s.sock' >"$d/stream.txt"
+  printf '%s\n' '5020 1 S /tmp/build/fake_worker_core --worker' >"$d/stream.txt"
   printf '%s\n' "5020 $MARKER_NAME=$marker" >"$d/env.txt"
   expect_exit "K2 a read that came back with NO env text at all refuses" 2 \
     env CENSUS_MODE=fixture CENSUS_PLATFORM=macos CENSUS_FIXTURE_CONTROL_STATE=no-env-in-output CENSUS_FIXTURE_DIR="$d" bash "$script" --self-test --census
@@ -3447,7 +3428,7 @@ QLEVEL
   expect_output_lacks "K2 a broken invocation is NOT blamed on the platform" "SIP / proc_security"
 
   d="$(new_fixture control-truncated)"
-  printf '%s\n' '5030 1 S /tmp/build/fulcrum serve --socket /tmp/s.sock' >"$d/stream.txt"
+  printf '%s\n' '5030 1 S /tmp/build/fake_worker_core --worker' >"$d/stream.txt"
   printf '%s\n' "5030 $MARKER_NAME=$marker" >"$d/env.txt"
   expect_exit "K2 an extraction that hit its bound refuses rather than answer from a partial list" 2 \
     env CENSUS_MODE=fixture CENSUS_PLATFORM=macos CENSUS_FIXTURE_CONTROL_STATE=env-truncated CENSUS_FIXTURE_DIR="$d" bash "$script" --self-test --census
@@ -3534,33 +3515,34 @@ QLEVEL
   # ---- Case L: the census must never kill its own lineage -------------------
   # LIVE, and it reproduces the one shape the self-skip exists for: the census is
   # run by a parent process whose OWN image is a watched image and which carries the
-  # marker. Here a copy of bash named `fulcrum` runs the census, so `ps` lists the
-  # census's parent as `fulcrum` with this run's marker in its environment. Without
-  # the lineage skip the census classifies its own parent as a leak and KILLS IT —
+  # marker. Here a copy of bash named `fake_worker_core` runs the census, so `ps` lists
+  # the census's parent as `fake_worker_core` with this run's marker in its environment.
+  # Without the lineage skip the census classifies its own parent as a leak and KILLS IT —
   # a guard that kills the step running it. With the skip it names the skip and
   # passes. This case fails (red) if is_self_pid is removed.
   # A REAL SKIP GUARD, not a Linux-only assumption. Case L needs exactly two things: a
-  # bash this harness may copy and rename to `fulcrum`, and a census that can read
+  # bash this harness may copy and rename to `fake_worker_core`, and a census that can read
   # provenance (see cap_live_env — on a macOS leg whose env reads are blocked the
   # census exits 2, which is correct for the census and ungradeable for a case that
   # asserts exit 0). It does NOT need setsid or sleep, so it keeps running on the
   # legs where Case I cannot. The old branch printed FAIL when the copy failed, which
   # punished the census for a missing tool.
-  if ((cap_ps == 1)) && ((cap_live_env == 1)) && cp "$(command -v bash 2>/dev/null || echo /nonexistent)" "$live/fulcrum" 2>/dev/null; then
-    chmod +x "$live/fulcrum"
-    live_fulcrum_is_bash=1
+  mkdir -p "$live/lineage"
+  if ((cap_ps == 1)) && ((cap_live_env == 1)) && cp "$(command -v bash 2>/dev/null || echo /nonexistent)" "$live/lineage/fake_worker_core" 2>/dev/null; then
+    chmod +x "$live/lineage/fake_worker_core"
+    live_parent_is_bash=1
     local lineage_marker="selftest-lineage-$$-$RANDOM"
     local lineage_out="$self_test_root/lineage.txt"
     local lineage_rc=0
-    # The parent is really named `fulcrum`; its child is the census. No seam variable
-    # may be set — this census runs on the live path.
+    # The parent is really named `fake_worker_core`; its child is the census. No seam
+    # variable may be set — this census runs on the live path.
     FULCRUM_CI_RUN_MARKER="$lineage_marker" \
       env -u CENSUS_MODE -u CENSUS_FIXTURE_DIR -u CENSUS_INPUT -u CENSUS_PLATFORM \
-      "$live/fulcrum" -c "bash '$script' >'$lineage_out' 2>&1; echo \$? >'$lineage_out.rc'" </dev/null >/dev/null 2>&1 || true
+      "$live/lineage/fake_worker_core" -c "bash '$script' >'$lineage_out' 2>&1; echo \$? >'$lineage_out.rc'" </dev/null >/dev/null 2>&1 || true
     local got_lineage=0
     [[ -r "$lineage_out.rc" ]] && got_lineage="$(cat "$lineage_out.rc")"
     if [[ "$got_lineage" == "0" ]] && grep -q "the census itself" "$lineage_out" 2>/dev/null; then
-      printf 'ok   L  the census skipped its own fulcrum-named parent instead of killing it\n'
+      printf 'ok   L  the census skipped its own watched-image parent instead of killing it\n'
     else
       printf 'FAIL L  the census did not skip its own lineage (exit %s)\n' "$got_lineage"
       printf '       output: %s\n' "$(tr '\n' '|' <"$lineage_out" 2>/dev/null || echo '<missing>')"
@@ -3574,7 +3556,7 @@ QLEVEL
     if ((cap_ps == 0)) || ((cap_live_env == 0)); then
       : # already recorded in the ledger above — do not double-count it
     else
-      self_test_skip "L" "no bash available to copy as a fulcrum-named parent — the lineage skip is UNPROVEN"
+      self_test_skip "L" "no bash available to copy as a watched-image parent — the lineage skip is UNPROVEN"
     fi
   fi
 
@@ -3582,7 +3564,7 @@ QLEVEL
   # Case L proves the lineage skip on THIS machine, which is Linux, where
   # /proc/<pid>/status exists. resolve_lineage used to read ONLY that file — and on
   # macOS it does not exist, so the ancestor loop never ran: the "lineage" was just
-  # the census's own pid and Case L's guarantee (never kill a `fulcrum`-named PARENT)
+  # the census's own pid and Case L's guarantee (never kill a watched-image PARENT)
   # did not hold on the platform this repo runs a macOS leg on. kill_leak's
   # zombie-parent lookup read the same file and so always fell through to "no
   # reachable parent" there.
@@ -3591,12 +3573,12 @@ QLEVEL
   # spelling BSD and procps share. This case forces that arm (--lineage-arm-ps,
   # self-test-only) and re-runs Case L's shape through it, so the macOS arm is proven
   # here rather than asserted about a platform nobody tested on this box.
-  if [[ $live_fulcrum_is_bash == 1 ]] && ((cap_ps == 1)) && ((cap_proc_env == 1)); then
+  if [[ $live_parent_is_bash == 1 ]] && ((cap_ps == 1)) && ((cap_proc_env == 1)); then
     local r_marker="selftest-lineage-ps-$$-$RANDOM"
     local r_out="$self_test_root/lineage-ps.txt"
     local r_rc=0
     FULCRUM_CI_RUN_MARKER="$r_marker" \
-      "$live/fulcrum" -c "bash '$script' --self-test --census --lineage-arm-ps --platform linux >'$r_out' 2>&1; echo \$? >'$r_out.rc'" </dev/null >/dev/null 2>&1 || true
+      "$live/lineage/fake_worker_core" -c "bash '$script' --self-test --census --lineage-arm-ps --platform linux >'$r_out' 2>&1; echo \$? >'$r_out.rc'" </dev/null >/dev/null 2>&1 || true
     local got_r=0
     [[ -r "$r_out.rc" ]] && got_r="$(cat "$r_out.rc")"
     if [[ "$got_r" == "0" ]] && grep -q "the census itself" "$r_out" 2>/dev/null; then
@@ -3613,8 +3595,8 @@ QLEVEL
     # still cannot run (no /proc), while on a Linux box without setsid it still can.
     if ((cap_ps == 0)) || ((cap_live_env == 0)); then
       : # already recorded in the ledger above — do not double-count the same gap
-    elif [[ $live_fulcrum_is_bash != 1 ]]; then
-      self_test_skip "R" "Case L's fulcrum-named bash parent was never planted, so there is no lineage to protect — the portable lineage arm is UNPROVEN"
+    elif [[ $live_parent_is_bash != 1 ]]; then
+      self_test_skip "R" "Case L's watched-image bash parent was never planted, so there is no lineage to protect — the portable lineage arm is UNPROVEN"
     else
       self_test_skip "R" "no readable /proc/<pid>/environ on this platform (R forces the linux-shaped reader) — the portable lineage arm is UNPROVEN"
     fi

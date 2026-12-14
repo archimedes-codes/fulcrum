@@ -347,8 +347,7 @@ async fn host_entries_carry_their_specs_allowed_and_refuse_loudly() {
     // order; each is `Allowed` (the preservation rule); and the refusal is a
     // `ToolResult::fail` that NAMES itself, never a silent park. A host tool that
     // parks with no Supervisor answering is a hang until the turn is cancelled —
-    // which is why the daemon's `task-request` refusal exists today and why
-    // `HostTool` starts out loud.
+    // which is why `HostTool` starts out loud.
     let specs = vec![
         ToolSpec {
             name: "mark_ready".into(),

@@ -445,8 +445,8 @@ impl SubagentCapture {
 /// the drive needed ("is anything outstanding?") while carrying nothing the
 /// teardown needed. `finish_subagent` now closes those rows, and a close is a
 /// display-row UPSERT, which `Store::persist_display` writes as a WHOLESALE
-/// overwrite (`ON CONFLICT … DO UPDATE SET payload_json =
-/// excluded.payload_json`, `fulcrum/src/db/mod.rs`) — so an id alone would
+/// overwrite (`ON CONFLICT … DO UPDATE SET payload_json = excluded.payload_json`)
+/// — so an id alone would
 /// overwrite the row with `toolCallId` + `status` and DELETE its `title` and
 /// `rawInput`. The announce (`tool_execution_start`) carries exactly those two
 /// fields, and the pump used to discard them; they are retained here so the
@@ -1835,38 +1835,13 @@ pub(crate) async fn finish_subagent(
         // TWO IDS, TWO JOBS — and only one of them decides the row. The frame's
         // INTERNAL `session_id` is what `TranscriptPersister::apply` writes
         // (`persist.rs`: every `StoreFrame` arm re-derives `sid` from the frame
-        // itself, and the daemon's `persist_frame` forwards only `is_subagent` +
-        // the frame), so THIS id — the child's — is what lands the row on the
+        // itself), so THIS id — the child's — is what lands the row on the
         // child's display table. The ENVELOPE id (`on_event`'s first argument)
-        // decides only WHICH SOCKETS SEE THE FRAME: the daemon publishes
-        // `event_frame(envelope_id, …)` and `serve.rs`'s `watched` relay filter
-        // matches that top-level `sessionId` against the ids a client `start`ed
-        // — always parents. It has no say in WHERE the row goes, so the claim
-        // this comment used to carry (that a parent-keyed envelope "writes the
-        // child's row onto the PARENT's display table") is simply false: a
-        // parent-keyed envelope would persist this row identically.
-        //
-        // WHY THE ENVELOPE IS STILL THE CHILD'S, then. Child-keying makes
-        // `watched` drop this frame for EVERY client, and that is the wanted
-        // outcome: the live half of this exact close went out a few statements
-        // above on the PARENT's sink, so the durable half has nothing to tell a
-        // socket it has not already been told, and putting it on the socket too
-        // would publish the same row twice. The envelope is also the honest one
-        // — this is a frame ABOUT the child.
-        //
-        // The honest limit of that reasoning, so nobody over-reads it as a
-        // keying RULE: the pump's own child `DisplayUpsert` frames are
-        // PARENT-keyed on the envelope (`pump.rs`'s `delivery_id`) and so pass
-        // the same filter, reaching clients ALONGSIDE the child's live
-        // `session-update` frames (which the parent's sink publishes through the
-        // daemon's `FanOutSink`, also parent-keyed). The daemon relays store
-        // frames to sockets rather than only persisting them — that is pinned by
-        // `fulcrum/tests/serve.rs`, which waits for a `transcript-insert` on the
-        // socket as well as on disk. So suppressing this frame's socket half is
-        // tidier, not load-bearing: the duplication it avoids is duplication
-        // this daemon already ships. What IS load-bearing is the frame's internal
-        // id, and the payload's `sessionId` on the live half (the field the
-        // Client dispatches on).
+        // is also the child's: this is a frame ABOUT the child, while the live
+        // half of this close went out above on the PARENT's sink with the
+        // child's `sessionId` inside the payload. What IS load-bearing is the
+        // frame's internal id, and the payload's `sessionId` on the live half
+        // (the field the Client dispatches on).
         let rows = torn_down_tool_rows(&updates);
         state.hooks.on_event(
             child_id,

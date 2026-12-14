@@ -1979,7 +1979,7 @@ impl AgentLoop {
                 // process: the Worker arms the channel with
                 // `StartEnv::diagnostics_dir` (`worker/core.rs`'s `Inbound::Start`
                 // arm), so an armed Worker writes BOTH and an unarmed one (an old
-                // Supervisor, `fulcrum serve`, any `from_parts` fixture) writes the
+                // Supervisor, any `from_parts` fixture) writes the
                 // stderr half only, and only with the var set.
                 //
                 // * `eprintln!` is the UNARMED Worker's only reader, and only

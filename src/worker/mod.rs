@@ -110,7 +110,7 @@ pub fn run_worker(
 ///     The BASE DIR stays resolved here, because the crate already resolves
 ///     platform dirs elsewhere (`debuglog.rs`) and `dirs::data_dir()` is not the
 ///     desktop's `settings.json`; only the hook itself is injected. `None` means
-///     "no hook" — the shape a non-desktop host (the daemon, T9) passes.
+///     "no hook" — the shape a non-desktop host passes.
 pub async fn run_worker_inner(
     open_requester: std::sync::Arc<dyn crate::mcp::OpenRequester>,
     install_crash_hook: Option<std::sync::Arc<dyn Fn(std::path::PathBuf) + Send + Sync>>,

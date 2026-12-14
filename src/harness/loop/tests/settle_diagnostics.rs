@@ -29,7 +29,7 @@
 //! `a_turn_that_streamed_deltas_and_dispatched_none` has always asserted, from
 //! the module side, by arming the channel at a scratch dir (exactly the step
 //! production previously refused to take and now takes on the wire). A Worker
-//! whose envelope carries no directory — an old Supervisor, `fulcrum serve`,
+//! whose envelope carries no directory — an old Supervisor,
 //! every `StartEnv::from_parts` fixture — still gets the silence ADR 0110
 //! recorded, and `provider/mod.rs` states that split in full.
 //!

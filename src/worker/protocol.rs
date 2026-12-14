@@ -110,7 +110,7 @@ pub enum Inbound {
     /// `agent_overrides` was re-read per subagent dispatch (ADR 0023). The
     /// status file's Decisions log chose the push over accepting that loss;
     /// the rejected alternatives (a silent loss, or keeping a `config_dir` read
-    /// inside the crate that T4 must make daemon-side) stay rejected.
+    /// inside the crate) stay rejected.
     ///
     /// Deliberately a SEPARATE variant from `Config`, not a widening of it:
     /// `Config` is the per-session composer controls (model / thinking /
@@ -375,8 +375,7 @@ pub enum Outbound {
     /// not a hung turn
     /// ([`HostTool`](crate::tools::exec::HostTool)'s body,
     /// [`host_tools`](crate::worker::host_tools)). A Supervisor that cannot answer
-    /// says so LOUDLY rather than dropping the frame — see the daemon's
-    /// `host-tool-unsupported` refusal in `fulcrum/src/serve.rs`.
+    /// should refuse loudly rather than silently dropping the frame.
     ///
     /// `session_id` is the **ORIGIN** address: the id of the Worker that EMITTED this frame, the
     /// **CHILD** for a Subagent, taken from `StartEnv::session_id` at the
@@ -2319,7 +2318,7 @@ mod tests {
     }
 
     /// `PROTOCOL_VERSION` stays **1**, and this is now the crate's ONLY pin on the
-    /// literal — the sole `assert_eq!(PROTOCOL_VERSION, 1)` in `src/` and `fulcrum/`
+    /// literal — the sole `assert_eq!(PROTOCOL_VERSION, 1)` in `src/`
     /// (everywhere else compares against the macro, never the number, which is what
     /// makes the guard single-homed).
     ///

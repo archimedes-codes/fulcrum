@@ -815,8 +815,8 @@ mod tests {
     /// one on the field.
     ///
     /// Review FIX 4 added a second bound, at the parse site (`cap_defect_raw`,
-    /// `provider_types`), because the field turned out not to be disk-only — it
-    /// rides `content_json` onto the daemon socket. Both bounds are the same
+    /// `provider_types`), because `content_json` rides verbatim through
+    /// `StoreFrame::Insert` and into transcript rows. Both bounds are the same
     /// constant, and BOTH stay: `unknown_param_error` takes any
     /// `ArgumentDefect`, including one a caller constructed with an uncapped
     /// `raw`, so the sentence cannot assume the field arrived bounded. That is

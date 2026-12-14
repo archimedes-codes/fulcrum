@@ -1,36 +1,29 @@
 #!/usr/bin/env bash
 #
-# Fail if this workspace's packages do not agree on one version, or if a release
-# tag does not match that version.
+# Fail if this repo's package manifest(s), Cargo.lock, and optional release tag
+# do not agree on one version.
 #
-# WHY THIS EXISTS. This repo is TWO packages in one workspace — `fulcrum-harness` at
-# the root and the `fulcrum` daemon member — and nothing in the build ties their
-# `version` fields together. Two manifests that disagree still COMPILE (a path
-# dependency inside one workspace resolves by path, never by version, so the
-# daemon links the engine regardless of what either manifest claims), so the drift
-# is invisible until something reads one of the two numbers out loud. Three things
-# do: the daemon's `hello` answer carries `serverVersion` from
-# `env!("CARGO_PKG_VERSION")` (`fulcrum/src/serve.rs:2309`), the engine puts the
-# same macro in its `User-Agent` and in MCP `clientInfo.version`
+# WHY THIS EXISTS. In a multi-member Cargo workspace, nothing in the build ties
+# workspace members' `version` fields together: path dependencies inside one
+# workspace resolve by path, never by version, so two manifests that disagree
+# still COMPILE. Even in a single-package layout, Cargo.lock and the git release
+# tag can drift from Cargo.toml. The engine puts `env!("CARGO_PKG_VERSION")` in
+# its `User-Agent` and in MCP `clientInfo.version`
 # (`src/harness/provider/transport.rs:19`, `src/mcp/http.rs:125`), and a git tag
-# announces a number to whoever reads the release page. A release where the two
-# disagree therefore ships a tree that cannot say which version it is.
+# announces a number to whoever reads the release page.
 #
-# WHY IT IS NOT JUST "TWO GREPS". The version is now a real contract, not a label:
-# the desktop consumes this engine as a git dependency and the plan is to move that
-# pin from a 40-character `rev` to `tag` + `version`, which cargo only honours when
-# the tagged manifest actually carries that version. So the tag and the manifests
-# have to be proven to agree, in one place, before anything is published — the
-# same reason the desktop's copy of this script folds `--tag` into the agreement.
+# WHY IT IS NOT JUST A GREP. The version is a real contract, not a label:
+# consumers pin by version, and `release.yml` folds `--tag` into the same
+# agreement before creating a release.
 #
-# ⚠ THE MEMBER LIST IS DERIVED, NOT HARDED, AND THERE IS A FLOOR. A check that
-# names `Cargo.toml` and `fulcrum/Cargo.toml` passes green the day someone adds a
-# third member, because the new member is simply not read — the vacuous-pass class
-# this repo records at `scripts/check-rquickjs-allocator.sh` (the `-p` subtree
-# form) and in `src/childproc.rs`'s blind-census witnesses. So the members are
-# enumerated from the root manifest (`[workspace] members`, plus the implicit root
-# package), and fewer than two version-bearing members is a REFUSAL (exit 2), not
-# a pass.
+# ⚠ THE MEMBER LIST IS DERIVED, NOT HARDCODED, AND THERE IS A FLOOR. A check
+# that hardcodes paths passes green the day someone adds a new workspace member,
+# because the new member is simply not read — the vacuous-pass class this repo
+# records at `scripts/check-rquickjs-allocator.sh` (the `-p` subtree form) and
+# in `src/childproc.rs`'s blind-census witnesses. So the members are enumerated
+# from the root manifest (`[workspace] members`, plus the implicit root package
+# when `[package]` is present), and zero version-bearing members is a REFUSAL
+# (exit 2), not a pass.
 #
 # ⚠ THE `[package]` SECTION IS PARSED, NOT GREPPED. `[workspace.dependencies]` and
 # `[workspace.dependencies.<name>]` tables are legal in the root manifest and their
@@ -228,11 +221,10 @@ run_check() {
     manifests+=("$member_manifest")
   done < <(read_member_entries "$root_manifest")
 
-  # The anti-vacuity floor. Two packages is this workspace's shape (AGENTS.md), so
-  # reading one version means the enumeration stopped working, and a green from here
-  # certifies nothing. Refused, not passed.
-  if (( ${#manifests[@]} < 2 )); then
-    die "found ${#manifests[@]} version-bearing member(s) under $repo_root, expected at least 2 — this workspace is \`fulcrum-harness\` plus the \`fulcrum\` member by design, so a check that read one version would be checking nothing" 2
+  # The anti-vacuity floor: reading zero manifests means enumeration failed, and
+  # a green from here certifies nothing. Refused, not passed.
+  if (( ${#manifests[@]} < 1 )); then
+    die "found 0 version-bearing member(s) under $repo_root — expected at least 1 package manifest" 2
   fi
 
   # Read every member's version, and its package name (the name is what keys the
@@ -358,9 +350,9 @@ expect_exit() {
   fi
 }
 
-# A two-member workspace in this repo's real shape: root package + one member.
+# A two-member workspace fixture: root package + one member.
 plant_workspace() {
-  local root="$1" root_version="$2" member_version="$3" member="${4:-daemon}"
+  local root="$1" root_version="$2" member_version="$3" member="${4:-subcrate}"
   mkdir -p "$root/$member"
   cat >"$root/Cargo.toml" <<FIXTURE
 [workspace]
@@ -438,7 +430,7 @@ run_self_test() {
   mkdir -p "$third/extra"
   printf '[package]\nname = "extra"\nversion = "9.9.9"\n' >"$third/extra/Cargo.toml"
   rewrite_file "$third/Cargo.toml" '
-    /members = \["daemon"\]/ { print "members = [\"daemon\", \"extra\"]"; next } { print }
+    /members = \["subcrate"\]/ { print "members = [\"subcrate\", \"extra\"]"; next } { print }
   '
   printf '\n[[package]]\nname = "extra"\nversion = "9.9.9"\n' >>"$third/Cargo.lock"
   expect_exit "a THIRD member nobody added to a list is still caught" 1 bash "$script" "$third"
@@ -453,7 +445,7 @@ run_self_test() {
   cat >"$decoy/Cargo.toml" <<FIXTURE
 [workspace]
 resolver = "2"
-members = ["daemon"]
+members = ["subcrate"]
 
 [workspace.dependencies.tokio]
 version = "1.40.0"
@@ -477,22 +469,30 @@ FIXTURE
   '
   expect_exit "a lock left behind by the bump fails, naming cargo as the fix" 1 bash "$script" "$stale"
 
-  # THE VACUITY FLOORS: each is "the check could not look", and each must REFUSE
-  # rather than pass on an empty comparison.
+  # SINGLE-PACKAGE REPO: valid when manifest, lock, and optional tag agree.
   local lone="$self_test_root/lone-package"
   mkdir -p "$lone"
   printf '[package]\nname = "only"\nversion = "0.1.0"\n' >"$lone/Cargo.toml"
   printf 'version = 3\n\n[[package]]\nname = "only"\nversion = "0.1.0"\n' >"$lone/Cargo.lock"
-  expect_exit "a root with one package is refused, not passed (the floor has teeth)" 2 bash "$script" "$lone"
+  expect_exit "a single-package root whose manifest and lock agree passes" 0 bash "$script" "$lone"
+  expect_exit "a single-package root still rejects a mismatched tag" 1 bash "$script" "$lone" --tag v0.2.0
+
+  # THE VACUITY FLOORS: each is "the check could not look", and each must REFUSE
+  # rather than pass on an empty comparison.
+  local empty_ws="$self_test_root/empty-workspace"
+  mkdir -p "$empty_ws"
+  printf '[workspace]\nmembers = []\n' >"$empty_ws/Cargo.toml"
+  printf 'version = 3\n' >"$empty_ws/Cargo.lock"
+  expect_exit "a root with zero packages is refused, not passed (the floor has teeth)" 2 bash "$script" "$empty_ws"
 
   local missing="$self_test_root/missing-member"
   plant_workspace "$missing" "0.1.0" "0.1.0"
-  rm -rf "$missing/daemon"
+  rm -rf "$missing/subcrate"
   expect_exit "a member named in members with no manifest is refused" 2 bash "$script" "$missing"
 
   local nover="$self_test_root/no-version"
   plant_workspace "$nover" "0.1.0" "0.1.0"
-  rewrite_file "$nover/daemon/Cargo.toml" '!/^version = "0.1.0"$/ { print }'
+  rewrite_file "$nover/subcrate/Cargo.toml" '!/^version = "0.1.0"$/ { print }'
   expect_exit "a member manifest with no [package] version is refused" 2 bash "$script" "$nover"
 
   local nolock="$self_test_root/no-lock"

@@ -193,25 +193,20 @@ pub struct ToolCall {
     ///
     /// # Where the defect travels, and where it never goes
     ///
-    /// **Disk and daemon-socket clients; never any provider request.** The
+    /// **Disk and IPC store frames; never any provider request.** The
     /// provider half is TRUE and pinned: all three request builders are
     /// hand-built whitelists that name `id` / `name` / `arguments` and nothing
     /// else, and none of them derives `Serialize`, so `defect` cannot join a
     /// request body by a derive change. That half is what
     /// `estimate_summary_payload` (`harness/compact.rs`) declines to count.
     ///
-    /// The disk half is NOT the only destination, and a previous round of this
-    /// docblock said it was. `persist_transcript_message`
+    /// On the store path, `persist_transcript_message`
     /// (`harness/loop/emit.rs`) serialises the whole `ChatMessage` into
-    /// `content_json`, `IpcStore::insert_message` (`worker/store.rs`) forwards
-    /// that verbatim as `StoreFrame::Insert`, and the daemon's `store_frame`
-    /// (`fulcrum/src/serve.rs`) puts the same `content_json` on the socket as a
-    /// `{"type":"transcript-insert","contentJson":…}` frame — so every socket
-    /// client receives `defect.raw`. That is why the field is bounded at the
-    /// parse site by [`MAX_DEFECT_RAW_BYTES`] rather than left unbounded: the
-    /// data is legitimately disk-shaped (a resume rebuilds the refusal sentence
-    /// from it) and it is not user content going to a hostile party, so the
-    /// store path stays as it is and the value carries a cap.
+    /// `content_json` and `IpcStore::insert_message` (`worker/store.rs`)
+    /// forwards that verbatim as `StoreFrame::Insert`. That is why the field is
+    /// bounded at the parse site by [`MAX_DEFECT_RAW_BYTES`] rather than left
+    /// unbounded: a resume only needs the head to rebuild the refusal sentence,
+    /// so an oversized truncated body should not bloat IPC frames or disk rows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub defect: Option<ArgumentDefect>,
 }
@@ -260,17 +255,13 @@ pub struct ArgumentDefect {
 /// * `persist_transcript_message` (`harness/loop/emit.rs`) serialises the WHOLE
 ///   `ChatMessage` — `defect` included — into `content_json`;
 /// * `IpcStore::insert_message` (`worker/store.rs`) forwards that string
-///   verbatim as `StoreFrame::Insert`;
-/// * the daemon's `store_frame` (`fulcrum/src/serve.rs`) puts the same
-///   `content_json` on the socket as `{"type":"transcript-insert",
-///   "contentJson": …}`.
+///   verbatim as `StoreFrame::Insert`.
 ///
-/// So `defect.raw` — documented as unbounded — reaches every daemon socket
-/// client and a transcript row. This is legitimately disk-shaped data (a resume
-/// needs it to rebuild the sentence) and it is not user content travelling to a
-/// hostile party, so the store path is deliberately NOT redesigned; the field
-/// is bounded instead. An 8 MB truncated `write` body should not be broadcast
-/// to satisfy a resume that can only ever quote its head.
+/// So an unbounded `defect.raw` would bloat both IPC store frames and
+/// transcript rows. A resume only needs the head to rebuild the refusal
+/// sentence, so the field is bounded instead of left unbounded. An 8 MB
+/// truncated `write` body should not ride the wire or land on disk to satisfy
+/// a resume that can only ever quote its head.
 ///
 /// # Why 2 KB, and why the number lives HERE
 ///

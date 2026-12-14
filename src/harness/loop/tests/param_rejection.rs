@@ -239,8 +239,7 @@ async fn a_malformed_payload_is_rejected_with_the_honest_sentence() {
 /// guard named in FIX 2.
 ///
 /// Why it matters: `EmitPipeline::run` sends EVERY `RpcEvent` on the events
-/// channel and the daemon (`fulcrum/src/serve.rs`'s `Event` arm) re-broadcasts
-/// the whole event verbatim to every subscribed socket client. Without the
+/// channel to subscribers verbatim. Without the
 /// whitelist, a malformed call's `raw` argument text — potentially megabytes,
 /// and model-supplied — is broadcast on EVERY malformed call.
 #[tokio::test]

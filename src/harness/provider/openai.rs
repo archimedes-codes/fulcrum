@@ -697,11 +697,9 @@ fn map_finish_reason(reason: &str) -> FinishReason {
 /// **The cap is applied HERE, at the parse site** — the single place all three
 /// wire parsers construct an `ArgumentDefect` (this function is imported by
 /// `anthropic.rs` and `responses.rs`, so one bound covers three wires). It is
-/// applied here and not only where the sentence quotes it because the field is
-/// not disk-only after all: `persist_transcript_message` →
-/// `StoreFrame::Insert` → the daemon's `store_frame` puts `content_json` —
-/// `defect.raw` included — on the socket to every client, so an unbounded
-/// `raw` is an unbounded broadcast and an unbounded transcript row. The
+/// applied here and not only where the sentence quotes it because `content_json`
+/// rides `persist_transcript_message` → `StoreFrame::Insert` verbatim, so an
+/// unbounded `raw` is an unbounded IPC frame and an unbounded transcript row. The
 /// interpolation site (`tool_specs.rs`'s `quoted_defect_raw`) keeps its own
 /// bound from an earlier round; both are the same constant, so they cannot
 /// drift. Below the cap the stored bytes are exactly the bytes that arrived.
@@ -772,7 +770,7 @@ pub(super) fn parse_arguments(args: &str) -> (Value, Option<ArgumentDefect>) {
 //     `supervisor.log` through the drain, when the var is set). The duplicate is
 //     the design, not a defect — see the paragraph below on what deleting either
 //     half would cost;
-//   * no `diagnosticsDir` (an old Supervisor, the `fulcrum serve` daemon, every
+//   * no `diagnosticsDir` (an old Supervisor, every
 //     `StartEnv::from_parts` fixture) → the `record` half is a no-op and the
 //     `eprintln!` half survives ONLY with `ARCHIMEDES_DEBUG=1`, because its reader
 //     is the `worker/client.rs` drain task feeding `debuglog`, which returns at its
@@ -2560,10 +2558,8 @@ mod tests {
     /// pinned — all three request builders are hand-built whitelists — but the
     /// disk half was never the only destination:
     /// `persist_transcript_message` serialises the whole `ChatMessage` into
-    /// `content_json`, `IpcStore::insert_message` forwards it verbatim as
-    /// `StoreFrame::Insert`, and the daemon's `store_frame` puts that same
-    /// `content_json` on the socket as `{"type":"transcript-insert",
-    /// "contentJson": …}`. An 8 MB truncated `write` body was therefore
+    /// `content_json` and `IpcStore::insert_message` forwards it verbatim as
+    /// `StoreFrame::Insert`. An 8 MB truncated `write` body was therefore
     /// broadcast to every socket client and written into a transcript row, on
     /// the strength of a comment that said it could not leave the disk.
     ///

@@ -21,10 +21,7 @@
 //! And the reason the policy lives in a **library** rather than in the app that
 //! found the bug: this crate has no binary and no subsystem attribute of its own,
 //! so the attribute belongs to whichever executable consumes it, and every
-//! consumer must get the flag from the constructor. That includes this repo's own
-//! `fulcrum` daemon member, whose `fulcrum/src/main.rs` deliberately carries NO
-//! such attribute — its stderr is the operator's console — and which reaches a
-//! child only through [`crate::worker::client::WorkerHandle::spawn`].
+//! consumer must get the flag from the constructor.
 //!
 //! Two invariants this module exists to hold:
 //!
@@ -601,20 +598,6 @@ mod tests {
     // would be the vacuous green this file refuses everywhere else. Since T5/S2
     // the policed code has spanned two packages, which is why the walk is a list
     // and not one path.
-    //
-    // **The third tree, which NEITHER layout walks: `fulcrum/src/`.** The daemon
-    // member is a sibling of this crate, not a subdirectory of it, so
-    // `source_roots` never opens it and invariants A and B are silent about it —
-    // a `Command::new` there would get no `CREATE_NO_WINDOW` and this census
-    // would report clean. That gap is closed by
-    // `fulcrum/tests/boundary.rs::the_daemon_builds_no_child_outside_the_engine_constructor`,
-    // which walks the daemon's tree for the same three call forms — its flag
-    // needle is deliberately BROADER than invariant B's, dropping the leading `.`
-    // so a UFCS call fires too. Do not "fix" the
-    // gap by widening this walk to `../fulcrum/src`: the daemon's `rusqlite` is
-    // legal (ADR 0091) and the engine's pins forbid it, so a shared walk needs an
-    // allowlist that weakens the engine's pin — the same reasoning that keeps the
-    // two pin sets separate in `boundary_pins`.
     //
     // `tests/*.rs` is deliberately NOT scanned —
     // those integration fixtures build raw `Command`s ON PURPOSE (they launch

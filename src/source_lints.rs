@@ -740,8 +740,8 @@ fn every_denial_marking_site_in_the_batch_is_accounted() {
          `run_tool_batch` census above, not in the dispatcher",
     );
     // And it really does read the flow's flag. Without this the empty `true` count
-    // above would be satisfiable by deleting the capability — the absence pin the
-    // `childproc` daemon census documents.
+    // above would be satisfiable by deleting the capability — the positive-witness
+    // discipline required on every absence pin in this crate.
     let sudo_sites: Vec<usize> = dispatch
         .iter()
         .filter(|(_, l)| l.contains("sudo_run_flow("))

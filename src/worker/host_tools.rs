@@ -23,8 +23,8 @@
 //!    by `dropping_the_parked_call_removes_the_pending_entry` and
 //!    `a_cancelled_turn_leaves_the_pending_map_empty`.
 //! 3. **Race the TURN token** (`ctx.cancel`), not the session-teardown token. A
-//!    Supervisor that never answers — an old peer, or the daemon, whose `on_event`
-//!    carries no inbound writer — must cost a cancelled tool, not a hung turn. Pinned
+//!    Supervisor that never answers — e.g. an older peer whose decoder drops the
+//!    frame — must cost a cancelled tool, not a hung turn. Pinned
 //!    by `the_cancel_arm_returns_promptly_when_the_turn_token_fires`.
 //! 4. **The pending map is keyed by the BARE `request_id`.** See
 //!    [`PendingHostToolCalls`] for why the compound `"{session_id}/{request_id}"`
@@ -237,9 +237,9 @@ pub fn call_host_tool(
         }
 
         // (ADR 0092 rule 3) Park, racing the TURN token. This is the arm that keeps a
-        // Stop from hanging: the daemon answers nothing, and an old Supervisor routes
-        // the frame to `Unknown` and ignores it, so in both cases the ONLY thing that
-        // ever settles this park is the turn being cancelled.
+        // Stop from hanging: a Supervisor that never answers (e.g. an old peer that
+        // routes the frame to `Unknown` and ignores it) leaves the turn cancellation
+        // as the ONLY thing that ever settles this park.
         let answered = tokio::select! {
             biased;
             // The answer wins when it arrives, which is the normal path.
@@ -621,10 +621,9 @@ mod tests {
     /// THE HANG PIN, and the one that names WHICH token. The empty-map tests prove no
     /// LEAK; this one proves no HANG — the failure mode a reviewer's eye slides past.
     ///
-    /// No `HostToolResponse` is EVER delivered: that is the daemon (no inbound writer
-    /// on its `on_event`) and the old-Supervisor window (its decoder routes the frame
-    /// to `Unknown` and ignores it). The TURN token fires; the park must return
-    /// PROMPTLY.
+    /// No `HostToolResponse` is EVER delivered (e.g. an old-Supervisor window whose
+    /// decoder routes the frame to `Unknown` and ignores it, or a peer that never
+    /// replies). The TURN token fires; the park must return PROMPTLY.
     ///
     /// Mutation note: vote the SESSION token instead of `ctx.cancel` (or drop the race
     /// entirely) and this test times out — the honest hang, caught. The session token
@@ -657,10 +656,9 @@ mod tests {
         })
         .await
         .expect(
-            "the parked host call MUST be settled by the TURN token: the daemon never \
-             answers a `host-tool-call`, so an implementation voting the session token \
-             (or no token) hangs every host tool on a `fulcrum serve` session until \
-             something else cancels the turn — and never returns at all if nothing does",
+            "the parked host call MUST be settled by the TURN token: a Supervisor \
+             that never answers a `host-tool-call` would otherwise hang the turn \
+             forever under an implementation voting the session token (or no token)",
         );
         assert!(
             outcome.is_error,
