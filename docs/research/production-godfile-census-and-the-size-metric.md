@@ -37,7 +37,7 @@ re-verified: >-
 
 ## Executive Summary
 
-**Settled question.** Which production files in Archimedes Desktop are genuinely too large to
+**Settled question.** Which production files in Fulcrum are genuinely too large to
 maintain, which can actually be split, and is raw line count a legitimate split trigger — or is
 `AGENTS.md`'s "subject count, not line ratio" rule an excuse? **Production code only**; test files and
 `tests/` directories are counted as blast radius, never as split candidates.

@@ -60,7 +60,7 @@ report inventories options with evidence and recommends none.**
 
 | | |
 |---|---|
-| Worktree | `/home/daniel/Coding/Archimedes/archimedes-board-notes-success-ink` |
+| Worktree | `/home/daniel/Coding/Fulcrum/archimedes-board-notes-success-ink` |
 | Branch | `feature/board-notes-success-ink`, fast-forwarded onto `feature/ready-mark-siblings` |
 | HEAD | `bfc34f98` — **13 commits ahead of `main`, 0 behind** |
 | Upstream | `feature/ready-mark-siblings` = **PR #233, OPEN** |

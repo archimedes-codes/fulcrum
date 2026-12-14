@@ -10,7 +10,7 @@ The **Task board**'s seven verbs were already half-client (ADR 0092: `impl TaskS
 storage::Db` runs Supervisor-side because the **Worker** has no `Db`), yet the crate still
 owned their advertisement — so the desktop could not add a tool without publishing a
 crate release. We decided the swappable end of the architecture is the **engine**, not the
-**Client**: Archimedes Desktop may one day run a harness that is not fulcrum, so the
+**Client**: Fulcrum may one day run a harness that is not fulcrum, so the
 **Client** owns the tool surface and any engine must accept a registry handed to it. The
 engine therefore dispatches every non-loop-internal call through one **Tool registry**, and
 a **Host tool**'s spec travels to it as data (`StartEnv.host_tools`) rather than being

@@ -581,7 +581,7 @@ These are properties of the repo, not of any branch:
 
 - **`cargo test --lib <filter>` with a filter that matches NOTHING prints `running 0 tests` and exits
   0 — libtest reports a zero-test run as `ok`, not as a no-op.** Measured at `69d922ea` on 2026-12-11
-  with the `--lib` test binary built from that exact tree (`./target/debug/deps/archimedes_lib-999b383d802fd51d`,
+  with the `--lib` test binary built from that exact tree (`./target/debug/deps/fulcrum_lib-999b383d802fd51d`,
   the same instrument as `cargo test --lib`):
 
       running 0 tests

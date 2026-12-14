@@ -6,7 +6,7 @@ superseded-by:
 
 # Attention alerts fire only while the window is unfocused
 
-An **Attention alert** whose delay elapses while the Archimedes window is the
+An **Attention alert** whose delay elapses while the Fulcrum window is the
 focused window is dropped silently and never retried — the alert exists to reach a
 user who has left, and a toast landing on top of the window they are reading is
 noise. pi-archimedes' own `notify` package does the opposite on purpose ("no focus
@@ -161,7 +161,7 @@ the chain that makes us one is why the feature is coupled to a desktop entry.
 the executable name, `archimedes`. `notify_rust` defaults a notification's `app_name`
 to that same executable name (4.18.2, `src/notification.rs:24`, `:119`), and GNOME
 looks that up as `<app_name>.desktop`, which `make install-desktop` installs as
-`~/.local/share/applications/archimedes.desktop` with `StartupWMClass=archimedes`.
+`~/.local/share/applications/fulcrum.desktop` with `StartupWMClass=archimedes`.
 Attribution and survival are therefore the same fact: the entry that gives the alert
 its name and icon is what makes `this.app` truthy and the destroy apply. Observed on
 the installed AppImage on this box: a banner with the app's own icon, whose

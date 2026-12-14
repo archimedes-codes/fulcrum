@@ -19,12 +19,12 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use archimedes_lib::agent::boundary;
-use archimedes_lib::agent::policy::{
+use fulcrum_lib::agent::boundary;
+use fulcrum_lib::agent::policy::{
     AccessPolicy, AccessRule, FilePolicy, RuleDecision, RuleDirection,
 };
-use archimedes_lib::agent::tools::{execute_tool, ContentBlock, ToolCtx, ToolResult};
-use archimedes_lib::skills::SkillScope;
+use fulcrum_lib::agent::tools::{execute_tool, ContentBlock, ToolCtx, ToolResult};
+use fulcrum_lib::skills::SkillScope;
 
 /// A temp dir (removed on `Drop`).
 struct Tmp(PathBuf);
@@ -108,7 +108,7 @@ fn ctx(cwd: &Path, roots: &[&Path]) -> ToolCtx {
         // — never `boundary::read_roots` / `protected_dirs`, which read
         // `$HOME` (the same trap `skill_roots` exists to avoid).
         boundary: vec![cwd.to_path_buf()],
-        file_policy: archimedes_lib::agent::policy::FilePolicy::default(),
+        file_policy: fulcrum_lib::agent::policy::FilePolicy::default(),
         protected: Vec::new(),
         // (T03) HERMETIC like `boundary`/`protected`: no rules, no home — an
         // empty list is `rule_for(&[], …) == None` and `home: None` makes a
@@ -524,7 +524,7 @@ fn sibling_name(t: &Tmp) -> String {
 #[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn a_symlinked_home_yields_canonical_roots_and_still_denies_writes() {
-    let _lock = archimedes_lib::test_support::ENV_LOCK
+    let _lock = fulcrum_lib::test_support::ENV_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let original_home = std::env::var_os("HOME");

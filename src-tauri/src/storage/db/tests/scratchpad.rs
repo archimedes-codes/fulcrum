@@ -411,7 +411,7 @@ fn the_hidden_set_is_the_marker_set_and_not_the_cwd() {
 /// `Db::open` turns on is no obstacle to dropping the CHILD table — nothing cascades
 /// the other way. The marker row is dropped too, and that is the point: the read is
 /// refused while the very id it exists to hide is on disk, which is the shape a
-/// half-migrated or hand-edited `archimedes.db` produces.
+/// half-migrated or hand-edited `fulcrum.db` produces.
 ///
 /// THE PAIR THIS REPLACED. There were TWO fail-closed pins here, one per table of
 /// the deleted union, and the second measured the union's SHAPE: the first half's

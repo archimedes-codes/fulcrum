@@ -452,7 +452,7 @@ and it is desktop-only documentation.
 **Local code (the arbiter).** The engine read is the **crates.io-pinned** crate at
 `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fulcrum-harness-0.11.0/` — the actual
 build input (`.cargo/config.toml` is absent here, so the sibling checkout at
-`/home/daniel/Coding/Archimedes/fulcrum` is **not** what this repo compiles and is cited
+`/home/daniel/Coding/Fulcrum/fulcrum` is **not** what this repo compiles and is cited
 nowhere as evidence). Repo cited at `92822352` (= `main` = `origin/main`), branch
 `feature/narrow-enabled-tools-gate`. Key sites: `harness/launch.rs:294-305` (`narrow`),
 `:307-322` (the rungs), `:344-381` (deny drop + its inversion history);

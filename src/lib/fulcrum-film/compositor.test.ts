@@ -51,7 +51,7 @@ const { readFileSync } = (await import(NODE_FS)) as {
   readFileSync: (path: string, encoding: string) => string;
 };
 
-const COMPOSITOR_SOURCE = "src/lib/archimedes-film/compositor.ts";
+const COMPOSITOR_SOURCE = "src/lib/fulcrum-film/compositor.ts";
 
 /** One recorded `drawRun` call. */
 interface RecordedRun {

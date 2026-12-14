@@ -10,15 +10,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use archimedes_lib::agent::harness::{Model, ModelCatalog};
-use archimedes_lib::agent::subagent::{
+use fulcrum_lib::agent::harness::{Model, ModelCatalog};
+use fulcrum_lib::agent::subagent::{
     AgentNameResolution, LaunchConfig, SubagentCancel, SubagentFailureReason, SubagentOutcome,
     SubagentSessionManager,
 };
-use archimedes_lib::agent::worker::client::{WorkerError, WorkerHandle, WorkerInboundEvent};
-use archimedes_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
-use archimedes_lib::agent::worker::protocol::{StartEnv, StartMode};
-use archimedes_lib::agent::EventSink;
+use fulcrum_lib::agent::worker::client::{WorkerError, WorkerHandle, WorkerInboundEvent};
+use fulcrum_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
+use fulcrum_lib::agent::worker::protocol::{StartEnv, StartMode};
+use fulcrum_lib::agent::EventSink;
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
 

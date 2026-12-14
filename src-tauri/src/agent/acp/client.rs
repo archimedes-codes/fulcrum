@@ -330,7 +330,7 @@ impl AcpClient {
             protocol_version: ACP_PROTOCOL_VERSION,
             client_capabilities: serde_json::json!({}),
             client_info: ClientInfo {
-                name: "archimedes".to_string(),
+                name: "fulcrum".to_string(),
                 version: env!("CARGO_PKG_VERSION").to_string(),
             },
         };

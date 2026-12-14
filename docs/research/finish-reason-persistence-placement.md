@@ -4,9 +4,9 @@ last-verified: 2026-11-15
 task: tsk_89f485e0-b56d-4d68-a12e-1531f1cad0ea
 verified-by: >-
   Five parallel research angles + parent verification, 2026-11-15. (a) Engine source read at the
-  sibling checkout `/home/daniel/Coding/Archimedes/fulcrum` @ `50bed1d`, `Cargo.toml version = "0.3.0"`
+  sibling checkout `/home/daniel/Coding/Fulcrum/fulcrum` @ `50bed1d`, `Cargo.toml version = "0.3.0"`
   — the source of the `fulcrum-harness = "0.3.0"` the desktop pins. (b) Desktop source at
-  `/home/daniel/Coding/Archimedes/archimedes` @ `222804a3` (v0.14.0, `main`). (c) SQLite forensics
+  `/home/daniel/Coding/Fulcrum/archimedes` @ `222804a3` (v0.14.0, `main`). (c) SQLite forensics
   against the READ-ONLY SNAPSHOT `file:/home/daniel/arch-research-write-stall/snap.db?mode=ro`
   (2,333,728,768 B; 325,929 `native_messages` rows; 357,348 `messages` rows; 2,259 sessions; newest
   row 2026-11-14T14:12:35). That snapshot is a WORKING FILE outside the repo, unrecoverable if
@@ -532,11 +532,11 @@ Placement C, in cost order:
 ```bash
 # Struct-literal census (a naive `grep -c 'ChatMessage {'` over-counts by prose, fn sigs,
 # the struct declaration, and the vendored target/package/ copy):
-cd /home/daniel/Coding/Archimedes/fulcrum && \
+cd /home/daniel/Coding/Fulcrum/fulcrum && \
   grep -rn "ChatMessage {" --include=*.rs src \
     | grep -v "pub struct ChatMessage {" | grep -vE "\) -> ChatMessage \{" \
     | grep -vE ":[0-9]+:\s*(///|//|!)" | grep -v "if let Some(ChatMessage {" | wc -l      # -> 65
-cd /home/daniel/Coding/Archimedes/archimedes && \
+cd /home/daniel/Coding/Fulcrum/archimedes && \
   grep -rn "ChatMessage {" --include=*.rs src-tauri/src src-tauri/tests \
     | grep -vE "\) -> ChatMessage \{" | wc -l                                            # -> 32
 
@@ -574,8 +574,8 @@ from native_messages group by role;
 pragma page_count; pragma freelist_count; pragma auto_vacuum;"
 
 # Test baselines (warm target/ only — check df -h first, a cold build is not affordable here):
-cd /home/daniel/Coding/Archimedes/fulcrum   && cargo test --offline -- --list | wc -l   # 1675
-cd /home/daniel/Coding/Archimedes/archimedes && cargo test --offline -- --list | wc -l  # 1023
+cd /home/daniel/Coding/Fulcrum/fulcrum   && cargo test --offline -- --list | wc -l   # 1675
+cd /home/daniel/Coding/Fulcrum/archimedes && cargo test --offline -- --list | wc -l  # 1023
 ```
 
 ---

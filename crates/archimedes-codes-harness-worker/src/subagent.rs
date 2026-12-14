@@ -52,7 +52,7 @@ pub use archimedes_codes_harness_coding::launch_config::LaunchConfig;
 //
 // Re-exported HERE (and through `agent/mod.rs`) for all four, so
 // `subagent::AgentNameResolution`, `agent::SubagentOutcome` and
-// `archimedes_lib::agent::subagent::SubagentMetrics` keep compiling at their ~40
+// `fulcrum_lib::agent::subagent::SubagentMetrics` keep compiling at their ~40
 // sites, including `bin/fake_worker.rs`, `harness/launch.rs`, `harness/dispatch.rs`
 // and the two-sided `worker_e2e` fixtures.
 //

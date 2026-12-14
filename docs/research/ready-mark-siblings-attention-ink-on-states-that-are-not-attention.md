@@ -270,7 +270,7 @@ the same idea. It is this card's class in miniature: a token family built for th
    **out of scope here and was not researched** (the owner chose the audit over the gate).
 5. **Card hygiene.** This card's `worktree` artifact created
    `bugfix/ready-mark-semantics` at `4fa1a9f3` (worktree
-   `/home/daniel/Coding/Archimedes/archimedes-bugfix-ready-mark-semantics`). It is **unused and
+   `/home/daniel/Coding/Fulcrum/archimedes-bugfix-ready-mark-semantics`). It is **unused and
    empty** — consistent with that artifact's own conclusion ("close-as-already-fixed"), and
    removable.
 

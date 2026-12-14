@@ -397,14 +397,14 @@ two user rows — closed the case independently.
 
 ## Gaps
 
-1. **No in-app log evidence.** `debuglog::log` is a no-op unless `ARCHIMEDES_DEBUG=1`
+1. **No in-app log evidence.** `debuglog::log` is a no-op unless `FULCRUM_DEBUG=1`
    (`fulcrum-harness-0.3.2/src/debuglog.rs`), initialised from env at `lib.rs:545`. No
    `supervisor.log` past `2026-10-12` exists in `~/.local/share/archimedes/` (the two files there are
    `2026-10-12` and older). So I could not observe an actual
    `session-name: the title answer was truncated (Length)…` line. The Candidate-1 mechanism is
    inferred from code + the repo's own measured gateway probes
    (`docs/research/max-tokens-is-never-sized-…`, §B), not from this app's run logs. **Re-running with
-   `ARCHIMEDES_DEBUG=1` for one untitled session would convert this from strong inference to direct
+   `FULCRUM_DEBUG=1` for one untitled session would convert this from strong inference to direct
    observation** — that is the single cheapest confirmation available.
 2. **The `fails` counter is in-memory only.** `NamingState` lives in `SessionState`
    (`mod.rs:730-746`) and is never persisted, so `title_stage = 0` cannot distinguish "never
@@ -465,5 +465,5 @@ Pinned crate (`~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/`):
 - `fulcrum-harness-0.3.2/src/worker/manager/pump.rs` (`delivery_id`, `on_event`)
 - `fulcrum-harness-0.1.0` … `-0.3.2` `src/harness/loop.rs` (agent_end site census)
 
-Data: `/tmp/probe.db` (copy of `~/.local/share/archimedes/archimedes.db`), and
+Data: `/tmp/probe.db` (copy of `~/.local/share/archimedes/fulcrum.db`), and
 `~/.config/archimedes/settings.json`.

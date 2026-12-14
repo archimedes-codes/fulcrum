@@ -2,7 +2,7 @@
 //!
 //! When a user switches a live session from one harness to another (e.g.
 //! native Fulcrum → Antigravity ACP, or Antigravity → Fulcrum), each harness
-//! owns its own internal memory format. Archimedes' Supervisor persists the
+//! owns its own internal memory format. Fulcrum' Supervisor persists the
 //! display transcript in SQLite `messages` for every session, so we build a
 //! bounded, structured handoff preamble from the recent transcript and prepend
 //! it to the first prompt sent to the new backend.
@@ -70,7 +70,7 @@ pub fn build_handoff_preamble(messages: &[MessageRow], max_chars: usize) -> Opti
         return None;
     }
 
-    const HEADER: &str = "[Context handoff from previous harness in this Archimedes session. \
+    const HEADER: &str = "[Context handoff from previous harness in this Fulcrum session. \
                           Continue the conversation seamlessly without repeating prior work.]\n";
     const TRUNCATED_LINE: &str = "[Earlier turns omitted for length.]\n";
     const FOOTER: &str = "[End of prior context. New user message follows:]\n\n";

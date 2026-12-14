@@ -11,10 +11,10 @@
 //! here reads or writes the real platform data dir (the `mcp::manager`
 //! `with_auth_file` precedent). `auth_file_path()` itself is not asserted.
 
-use archimedes_lib::agent::provider_auth::resolve_bearer_at;
-use archimedes_lib::agent::provider_auth::store::{self, OAuthCredential, ProviderCredential};
-use archimedes_lib::config::ProviderConfig;
-use archimedes_lib::test_support::ScratchDir;
+use fulcrum_lib::agent::provider_auth::resolve_bearer_at;
+use fulcrum_lib::agent::provider_auth::store::{self, OAuthCredential, ProviderCredential};
+use fulcrum_lib::config::ProviderConfig;
+use fulcrum_lib::test_support::ScratchDir;
 
 /// A scratch dir for ONE test, OWNED (ADR 0078 — removed when it drops).
 fn scratch() -> ScratchDir {

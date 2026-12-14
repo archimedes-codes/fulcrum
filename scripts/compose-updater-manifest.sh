@@ -154,7 +154,7 @@ while [[ $# -gt 0 ]]; do
       # flags have exactly that behaviour and are deliberately left alone —
       # fixing them would re-pin existing cases for no issue-#41 benefit.)
       if [[ $# -lt 2 || -z "${2:-}" ]]; then
-        fail "--require-payload requires a payload asset name (e.g. Archimedes_0.2.0_amd64.deb)"
+        fail "--require-payload requires a payload asset name (e.g. Fulcrum_0.2.0_amd64.deb)"
       fi
       # A claim about a NAME, not about bytes: `--require-payload NAME` asserts
       # that `$sigs_dir/NAME.sig` exists. It does NOT require NAME itself to be on
@@ -396,7 +396,7 @@ for sig_path in "${sig_paths[@]}"; do
     # are the bytes the release tooling considers primary); the `.exe` keeps
     # `windows-x86_64-nsis`, which names it truthfully: the file IS the NSIS
     # installer. When a release ships ONLY the `.exe` — which is what the real
-    # v0.1.0 assets were (`Archimedes_0.1.0_x64-setup.exe{,.sig}`, no
+    # v0.1.0 assets were (`Fulcrum_0.1.0_x64-setup.exe{,.sig}`, no
     # `…_setup.nsis.zip`) — the `.exe` serves both keys, because a skipped
     # Windows slot is a Windows install frozen on the current version forever.
     # Each shape still goes through `claim()`, so two zips or two installers
@@ -421,7 +421,7 @@ for sig_path in "${sig_paths[@]}"; do
     # name comes from a DIFFERENT table than the deb's: `tauri-bundler`'s rpm
     # module builds `{product_name}-{version}-{release}.{arch}.rpm` (release
     # defaults to "1", arch from the Rust-style list — `x86_64`), so the real
-    # asset is `Archimedes-0.1.2-1.x86_64.rpm`: DASH- and DOT-separated, never
+    # asset is `Fulcrum-0.1.2-1.x86_64.rpm`: DASH- and DOT-separated, never
     # the deb's underscore/`amd64`. The deb's `*_amd64.deb` therefore matches
     # nothing the rpm produces, and the dot spelling here is what makes the real
     # name claim its slot — an arm spelled only `*_x86_64.rpm` (the deb-shaped
@@ -439,7 +439,7 @@ for sig_path in "${sig_paths[@]}"; do
       claim rpm_sig "$sig_name"; rpm_payload="$payload"
       ;;
     *.app.tar.gz)
-      # The macOS payload name carries neither version nor arch (`Archimedes.app
+      # The macOS payload name carries neither version nor arch (`Fulcrum.app
       # .tar.gz`), so a universal-binary build with two archs would put two
       # different bytes under one name. The script refuses to guess which one
       # --arch means: without it, a darwin sig is unrecognized.

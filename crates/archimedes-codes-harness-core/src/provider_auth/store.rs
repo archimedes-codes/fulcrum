@@ -152,7 +152,7 @@ pub const REFRESH_LEAD_MILLIS: i64 = 5 * 60 * 1000; // 5 minutes — the spec's 
 pub fn auth_file_path() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("archimedes")
+        .join("fulcrum")
         .join("provider-auth.json")
 }
 

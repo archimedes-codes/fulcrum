@@ -154,13 +154,13 @@ the build is a lie, and deleting it loses the record of what changed.
 
 ### Two databases, and mail is one of them
 
-ADR 0130: mail state lives in `mail.db`, **separate** from `archimedes.db`.
+ADR 0130: mail state lives in `mail.db`, **separate** from `fulcrum.db`.
 Mail's own tables are `mail_accounts`, `mail_identities`, `mail_mailboxes`,
 `mail_threads`, `mail_messages`, `mail_attachments`, `mail_blobs`,
 `mail_messages_fts` (FTS5), `mail_outbox`, `mail_sync_state`,
 `mail_sessions`, `mail_settings`.
 
-The split is for **lock contention**: `archimedes.db` wraps a single
+The split is for **lock contention**: `fulcrum.db` wraps a single
 `rusqlite::Connection` in a `StdMutex` and sits on the hot path of live session
 persistence, while mail bootstrap backfill, JMAP SSE ingestion and FTS5 updates
 produce bursty writes. Keeping them apart means a mail sync can never stall a

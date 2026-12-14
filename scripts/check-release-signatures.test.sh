@@ -207,10 +207,10 @@ tag="v0.2.0"
 # The healthy release's payload names, in the shapes the bundlers really produce
 # (dash/dot spelling for the rpm, underscore/`amd64` for the deb and AppImage,
 # `x64-setup.exe` for NSIS — see the composer's pattern arms for why).
-rpm="Archimedes-0.2.0-1.x86_64.rpm"
-appimage="Archimedes_0.2.0_amd64.AppImage"
-deb="Archimedes_0.2.0_amd64.deb"
-exe="Archimedes_0.2.0_x64-setup.exe"
+rpm="Fulcrum-0.2.0-1.x86_64.rpm"
+appimage="Fulcrum_0.2.0_amd64.AppImage"
+deb="Fulcrum_0.2.0_amd64.deb"
+exe="Fulcrum_0.2.0_x64-setup.exe"
 
 # The four installers of a healthy Linux+Windows release, in the order the script
 # prints them: `LC_ALL=C sort`, which is byte order (`-` sorts before `_`, which
@@ -402,13 +402,13 @@ assert_contains "the lone offender is the Windows installer" "$exe -> missing $e
 dir="$tmp_root/macos-shape"
 mkdir -p "$dir"
 export FAKE_ASSETS_JSON="$(make_assets \
-  "Archimedes.app.tar.gz" "Archimedes.app.tar.gz.sig" \
-  "Archimedes_0.2.0_amd64.dmg" "latest.json")"
+  "Fulcrum.app.tar.gz" "Fulcrum.app.tar.gz.sig" \
+  "Fulcrum_0.2.0_amd64.dmg" "latest.json")"
 run_check "$dir" --repo "$repo" --tag "$tag"
 assert_passes "a release with an unsigned .dmg and the manifest is complete"
-assert_not_contains "the .dmg is never reported as an installer" "Archimedes_0.2.0_amd64.dmg" "$stdout"
+assert_not_contains "the .dmg is never reported as an installer" "Fulcrum_0.2.0_amd64.dmg" "$stdout"
 assert_not_contains "the manifest itself is never reported as an installer" "latest.json" "$stdout"
-assert_eq "stdout holds the one real updater payload" "Archimedes.app.tar.gz" "$stdout"
+assert_eq "stdout holds the one real updater payload" "Fulcrum.app.tar.gz" "$stdout"
 
 # ---------------------------------------------------------------------------
 # 5. THE ANTI-VACUITY GATE. A release whose only asset is `latest.json` has zero
@@ -454,12 +454,12 @@ done
 six_key_manifest='{
   "version": "0.2.0",
   "platforms": {
-    "linux-x86_64":          {"url": "…/Archimedes_0.2.0_amd64.AppImage"},
-    "linux-x86_64-appimage": {"url": "…/Archimedes_0.2.0_amd64.AppImage"},
-    "linux-x86_64-deb":      {"url": "…/Archimedes_0.2.0_amd64.deb"},
-    "linux-x86_64-rpm":      {"url": "…/Archimedes-0.2.0-1.x86_64.rpm"},
-    "windows-x86_64":        {"url": "…/Archimedes_0.2.0_x64-setup.exe"},
-    "windows-x86_64-nsis":   {"url": "…/Archimedes_0.2.0_x64-setup.exe"}
+    "linux-x86_64":          {"url": "…/Fulcrum_0.2.0_amd64.AppImage"},
+    "linux-x86_64-appimage": {"url": "…/Fulcrum_0.2.0_amd64.AppImage"},
+    "linux-x86_64-deb":      {"url": "…/Fulcrum_0.2.0_amd64.deb"},
+    "linux-x86_64-rpm":      {"url": "…/Fulcrum-0.2.0-1.x86_64.rpm"},
+    "windows-x86_64":        {"url": "…/Fulcrum_0.2.0_x64-setup.exe"},
+    "windows-x86_64-nsis":   {"url": "…/Fulcrum_0.2.0_x64-setup.exe"}
   }
 }'
 dir="$tmp_root/six-keys-four-sigs"
@@ -774,7 +774,7 @@ assert_eq "the payload list is unchanged by the manifest's absence" \
 dir="$tmp_root/equal-counts-wrong-pairing"
 mkdir -p "$dir"
 export FAKE_ASSETS_JSON="$(make_assets \
-  "$appimage" "$appimage.sig" "$deb" "Archimedes-0.2.0-1.x86_64.rpm.sig" "latest.json")"
+  "$appimage" "$appimage.sig" "$deb" "Fulcrum-0.2.0-1.x86_64.rpm.sig" "latest.json")"
 run_check "$dir" --repo "$repo" --tag "$tag"
 assert_fails "equal installer and signature counts with the wrong pairing exits 1"
 assert_contains "the unsigned deb is named" "$deb" "$output"
@@ -816,12 +816,12 @@ assert_eq "nothing is printed on stdout — a release with an orphan is not a co
 dir="$tmp_root/orphan-and-unsigned-together"
 mkdir -p "$dir"
 export FAKE_ASSETS_JSON="$(make_assets \
-  "$deb" "$appimage" "$appimage.sig" "Archimedes-0.2.0-1.x86_64.rpm.sig")"
+  "$deb" "$appimage" "$appimage.sig" "Fulcrum-0.2.0-1.x86_64.rpm.sig")"
 run_check "$dir" --repo "$repo" --tag "$tag"
 assert_fails "an unsigned installer and an orphaned signature together exit 1"
 assert_contains "the unsigned installer side is reported" "$deb -> missing $deb.sig" "$output"
 assert_contains "the orphaned signature side is reported" \
-  "Archimedes-0.2.0-1.x86_64.rpm.sig -> missing $rpm" "$output"
+  "Fulcrum-0.2.0-1.x86_64.rpm.sig -> missing $rpm" "$output"
 assert_eq "nothing is printed on stdout" "" "$stdout"
 
 # Precedence, stated rather than left to chance: a release carrying ONLY orphaned
@@ -859,14 +859,14 @@ fi
 
 # One orphan per shape, in the naming style that shape really ships in.
 for orphan_payload in \
-  "Archimedes_0.2.0_x64-setup.nsis.zip" \
+  "Fulcrum_0.2.0_x64-setup.nsis.zip" \
   "$exe" \
-  "Archimedes_0.2.0_amd64.AppImage.tar.gz" \
+  "Fulcrum_0.2.0_amd64.AppImage.tar.gz" \
   "$appimage" \
   "Other_0.2.0_amd64.deb" \
   "$rpm" \
-  "Archimedes_0.2.0_x86_64.rpm" \
-  "Archimedes.app.tar.gz"
+  "Fulcrum_0.2.0_x86_64.rpm" \
+  "Fulcrum.app.tar.gz"
 do
   # The fixture is only meaningful if the shape file really claims this name —
   # otherwise the loop below would be pinning nothing and reading as a pass.
@@ -890,18 +890,18 @@ done
 dir="$tmp_root/orphan-dmg-sig-is-out-of-scope"
 mkdir -p "$dir"
 export FAKE_ASSETS_JSON="$(make_assets \
-  "$deb" "$deb.sig" "Archimedes_0.2.0_amd64.dmg.sig" "latest.json")"
+  "$deb" "$deb.sig" "Fulcrum_0.2.0_amd64.dmg.sig" "latest.json")"
 run_check "$dir" --repo "$repo" --tag "$tag"
 assert_passes "an orphaned .dmg.sig does not fail the mirror (the composer would never key it)"
 
 # (b) A name the shape file does NOT claim is not a payload. Asserting this here is
 # what stops the shared list from being widened by accretion (a `.zip`, a
 # `.tar.xz`, a `.json`) without anyone deciding that the composer keys it. Note
-# `Archimedes_0.2.0_aarch64.AppImage`: the arm is `*_amd64.AppImage`, so a cross
+# `Fulcrum_0.2.0_aarch64.AppImage`: the arm is `*_amd64.AppImage`, so a cross
 # build has no updater key to land on and must stay out of the mirror's way rather
 # than be guessed at — the same rule the composer applies to an `*.aarch64.rpm`.
-for not_a_payload in "Archimedes_0.2.0_amd64.dmg" "latest.json" "SHA256SUMS" \
-  "Archimedes_0.2.0_amd64.deb.sig" "Archimedes_0.2.0_aarch64.AppImage"
+for not_a_payload in "Fulcrum_0.2.0_amd64.dmg" "latest.json" "SHA256SUMS" \
+  "Fulcrum_0.2.0_amd64.deb.sig" "Fulcrum_0.2.0_aarch64.AppImage"
 do
   assert_eq "the shared shape file does NOT claim $not_a_payload" "no" \
     "$(is_updater_payload_shape "$not_a_payload" && printf 'yes\n' || printf 'no\n')"

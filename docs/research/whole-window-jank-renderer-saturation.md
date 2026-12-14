@@ -10,7 +10,7 @@ verified-by: >-
   citation below holds unchanged at this stamp). **Live process measurement on this
   machine** (the load-bearing evidence): `/proc/<pid>/stat` utime+stime sampled at 1 s × 20 and 10 s intervals,
   per-thread via `/proc/<pid>/task/*/stat`, `ps` for RSS/etime, `strace -f -c -e trace=fdatasync,fsync,write,pwrite64`
-  against the running host for 8 s. **SQLite measurement against this machine's real 2.33 GB `archimedes.db`** —
+  against the running host for 8 s. **SQLite measurement against this machine's real 2.33 GB `fulcrum.db`** —
   read via `.backup` into `/home/daniel/jank-bench/snap.db` (real disk, never `/tmp`: it is a shared tmpfs here)
   because the live DB is locked; the exact production SQL from `db.rs:1649-1677` replayed at limit 15 / 500 /
   unlimited, 7 reps, medians, JSON parse timed separately. **My own SQLite write benchmark, run twice** (cold-built
@@ -307,7 +307,7 @@ stream produces commits far faster than that.**
   `grep` for throttle/debounce/coalesce across the crate → 0 hits.
 - **WAL is never enabled.** `grep -rn "journal_mode\|WAL\|wal_autocheckpoint" src-tauri/src --include=*.rs`
   (excluding comments/tests) → **empty**; the only pragma in `db.rs` is `foreign_keys` (`:905`). Confirmed at
-  runtime: the live data dir holds `archimedes.db-journal`, **not** `-wal`.
+  runtime: the live data dir holds `fulcrum.db-journal`, **not** `-wal`.
 - Measured consequence: **delete-journal + `synchronous=FULL` costs ~11× WAL+FULL and ~100× WAL+NORMAL** at
   identical size (Run B above: 14–17 ms vs 1.1–1.6 ms vs ~0.12 ms). `strace` shows a real commit in that mode
   issuing **3 `fdatasync`** calls (researcher's `strace`; my own 8 s trace of the *idle* host showed **zero**
@@ -355,7 +355,7 @@ A naive SQLite benchmark passes green having measured nothing. And the *second* 
 measure each condition once per database, build order silently becomes a result** — that is exactly how Run A's
 fake 5× size effect was manufactured. Interleave, or measure nothing.
 
-**Live DB census** (this machine, `archimedes.db`, **2.33 GB** — 3.4× the reporter's 687 MB):
+**Live DB census** (this machine, `fulcrum.db`, **2.33 GB** — 3.4× the reporter's 687 MB):
 354,777 `messages`, 323,837 `native_messages`, 2,247 `sessions`, 2,202 sessions with rows.
 `PRAGMA page_size`=4096, `page_count`=569,758, **`freelist_count`=21,643 → 88.7 MB of pages never reclaimed**.
 Nothing vacuums, prunes, or caps; `clear_native_messages` runs only on the compaction rewrite path; archived
@@ -553,7 +553,7 @@ done
 ```
 
 The tag is dated Nov 11 while the fixes are Nov 14. **Nothing in this section tests the shipped fixes.**
-Live DB `~/.local/share/archimedes/archimedes.db` = 2,333,728,768 bytes.
+Live DB `~/.local/share/archimedes/fulcrum.db` = 2,333,728,768 bytes.
 
 **`perf` is not installed on this machine** (`command -v perf` → nothing), so the plan's `perf top -p <pid>`
 step could not run at all. Everything below comes from `/proc` sampling, `strace -f`, and `/proc/<tid>/syscall`.
@@ -728,7 +728,7 @@ Re-run read-only against the live 2.33 GB DB (`mode=ro`, `busy_timeout`; ~4 s wa
 
 ```
 sqlite3 -cmd "PRAGMA busy_timeout=10000;" \
-        "file:$HOME/.local/share/archimedes/archimedes.db?mode=ro&immutable=1" "
+        "file:$HOME/.local/share/archimedes/fulcrum.db?mode=ro&immutable=1" "
 SELECT 'all_messages='              || (SELECT count(*) FROM messages),
        'in_progress_tool_calls='     || (SELECT count(*) FROM messages
                                           WHERE kind='tool-call'

@@ -284,10 +284,10 @@ means that branch does not fire, but the wrap stays: tauri's OWN `tray-icon` edg
 `libappindicator`, so the crate is LINKED either way.
 
 ⚠ **Every `tray:` log line is opt-in, so "no log line" is only literally true with the debug log
-off.** `debuglog::log` is a no-op unless `ARCHIMEDES_DEBUG=1` (`debuglog::init_from_env`, called from
+off.** `debuglog::log` is a no-op unless `FULCRUM_DEBUG=1` (`debuglog::init_from_env`, called from
 `lib.rs`; `=1` enables, anything else disables), and the log lands in the platform data dir joined
 with `archimedes`. So on a stock GNOME desktop the default install produces **nothing at all** — no
-icon, no error, no line — while a supporter who sets `ARCHIMEDES_DEBUG=1` gets exactly one line:
+icon, no error, no line — while a supporter who sets `FULCRUM_DEBUG=1` gets exactly one line:
 *"tray: no StatusNotifier host owns its bus name on the session bus — no tray icon (the app is
 unaffected)"*. **That is the diagnostic for this whole feature**: if the icon is missing, that line
 is either absent (the probe never ran, so the tray was never attempted) or present (the desktop has no
@@ -373,7 +373,7 @@ separate, opt-in behaviour.
 Seelen-UI **removed its tray outright** on 2025-10-01 (issue #1037): *"In most cases, tray icons just
 open the main application — the same functionality you get from launching from Start Menu or
 Taskbar."* That is the same test Microsoft applies ("Is the icon primarily to launch a program? … the
-notification area isn't intended for quick program or command access"), and **if Archimedes' tray were
+notification area isn't intended for quick program or command access"), and **if Fulcrum' tray were
 mostly a Show button, this would be the argument that ends the feature.**
 
 **The answer is that this tray is not a launcher.** The window already has a Dock entry on macOS and a

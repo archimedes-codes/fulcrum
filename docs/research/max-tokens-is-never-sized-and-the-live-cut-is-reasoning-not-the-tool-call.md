@@ -4,13 +4,13 @@ last-verified: 2026-11-15
 task: tsk_206ed63f-04d5-47ff-8bb4-c9b9363d8899
 verified-by: >-
   Six parallel research angles + parent re-verification, 2026-11-15. (a) Engine source at the sibling
-  checkout `/home/daniel/Coding/Archimedes/fulcrum` (`50bed1d`, `git describe --tags` = `v0.3.0`),
+  checkout `/home/daniel/Coding/Fulcrum/fulcrum` (`50bed1d`, `git describe --tags` = `v0.3.0`),
   independently confirmed byte-identical to the published crate by
   `diff -rq src ~/.cargo/registry/src/index.crates.io-*/fulcrum-harness-0.3.0/src` (exit 0, no output).
   (b) LIVE gateway probes against the configured `wizards` LiteLLM route with the operator's own key,
   authorised for this run; ~1.05M output tokens, ~$0.041. Four of the load-bearing probe results were
   re-run by the parent agent independently. (c) A read-only snapshot of the real
-  `archimedes.db` (2,367,160,320 B; 2,334 sessions) — see Gaps for why it is a TORN copy and what that
+  `fulcrum.db` (2,367,160,320 B; 2,334 sessions) — see Gaps for why it is a TORN copy and what that
   costs. (d) Thirteen upstream agent harnesses read at source level with commit-SHA permalinks, plus
   Anthropic / OpenAI / LiteLLM official docs read 2026-11-15. (e) `openai/codex` at `b1573f1` and
   `anthropic-sdk-python` at `5139cf2`. Citations are BY CONTENT (function, struct, enum variant,

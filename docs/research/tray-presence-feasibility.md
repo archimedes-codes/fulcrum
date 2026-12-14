@@ -20,7 +20,7 @@ and what must be true for each to be safe?
 3. The tray's interaction model is **open** — this report is meant to inform it.
 
 Everything below is measured at `fc160cf9` in the `feature/tray-presence` worktree
-(`/home/daniel/Coding/Archimedes/archimedes-tray-presence`), against the pinned engine
+(`/home/daniel/Coding/Fulcrum/archimedes-tray-presence`), against the pinned engine
 `tauri 2.12.2` / `tray-icon 0.25.1` / `muda 0.20.0` / `tauri-plugin-window-state 2.4.0`
 (`Cargo.lock`). Nothing was built, run, or committed; **no macOS or Windows host exists here**, so
 every macOS/Windows claim is source-read, not runtime-observed — the same caveat this repo already
@@ -305,9 +305,9 @@ revealing a deliberately hidden window (issue #91; `src-tauri/src/lib.rs:497-512
 
 | | Artefact | Removed by `disable()`? |
 |---|---|---|
-| Windows | `HKCU`/`HKLM …\CurrentVersion\Run` value named `Archimedes`, plus `Explorer\StartupApproved\Run` = `02 00…` | **Mostly.** The plugin never sets `WindowsEnableMode`, so it gets `Dynamic`: an elevated `enable()` writes HKLM and a later *unelevated* `disable()` swallows the access-denied and **leaves the value behind while reporting success**. |
-| macOS | `~/Library/LaunchAgents/Archimedes.plist`, `RunAtLoad=true`, **no `launchctl` call** | Yes, **iff `app_name` is unchanged** — a `productName` rename orphans it forever. And LaunchAgent plists carry no app identity, so Login Items shows the **signing cert's team name** (Handy #337, screenpipe #3298) and it never appears under "Open at Login". |
-| Linux | `~/.config/autostart/Archimedes.desktop`, `Exec=` the `$APPIMAGE` path | Yes (file removed) — but the `Exec` **breaks when the user moves the AppImage** (HushMic documents this as a caveat), and `is_enabled()` is literally `file.exists()`, so a **DE-disabled entry reads as ON**. |
+| Windows | `HKCU`/`HKLM …\CurrentVersion\Run` value named `Fulcrum`, plus `Explorer\StartupApproved\Run` = `02 00…` | **Mostly.** The plugin never sets `WindowsEnableMode`, so it gets `Dynamic`: an elevated `enable()` writes HKLM and a later *unelevated* `disable()` swallows the access-denied and **leaves the value behind while reporting success**. |
+| macOS | `~/Library/LaunchAgents/Fulcrum.plist`, `RunAtLoad=true`, **no `launchctl` call** | Yes, **iff `app_name` is unchanged** — a `productName` rename orphans it forever. And LaunchAgent plists carry no app identity, so Login Items shows the **signing cert's team name** (Handy #337, screenpipe #3298) and it never appears under "Open at Login". |
+| Linux | `~/.config/autostart/Fulcrum.desktop`, `Exec=` the `$APPIMAGE` path | Yes (file removed) — but the `Exec` **breaks when the user moves the AppImage** (HushMic documents this as a caveat), and `is_enabled()` is literally `file.exists()`, so a **DE-disabled entry reads as ON**. |
 
 macOS **SMAppService** is the clean answer (bundle-attributed, clean unregister) and it exists in
 `auto-launch` 0.6 — but `tauri-plugin-autostart` 2.7.0's `MacosLauncher` has only `LaunchAgent` and
@@ -487,7 +487,7 @@ shipped incumbent's choice (Slack uses discrete dot *states*, not counts).
    *"In most cases, tray icons just open the main application — the same functionality you get from
    launching from Start Menu or Taskbar."* That is the same test Microsoft applies ("Is the icon
    primarily to launch a program? … the notification area isn't intended for quick program or command
-   access"). **If Archimedes' tray is mostly a Show button, this is the strongest argument against
+   access"). **If Fulcrum' tray is mostly a Show button, this is the strongest argument against
    the whole feature and the ADR should answer it explicitly.** No app I found removed a tray
    *because of* a lockout — the lockouts are all bugs against apps that kept it.
 
@@ -511,7 +511,7 @@ macOS or Windows host exists here. Nobody has run this app with a tray on any de
    frameless transparent GTK window alive and completely invisible (`window_state.rs:283-286`), so
    Linux is the platform to test first.
 4. **Linux hidden-window geometry at Exit is inference** from tao's configure-cache. A one-line dev
-   check settles it: hide, quit, read `~/.local/share/codes.archimedes.desktop/.window-state.json`.
+   check settles it: hide, quit, read `~/.local/share/codes.fulcrum.desktop/.window-state.json`.
 5. **The macOS `open -n` × single-instance race is flagged, not solved** (see above).
 6. **`RunEvent::Reopen` is unhandled**, so the macOS Dock door is dead for a hidden app. Product
    decision owed.

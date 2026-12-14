@@ -1,7 +1,7 @@
 //! External Agent Client Protocol (ACP) harness client.
 //!
 //! Supervises external ACP-speaking agent binaries (e.g. `agy acp`) over
-//! newline-delimited JSON-RPC 2.0 on stdio, allowing Archimedes to drive
+//! newline-delimited JSON-RPC 2.0 on stdio, allowing Fulcrum to drive
 //! external harnesses through the same unified model picker and UI contract as
 //! the native `archimedes-codes-harness` worker.
 

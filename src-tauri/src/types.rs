@@ -7,10 +7,10 @@
 //! and are re-exported here. They move because the crate's `FulcrumPersistence`
 //! trait takes `&SessionInfo` (its `record_session` method) and `agent/persist.rs`
 //! — which moves to the crate in S5 — both imports and CONSTRUCTS it, so a trait
-//! in `archimedes-codes-harness` could not be declared over a type in `archimedes_lib`. This
+//! in `archimedes-codes-harness` could not be declared over a type in `fulcrum_lib`. This
 //! file keeps the definition's public spelling: `crate::types::SessionInfo`,
 //! `crate::agent::SessionInfo` (via `agent/mod.rs`) and
-//! `archimedes_lib::types::SessionInfo` all still resolve, with zero edits at the
+//! `fulcrum_lib::types::SessionInfo` all still resolve, with zero edits at the
 //! ~117 sites that name them. The struct bodies, their field docs and their serde
 //! attributes moved verbatim, so nothing on the IPC wire changes.
 //!

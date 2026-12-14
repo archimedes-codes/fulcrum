@@ -332,7 +332,7 @@ pub enum Outbound {
         /// `SubagentDispatch` line leaves the Worker's `IpcDispatcher` waiter
         /// unresolved and the parent's `subagent` tool call hanging until the
         /// turn is cancelled — and that `eprintln!` is visible only under
-        /// `ARCHIMEDES_DEBUG`, which is why the self-exec pin above, not the
+        /// `FULCRUM_DEBUG`, which is why the self-exec pin above, not the
         /// log, is what keeps this consequence unpayable.
         name_resolution: crate::subagent::AgentNameResolution,
         launch: crate::subagent::LaunchConfig,

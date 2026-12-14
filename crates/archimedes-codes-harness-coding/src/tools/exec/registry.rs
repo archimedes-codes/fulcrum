@@ -10,7 +10,7 @@
 //! crate release.
 //!
 //! After it, an engine is handed a set of [`ToolEntry`] and dispatches through
-//! it. The swappable end is the ENGINE: Archimedes Desktop may one day run a
+//! it. The swappable end is the ENGINE: Fulcrum may one day run a
 //! harness that is not fulcrum, so the desktop owns the tool surface and any
 //! engine must accept a registry handed to it. F1 was the INVERSION and F2 the
 //! generic frame; F3 then deleted the Task subsystem, which is what took
@@ -623,7 +623,7 @@ pub fn script_access(registry: &[ToolEntry], name: &str) -> ScriptAccess {
 /// `pub` function with no loop to read a registry from — and it must stay that
 /// way, both because 105 of this crate's own test call sites name it and because
 /// the sibling desktop repo's two integration tests import it through
-/// `archimedes_lib::agent::tools::execute_tool`, a breakage NO test in this
+/// `fulcrum_lib::agent::tools::execute_tool`, a breakage NO test in this
 /// workspace can see (it consumes a crates.io rev).
 ///
 /// A `LazyLock` rather than a per-call `builtins()`: an entry is a spec CLONE

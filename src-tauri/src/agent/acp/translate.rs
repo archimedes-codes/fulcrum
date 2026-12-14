@@ -1,5 +1,5 @@
 //! Translates ACP `session/update` notifications and `session/request_permission`
-//! frames into Archimedes' frozen UI wire contract (`session-update` /
+//! frames into Fulcrum' frozen UI wire contract (`session-update` /
 //! `permission-request`) and SQLite `messages` rows.
 
 use std::collections::HashMap;
@@ -211,7 +211,7 @@ impl AcpTurnAccumulator {
                 })
             }
             // Deliberately do NOT forward raw ACP `config_option_update`: ACP
-            // uses bare model IDs, whereas Archimedes' unified picker and
+            // uses bare model IDs, whereas Fulcrum' unified picker and
             // usage-left indicator expect `<harnessId>/<modelId>` options
             // synthesized by the Supervisor.
             "context_usage_update" | "compaction_update" => Some(TranslatedUpdate {
@@ -257,7 +257,7 @@ fn merge_tool_call(existing: Option<&Value>, incoming: &Value, tool_call_id: &st
     Value::Object(base)
 }
 
-/// Translate an ACP `session/request_permission` payload into Archimedes'
+/// Translate an ACP `session/request_permission` payload into Fulcrum'
 /// `permission-request` Tauri event payload.
 pub fn translate_permission_request(
     archimedes_session_id: &str,
@@ -305,7 +305,7 @@ pub fn translate_permission_request(
     })
 }
 
-/// Map an ACP `stopReason` string into Archimedes' [`StopReason`].
+/// Map an ACP `stopReason` string into Fulcrum' [`StopReason`].
 pub fn map_stop_reason(raw: &str) -> StopReason {
     match raw {
         "end_turn" | "" => StopReason::EndTurn,

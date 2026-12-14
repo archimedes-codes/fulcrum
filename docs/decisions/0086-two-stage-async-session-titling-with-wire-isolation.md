@@ -23,7 +23,7 @@ We decide:
    - The transport layer (`litellm_headers`) detects `TITLE_SESSION_SUFFIX` and emits `x-litellm-session-id: {session_id}-title` with a unique request ID `x-request-id: {session_id}-title-{uuid}`, isolating title queries from main session telemetry.
    - ADR 0109 **removes this bound**: the titling request now always sends `max_tokens: None`. A bounded cap on a thinking route bounds the *visible* output rather than the cost — a probe measured `xhigh` + `max_tokens: 2048` returning 2048 reasoning tokens and zero visible characters — so what bounds a runaway is the 30 s `NAME_REQUEST_TIMEOUT`, not a token budget. See ADR 0109.
    - On `FinishReason::Length`, the cleaned title is accepted only if it has at least 2 words and no newlines.
-4. **Failure logging (ADR 0110):** a naming failure is recorded through `fulcrum_harness::diagnostics` to `diagnostics.log`, which is **always on** — no `ARCHIMEDES_DEBUG=1` gate. The gated `debuglog` switch deliberately does not flip, because `supervisor.log` carries the full protocol transcript. The 3-failure budget is unchanged; only its channel moved. See ADR 0110.
+4. **Failure logging (ADR 0110):** a naming failure is recorded through `fulcrum_harness::diagnostics` to `diagnostics.log`, which is **always on** — no `FULCRUM_DEBUG=1` gate. The gated `debuglog` switch deliberately does not flip, because `supervisor.log` carries the full protocol transcript. The 3-failure budget is unchanged; only its channel moved. See ADR 0110.
 
 Fold addendum (2026-12-12, ADR 0140): the `max_tokens` sub-item under **3. Wire isolation** and the new
 **4. Failure logging** were both added in this pass, so this file and its predecessor `0037` do not hand a

@@ -340,7 +340,7 @@ pub async fn session_recency(
 /// THREE things change over the version this replaces, and they are independent:
 ///
 ///   * **Where it runs.** Both reads take a `StdMutex<Connection>` —
-///     `Db::session_recency` the Archimedes connection, `MailDb::mail_sidecar_session_ids`
+///     `Db::session_recency` the Fulcrum connection, `MailDb::mail_sidecar_session_ids`
 ///     the mail one — and calling them inline blocked a **tokio worker** on that
 ///     lock. `mail` is a `State`, so this command was the one history read still
 ///     doing that. The house dialect is `tauri::async_runtime::spawn_blocking`

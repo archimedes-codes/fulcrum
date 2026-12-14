@@ -66,7 +66,7 @@ WHAT YOU ARE MEASURING
 
 1. WATCH THE LOG, THEN LAUNCH
    Terminal A:
-       ARCHIMEDES_DEBUG=1 pnpm tauri dev          # from the repo root
+       FULCRUM_DEBUG=1 pnpm tauri dev          # from the repo root
    Terminal B:
        tail -f ~/.local/share/archimedes/supervisor.log | grep --line-buffered 'focus:'
    The file is created LAZILY on the first write (nothing exists until the app

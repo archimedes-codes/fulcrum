@@ -417,7 +417,7 @@ Each of these was asserted in the card and measured false or misleading.
 
 ## Evidence
 
-**Local, read-only** — repo `/home/daniel/Coding/Archimedes/archimedes` at `66d9ad2c`, tree clean.
+**Local, read-only** — repo `/home/daniel/Coding/Fulcrum/archimedes` at `66d9ad2c`, tree clean.
 Three findings re-verified by direct read at the author rather than taken on a subagent's report:
 the gate ban (`db/tests/open.rs:1211-1252`), ADR 0032's rejected option
 (`docs/decisions/0032-mcp-mention-is-opt-in.md`), and the picker's substring filter
@@ -434,7 +434,7 @@ ADR 0066 retirement mechanism) · `src-tauri/src/agent/host_tools/` (the model's
 `scripts/check-file-size.sh` + the two baselines · ADRs 0031, 0032, 0044, 0066, 0102, 0124 ·
 `CONTEXT.md` (Mention, Task, Task badge).
 
-**Data** — read-only SQLite on `~/.local/share/archimedes/archimedes.db`: `tasks` (165 rows),
+**Data** — read-only SQLite on `~/.local/share/archimedes/fulcrum.db`: `tasks` (165 rows),
 `task_artifacts` (240 rows); skill bodies from `~/.agents/skills/*/SKILL.md` (23), agent descriptions
 from `~/.agents/agents/*.md` (4).
 

@@ -160,7 +160,7 @@ cannot be what stalls a board verb.**
 — 51 lock statements across 7 files — and a thread queued on it has **no timeout, no `SQLITE_BUSY`, and no
 log line**. That is a genuine unbounded wait. It is simply not what happened here.
 
-**Measured against the live production file** (`~/.local/share/archimedes/archimedes.db`, 3,006,599,168 B,
+**Measured against the live production file** (`~/.local/share/archimedes/fulcrum.db`, 3,006,599,168 B,
 472,751 `messages`, 2,810 `sessions`, 82 `tasks`, 95 `task_artifacts`), read-only, fresh process each time:
 
 | Query | Wall |
@@ -184,8 +184,8 @@ hang — but every nested `Db` call drops its guard first (`tasks.rs:165` before
 (`tokio-1.53.1/src/runtime/builder.rs:306`), nothing overrides it, and the mutex *self-limits* how many tasks
 can be in flight (it serialises them), so the pool queues rather than wedges.
 
-**A correction to the repo's own docs, measured now:** `archimedes.db` **is** in WAL today (header bytes
-18/19 = `2 2`; `archimedes.db-wal` 13.5 MB with a live mtime). `database-size-…md:332-338` and
+**A correction to the repo's own docs, measured now:** `fulcrum.db` **is** in WAL today (header bytes
+18/19 = `2 2`; `fulcrum.db-wal` 13.5 MB with a live mtime). `database-size-…md:332-338` and
 `whole-window-jank-renderer-saturation.md:305-307` both record `journal_mode = delete` — those described
 the older installed AppImage, as those files themselves note.
 
@@ -237,7 +237,7 @@ canonicalise. **Recommend its own card.**
 - **Zero log calls in the whole `TaskRequest` arm** — nothing at the `handle_for` miss, nothing at the
   discarded `let _ = send` result (`grep -n "diagnostics::record\|debuglog" src-tauri/src/agent/session/router.rs`
   → no output).
-- `debuglog::log` is a **no-op unless `ARCHIMEDES_DEBUG`** (`fh:debuglog.rs:60-63`,
+- `debuglog::log` is a **no-op unless `FULCRUM_DEBUG`** (`fh:debuglog.rs:60-63`,
   `src-tauri/src/lib.rs:358`). If it had been armed it would have been decisive: `fh:worker/client.rs:727`
   logs `→` for every inbound line, so a `task-response` written to a session that never issued a matching
   `task-request` **is the signature of this bug**.
@@ -257,7 +257,7 @@ The crate already chose the right mechanism for the one other place a frame dies
 (`fh:worker/manager/pump.rs:62-77`, verbatim):
 
 > ALWAYS-ON (`diagnostics`, not `debuglog`): this is the one place a frame is DISCARDED … A line behind
-> `ARCHIMEDES_DEBUG` cannot answer "why did nothing happen" for a user who never set the var.
+> `FULCRUM_DEBUG` cannot answer "why did nothing happen" for a user who never set the var.
 
 ### 8. Why it shipped green
 
@@ -331,7 +331,7 @@ by `src-tauri/tests/error_wire_gate.rs:386-412`.
   code line reddens CI.** Any change here needs `scripts/check-file-size.sh --update` plus a PR-body
   justification. `agent/errors.rs` is likewise frozen at 1135.
 - **Two repositories, and the engine's tests are not runnable from here.** The engine is the sibling
-  checkout `/home/daniel/Coding/Archimedes/fulcrum` (on `main` at `20e6060`, `Cargo.toml` version `0.5.1`);
+  checkout `/home/daniel/Coding/Fulcrum/fulcrum` (on `main` at `20e6060`, `Cargo.toml` version `0.5.1`);
   `.cargo/config.toml` is absent here, so `cargo` consumes the **crates.io-pinned** crate and *"editing it
   and then testing here tests nothing"* (AGENTS.md). A wire change also has to respect
   `fulcrum/schema-sha.txt`, the shape pin for the fulcrum↔desktop contract (issue #6). Per AGENTS.md, a
@@ -361,7 +361,7 @@ by `src-tauri/tests/error_wire_gate.rs:386-412`.
 
 ## Evidence
 
-**Desktop (`/home/daniel/Coding/Archimedes/archimedes` @ `07ccb4f3`)** — all read directly, and the
+**Desktop (`/home/daniel/Coding/Fulcrum/archimedes` @ `07ccb4f3`)** — all read directly, and the
 load-bearing ones re-read by the parent after the researchers reported:
 `src-tauri/src/agent/session/router.rs:30-95` (the `is_subagent`/`payload["sessionId"]` precedent),
 `:303-342` (the arm), `:844-978` (`run_task_call`, `spawn_board`), `:344-375` (the child-key race comment);
@@ -378,13 +378,13 @@ load-bearing ones re-read by the parent after the researchers reported:
 `harness/loop/turn.rs:749-753`; `harness/dispatch.rs:345`; `tools/exec/task_tools.rs:104-125`, `:410-427`;
 `config_types.rs:255-260`; `diagnostics.rs:175`; `debuglog.rs:33-63`.
 
-**Sibling checkout** `/home/daniel/Coding/Archimedes/fulcrum` — `main` @ `20e6060`, version `0.5.1`,
+**Sibling checkout** `/home/daniel/Coding/Fulcrum/fulcrum` — `main` @ `20e6060`, version `0.5.1`,
 `schema-sha.txt` present.
 
 **Third-party** — `tokio-1.53.1/src/task/blocking.rs:104-113`, `src/runtime/builder.rs:306`;
 `tauri-2.12.2/src/async_runtime.rs:243-249`, `:311-319`.
 
-**Measurement** — the live `archimedes.db` (3.0 GB, timings in §4); WAL header bytes 18/19;
+**Measurement** — the live `fulcrum.db` (3.0 GB, timings in §4); WAL header bytes 18/19;
 `~/.local/share/archimedes/diagnostics.log` (260 lines, all provider-wire, `grep -c lagged` → **0**).
 
 **Prior repo docs relied on** — `docs/research/database-size-unbounded-transcript-growth.md:59`, `:305-308`,

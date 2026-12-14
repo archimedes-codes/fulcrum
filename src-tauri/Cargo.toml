@@ -1,15 +1,15 @@
 [package]
-name = "archimedes"
+name = "fulcrum"
 version = "0.21.0"
 license = "MIT"
-description = "A Tauri App"
+description = "Fulcrum — an agentic email client"
 authors = ["you"]
 edition = "2021"
 
 # A single binary (the app — the desktop is native-only, the external
 # `pi` path is gone; the dev-only `fake_pi` test fixture is deleted);
 # tell cargo which one `cargo run` (and thus `tauri dev`) should launch.
-default-run = "archimedes"
+default-run = "fulcrum"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -17,7 +17,7 @@ default-run = "archimedes"
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
-name = "archimedes_lib"
+name = "fulcrum_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -31,7 +31,7 @@ tauri-build = { version = "2", features = [] }
 # the `[[bin]]` list AND scans `src/bin/`, and the macOS bundler copies every
 # entry it returns into `Contents/MacOS` (`app.rs`'s `copy_binaries_to_bundle`),
 # the deb puts them in `/usr/bin`, the NSIS installer does the same. Verified on
-# the shipped v0.16.0: `dpkg-deb -c Archimedes_0.16.0_amd64.deb` lists
+# the shipped v0.16.0: `dpkg-deb -c Fulcrum_0.16.0_amd64.deb` lists
 # `usr/bin/fake_mcp_stdio` (410 KB) and `usr/bin/fake_worker` (907 KB) beside
 # `usr/bin/archimedes`. Two protocol test doubles have therefore been installed
 # into every user's PATH by every release to date.
@@ -106,7 +106,7 @@ test-doubles = []
 # when the engine was split and renamed.
 #
 # The dependency direction is unchanged and still one-way: the desktop depends on
-# the engine, and the engine NEVER depends on `archimedes_lib` — that edge is the
+# the engine, and the engine NEVER depends on `fulcrum_lib` — that edge is the
 # package cycle T5's ruling severs, and `crates/archimedes-codes-harness-coding`'s
 # `childproc` census plus the `boundary` pins police it.
 #
@@ -171,7 +171,7 @@ tauri-plugin-notification = "2"
 # `~/Library/Application Support/archimedes`, …) — the same crate Tauri uses
 # to resolve the platform base dirs, joined with a bare `archimedes` (NOT
 # the bundle identifier: Tauri's own `config_dir()` / `app_data_dir()`
-# append the identifier, which would give `…/codes.archimedes.desktop`).
+# append the identifier, which would give `…/codes.fulcrum.desktop`).
 dirs = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

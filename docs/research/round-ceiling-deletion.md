@@ -418,7 +418,7 @@ our own database is, on this evidence, the strongest false-positive record in ex
 `scripts/check-versions.sh`; `docs/features/{malformed-tool-call-arguments,honest-turn-outcome-surfaces-known-gaps,provider-disposition-durability,abandoned-tool-rows}.md`;
 `docs/decisions/{0049,0092,0108}-*`; `CONTEXT.md:97`.
 
-**Primary, database:** `/home/daniel/.local/share/archimedes/archimedes.db` (2.83 GB, 445k `messages`,
+**Primary, database:** `/home/daniel/.local/share/archimedes/fulcrum.db` (2.83 GB, 445k `messages`,
 402k `native_messages`, 2,643 sessions), opened read-only. Cap events keyed on
 `messages.message_key like '%:cap:%'` (minted only by `normalize.rs`'s `cap_id()`). Round histogram over
 `native_messages` split on `role='user'`, validated 14/14 against the engine's own counter.

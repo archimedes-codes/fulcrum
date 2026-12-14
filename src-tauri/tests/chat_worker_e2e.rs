@@ -58,12 +58,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use archimedes_lib::agent::harness::{tool_specs, Model, ModelCatalog};
-use archimedes_lib::agent::worker::client::{WorkerError, WorkerHandle};
-use archimedes_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
-use archimedes_lib::agent::{EventSink, SessionManager};
-use archimedes_lib::storage::Db;
-use archimedes_lib::test_support::ScratchDir;
+use fulcrum_lib::agent::harness::{tool_specs, Model, ModelCatalog};
+use fulcrum_lib::agent::worker::client::{WorkerError, WorkerHandle};
+use fulcrum_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
+use fulcrum_lib::agent::{EventSink, SessionManager};
+use fulcrum_lib::storage::Db;
+use fulcrum_lib::test_support::ScratchDir;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use wiremock::matchers::{method, path};
@@ -129,7 +129,7 @@ struct RealWorkerFactory;
 
 impl WorkerFactory for RealWorkerFactory {
     fn spawn(&self) -> Result<WorkerHandle, WorkerError> {
-        WorkerHandle::spawn(std::path::Path::new(env!("CARGO_BIN_EXE_archimedes")))
+        WorkerHandle::spawn(std::path::Path::new(env!("CARGO_BIN_EXE_fulcrum")))
     }
 }
 
@@ -290,7 +290,7 @@ impl NarrowedE2e {
     /// (`full_turn_real_worker_canned_provider`).
     #[allow(clippy::await_holding_lock)]
     async fn start(model_id: &str, server: &MockServer) -> Self {
-        let lock = archimedes_lib::test_support::ENV_LOCK
+        let lock = fulcrum_lib::test_support::ENV_LOCK
             .lock()
             .unwrap_or_else(|p| p.into_inner());
 
@@ -711,7 +711,7 @@ fn the_narrowed_allowlist_names_only_verbs_the_composed_surface_advertises() {
     let mut surface: std::collections::BTreeSet<String> =
         tool_specs().into_iter().map(|spec| spec.name).collect();
     surface.extend(
-        archimedes_lib::agent::host_tools::host_tool_specs()
+        fulcrum_lib::agent::host_tools::host_tool_specs()
             .into_iter()
             .map(|spec| spec.name),
     );

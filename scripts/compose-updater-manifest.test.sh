@@ -179,7 +179,7 @@ seed_previous_manifest() {
   mkdir -p -- "${path%/*}"
   jq -cn \
     --arg version "0.1.9" \
-    --arg url "https://github.com/$repo/releases/download/v0.1.9/Archimedes_0.1.9_amd64.AppImage" \
+    --arg url "https://github.com/$repo/releases/download/v0.1.9/Fulcrum_0.1.9_amd64.AppImage" \
     '{version: $version, notes: "the PREVIOUS release notes, downloaded by the step 4 flow",
       pub_date: "2020-01-01T00:00:00Z",
       platforms: {"linux-x86_64": {signature: "cHJldmlvdXNzaWduYXR1cmU=", url: $url}}}' \
@@ -196,7 +196,7 @@ seed_previous_manifest() {
 previous_manifest_state() {
   local path="$1"
   [[ -e "$path" ]] || { printf 'absent\n'; return; }
-  jq -e --arg url "https://github.com/$repo/releases/download/v0.1.9/Archimedes_0.1.9_amd64.AppImage" '
+  jq -e --arg url "https://github.com/$repo/releases/download/v0.1.9/Fulcrum_0.1.9_amd64.AppImage" '
     .version == "0.1.9" and (.notes | test("PREVIOUS")) and
     (.platforms | keys) == ["linux-x86_64"] and
     (.platforms["linux-x86_64"].url == $url)
@@ -209,14 +209,14 @@ repo="danielcherubini/archimedes-desktop"
 base_url="https://github.com/$repo/releases/download/$tag"
 five_keys='linux-x86_64 linux-x86_64-appimage linux-x86_64-deb windows-x86_64 windows-x86_64-nsis'
 
-win_sig="Archimedes_0.2.0_x64-setup.nsis.zip.sig"
-appimage_targz_sig="Archimedes_0.2.0_amd64.AppImage.tar.gz.sig"
-appimage_bare_sig="Archimedes_0.2.0_amd64.AppImage.sig"
-deb_sig="Archimedes_0.2.0_amd64.deb.sig"
-win_payload="Archimedes_0.2.0_x64-setup.nsis.zip"
-appimage_targz_payload="Archimedes_0.2.0_amd64.AppImage.tar.gz"
-appimage_bare_payload="Archimedes_0.2.0_amd64.AppImage"
-deb_payload="Archimedes_0.2.0_amd64.deb"
+win_sig="Fulcrum_0.2.0_x64-setup.nsis.zip.sig"
+appimage_targz_sig="Fulcrum_0.2.0_amd64.AppImage.tar.gz.sig"
+appimage_bare_sig="Fulcrum_0.2.0_amd64.AppImage.sig"
+deb_sig="Fulcrum_0.2.0_amd64.deb.sig"
+win_payload="Fulcrum_0.2.0_x64-setup.nsis.zip"
+appimage_targz_payload="Fulcrum_0.2.0_amd64.AppImage.tar.gz"
+appimage_bare_payload="Fulcrum_0.2.0_amd64.AppImage"
+deb_payload="Fulcrum_0.2.0_amd64.deb"
 
 # ---------------------------------------------------------------------------
 # 1. The Windows + Linux fixture set composes exactly the five keys ADR 0052
@@ -226,7 +226,7 @@ deb_payload="Archimedes_0.2.0_amd64.deb"
 dir="$tmp_root/full-set"
 make_sigs_dir "$dir/sigs" "$win_sig" "$appimage_targz_sig" "$appimage_bare_sig" "$deb_sig"
 out_file="$dir/out/latest.json"
-run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --notes "Archimedes $tag"
+run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --notes "Fulcrum $tag"
 assert_eq "the full fixture set exits 0" "0" "$status"
 assert_manifest_eq "the full fixture set emits all five platform keys" \
   '.platforms | keys | sort | join(" ")' "$five_keys"
@@ -334,13 +334,13 @@ assert_contains "the failure calls it an unrecognized signature" "unrecognized s
 #     otherwise falls through to `extract_exe()` → `WindowsUpdaterType::nsis` →
 #     ShellExecuteW, so the installer a human double-clicks is installable by the
 #     updater itself. The REAL v0.1.0 release proved the need: its assets were
-#     `Archimedes_0.1.0_x64-setup.exe{,.sig}` and NO `…_setup.nsis.zip(.sig)`, so
+#     `Fulcrum_0.1.0_x64-setup.exe{,.sig}` and NO `…_setup.nsis.zip(.sig)`, so
 #     the old skip arm published a three-key manifest and Windows clients were
 #     silently frozen on 0.1.0 forever. Hence the `.exe` now CLAIMS the Windows
 #     slot instead of being set aside.
 # ---------------------------------------------------------------------------
-win_exe_sig="Archimedes_0.2.0_x64-setup.exe.sig"
-win_exe_payload="Archimedes_0.2.0_x64-setup.exe"
+win_exe_sig="Fulcrum_0.2.0_x64-setup.exe.sig"
+win_exe_payload="Fulcrum_0.2.0_x64-setup.exe"
 
 # (a) exe-only: no zip anywhere in the release.
 dir="$tmp_root/nsis-exe-only"
@@ -381,16 +381,16 @@ assert_manifest_eq "the Windows-only .exe manifest points at the installer" \
 #      shipped the three-key manifest.
 dir="$tmp_root/real-v0.1.0-assets"
 make_sigs_dir "$dir/sigs" \
-  "Archimedes_0.1.0_x64-setup.exe.sig" \
-  "Archimedes_0.1.0_amd64.AppImage.sig" \
-  "Archimedes_0.1.0_amd64.deb.sig"
+  "Fulcrum_0.1.0_x64-setup.exe.sig" \
+  "Fulcrum_0.1.0_amd64.AppImage.sig" \
+  "Fulcrum_0.1.0_amd64.deb.sig"
 out_file="$dir/out/latest.json"
 run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo"
 assert_eq "the real v0.1.0 asset set composes" "0" "$status"
 assert_manifest_eq "the real v0.1.0 asset set emits all five keys" \
   '.platforms | keys | sort | join(" ")' "$five_keys"
 assert_manifest_eq "the real v0.1.0 windows key names the setup.exe" \
-  ".platforms[\"windows-x86_64\"].url" "https://github.com/$repo/releases/download/$tag/Archimedes_0.1.0_x64-setup.exe"
+  ".platforms[\"windows-x86_64\"].url" "https://github.com/$repo/releases/download/$tag/Fulcrum_0.1.0_x64-setup.exe"
 
 # (b) zip AND exe: five keys, the zip wins the plain key (updater unzips it;
 #     matches tauri-action's non-preferNsis default), the exe keeps `-nsis`, and
@@ -436,7 +436,7 @@ assert_eq "no manifest survives that failure" "no" "$(path_exists "$out_file")"
 # Two raw installers for one Windows slot is still a collision: claiming the
 # `.exe` shape must not turn into "last one wins".
 dir="$tmp_root/two-installers"
-make_sigs_dir "$dir/sigs" "Archimedes_0.2.0_x64-setup.exe.sig" "Archimedes_0.2.0_x86-setup.exe.sig"
+make_sigs_dir "$dir/sigs" "Fulcrum_0.2.0_x64-setup.exe.sig" "Fulcrum_0.2.0_x86-setup.exe.sig"
 out_file="$dir/out/latest.json"
 run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo"
 assert_fails "two installer .sigs collide instead of picking one"
@@ -448,8 +448,8 @@ assert_contains "the collision names both installers" "setup.exe.sig" "$output"
 #    The flag values are rustup-target-flavoured selectors that MAP to the
 #    updater's own `{os}-{arch}` key spelling (aarch64, not arm64).
 # ---------------------------------------------------------------------------
-darwin_sig="Archimedes.app.tar.gz.sig"
-darwin_payload="Archimedes.app.tar.gz"
+darwin_sig="Fulcrum.app.tar.gz.sig"
+darwin_payload="Fulcrum.app.tar.gz"
 
 dir="$tmp_root/darwin-without-arch"
 make_sigs_dir "$dir/sigs" "$darwin_sig"
@@ -613,7 +613,7 @@ assert_eq "and what was written before the rejection is gone too, not left as a 
 dir="$tmp_root/manifest-shape"
 make_sigs_dir "$dir/sigs" "$win_sig" "$appimage_targz_sig" "$appimage_bare_sig" "$deb_sig"
 out_file="$dir/out/latest.json"
-run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --notes "Archimedes $tag"
+run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --notes "Fulcrum $tag"
 assert_eq "the shape fixture exits 0" "0" "$status"
 assert_manifest_eq "pub_date is RFC3339 UTC with no offset" \
   ".pub_date | test(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\$\")" "true"
@@ -622,7 +622,7 @@ assert_manifest_eq "no signature is empty" "[.platforms[].signature | length > 0
 assert_manifest_eq "every url is pinned to the tag, never /releases/latest/" \
   "[.platforms[].url | startswith(\"$base_url/\")] | all" "true"
 assert_manifest_eq "at least one platform is present" ".platforms | length >= 1" "true"
-assert_manifest_eq "the notes are passed through" ".notes" "Archimedes $tag"
+assert_manifest_eq "the notes are passed through" ".notes" "Fulcrum $tag"
 
 # ---------------------------------------------------------------------------
 # 10. The Fedora rpm payload is its own installed form. `tauri-bundler`'s rpm
@@ -636,8 +636,8 @@ assert_manifest_eq "the notes are passed through" ".notes" "Archimedes $tag"
 #     `install_rpm`'s format check after downloading in full. The fixture here is
 #     a realistic release minus the deb — rpm is the only package format on disk.
 # ---------------------------------------------------------------------------
-rpm_sig="Archimedes-0.2.0-1.x86_64.rpm.sig"
-rpm_payload="Archimedes-0.2.0-1.x86_64.rpm"
+rpm_sig="Fulcrum-0.2.0-1.x86_64.rpm.sig"
+rpm_payload="Fulcrum-0.2.0-1.x86_64.rpm"
 
 dir="$tmp_root/rpm-key"
 make_sigs_dir "$dir/sigs" "$win_sig" "$appimage_targz_sig" "$appimage_bare_sig" "$rpm_sig"
@@ -670,7 +670,7 @@ dir="$tmp_root/full-set-with-rpm"
 make_sigs_dir "$dir/sigs" \
   "$win_exe_sig" "$appimage_targz_sig" "$appimage_bare_sig" "$deb_sig" "$rpm_sig"
 out_file="$dir/out/latest.json"
-run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --notes "Archimedes $tag"
+run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --notes "Fulcrum $tag"
 assert_eq "the full five-plus-rpm fixture exits 0" "0" "$status"
 assert_manifest_eq "the full fixture with an rpm emits all six platform keys" \
   '.platforms | keys | sort | join(" ")' "$six_keys"
@@ -719,7 +719,7 @@ assert_manifest_eq "the deb and rpm keys carry distinct payloads" \
 # ---------------------------------------------------------------------------
 dir="$tmp_root/two-rpms"
 make_sigs_dir "$dir/sigs" \
-  "Archimedes-0.2.0-1.x86_64.rpm.sig" "Archimedes_0.2.0_x86_64.rpm.sig"
+  "Fulcrum-0.2.0-1.x86_64.rpm.sig" "Fulcrum_0.2.0_x86_64.rpm.sig"
 out_file="$dir/out/latest.json"
 run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo"
 assert_fails "two rpm .sigs collide instead of picking one"
@@ -734,11 +734,11 @@ assert_eq "no manifest survives the rpm collision" "no" "$(path_exists "$out_fil
 #     put it on, so guessing would publish a manifest entry nobody can install.
 # ---------------------------------------------------------------------------
 dir="$tmp_root/rpm-unknown-arch"
-make_sigs_dir "$dir/sigs" "$appimage_bare_sig" "$rpm_sig" "Archimedes-0.2.0-1.aarch64.rpm.sig"
+make_sigs_dir "$dir/sigs" "$appimage_bare_sig" "$rpm_sig" "Fulcrum-0.2.0-1.aarch64.rpm.sig"
 out_file="$dir/out/latest.json"
 run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo"
 assert_fails "an *.aarch64.rpm.sig exits 1"
-assert_contains "the unknown-arch rpm is named" "Archimedes-0.2.0-1.aarch64.rpm.sig" "$output"
+assert_contains "the unknown-arch rpm is named" "Fulcrum-0.2.0-1.aarch64.rpm.sig" "$output"
 assert_contains "the unknown-arch rpm is called an unrecognized signature" "unrecognized signature" "$output"
 assert_eq "no manifest survives the unknown-arch rpm" "no" "$(path_exists "$out_file")"
 # The accepted-suffix list an operator is handed must mention the rpm shape, or a
@@ -1017,7 +1017,7 @@ assert_eq "a broken checkout leaves the downloaded manifest alone (cleanup is fo
 # Mac it runs on. `tauri-action` renames the uploaded asset with the arch it
 # built for (`getAssetName` appends `_{arch}` for `.app.tar.gz`), so a
 # `--target universal-apple-darwin` build lands as
-# `Archimedes_0.2.0_universal.app.tar.gz{,.sig}` — ONE file, ONE signature,
+# `Fulcrum_0.2.0_universal.app.tar.gz{,.sig}` — ONE file, ONE signature,
 # runnable on both archs.
 #
 # The manifest still needs TWO keys, because the client never asks for
@@ -1039,8 +1039,8 @@ assert_eq "a broken checkout leaves the downloaded manifest alone (cleanup is fo
 # launch. The asset name is the only evidence in a signatures-only `--sigs-dir`
 # about what the payload actually is, so it is what both guards read.
 # ---------------------------------------------------------------------------
-universal_sig="Archimedes_0.2.0_universal.app.tar.gz.sig"
-universal_payload="Archimedes_0.2.0_universal.app.tar.gz"
+universal_sig="Fulcrum_0.2.0_universal.app.tar.gz.sig"
+universal_payload="Fulcrum_0.2.0_universal.app.tar.gz"
 
 dir="$tmp_root/darwin-universal"
 make_sigs_dir "$dir/sigs" "$universal_sig"
@@ -1104,7 +1104,7 @@ assert_eq "no manifest survives the universal payload narrowed to one arch" \
   "no" "$(path_exists "$out_file")"
 
 dir="$tmp_root/single-arch-payload-universal-arch"
-make_sigs_dir "$dir/sigs" "Archimedes_0.2.0_aarch64.app.tar.gz.sig"
+make_sigs_dir "$dir/sigs" "Fulcrum_0.2.0_aarch64.app.tar.gz.sig"
 out_file="$dir/out/latest.json"
 run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --arch darwin-universal
 assert_fails "a single-arch payload composed as --arch darwin-universal exits 1"
@@ -1113,7 +1113,7 @@ assert_eq "no manifest survives a single-arch payload dressed as universal" \
   "no" "$(path_exists "$out_file")"
 
 # The pre-existing per-arch path is untouched by any of the above: a bare
-# `Archimedes.app.tar.gz.sig` (the name the CLI puts ON DISK, which carries no
+# `Fulcrum.app.tar.gz.sig` (the name the CLI puts ON DISK, which carries no
 # arch spelling at all) with `--arch darwin-arm64` remains a legitimate
 # composition — see case 7.
 

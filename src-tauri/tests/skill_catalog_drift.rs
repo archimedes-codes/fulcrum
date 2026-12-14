@@ -22,8 +22,8 @@
 //!
 //! This is a RELOCATION, not a rewrite: the fixture, the six roots, the Shadowing
 //! pair and every assertion are verbatim. The only edits are the paths the move
-//! forces (`crate::` → `archimedes_lib::agent::`, and `crate::skills::` →
-//! `archimedes_lib::skills::`, which the `agent/mod.rs` + `lib.rs` re-export
+//! forces (`crate::` → `fulcrum_lib::agent::`, and `crate::skills::` →
+//! `fulcrum_lib::skills::`, which the `agent/mod.rs` + `lib.rs` re-export
 //! seams keep meaningful) and the scratch-dir prefix, explained at `temp_cwd`.
 //!
 //! # What would make this file wrong
@@ -38,11 +38,11 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use archimedes_lib::agent::harness::prompt::{build_main_prompt, PromptContext};
-use archimedes_lib::agent::harness::provider::ToolSpec;
-use archimedes_lib::agent::tools::{execute_tool, ToolCtx, ToolResult};
-use archimedes_lib::skills::{discover_in_roots, SkillScope};
-use archimedes_lib::test_support::ScratchDir;
+use fulcrum_lib::agent::harness::prompt::{build_main_prompt, PromptContext};
+use fulcrum_lib::agent::harness::provider::ToolSpec;
+use fulcrum_lib::agent::tools::{execute_tool, ToolCtx, ToolResult};
+use fulcrum_lib::skills::{discover_in_roots, SkillScope};
+use fulcrum_lib::test_support::ScratchDir;
 
 /// A fresh temp dir as the sandbox `cwd`, OWNED (#96 task 08): removed when the
 /// caller drops it. NOT `Clone` — `to_path_buf()` is the escape hatch.
@@ -82,10 +82,10 @@ fn ctx(cwd: &Path) -> ToolCtx {
         cancel: CancellationToken::new(),
         skill_roots: None,
         boundary: vec![cwd.to_path_buf()],
-        file_policy: archimedes_lib::agent::policy::FilePolicy {
-            reads: archimedes_lib::agent::policy::AccessPolicy::Sandboxed,
-            writes: archimedes_lib::agent::policy::AccessPolicy::Sandboxed,
-            shell: archimedes_lib::agent::policy::AccessPolicy::Allow,
+        file_policy: fulcrum_lib::agent::policy::FilePolicy {
+            reads: fulcrum_lib::agent::policy::AccessPolicy::Sandboxed,
+            writes: fulcrum_lib::agent::policy::AccessPolicy::Sandboxed,
+            shell: fulcrum_lib::agent::policy::AccessPolicy::Allow,
             rules: Vec::new(),
         },
         protected: Vec::new(),
@@ -106,7 +106,7 @@ fn text_of(r: &ToolResult) -> &str {
     r.content
         .first()
         .and_then(|b| match b {
-            archimedes_lib::agent::tools::ContentBlock::Text { text } => Some(text.as_str()),
+            fulcrum_lib::agent::tools::ContentBlock::Text { text } => Some(text.as_str()),
             _ => None,
         })
         .expect("the result carries a text block")

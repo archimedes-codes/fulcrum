@@ -48,7 +48,7 @@
 //! per check now, and each one named for the half it proves.
 //!
 //! The desktop-entry machinery survives from the old second check
-//! ([`desktop_entry_exists`], `ARCHIMEDES_ALERT_DESKTOP_ENTRY`), because the
+//! ([`desktop_entry_exists`], `FULCRUM_ALERT_DESKTOP_ENTRY`), because the
 //! claim it guards still holds: a sender GNOME cannot resolve to an app is exempt
 //! from the destroy rule, so an unresolvable sender proves nothing about what a
 //! real alert would have done. The click check needs the same care for a different
@@ -71,11 +71,11 @@
 
 use std::time::Duration;
 
-use archimedes_lib::attention::delivery::bus::{
+use fulcrum_lib::attention::delivery::bus::{
     alert_hints, pending_tokens, session_bus_delivery, token_of, track_alert,
 };
-use archimedes_lib::attention::delivery::Outcome;
-use archimedes_lib::attention::AlertText;
+use fulcrum_lib::attention::delivery::Outcome;
+use fulcrum_lib::attention::AlertText;
 
 /// How long to wait before deciding the alert was not destroyed. The destruction
 /// ADR 0038 measured landed 22–25 ms after `Notify`, so three seconds is >100× the
@@ -127,7 +127,7 @@ fn one_alert_on_the_long_lived_connection_survives_three_seconds() {
     // Rust-opaque by design (ADR 0039).
     let token = "manual-check-connection-half";
     let alert = AlertText {
-        title: "Archimedes — manual check".into(),
+        title: "Fulcrum — manual check".into(),
         body: "This alert should STILL be on screen 3 s from now".into(),
         click_token: token.into(),
         // The shipped default, so this check exercises the same hint the app
@@ -196,7 +196,7 @@ fn one_alert_on_the_long_lived_connection_survives_three_seconds() {
 ///
 /// ```text
 /// (timeout 30 busctl --user monitor org.freedesktop.Notifications >/tmp/a.txt 2>&1 &)
-/// ARCHIMEDES_DEBUG=1 cargo test --test attention_alert_survives a_body_click \
+/// FULCRUM_DEBUG=1 cargo test --test attention_alert_survives a_body_click \
 ///     -- --ignored --nocapture
 /// # …click the banner when it appears, then:
 /// grep -n "ActionInvoked" /tmp/a.txt                     # the id + "default"
@@ -222,15 +222,15 @@ fn one_alert_on_the_long_lived_connection_survives_three_seconds() {
 fn a_body_click_arrives_as_an_action_invoked_we_act_on() {
     server_name();
 
-    let entry = std::env::var("ARCHIMEDES_ALERT_DESKTOP_ENTRY")
-        .unwrap_or_else(|_| "archimedes".to_string());
+    let entry =
+        std::env::var("FULCRUM_ALERT_DESKTOP_ENTRY").unwrap_or_else(|_| "archimedes".to_string());
     if !desktop_entry_exists(&entry) {
         println!(
             "SKIP: no `{entry}.desktop` in the applications directories. Without a desktop \
              file the desktop may resolve the sender to no app and render nothing \
              clickable, so a click that never arrives would look like a broken \
              subscription when the fault is the missing entry. Install the app, or point \
-             ARCHIMEDES_ALERT_DESKTOP_ENTRY at any installed .desktop name."
+             FULCRUM_ALERT_DESKTOP_ENTRY at any installed .desktop name."
         );
         return;
     }
@@ -239,7 +239,7 @@ fn a_body_click_arrives_as_an_action_invoked_we_act_on() {
     // something a log line makes unmistakable.
     let token = format!("manual-click-half-{}", std::process::id());
     let alert = AlertText {
-        title: "Archimedes — manual click check".into(),
+        title: "Fulcrum — manual click check".into(),
         body: format!("CLICK ME — the app_name is `{entry}`"),
         click_token: token.clone(),
         // The shipped default, so this manual check clicks the alert production
@@ -350,7 +350,7 @@ fn a_production_alert_leaves_the_notification_server_silent() {
     // binary has no settings document to read, so the value the app would have
     // produced is what is handed over.
     let alert = AlertText {
-        title: "Archimedes — server-silence check".into(),
+        title: "Fulcrum — server-silence check".into(),
         body: "Watch the sink-input watcher: NO stream should appear for this alert".into(),
         click_token: "manual-server-silence-half".into(),
         sound: "pop".into(),

@@ -67,7 +67,7 @@
 //! It does not gate `FilesError`, `OpenError` or `UpdateError`, and each
 //! exemption is argued at `EXEMPT_FAMILIES` below rather than asserted silently.
 //! It does not duplicate the two `kind_of` code-table pins. It imports the nine
-//! types by path (`archimedes_lib::agent::errors::…`), NOT through
+//! types by path (`fulcrum_lib::agent::errors::…`), NOT through
 //! `agent/mod.rs`'s re-export barrel, which re-exports only seven of the twelve.
 //! It carries NO platform gate: `tests/ipc.rs` has a `#![cfg(target_os =
 //! "linux")]` because the Tauri MOCK RUNTIME segfaults on macOS, and this file
@@ -79,7 +79,7 @@
 
 use std::collections::BTreeSet;
 
-use archimedes_lib::agent::errors::{
+use fulcrum_lib::agent::errors::{
     AgentsError, AttentionError, ClipboardError, HistoryError, McpError, SessionError,
     SettingsError, SpacesError, TasksError,
 };

@@ -13,12 +13,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use archimedes_lib::agent::harness::{CompactionConfig, Model, ModelCatalog};
-use archimedes_lib::agent::worker::client::WorkerHandle;
-use archimedes_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
-use archimedes_lib::agent::{EventSink, SessionInfo, SessionManager, StopReason};
-use archimedes_lib::storage::Db;
-use archimedes_lib::test_support::is_incarnation_stamp;
+use fulcrum_lib::agent::harness::{CompactionConfig, Model, ModelCatalog};
+use fulcrum_lib::agent::worker::client::WorkerHandle;
+use fulcrum_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
+use fulcrum_lib::agent::{EventSink, SessionInfo, SessionManager, StopReason};
+use fulcrum_lib::storage::Db;
+use fulcrum_lib::test_support::is_incarnation_stamp;
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
@@ -30,7 +30,7 @@ use tokio::sync::mpsc;
 struct FixtureFactory;
 
 impl WorkerFactory for FixtureFactory {
-    fn spawn(&self) -> Result<WorkerHandle, archimedes_lib::agent::worker::client::WorkerError> {
+    fn spawn(&self) -> Result<WorkerHandle, fulcrum_lib::agent::worker::client::WorkerError> {
         WorkerHandle::spawn(&fixture_path())
     }
 }
@@ -59,9 +59,9 @@ impl EventSink for RecSink {
 /// A temp config dir (the `settings.json` home — the seeded settings give
 /// the session start a `defaultThinkingLevel` — the settings-driven rung),
 /// OWNED (#96 task 06): the guard removes the dir and its `settings.json`
-/// and `archimedes.db` when it drops.
-fn temp_config_dir() -> archimedes_lib::test_support::ScratchDir {
-    let dir = archimedes_lib::test_support::ScratchDir::in_env_temp("session-native-", "cfg");
+/// and `fulcrum.db` when it drops.
+fn temp_config_dir() -> fulcrum_lib::test_support::ScratchDir {
+    let dir = fulcrum_lib::test_support::ScratchDir::in_env_temp("session-native-", "cfg");
     // `sessionNamingEnabled: false` is ISOLATION, not a knob this suite
     // exercises: naming defaults ON (`session_naming_enabled` is
     // `#[serde(default = "default_true")]`), and titling is now nudged from
@@ -124,7 +124,7 @@ fn build_manager(
     dir: &Path,
     sink: &Arc<dyn EventSink>,
 ) -> (Arc<SessionManager>, Arc<WorkerManager>, Arc<Db>) {
-    let db = Arc::new(Db::open(&dir.join("archimedes.db")).unwrap());
+    let db = Arc::new(Db::open(&dir.join("fulcrum.db")).unwrap());
     let mut manager = SessionManager::new(dir.to_path_buf());
     manager.attach_db(db.clone());
     manager.set_catalog(test_catalog());
@@ -285,7 +285,7 @@ async fn native_session_end_to_end() {
     // applied by the `TranscriptPersister`): the user + assistant rows
     // (the `fake_worker`'s canned `TranscriptInsert` frames) + the display
     // row (the `DisplayUpsert` frame — the `messages` table).
-    let db = Db::open(&dir.join("archimedes.db")).unwrap();
+    let db = Db::open(&dir.join("fulcrum.db")).unwrap();
     let rows = db.load_native_messages(&sid).unwrap();
     let roles: Vec<Value> = rows
         .iter()
@@ -458,7 +458,7 @@ async fn resuming_legacy_bare_uuid_session_preserves_id() {
     // Seed the DB with a legacy session record (the stored `model` —
     // `fake/m1` — resolves against the catalog) + a system prompt in
     // `native_messages` (the resume's re-read).
-    let db = Db::open(&dir.join("archimedes.db")).unwrap();
+    let db = Db::open(&dir.join("fulcrum.db")).unwrap();
     let info = SessionInfo {
         session_id: legacy_id.clone(),
         cwd: dir.to_path_buf(),

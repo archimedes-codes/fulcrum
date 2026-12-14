@@ -42,12 +42,12 @@ fn logged_line(command: &str, err: &crate::agent::SessionError) -> String {
     format!("ipc {command} FAILED: {err}")
 }
 
-/// Log a rejected session command to the `ARCHIMEDES_DEBUG` log (a no-op when off).
+/// Log a rejected session command to the `FULCRUM_DEBUG` log (a no-op when off).
 ///
 /// The command layer is the right place, not `SessionManager`: the manager is
 /// used by the Worker and by tests, and the rejection the user sees is formed
 /// HERE, at the IPC boundary. The cost is stated honestly — a user reporting a
-/// bug must have set `ARCHIMEDES_DEBUG=1` BEFORE reproducing, which is exactly
+/// bug must have set `FULCRUM_DEBUG=1` BEFORE reproducing, which is exactly
 /// the step that hid the report this exists for; what it buys is a diagnostic
 /// surface that stays ONE switch, the log's existing 5 MB rotation, and nothing
 /// written to disk on a normal run (`debuglog::log` is a cached atomic read

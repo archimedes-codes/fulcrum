@@ -4,7 +4,7 @@ last-verified: 2026-11-22
 verified-by: >-
   mixed instruments at `312c60e9` on 2026-11-14 — 3 parallel researchers (write path / disk
   census / decision-corpus audit) + main-agent re-verification of every load-bearing claim. **Live
-  read-only SQLite measurement** on this machine's 2.17 GiB `~/.local/share/archimedes/archimedes.db`
+  read-only SQLite measurement** on this machine's 2.17 GiB `~/.local/share/archimedes/fulcrum.db`
   (`dbstat` per-table sizing, per-kind/per-role payload byte sums, `PRAGMA page_count`/`freelist_count`/
   `journal_mode`/`integrity_check`). **Filesystem census** (`du`/`find`/`lsof`-equivalent open-fd check on
   pid 1790154). **Code**: this checkout + the crates.io-pinned `fulcrum-harness-0.2.0` sources at
@@ -16,18 +16,18 @@ verified-by: >-
   schema / the wire / the frontend store, `task_sessions` linkage, the display+native reclaim ceiling,
   and the file's growth 2,225 MB → 2,825 MB *during the run*. Same instruments. **Third measurement
   round 2026-11-22** (see "Corrections and additions, 2026-11-22"): live read-only `PRAGMA` + `dbstat`
-  re-read against `archimedes.db` at 2,968,428,544 B, a 24 h-age-bound reclaim census, and a
+  re-read against `fulcrum.db` at 2,968,428,544 B, a 24 h-age-bound reclaim census, and a
   `WorkerHooks`/`pump.rs`/`persist.rs` read of the crates.io-pinned `fulcrum-harness-0.3.1` to settle
   whether a parent link is obtainable. Same instruments; the crate version moved 0.2.0 → 0.3.1.
 task: tsk_1e926ed5-474f-42db-b6ba-7e84d3b60391
 ---
 
-# Why `archimedes.db` is 2.17 GiB — where the bytes went, and whether that is by design
+# Why `fulcrum.db` is 2.17 GiB — where the bytes went, and whether that is by design
 
 **Dated point-in-time record:** the revs this file cites — its front-matter measurement stamp, and the WAL-checkpoint change it says changes the shape of a cost — are dated coordinates, not anchors, and none is reachable from `main` (this repo's squash-merge orphans per-issue commits), so re-derive any figure from the paths, symbols and SQL the prose already carries rather than from a commit a fresh clone does not hold.
 
-**Settled question:** where did the 2.17 GiB in `archimedes.db` go, is unbounded retention the design
-or an oversight, and what else does Archimedes own on disk? A cited report — no fix was designed here.
+**Settled question:** where did the 2.17 GiB in `fulcrum.db` go, is unbounded retention the design
+or an oversight, and what else does Fulcrum own on disk? A cited report — no fix was designed here.
 
 ## Executive Summary
 
@@ -154,7 +154,7 @@ inside `codemode`.
 
 **Documented as a known gap — barely.** One paragraph, in a research doc about a different subject:
 
-> **Live DB census** (this machine, `archimedes.db`, **2.33 GB** …). `PRAGMA page_size`=4096,
+> **Live DB census** (this machine, `fulcrum.db`, **2.33 GB** …). `PRAGMA page_size`=4096,
 > `page_count`=569,758, **`freelist_count`=21,643 → 88.7 MB of pages never reclaimed**. **Nothing
 > vacuums, prunes, or caps**; `clear_native_messages` runs only on the compaction rewrite path;
 > archived sessions keep their transcripts. — `docs/research/whole-window-jank-renderer-saturation.md:318-321`
@@ -202,24 +202,24 @@ diagnostic noise triggered an ADR and two issues. 1.7 GiB of transcripts has tri
 distinction (diagnostic noise vs the product's data) is defensible — but nothing in the corpus states
 it, so the asymmetry is unexamined rather than argued.
 
-### 4. The disk census — everything Archimedes owns on this machine
+### 4. The disk census — everything Fulcrum owns on this machine
 
 | Bucket | Size | What it is |
 |---|---|---|
 | Repo `target/` | **29 G** | Cargo debug artifacts (`deps` 23 G, `incremental` 2.3 G) |
 | `~/.cache/fulcrum-target/` | 2.6 G | Separate target dir for the harness crate |
-| `~/.local/share/archimedes/` | **2.2 G** | `archimedes.db` 2.17 GiB + `-journal` 8.7 KB + `supervisor.log` 2.5 MB + `.old` 5.2 MB + 2 × `crash-*.log` 16.5 KB |
-| `~/.cache/pnpm/` | 1.5 G | **Machine-wide shared store — not Archimedes-owned** |
-| `~/.local/share/codes.archimedes.desktop/` | **486 MB** | WebKitCache 481 MB + CacheStorage 3.5 MB + localstorage 400 KB + … |
+| `~/.local/share/archimedes/` | **2.2 G** | `fulcrum.db` 2.17 GiB + `-journal` 8.7 KB + `supervisor.log` 2.5 MB + `.old` 5.2 MB + 2 × `crash-*.log` 16.5 KB |
+| `~/.cache/pnpm/` | 1.5 G | **Machine-wide shared store — not Fulcrum-owned** |
+| `~/.local/share/codes.fulcrum.desktop/` | **486 MB** | WebKitCache 481 MB + CacheStorage 3.5 MB + localstorage 400 KB + … |
 | `node_modules` / `.tmp` / `.git` / `dist` | 566 MB | Dev tree |
 | AppImage + live `/tmp` mount | 363 MB | 89 MB + 274 MB |
-| **Stale pre-rename dirs** | **219 MB** | `com.archimedes.desktop` 198 MB + `com.archimedes.app` 21 MB + `.config/com.archimedes.desktop` 4 KB |
-| Archimedes-specific dev caches | 177 MB | `~/.cache/archimedes-tmp` 114 MB, `~/.cache/tauri` 48 MB, `~/.cache/tmp/archimedes-*` 13 MB |
-| Config + keys | 68 KB | `~/.config/archimedes`, `~/.config/codes.archimedes.desktop`, `~/.archimedes` |
+| **Stale pre-rename dirs** | **219 MB** | `com.fulcrum.desktop` 198 MB + `com.archimedes.app` 21 MB + `.config/com.fulcrum.desktop` 4 KB |
+| Fulcrum-specific dev caches | 177 MB | `~/.cache/archimedes-tmp` 114 MB, `~/.cache/tauri` 48 MB, `~/.cache/tmp/archimedes-*` 13 MB |
+| Config + keys | 68 KB | `~/.config/archimedes`, `~/.config/codes.fulcrum.desktop`, `~/.archimedes` |
 
 **Two honest totals — do not collapse them:**
-- **"Everything Archimedes owns": ≈ 35.7 GB** (≈ 37.2 GB if the shared pnpm store is attributed here).
-- **"What a user would call Archimedes data": 2.7 GB**, of which one SQLite file is 2.17 GiB.
+- **"Everything Fulcrum owns": ≈ 35.7 GB** (≈ 37.2 GB if the shared pnpm store is attributed here).
+- **"What a user would call Fulcrum data": 2.7 GB**, of which one SQLite file is 2.17 GiB.
 
 29 GB of the first figure is a dev-machine build cache that no shipped user has.
 
@@ -229,14 +229,14 @@ Tauri's identifier-derived path and uses the `dirs` crate instead:
 ```rust
 // The on-disk dirs are named `archimedes` (NOT the bundle identifier — Tauri's
 // `config_dir()` / `app_data_dir()` append the identifier …)
-let app_data_dir = dirs::data_dir().map(|p| p.join("archimedes"))…
+let app_data_dir = dirs::data_dir().map(|p| p.join("fulcrum"))…
 ```
 
 So app state (`db.rs` via `lib.rs:163`, crash logs, `settings.json`) lives under `archimedes/`, while
 the identifier dir holds **only what wry/WebKitGTK and the window-state plugin place automatically**.
 docs/decisions/0021-window-state-plugin.md *(its **Consequences** bullet, "The state file lands in **Tauri's** app data dir … **not** the `archimedes` dir the app deliberately uses via the `dirs` crate")* documents the split and uses the word *"deliberately"*.
 Confirmed against the running process by open file descriptors, not inference: pid 1790154 holds
-`~/.local/share/archimedes/archimedes.db` and its `-journal`, and nothing under `com.archimedes.*`.
+`~/.local/share/archimedes/fulcrum.db` and its `-journal`, and nothing under `com.archimedes.*`.
 
 **Gap:** there is **no ADR for the data-dir decision.** The only rationale is commit `c10ebd79`'s
 message (*"the old com.archimedes.app ended in `.app`, a macOS footgun"*), whose **stated** reason is
@@ -244,8 +244,8 @@ the `.app` collision — the identifier-decoupling is the mechanism it arranges,
 gives.
 
 **The stale dirs are dead** — `git log -L` on the identifier key traces exactly
-`a9767585 → com.archimedes.desktop` (Sep 15) → `a04f7179 → com.archimedes.app` (Sep 28) → `c10ebd79 →
-codes.archimedes.desktop` (Sep 29), and the on-disk mtimes track that **to the day**. Zero references to
+`a9767585 → com.fulcrum.desktop` (Sep 15) → `a04f7179 → com.archimedes.app` (Sep 28) → `c10ebd79 →
+codes.fulcrum.desktop` (Sep 29), and the on-disk mtimes track that **to the day**. Zero references to
 either old identifier in the tree. They are not empty (the Sep-28 DB holds 19 sessions / 539 messages),
 but they are unreachable. **Reclaimable: 219 MB** — of which 196 MB is dead WebKitCache, only ~2.3 MB
 is old databases. 0.6% of everything, 8% of live app data: *not* the disk problem.
@@ -335,7 +335,7 @@ observed mean (~55 sessions/day, ~35 MiB/day of file) **the next 2 GiB arrives i
 ## Unresolved Contradictions
 
 1. **WAL or rollback journal.** The code asks for WAL (`db.rs:937-963`, with a readback because the
-   mode "refuses silently"); the live DB reports `journal_mode = delete` and an `archimedes.db-journal`
+   mode "refuses silently"); the live DB reports `journal_mode = delete` and an `fulcrum.db-journal`
    file exists. Both researchers independently attributed this to the installed AppImage (Nov 11)
    predating commit `2ae39645` (Nov 14, **untagged** — `git tag --contains 2ae39645` is empty, newest
    tag `v0.13.0`), corroborated by `strings` on the running binary finding the app's
@@ -375,7 +375,7 @@ Four things in this report are now false or sharper than they were. None changes
 reverses a design conclusion.
 
 **1. WAL shipped — Contradiction 1 is CLOSED.** `PRAGMA journal_mode` now reads **`wal`** (and the
-on-disk files are `archimedes.db-wal` / `-shm`, no `-journal`). The report's own explanation was
+on-disk files are `fulcrum.db-wal` / `-shm`, no `-journal`). The report's own explanation was
 correct: the installed AppImage predated the WAL commit, which was untagged at measurement time. It has
 since shipped. The consequence the report drew — *"rollback-journal makes the on-disk high-water mark
 permanent"* — no longer applies to new writes.

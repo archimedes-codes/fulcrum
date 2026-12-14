@@ -173,7 +173,7 @@ fn ui_framework_name() -> String {
 /// engine subtree only — which is what these pins actually want to police: the
 /// engine must stay free of desktop references, and `src-tauri` is now the
 /// desktop. Walking the whole workspace instead would have every pin fire on the
-/// desktop's own legitimate `rusqlite` / `archimedes_lib` usage.
+/// desktop's own legitimate `rusqlite` / `fulcrum_lib` usage.
 fn engine_package_roots() -> Vec<PathBuf> {
     // `<workspace>/crates/archimedes-codes-harness` → `<workspace>/crates`
     let crates_dir = Path::new(env!("CARGO_MANIFEST_DIR"))

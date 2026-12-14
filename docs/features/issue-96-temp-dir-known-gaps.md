@@ -13,7 +13,7 @@ verified-by: >-
   (`dotted_name`) plus the second, dash-free shape (`dash_free_name`) that section 9a's measurement
   motivated. The citations those sections lean on were re-run on those two trees, not copied: `.test.sh`
   cases 17, **17b**, 18c, 18c(2), 18d and 19, plus the script's own `--self-test`. **How it was
-  verified:** by `ARCHIMEDES_CENSUS_UNAME_S`-injected runs on a Linux box — Darwin-*targeted*,
+  verified:** by `FULCRUM_CENSUS_UNAME_S`-injected runs on a Linux box — Darwin-*targeted*,
   **not** verified on real Darwin, because this box is not one. The macOS legs therefore stay
   **open on CI**: no real `uname -s` of `Darwin` has ever executed the exclusion here. Case **17b**
   is new in this pass and is the Linux-side pin that the second shape is Darwin-only too.
@@ -146,7 +146,7 @@ that is not Rust's.
 
 It looks at depth 1 of the temp dir. Anything nested is invisible to it:
 `agent/crashlog.rs` nests a bare-UUID directory **one level below** its guarded
-directory, and every guarded directory contains a `t.db` / `archimedes.db` /
+directory, and every guarded directory contains a `t.db` / `fulcrum.db` /
 `supervisor.log`. The guard owns the whole subtree, but no criterion here can detect
 a failure to remove those nested paths. A green census means "nothing new at depth
 1", not "nothing left behind".
@@ -195,7 +195,7 @@ it is rewritten rather than left as a prediction:
   not the inert "unset means a local run" one. Do not gate the macOS leg off; it was
   proven on its first run.
 - **But macOS's per-user `TMPDIR` is not quiescent.** That first run reddened on
-  **19 directories, all `com.apple.*` system daemons, zero Archimedes minters** —
+  **19 directories, all `com.apple.*` system daemons, zero Fulcrum minters** —
   `mapssyncd`, `privatecloudcomputed`, the `remotemanagement` subscribers and so on,
   written by the OS during a ~90s suite. Linux does not have this problem: Ubuntu's
   fresh-runner `/tmp` snapshotted 13 directories and verified clean.
@@ -204,11 +204,11 @@ it is rewritten rather than left as a prediction:
   (`excluded: N shape-mismatched dir(s) …`) so the exclusion is never silent. It is
   a shape, not a name list — deliberately **not** `com.apple.*`, which would need
   widening every time a daemon appears. It rests on an invariant that is now
-  **pinned by a test** (`.test.sh` cases 18c and 18c(2)): no Archimedes minter
+  **pinned by a test** (`.test.sh` cases 18c and 18c(2)): no Fulcrum minter
   prefix contains a dot, and none is dash-free. If someone mints a dotted or
   dash-free prefix, a test reddens instead of the leak becoming invisible.
 - **The remaining macOS unknown**: the exclusion is exercised in CI only by
-  injected-platform cases (`ARCHIMEDES_CENSUS_UNAME_S`), never by a real Darwin
+  injected-platform cases (`FULCRUM_CENSUS_UNAME_S`), never by a real Darwin
   `uname -s` on this box, because no macOS is available locally. The `getconf
   DARWIN_USER_TEMP_DIR` spelling in `resolve_base` is now corroborated by the
   snapshot's own output, but the `TMPDIR`-unset path that reaches it has not run.
@@ -237,7 +237,7 @@ Measured on this tree, all four claims checked rather than inferred:
   (`harness-subagent-	1`).
 - **It contains no dot**, so section 9's ORIGINAL Darwin shape rule — the single
   `*.*` shape that stood at `2f5f896` — **could not exclude it**. That rule's safety
-  rested on "no Archimedes minter prefix contains a dot" — an invariant that keeps
+  rested on "no Fulcrum minter prefix contains a dot" — an invariant that keeps
   the exclusion from hiding our own leaks. It said nothing about a *system* name
   that happens to be dot-free, and this is one. The single-shape rule was therefore
   narrower than "excludes macOS noise": it excluded reverse-DNS shaped noise. The
@@ -255,7 +255,7 @@ tolerances are earned by measurement of *our* leak, and a row here would let a r
 `betaenrollmentagent*` leak hide behind a system daemon forever — the exact failure
 the allow-list argument in the script's header refuses. The two honest options on
 the table were: (a) extend the Darwin exclusion to a second *shape* that
-still cannot match an Archimedes prefix, and re-pin the no-dot invariant test
+still cannot match an Fulcrum prefix, and re-pin the no-dot invariant test
 (`.test.sh` case 18c) to cover the new shape too; or (b) snapshot the base
 immediately before `cargo test` rather than at job start, shrinking the window a
 daemon can write into. **(b) is already implemented** — the ci.yml step is literally

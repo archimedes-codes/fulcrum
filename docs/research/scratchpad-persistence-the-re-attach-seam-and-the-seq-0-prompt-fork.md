@@ -288,8 +288,8 @@ Two leaks, both pre-existing and both made permanent:
 | Claim class | Instrument | Credibility |
 |---|---|---|
 | Desktop-tree behaviour | static reads at `5bd855d3`, cited `repo:path:line` | source code — highest |
-| Engine behaviour | the pinned crates.io source `~/.cargo/registry/src/…/fulcrum-harness-0.12.1/src/`, cited `FH/…` | source code — highest. **Cite the pin, never the sibling checkout**: per `AGENTS.md`, `/home/daniel/Coding/Archimedes/fulcrum` is not what the build consumes |
-| Live DB figures | read-only `mode=ro&immutable=1` on `~/.local/share/archimedes/archimedes.db` | measured, but **the app was running** — see the caveat |
+| Engine behaviour | the pinned crates.io source `~/.cargo/registry/src/…/fulcrum-harness-0.12.1/src/`, cited `FH/…` | source code — highest. **Cite the pin, never the sibling checkout**: per `AGENTS.md`, `/home/daniel/Coding/Fulcrum/fulcrum` is not what the build consumes |
+| Live DB figures | read-only `mode=ro&immutable=1` on `~/.local/share/archimedes/fulcrum.db` | measured, but **the app was running** — see the caveat |
 | Field precedent | official docs first, then vendor forums marked `[blog]` | official docs > forum staff replies |
 
 **Measured DB state** (last checkpointed, `immutable=1`): `sessions` 3,975 · `messages` 174,919 · `native_messages` 140,795 · `spaces` 7 · `task_assistant_sessions` 3 · `chat_sessions` 7 · **`scratchpad_sessions` 0**. File 1.11 GiB + a 1.0 GiB WAL; `freelist_count` 7 (~9,000× below the 256 MiB VACUUM threshold); `user_version = 1`, i.e. the subagent sweep has run on this file.

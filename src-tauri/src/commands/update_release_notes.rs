@@ -117,7 +117,7 @@ async fn fetch_release_body_with_timeout(
     let mut request = client
         .get(url)
         .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", format!("Archimedes/{current_version}"));
+        .header("User-Agent", format!("Fulcrum/{current_version}"));
     if let Some(token) = token {
         request = request.bearer_auth(token);
     }
@@ -414,7 +414,7 @@ mod tests {
                 "accept",
                 "application/vnd.github+json",
             ))
-            .and(wiremock::matchers::header("user-agent", "Archimedes/0.9.2"))
+            .and(wiremock::matchers::header("user-agent", "Fulcrum/0.9.2"))
             .respond_with(
                 wiremock::ResponseTemplate::new(200)
                     .set_body_json(serde_json::json!({ "body": "matched" })),

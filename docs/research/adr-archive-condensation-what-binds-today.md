@@ -7,7 +7,7 @@ task: tsk_bb933e5e-fe06-4a30-964f-ca2288d63a16
 
 # The ADR archive can be condensed — but deleting files costs 3,976 citations, and slug-preserving costs zero
 
-**Worktree:** `/home/daniel/Coding/Archimedes/archimedes-adr-current-state`, branch
+**Worktree:** `/home/daniel/Coding/Fulcrum/archimedes-adr-current-state`, branch
 `feature/adr-current-state-research`, base `4d9191a7` (`main`, v0.20.0). Every command in this report was run
 there; every figure was re-derived at that HEAD rather than inherited from the card.
 

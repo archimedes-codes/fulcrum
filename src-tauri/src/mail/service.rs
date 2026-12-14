@@ -85,7 +85,7 @@ pub struct MailService {
     /// is answered against the app database rather than through the mail one.
     ///
     /// `pub(crate)` for the same reason `last_blob_access_ms` is: the verbs that
-    /// use it live in the sibling subject module [`crate::mail::archimedes_sessions`],
+    /// use it live in the sibling subject module [`crate::mail::fulcrum_sessions`],
     /// and a private field is not reachable from a sibling.
     pub(crate) archimedes_db: OnceLock<Arc<Db>>,
     notification_delivery: OnceLock<Delivery>,
@@ -442,10 +442,10 @@ impl MailService {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .remove(account_id);
-        // ADR 0132: a Mail Session is a row in `archimedes.db` AND a
+        // ADR 0132: a Mail Session is a row in `fulcrum.db` AND a
         // `mail_sidecar` row here, and the two databases have no shared foreign
         // key. `delete_account` cascades ONLY the `mail.db` side, so without this
-        // step the `archimedes.db` row survives with nothing left to mark it as a
+        // step the `fulcrum.db` row survives with nothing left to mark it as a
         // Mail Session — every reader that filters Mail Sessions by
         // `mail_sidecar_session_ids()` then sees an ordinary-looking Session and
         // the disconnected account's Mail Sessions leak into the sidebar and

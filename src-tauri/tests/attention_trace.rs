@@ -1,4 +1,4 @@
-//! The attention countdown NAMES its own decisions in the `ARCHIMEDES_DEBUG`
+//! The attention countdown NAMES its own decisions in the `FULCRUM_DEBUG`
 //! log (the support question nobody could otherwise answer).
 //!
 //! A missing OS notification has three indistinguishable causes, and none of
@@ -19,17 +19,17 @@
 //! This binary runs ONE test, so the debug log's process-global state is ours
 //! alone (no cross-test race on the `debuglog::init` global) — the same reason
 //! `tests/worker_stderr.rs` is a one-test binary. The log is enabled through the
-//! `init` seam with a temp dir, NOT through `ARCHIMEDES_DEBUG`, so this test
+//! `init` seam with a temp dir, NOT through `FULCRUM_DEBUG`, so this test
 //! passes whatever the developer's shell happens to export.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use archimedes_lib::agent::debuglog;
-use archimedes_lib::attention::{AlertText, AttentionTimer, Delivery, FocusProbe};
+use fulcrum_lib::agent::debuglog;
+use fulcrum_lib::attention::{AlertText, AttentionTimer, Delivery, FocusProbe};
 
 /// The alert text, chosen so a leak into the log is unmistakable.
-const SECRET_TITLE: &str = "Archimedes";
+const SECRET_TITLE: &str = "Fulcrum";
 const SECRET_BODY: &str = "api-server needs your answer — TRACE-MUST-NOT-LEAK";
 /// The click token every `arm` in this test passes. Deliberately the same shape
 /// as the secret text above, because the token must not change this timeline at

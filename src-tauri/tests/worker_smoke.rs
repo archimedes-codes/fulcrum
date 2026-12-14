@@ -1,5 +1,5 @@
 //! The `archimedes --worker` binary smoke test (ADR 0025 Task 2 —
-//! INTEGRATION target: `env!("CARGO_BIN_EXE_archimedes")` is only
+//! INTEGRATION target: `env!("CARGO_BIN_EXE_fulcrum")` is only
 //! defined for `tests/` targets, NOT for in-file `#[cfg(test)]`
 //! modules): the Worker mode starts WITHOUT the Tauri runtime (the
 //! flag is checked before the Tauri init — the Tauri runtime never
@@ -13,7 +13,7 @@ use tokio::time::Duration;
 /// Spawn the built binary in Worker mode (the Tauri runtime never
 /// starts — the `--worker` flag is checked before the Tauri init).
 fn spawn_worker() -> tokio::process::Command {
-    let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_archimedes"));
+    let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_fulcrum"));
     cmd.arg("--worker");
     cmd.stdin(std::process::Stdio::piped());
     cmd.stdout(std::process::Stdio::piped());

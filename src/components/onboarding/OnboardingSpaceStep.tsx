@@ -155,7 +155,7 @@ export default function OnboardingSpaceStep({
         </h2>
         <p className="text-ui-base leading-6 text-foreground-subtle">
           A <span className="font-medium text-foreground">Space</span> is a
-          project folder in Archimedes. Each Space gets its own tab along the
+          project folder in Fulcrum. Each Space gets its own tab along the
           top bar, isolated chat sessions, Task board, Workflow, and
           project-local{" "}
           <span className="font-mono text-foreground">.agents/</span> skills.
@@ -267,7 +267,7 @@ export default function OnboardingSpaceStep({
                   aria-hidden="true"
                 />
                 <span>
-                  On first open in this Space, Archimedes will automatically
+                  On first open in this Space, Fulcrum will automatically
                   launch a one-time{" "}
                   <span className="font-mono text-foreground">
                     $space-onboarding

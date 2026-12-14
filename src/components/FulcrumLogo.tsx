@@ -3,14 +3,14 @@ import { cn } from "./lib/utils";
 /** Vector "ar" wordmark extracted from Tenor Sans Regular (SIL OFL 1.1).
  *  Uses `currentColor` with a transparent background so it renders crisply at
  *  any DPI in both light and dark themes without a baked-in square backdrop. */
-export function ArchimedesLogo({ className }: { className?: string }) {
+export function FulcrumLogo({ className }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 100 100"
       fill="currentColor"
       fillRule="evenodd"
       role="img"
-      aria-label="Archimedes"
+      aria-label="Fulcrum"
       className={cn("select-none pointer-events-none", className)}
     >
       <path d="M32.71 15.65Q42.76 15.65 48.26 18.47Q53.77 21.3 56.32 25.84Q58.86 30.38 59.28 36.3Q59.69 42.22 59.69 48.42L59.69 86L48.54 86L48.54 79.25Q44.55 83.11 38.35 85.38Q32.16 87.65 25.96 87.65Q20.04 87.65 15.5 85.59Q10.95 83.52 7.93 80.22Q4.9 76.91 3.38 72.78Q1.87 68.65 1.87 64.39Q1.87 59.98 3.52 55.58Q5.17 51.17 8.48 47.66Q11.78 44.15 16.6 41.95Q21.42 39.74 27.61 39.74Q33.81 39.74 39.38 42.15Q44.96 44.56 48.54 48.97L48.54 43.05Q48.54 31.76 45.16 26.25Q41.79 20.75 32.84 20.75Q28.99 20.75 26.1 21.71Q23.21 22.67 20.94 24.39Q18.66 26.11 16.74 28.66Q14.81 31.21 12.88 34.37L5.72 27.22Q7.65 25.15 9.78 23.09Q11.92 21.02 15.02 19.37Q18.11 17.72 22.38 16.68Q26.65 15.65 32.71 15.65ZM48.54 58.74Q47.85 57.09 46.54 54.89Q45.23 52.68 43.17 50.62Q41.1 48.55 38.21 47.11Q35.32 45.66 31.33 45.66Q27.34 45.66 24.03 47.25Q20.73 48.83 18.46 51.38Q16.19 53.92 14.95 57.37Q13.71 60.81 13.71 64.52Q13.71 68.93 15.29 72.16Q16.87 75.4 19.35 77.67Q21.83 79.94 24.86 81.04Q27.89 82.15 30.64 82.15Q33.26 82.15 35.94 81.18Q38.63 80.22 41.03 78.5Q43.44 76.78 45.37 74.44Q47.3 72.1 48.54 69.34L48.54 58.74Z" />

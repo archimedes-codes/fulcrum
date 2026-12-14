@@ -23,8 +23,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use archimedes_lib::agent::harness::catalog::{Model, ModelCatalog};
-use archimedes_lib::agent::worker::protocol::{
+use fulcrum_lib::agent::harness::catalog::{Model, ModelCatalog};
+use fulcrum_lib::agent::worker::protocol::{
     decode_outbound, encode_inbound, Inbound, StartEnv, StartMode,
 };
 use serde_json::Value;
@@ -53,7 +53,7 @@ fn model() -> Model {
 /// STDERR CAPTURED — the Supervisor pipes it to `/dev/null`, which is
 /// exactly why a swallowed inbound frame was invisible.
 fn spawn_worker() -> tokio::process::Command {
-    let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_archimedes"));
+    let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_fulcrum"));
     cmd.arg("--worker");
     cmd.stdin(std::process::Stdio::piped());
     cmd.stdout(std::process::Stdio::piped());
@@ -122,7 +122,7 @@ async fn a_prompt_larger_than_the_pipe_bound_reaches_the_loop() {
     // The child's `StartEnv` cwd, OWNED (#96 task 06). Declared FIRST so it
     // drops LAST — after the `child.kill().await` reap below, which is a
     // statement and so runs before any local's `Drop` at scope exit.
-    let dir = archimedes_lib::test_support::ScratchDir::in_env_temp("worker-stdin-", "cwd");
+    let dir = fulcrum_lib::test_support::ScratchDir::in_env_temp("worker-stdin-", "cwd");
 
     let mut child = spawn_worker().spawn().expect("the worker starts");
     let mut reader = tokio::io::BufReader::new(child.stdout.take().expect("stdout is piped"));

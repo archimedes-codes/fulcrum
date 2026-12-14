@@ -1,5 +1,5 @@
 //! `archimedes-codes-harness-core` — the platform-neutral Fulcrum agent engine shared
-//! by **Archimedes Desktop** and **Archimedes Mobile** (Android/iOS Chat & Mail).
+//! by **Fulcrum** and **Archimedes Mobile** (Android/iOS Chat & Mail).
 //!
 //! Contains:
 //! - In-process [`CoreAgentLoop`] + [`AgentLoopBuilder`] (zero `--worker`

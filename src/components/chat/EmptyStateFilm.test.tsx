@@ -34,8 +34,8 @@
  */
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { FILM_HERO_TIME, type FilmEngine } from "../../lib/archimedes-film/scene";
-import { containBox } from "../../lib/archimedes-film/compositor";
+import { FILM_HERO_TIME, type FilmEngine } from "../../lib/fulcrum-film/scene";
+import { containBox } from "../../lib/fulcrum-film/compositor";
 import EmptyStateFilm, { FRAME_INTERVAL_MS, resolveFilmMode } from "./EmptyStateFilm";
 
 const TEXT = "Send a prompt to start";
@@ -518,7 +518,7 @@ describe("EmptyStateFilm", () => {
     const createEngine = vi.fn(async () => makeFakeEngine(litGrid()));
     await mount({ setting: null, createEngine });
 
-    // The keep-three-out-of-jsdom guarantee: `import("../../lib/archimedes-film/scene")`
+    // The keep-three-out-of-jsdom guarantee: `import("../../lib/fulcrum-film/scene")`
     // was never evaluated, so `three` is unreachable in this runtime.
     expect(createEngine).not.toHaveBeenCalled();
     expect(screen.getByText(TEXT)).toBeDefined();

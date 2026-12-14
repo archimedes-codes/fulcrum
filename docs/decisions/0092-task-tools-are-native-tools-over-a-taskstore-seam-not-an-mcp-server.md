@@ -66,7 +66,7 @@ placement 1.
   smaller feature.
   **⚠ Read this bullet WITH THE AMENDMENT ATTACHED RATHER THAN AS A LIVE REFUSAL.** ADR 0102
   re-opens E.6 deliberately, and it says this ADR's reasoning was sound for the premise it weighed.
-  The premise has since changed: engine optionality — the possibility that Archimedes Desktop runs
+  The premise has since changed: engine optionality — the possibility that Fulcrum runs
   a harness that is not fulcrum — was never weighed, and an engine that hard-codes its own tool
   names cannot be handed a surface. The cost this bullet named is **accepted** in ADR 0102: a `dyn`
   call on the dispatch path, one virtual call per tool invocation against a body that does file I/O
@@ -129,7 +129,7 @@ call over the vocabulary-free `Outbound::HostToolCall` / `Inbound::HostToolRespo
 executor-trait inversion first" on the grounds that both `execute_tool` call sites sat in the same
 crate, so a trait there bought nothing. That reasoning was sound for the premise it weighed and ADR
 0102 says so explicitly. The premise has since changed — engine optionality, i.e. the possibility
-that Archimedes Desktop runs a harness that is not fulcrum, was never weighed — and an engine that
+that Fulcrum runs a harness that is not fulcrum, was never weighed — and an engine that
 hard-codes its own tool names cannot be handed a surface. E.6 is therefore re-opened deliberately and
 the cost this ADR named (a `dyn` call on the dispatch path, one virtual call per tool invocation
 against a body that does file I/O or a network round trip) is accepted there. **Read the

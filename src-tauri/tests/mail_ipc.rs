@@ -17,14 +17,14 @@ use tauri::webview::InvokeRequest;
 use tauri::Manager;
 use tempfile::TempDir;
 
-use archimedes_lib::mail::db::MailSessionRecord;
-use archimedes_lib::mail::types::{
+use fulcrum_lib::mail::db::MailSessionRecord;
+use fulcrum_lib::mail::types::{
     AccountSyncStatus, AuthKind, MailAccount, MailSettings, Mailbox, OutboxEntry, ProviderKind,
 };
-use archimedes_lib::mail::MailService;
-use archimedes_lib::storage::Db;
-use archimedes_lib::types::SessionInfo;
-use archimedes_lib::{run_event_callback, setup_dirs_with_factory};
+use fulcrum_lib::mail::MailService;
+use fulcrum_lib::storage::Db;
+use fulcrum_lib::types::SessionInfo;
+use fulcrum_lib::{run_event_callback, setup_dirs_with_factory};
 
 struct TestMailApp {
     handle: tauri::AppHandle<tauri::test::MockRuntime>,
@@ -49,33 +49,33 @@ fn build_mail_app(use_production_exit: bool) -> TestMailApp {
 
     let app = mock_builder()
         .invoke_handler(tauri::generate_handler![
-            archimedes_lib::commands::mail::accounts::mail_list_accounts,
-            archimedes_lib::commands::mail::accounts::mail_list_identities,
-            archimedes_lib::commands::mail::accounts::mail_connect_fastmail_oauth,
-            archimedes_lib::commands::mail::accounts::mail_connect_api_token,
-            archimedes_lib::commands::mail::accounts::mail_disconnect_account,
-            archimedes_lib::commands::mail::accounts::mail_sync_now,
-            archimedes_lib::commands::mail::accounts::mail_get_settings,
-            archimedes_lib::commands::mail::accounts::mail_save_settings,
-            archimedes_lib::commands::mail::messages::mail_list_mailboxes,
-            archimedes_lib::commands::mail::messages::mail_list_threads,
-            archimedes_lib::commands::mail::messages::mail_get_thread,
-            archimedes_lib::commands::mail::messages::mail_search,
-            archimedes_lib::commands::mail::messages::mail_mutate_messages,
-            archimedes_lib::commands::mail::messages::mail_save_draft,
-            archimedes_lib::commands::mail::messages::mail_queue_send,
-            archimedes_lib::commands::mail::messages::mail_cancel_send,
-            archimedes_lib::commands::mail::messages::mail_list_outbox,
-            archimedes_lib::commands::mail::messages::mail_download_attachment,
-            archimedes_lib::commands::mail::ai::mail_start_session,
-            archimedes_lib::commands::mail::ai::mail_resume_session,
-            archimedes_lib::commands::mail::ai::mail_list_sessions,
-            archimedes_lib::commands::mail::ai::mail_summarize_thread,
-            archimedes_lib::commands::mail::ai::mail_translate_message,
-            archimedes_lib::commands::mail::ai::mail_check_phishing,
-            archimedes_lib::commands::mail::ai::mail_quick_draft_reply,
-            archimedes_lib::commands::history::list_sessions,
-            archimedes_lib::commands::history::session_recency,
+            fulcrum_lib::commands::mail::accounts::mail_list_accounts,
+            fulcrum_lib::commands::mail::accounts::mail_list_identities,
+            fulcrum_lib::commands::mail::accounts::mail_connect_fastmail_oauth,
+            fulcrum_lib::commands::mail::accounts::mail_connect_api_token,
+            fulcrum_lib::commands::mail::accounts::mail_disconnect_account,
+            fulcrum_lib::commands::mail::accounts::mail_sync_now,
+            fulcrum_lib::commands::mail::accounts::mail_get_settings,
+            fulcrum_lib::commands::mail::accounts::mail_save_settings,
+            fulcrum_lib::commands::mail::messages::mail_list_mailboxes,
+            fulcrum_lib::commands::mail::messages::mail_list_threads,
+            fulcrum_lib::commands::mail::messages::mail_get_thread,
+            fulcrum_lib::commands::mail::messages::mail_search,
+            fulcrum_lib::commands::mail::messages::mail_mutate_messages,
+            fulcrum_lib::commands::mail::messages::mail_save_draft,
+            fulcrum_lib::commands::mail::messages::mail_queue_send,
+            fulcrum_lib::commands::mail::messages::mail_cancel_send,
+            fulcrum_lib::commands::mail::messages::mail_list_outbox,
+            fulcrum_lib::commands::mail::messages::mail_download_attachment,
+            fulcrum_lib::commands::mail::ai::mail_start_session,
+            fulcrum_lib::commands::mail::ai::mail_resume_session,
+            fulcrum_lib::commands::mail::ai::mail_list_sessions,
+            fulcrum_lib::commands::mail::ai::mail_summarize_thread,
+            fulcrum_lib::commands::mail::ai::mail_translate_message,
+            fulcrum_lib::commands::mail::ai::mail_check_phishing,
+            fulcrum_lib::commands::mail::ai::mail_quick_draft_reply,
+            fulcrum_lib::commands::history::list_sessions,
+            fulcrum_lib::commands::history::session_recency,
         ])
         .setup(move |app| {
             setup_dirs_with_factory(app, config_dir.clone(), app_data_dir.clone(), None)
@@ -225,7 +225,7 @@ fn exit_run_event_and_relaunch_teardown_shutdown_mail_service() {
 
     // Relaunch teardown helper calls shutdown_mail + WorkerManager::reap_all synchronously
     // (matching `tests/ipc.rs::the_relaunch_teardown_flushes_the_buffered_rows`).
-    archimedes_lib::commands::update::drain_batch_and_reap_workers(&app.handle);
+    fulcrum_lib::commands::update::drain_batch_and_reap_workers(&app.handle);
     // Closing window triggers RunEvent::Exit -> run_event_callback -> shutdown_mail.
     let _ = app.webview.close();
     if let Some(th) = app.thread.take() {

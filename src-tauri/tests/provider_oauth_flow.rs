@@ -11,12 +11,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use archimedes_lib::agent::provider_auth::cli_sso::{self, PollOutcome};
-use archimedes_lib::agent::provider_auth::litellm_oauth;
-use archimedes_lib::agent::provider_auth::store::{self, OAuthCredential, ProviderCredential};
-use archimedes_lib::agent::provider_auth::{refresh, resolve_bearer_at, ProviderLoginStep as Step};
-use archimedes_lib::config::ProviderConfig;
-use archimedes_lib::test_support::ScratchDir;
+use fulcrum_lib::agent::provider_auth::cli_sso::{self, PollOutcome};
+use fulcrum_lib::agent::provider_auth::litellm_oauth;
+use fulcrum_lib::agent::provider_auth::store::{self, OAuthCredential, ProviderCredential};
+use fulcrum_lib::agent::provider_auth::{refresh, resolve_bearer_at, ProviderLoginStep as Step};
+use fulcrum_lib::config::ProviderConfig;
+use fulcrum_lib::test_support::ScratchDir;
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::{body_json, body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -1304,7 +1304,7 @@ async fn store_writes_land_in_the_scratch_path_never_the_real_dir() {
         auth_file, real,
         "the premise: an injected scratch path is NOT the production store"
     );
-    // The production path's SHAPE is the ruling (R3): the DATA dir, `archimedes`,
+    // The production path's SHAPE is the ruling (R3): the DATA dir, `fulcrum`,
     // beside `mcp-auth.json` — never `config_dir`.
     assert_eq!(
         real.file_name().and_then(|s| s.to_str()),
@@ -1315,8 +1315,8 @@ async fn store_writes_land_in_the_scratch_path_never_the_real_dir() {
         real.parent()
             .and_then(|p| p.file_name())
             .and_then(|s| s.to_str()),
-        Some("archimedes"),
-        "it sits in `<data_dir>/archimedes` (the DATA dir, beside `mcp-auth.json`) — \
+        Some("fulcrum"),
+        "it sits in `<data_dir>/fulcrum` (the DATA dir, beside `mcp-auth.json`) — \
          never `config_dir` (ruling R3)"
     );
 

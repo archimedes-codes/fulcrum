@@ -11,7 +11,7 @@
 //!     `rusqlite::Error` and therefore cannot move (Step B-bis), so nothing that
 //!     touches a `Db` can cross the boundary;
 //!   * reaching `crate::storage` from the crate would be the `archimedes-codes-harness →
-//!     archimedes_lib` edge that IS the package cycle T5 exists to sever.
+//!     fulcrum_lib` edge that IS the package cycle T5 exists to sever.
 //!
 //! So the desktop implements the crate's trait, exactly as `web/render.rs`
 //! implements the crate's `RenderRequester` (S2), as `harness/trust.rs`

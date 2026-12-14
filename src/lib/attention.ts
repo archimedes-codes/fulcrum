@@ -443,7 +443,7 @@ export function attentionActivityStep(memory: AttentionMemory): {
 }
 
 /** The app name every alert carries — the OS shows it as the source. */
-export const ATTENTION_TITLE = "Archimedes";
+export const ATTENTION_TITLE = "Fulcrum";
 
 export interface AttentionLabelContext {
   /** Live sessions first, then history: the first `sessionId` match wins. */

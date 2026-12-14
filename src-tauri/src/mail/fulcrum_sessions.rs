@@ -1,7 +1,7 @@
-//! The `MailService` verbs that reach into `archimedes.db` (ADR 0132).
+//! The `MailService` verbs that reach into `fulcrum.db` (ADR 0132).
 //!
 //! Mail Mode owns TWO databases. `mail.db` holds the mail and the `mail_sessions`
-//! marker rows; `archimedes.db` holds the actual `sessions` rows those markers
+//! marker rows; `fulcrum.db` holds the actual `sessions` rows those markers
 //! describe. There is no foreign key between them — they are separate SQLite
 //! files — so every statement that spans the two is a two-step write with a crash
 //! window in the middle, and every reader that must hide a Mail Session has to
@@ -16,7 +16,7 @@ use crate::storage::Db;
 use super::service::MailService;
 
 impl MailService {
-    /// The attached Archimedes `Db`, or `None` when none was wired.
+    /// The attached Fulcrum `Db`, or `None` when none was wired.
     ///
     /// `None` is a real configuration, not a degraded one: a `MailService` built
     /// without [`Self::with_archimedes_db`] can read and write mail but owns no
@@ -26,7 +26,7 @@ impl MailService {
         self.archimedes_db.get()
     }
 
-    /// Delete this account's `mail_sidecar` Sessions from `archimedes.db`.
+    /// Delete this account's `mail_sidecar` Sessions from `fulcrum.db`.
     ///
     /// Only the `mail_sidecar` kind, deliberately: a `space_handoff` row is the
     /// record of a real CODING Session the user opened from an email, and that
@@ -34,7 +34,7 @@ impl MailService {
     /// a transcript the user never connected to the account they just removed.
     ///
     /// Best-effort and LOUD, matching every other cleanup step in
-    /// [`Self::disconnect_account`]: a failure to reach `archimedes.db` must not
+    /// [`Self::disconnect_account`]: a failure to reach `fulcrum.db` must not
     /// tell the user their disconnect failed (the account is already gone from
     /// `mail.db` by the time the caller can see this), but a silently orphaned
     /// Mail Session is the leak this exists to close, so each one is named in the
@@ -48,7 +48,7 @@ impl MailService {
             Err(e) => {
                 crate::agent::debuglog::log(&format!(
                     "disconnect of {account_id}: could not list mail sessions — their \
-                     archimedes.db rows will leak into Settings -> Detached: {e}"
+                     fulcrum.db rows will leak into Settings -> Detached: {e}"
                 ));
                 return;
             }
@@ -57,7 +57,7 @@ impl MailService {
             if let Err(e) = db.delete_session(&record.session_id) {
                 crate::agent::debuglog::log(&format!(
                     "disconnect of {account_id}: deleting mail sidecar session {} from \
-                     archimedes.db FAILED — the row leaks into Settings -> Detached: {e}",
+                     fulcrum.db FAILED — the row leaks into Settings -> Detached: {e}",
                     record.session_id
                 ));
             }

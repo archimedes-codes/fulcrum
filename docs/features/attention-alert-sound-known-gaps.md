@@ -149,7 +149,7 @@ method return … reply_serial=9
    array [
       dict entry(
          string "sound-file"
-         variant             string "/home/daniel/Coding/Archimedes/archimedes/public/sounds/pop.mp3"
+         variant             string "/home/daniel/Coding/Fulcrum/archimedes/public/sounds/pop.mp3"
       )
       …
    ]

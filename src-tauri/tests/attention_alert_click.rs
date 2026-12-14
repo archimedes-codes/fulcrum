@@ -45,13 +45,13 @@
 
 use std::collections::HashMap;
 
-use archimedes_lib::attention::delivery::bus::{
+use fulcrum_lib::attention::delivery::bus::{
     alert_hints, alert_payload, on_signal, pending_tokens, token_of, track_alert, untrack_alert,
     Signal, SignalOutcome,
 };
-use archimedes_lib::attention::delivery::{delivery_trace, Outcome};
-use archimedes_lib::attention::AlertText;
-use archimedes_lib::commands::window_state::raise_trace;
+use fulcrum_lib::attention::delivery::{delivery_trace, Outcome};
+use fulcrum_lib::attention::AlertText;
+use fulcrum_lib::commands::window_state::raise_trace;
 // `zvariant` is NOT a dependency of this crate (`grep -c zvariant src-tauri/Cargo.toml
 // Cargo.toml` is 0), so the path goes through `zbus`, which re-exports it — a bare
 // `zvariant::Type` is E0433. Both names are used: `Value` to read the hint's payload
@@ -102,7 +102,7 @@ fn alert(title: &str, body: &str, token: &str, sound: &str) -> AlertText {
 #[test]
 fn the_alert_declares_exactly_the_default_action_and_nothing_else() {
     let text = alert(
-        "Archimedes",
+        "Fulcrum",
         "api-server finished — waiting for you",
         "ses-1",
         "pop",
@@ -128,14 +128,14 @@ fn the_alert_declares_exactly_the_default_action_and_nothing_else() {
 fn the_token_is_not_part_of_the_alert_the_server_renders() {
     let token = "ses-TOKEN-MUST-NOT-BE-RENDERED";
     let text = alert(
-        "Archimedes",
+        "Fulcrum",
         "api-server finished — waiting for you",
         token,
         "pop",
     );
     let notification = alert_payload(&text);
 
-    assert_eq!(notification.summary, "Archimedes");
+    assert_eq!(notification.summary, "Fulcrum");
     assert_eq!(notification.body, "api-server finished — waiting for you");
     assert!(
         !notification.actions.iter().any(|a| a.contains(token)),

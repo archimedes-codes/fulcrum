@@ -1,11 +1,11 @@
-//! The ALWAYS-ON diagnostics channel — deliberately NOT the `ARCHIMEDES_DEBUG`
+//! The ALWAYS-ON diagnostics channel — deliberately NOT the `FULCRUM_DEBUG`
 //! protocol log (see the module's own reasoning below).
 //!
 //! ## Why this exists
 //!
 //! The engine's failure paths are invisible in a shipped build. `debuglog::log`
 //! — the only sink they had — returns at its FIRST statement unless
-//! `ARCHIMEDES_DEBUG=1`, so a user who launches the app from a desktop entry
+//! `FULCRUM_DEBUG=1`, so a user who launches the app from a desktop entry
 //! (where no env var is set and `eprintln!` has no reader at all) gets nothing,
 //! and a supporter asking "why did it not do the thing?" has no file to ask for.
 //! The session-titling failure is the case that forced this: a title request that
@@ -131,7 +131,7 @@ pub const MAX_DIAGNOSTIC_BYTES: u64 = 1024 * 1024;
 ///    invariant argues against.
 ///
 /// So a host turns this on with ONE line at startup —
-/// `diagnostics::init(Some(data_dir.join("archimedes")))`, beside where it calls
+/// `diagnostics::init(Some(data_dir.join("fulcrum")))`, beside where it calls
 /// `debuglog::init_from_env()` — and every `record` after that is unconditional.
 static DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -287,7 +287,7 @@ mod tests {
     #[test]
     fn a_line_lands_with_no_env_var_set() {
         let _g = lock();
-        std::env::remove_var("ARCHIMEDES_DEBUG");
+        std::env::remove_var("FULCRUM_DEBUG");
         let dir = temp_dir();
         init(Some(dir.to_path_buf()));
         record("session-name: naming failed 3 times for arch_x; check the model");
@@ -325,7 +325,7 @@ mod tests {
         assert_eq!(FILE_NAME, "diagnostics.log");
         assert_ne!(
             FILE_NAME, "supervisor.log",
-            "`supervisor.log` is the `ARCHIMEDES_DEBUG` transcript (every `→`/`←` \
+            "`supervisor.log` is the `FULCRUM_DEBUG` transcript (every `→`/`←` \
              frame, prompts included) — this channel must not write there, and a \
              supporter collecting diagnostics must not collect the transcript"
         );

@@ -22,7 +22,7 @@ describe("DeleteSessionDialog", () => {
     expect(screen.getByText("Fix the login bug")).toBeTruthy();
     expect(
       screen.getByText(
-        "This permanently removes the session's transcript from Archimedes' storage. This can't be undone.",
+        "This permanently removes the session's transcript from Fulcrum' storage. This can't be undone.",
       ),
     ).toBeTruthy();
   });

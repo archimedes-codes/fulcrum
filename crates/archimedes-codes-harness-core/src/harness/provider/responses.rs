@@ -214,7 +214,7 @@ impl ResponsesStream {
                 // "Why two sinks" documents in full): the Worker's stderr is
                 // drained by a task in `worker/client.rs` into
                 // `debuglog::log_truncated`, and that sink is gated behind
-                // `ARCHIMEDES_DEBUG`, so an unarmed Worker drops this line unless
+                // `FULCRUM_DEBUG`, so an unarmed Worker drops this line unless
                 // the var is set. That is accepted. `diagnostics` is the always-on
                 // channel and is STILL not used here, and the reason is unchanged
                 // by the Worker now being armed from the `start` envelope

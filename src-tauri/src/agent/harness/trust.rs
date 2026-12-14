@@ -11,7 +11,7 @@
 //!     `rusqlite::Error` and therefore cannot move (the plan's Step B-bis),
 //!     so nothing that touches a `Db` can cross the boundary;
 //!   * reaching `crate::storage` from the crate would be the
-//!     `archimedes-codes-harness → archimedes_lib` edge that IS the package cycle T5
+//!     `archimedes-codes-harness → fulcrum_lib` edge that IS the package cycle T5
 //!     exists to sever.
 //!
 //! So the desktop implements the crate's trait, exactly as `web/render.rs`
@@ -26,7 +26,7 @@
 //!
 //! # The pin
 //!
-//! `archimedes_lib::agent::harness::trust::SqliteTrustSource` satisfying
+//! `fulcrum_lib::agent::harness::trust::SqliteTrustSource` satisfying
 //! `archimedes_codes_harness::trust::TrustSource` is asserted by
 //! `tests/fulcrum_seams.rs::sqlite_trust_source_satisfies_the_crate_trait`,
 //! and the behaviour test that used to sit in this file

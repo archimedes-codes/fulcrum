@@ -3,7 +3,7 @@
 //!
 //! Moved from `src-tauri/src/agent/worker/` in T8 (S8.1–S8.4); the desktop
 //! keeps a re-export shell at `src-tauri/src/agent/worker/mod.rs`, so every
-//! `archimedes_lib::agent::worker::…` spelling — the 11 two-sided integration
+//! `fulcrum_lib::agent::worker::…` spelling — the 11 two-sided integration
 //! targets, `bin/fake_worker.rs` and `session/mod.rs` — resolves with zero
 //! edits. After S8.3 the whole `worker/` tree lives HERE; the desktop's shell
 //! declares no modules at all, only re-exports — the wrapper S8.2 left there to
@@ -120,7 +120,7 @@ pub async fn run_worker_inner(
     // dir is not a supported state (the Supervisor's `setup()` hard-fails
     // on it), so skipping the hook here is belt-and-braces, not a mode.
     if let (Some(base), Some(hook)) = (dirs::data_dir(), install_crash_hook) {
-        hook(base.join("archimedes"));
+        hook(base.join("fulcrum"));
     }
     let (outbound_tx, mut outbound_rx) = tokio::sync::mpsc::unbounded_channel::<Outbound>();
     let (mut core, _inbound_tx) = WorkerCore::new(outbound_tx, open_requester);

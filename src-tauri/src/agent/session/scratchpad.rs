@@ -489,7 +489,7 @@ mod tests {
     /// a spawned Worker would only add a second writer to the same rows.
     fn seq0_env() -> (tempfile::TempDir, Arc<Db>) {
         let dir = tempfile::tempdir().expect("tempdir");
-        let db = Arc::new(Db::open(&dir.path().join("archimedes.db")).expect("db opens"));
+        let db = Arc::new(Db::open(&dir.path().join("fulcrum.db")).expect("db opens"));
         (dir, db)
     }
 
@@ -565,7 +565,7 @@ mod tests {
             "the frozen prompt is gone: {}",
             after[0]
         );
-        let (role, content) = seq0_row(&dir.path().join("archimedes.db"), "s_sp", 0);
+        let (role, content) = seq0_row(&dir.path().join("fulcrum.db"), "s_sp", 0);
         assert_eq!(
             role, "system",
             "the `role` COLUMN stays `system` — `rewind_session_messages`' \

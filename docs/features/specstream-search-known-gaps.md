@@ -312,7 +312,7 @@ id** — the same "parse, don't grep" shape the vocabulary pin already uses, poi
 the two lists, and it belongs in `search_provider_vocabulary.rs`, which already holds the `include_str!`,
 the `strip_block_comments` step and both parsers. The decision is what the desktop half of that rule is
 allowed to name, and the widening has settled it: `SPECSTREAM_PROVIDER_ID` is `pub`
-(`archimedes_lib::commands::search_providers::SPECSTREAM_PROVIDER_ID`, one const, consolidated so the verb
+(`fulcrum_lib::commands::search_providers::SPECSTREAM_PROVIDER_ID`, one const, consolidated so the verb
 and the Settings layer cannot drift to two spellings) and `DESKTOP_OWNED_SEARCH_PROVIDERS` — the list that
 is actually the authority on "desktop-owned" — is `pub` in that module now, so an integration test can name
 it; the widening landed ahead of the guard, and the guard is still the open half. A guard written against

@@ -14,7 +14,7 @@
 //!   * the crate cannot reach `storage::Db` at all — `rusqlite` is not in its
 //!     dependency graph (`DbError` wraps `rusqlite::Error`, Step B-bis), and
 //!     reaching `crate::storage` would be the `archimedes-codes-harness →
-//!     archimedes_lib` edge that IS the package cycle T5 severs.
+//!     fulcrum_lib` edge that IS the package cycle T5 severs.
 //!
 //! So these four follow the rule Step D already states for the two-sided
 //! tests (`worker_e2e.rs`, `worker_smoke.rs`, `ipc.rs`, the four
@@ -25,9 +25,9 @@
 //!
 //! This is a RELOCATION, not a rewrite: the fixture, the gate call, and every
 //! assertion are verbatim from the moved module. The only edits are the paths
-//! the move forces (`crate::` → `archimedes_lib::agent::`, `crate::storage::Db`
-//! → `archimedes_lib::storage::Db`, `crate::test_support::ScratchDir` →
-//! `archimedes_lib::test_support::ScratchDir`). The scratch-dir prefix stays
+//! the move forces (`crate::` → `fulcrum_lib::agent::`, `crate::storage::Db`
+//! → `fulcrum_lib::storage::Db`, `crate::test_support::ScratchDir` →
+//! `fulcrum_lib::test_support::ScratchDir`). The scratch-dir prefix stays
 //! `perm-gate-` and its census row repoints to THIS file, which is now the
 //! single minter (the crate no longer mints it — the fixture left with the
 //! tests).
@@ -78,14 +78,14 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use archimedes_lib::agent::harness::trust::SqliteTrustSource;
-use archimedes_lib::agent::permission::{
+use fulcrum_lib::agent::harness::trust::SqliteTrustSource;
+use fulcrum_lib::agent::permission::{
     native_permission_gate, permission_key, permission_options, PendingPermissions,
     PermissionOutcome,
 };
-use archimedes_lib::agent::EventSink;
-use archimedes_lib::storage::Db;
-use archimedes_lib::test_support::ScratchDir;
+use fulcrum_lib::agent::EventSink;
+use fulcrum_lib::storage::Db;
+use fulcrum_lib::test_support::ScratchDir;
 
 /// A recording `EventSink` (the `permission-request` frames) — verbatim from
 /// the moved module's test harness. (`tests/common/rec_sink.rs` holds a

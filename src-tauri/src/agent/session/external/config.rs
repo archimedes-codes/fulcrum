@@ -129,7 +129,7 @@ impl SessionManager {
                     }
                 } else {
                     // Cross-harness switch! Tear down the old live backend cleanly
-                    // while preserving the Archimedes session row & transcript.
+                    // while preserving the Fulcrum session row & transcript.
                     if current_live_acp.is_some() {
                         self.acp_manager.close(session_id).await;
                     } else if let Some(wm) = self.worker_manager.get() {

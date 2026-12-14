@@ -418,7 +418,7 @@ impl WorkerHandle {
         // (`bad inbound line`, `prompt send failed`, the harness's
         // `eprintln!`s) were unobservable, which is how a swallowed IPC
         // frame stayed invisible for a session. The `spawn_pipe_reader`
-        // task below drains it into the `ARCHIMEDES_DEBUG` log (and
+        // task below drains it into the `FULCRUM_DEBUG` log (and
         // draining it also means a chatty Worker cannot block on a full
         // pipe).
         cmd.stderr(std::process::Stdio::piped());
@@ -446,7 +446,7 @@ impl WorkerHandle {
         // once the child is reaped, which is the state a crash leaves, so a
         // later reader (the crash-log attribution) has nothing else to read.
         let pid = child.id();
-        // The lifecycle transition (the `ARCHIMEDES_DEBUG` log — a
+        // The lifecycle transition (the `FULCRUM_DEBUG` log — a
         // no-op when the var is unset).
         debuglog::log(&format!("worker spawn: {}", exe.display()));
         // Take the stdio handles BEFORE the `Arc` wrap (`take` needs
@@ -530,7 +530,7 @@ impl WorkerHandle {
                         if l.is_empty() {
                             continue;
                         }
-                        // The inbound line in the `ARCHIMEDES_DEBUG` log (a
+                        // The inbound line in the `FULCRUM_DEBUG` log (a
                         // no-op when unset) — logged AFTER the decode,
                         // because the summary needs the typed frame.
                         let frame = match decode_outbound(&l) {
@@ -767,7 +767,7 @@ impl WorkerHandle {
             });
         }
         let line = encode_inbound(&msg);
-        // The raw outbound line (the `ARCHIMEDES_DEBUG` log — truncated
+        // The raw outbound line (the `FULCRUM_DEBUG` log — truncated
         // to 2 KB; a no-op when the var is unset).
         debuglog::log_truncated("→", &line);
         self.stdin_tx.send(line).map_err(|_| WorkerError {

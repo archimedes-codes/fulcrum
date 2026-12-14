@@ -1,5 +1,5 @@
-//! The `ARCHIMEDES_DEBUG` protocol log (ADR 0025 Task 6 — the
-//! Supervisor finally has logs): when `ARCHIMEDES_DEBUG=1` (read ONCE
+//! The `FULCRUM_DEBUG` protocol log (ADR 0025 Task 6 — the
+//! Supervisor finally has logs): when `FULCRUM_DEBUG=1` (read ONCE
 //! at startup, cached — the check is a single atomic read, so `log` is
 //! a free no-op when the var is unset and NO file is created), the
 //! Supervisor logs to `<data_dir>/archimedes/supervisor.log`: every
@@ -36,11 +36,11 @@ pub fn init(enabled: bool, dir: Option<PathBuf>) {
     *g = if enabled { dir } else { None };
 }
 
-/// Read `ARCHIMEDES_DEBUG` once (the cached check — `log` is a free
+/// Read `FULCRUM_DEBUG` once (the cached check — `log` is a free
 /// no-op when the var is unset; `=1` enables, anything else disables).
 /// A `None` data dir (an undeterminable platform home) disables too.
 pub fn init_from_env() {
-    let enabled = std::env::var("ARCHIMEDES_DEBUG")
+    let enabled = std::env::var("FULCRUM_DEBUG")
         .as_deref()
         .is_ok_and(|v| v == "1");
     if !enabled {
@@ -51,7 +51,7 @@ pub fn init_from_env() {
         init(false, None);
         return;
     };
-    init(true, Some(base.join("archimedes")));
+    init(true, Some(base.join("fulcrum")));
 }
 
 /// Append one line to the configured log (a no-op when disabled — the
@@ -116,7 +116,7 @@ pub fn append_to(dir: &std::path::Path, line: &str) {
     // atomic per call, so a record is whole or absent, never half of two.
     //
     // Exposure is lower than `diagnostics`' (this whole module is gated behind
-    // `ARCHIMEDES_DEBUG`, and `log_truncated` already caps each frame at 2 KB),
+    // `FULCRUM_DEBUG`, and `log_truncated` already caps each frame at 2 KB),
     // but the failure mode is identical and several Workers write this ONE file.
     let record = format!("{ts} {line}\n");
     let _ = f.write_all(record.as_bytes());
@@ -233,23 +233,23 @@ mod tests {
         );
     }
 
-    /// `init_from_env`: `ARCHIMEDES_DEBUG=1` enables (the `ENV_LOCK`
+    /// `init_from_env`: `FULCRUM_DEBUG=1` enables (the `ENV_LOCK`
     /// pattern — the env var is process-global); unset / other values
     /// disable.
     #[test]
     fn init_from_env_reads_the_var_once() {
         let _g = lock();
-        std::env::remove_var("ARCHIMEDES_DEBUG");
+        std::env::remove_var("FULCRUM_DEBUG");
         init_from_env();
         let dir = temp_dir();
         log("x");
         assert!(!dir.join("supervisor.log").exists());
-        std::env::set_var("ARCHIMEDES_DEBUG", "1");
+        std::env::set_var("FULCRUM_DEBUG", "1");
         init_from_env();
         init(true, Some(dir.to_path_buf())); // the data dir is not testable here — re-point.
         log("y");
         assert!(dir.join("supervisor.log").exists());
-        std::env::remove_var("ARCHIMEDES_DEBUG");
+        std::env::remove_var("FULCRUM_DEBUG");
         init(false, None);
     }
 

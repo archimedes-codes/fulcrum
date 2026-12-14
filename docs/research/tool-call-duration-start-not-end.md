@@ -9,7 +9,7 @@ verified-by: >-
   hits") was also refuted by measurement and discarded. The reducer-semantics and which-clock
   findings were EXECUTED as throwaway vitest probes against the real reducer and the real
   component (7 assertions, then deleted — no probe is shipped), not read off the source.
-  Engine-side claims cite the sibling checkout /home/daniel/Coding/Archimedes/fulcrum
+  Engine-side claims cite the sibling checkout /home/daniel/Coding/Fulcrum/fulcrum
   (fulcrum-harness, pinned by crates.io in this repo's Cargo.lock) and name the crate, never a
   version.
 task: tsk_92d3b9fb-2e2b-4a99-846d-88f14259c831
@@ -358,7 +358,7 @@ fixed `created`), which is why arrival-stamping is the client's job here.
 engine sibling `d8fe944`, 2026-12-09. The fix landed afterwards — see the baseline stamp below the
 title — so the line numbers in this block are the ones measured at `977162f6`, not HEAD's.
 
-**This repo** — worktree `/home/daniel/Coding/Archimedes/archimedes-tool-call-duration`, branch
+**This repo** — worktree `/home/daniel/Coding/Fulcrum/archimedes-tool-call-duration`, branch
 `feature/tool-call-duration`, `977162f6`, tree clean at measurement time. All paths relative to that
 root.
 
@@ -373,7 +373,7 @@ root.
 - Tests: `src/components/WorkingGroupCard.test.tsx:52, 161, 187, 209, 247, 255, 299` · `src/components/ChatStream.test.tsx:2528` · `src/components/chat/TranscriptUnitList.test.tsx:103` · `src/components/lib/transcriptRow.test.tsx:80-145` · `src/lib/transcript/reducer.test.ts:231, 739` · `src/store/sessions.test.ts:340, 360` · `src/components/Reasoning.test.tsx:40, 165` · `src/components/SubagentDelegatingCard.headerSummary.test.tsx:240` · `src/lib/skills.test.ts:432`
 - Docs: `docs/research/pi-rpc-replaces-acp.md` · `docs/research/subagent-delegating-header-summary-text.md:293-297` · `docs/decisions/0055-subagent-liveness-is-tool-boundaries-not-duration.md`
 
-**Engine** — sibling checkout `/home/daniel/Coding/Archimedes/fulcrum` (`d8fe944`, the engine HEAD at
+**Engine** — sibling checkout `/home/daniel/Coding/Fulcrum/fulcrum` (`d8fe944`, the engine HEAD at
 the baseline above), read-only, = the crates.io-pinned `fulcrum-harness`. Crate named, version not
 quoted in the body.
 
@@ -479,7 +479,7 @@ the fix landing, not this report misquoting). The disposition, per citation clas
   rAF batch-mate bias (`sessions.ts:2778`), the `Lagged` drop rate, and IPC/render lag are all
   reasoned about from code, never quantified against a real run. If a plan chooses a
   client-stamped end, **measure it before trusting it**.
-- **Whether the `fulcrum serve` daemon ever opens `archimedes.db` is UNVERIFIED.** The engine's
+- **Whether the `fulcrum serve` daemon ever opens `fulcrum.db` is UNVERIFIED.** The engine's
   `SchemaFork` on an added column is verified code (engine `src/db/mod.rs:487-503`), but whether it
   reaches the desktop's file is not — this is the one place the column option's cost could be
   overstated.

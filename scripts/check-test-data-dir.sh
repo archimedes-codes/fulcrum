@@ -18,7 +18,7 @@
 # `src-tauri/src/agent/tools/exec.rs:1780-1791`: the first version of the stdin
 # test passed with `closed_stdin` DELETED, because CI's fd 0 was already
 # `/dev/null`, so the condition it claimed to catch was already true. A
-# redirected `ARCHIMEDES_TEST_DATA_DIR` plus
+# redirected `FULCRUM_TEST_DATA_DIR` plus
 # `test_support::the_ci_data_dir_redirect_took_effect` (which fails the run when
 # the redirect did NOT take effect) is what keeps this check honest: the Rust
 # test proves the premise, this script asserts the conclusion.
@@ -42,7 +42,7 @@
 #
 # The `diagnostics.log` half is the WIDENING that fulcrum-harness 0.4.2 made
 # necessary, and it is not the same kind of file as the two above. `debuglog` is
-# env-gated, so a suite that never sets `ARCHIMEDES_DEBUG` never writes
+# env-gated, so a suite that never sets `FULCRUM_DEBUG` never writes
 # `supervisor.log`; `diagnostics` is ALWAYS ON once armed, and from 0.4.2 the
 # desktop arms the Worker's channel from the `start` envelope
 # (`StartEnv::diagnostics_dir`, wired in `agent/session/mod.rs` from the app data

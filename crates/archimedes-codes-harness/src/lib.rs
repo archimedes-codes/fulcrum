@@ -1,8 +1,8 @@
-//! `archimedes-codes-harness` — umbrella re-export crate for the full **Archimedes Desktop**
+//! `archimedes-codes-harness` — umbrella re-export crate for the full **Fulcrum**
 //! agent harness.
 //!
 //! Composes the six workspace crates at their exact historical module paths so
-//! Archimedes Desktop compiles without source changes:
+//! Fulcrum compiles without source changes:
 //! - [`archimedes_codes_harness_core`] — in-process `CoreAgentLoop`, providers, `provider_auth`,
 //!   compaction, events, persistence, core tool traits *(desktop + mobile)*
 //! - [`archimedes_codes_harness_web`] — `web_search`, `fetch_content`, `get_search_content`
@@ -36,7 +36,7 @@ pub use archimedes_codes_harness_worker::{
 
 pub mod provider_auth;
 
-/// Combined process-fixture bodies for Archimedes Desktop's `fake_worker` and
+/// Combined process-fixture bodies for Fulcrum's `fake_worker` and
 /// `fake_mcp_stdio` test binaries.
 #[doc(hidden)]
 pub mod fixtures {

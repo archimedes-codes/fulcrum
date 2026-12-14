@@ -1,7 +1,7 @@
 ---
 status: current
 last-verified: 2026-11-26
-verified-by: "5 researcher angles (3 local code reads, 2 web) + direct reads of this tree at `feature/mark-done-host-verb` HEAD `3f40f7a1` + one read-only query pass over the live database at `~/.local/share/archimedes/archimedes.db` (514 MB, newest Session row `1795689660601`). Web: n8n official docs (docs.n8n.io), LangChain/LangGraph, OpenAI Agents SDK, Temporal, AWS Step Functions, GitHub Actions, CrewAI, Slack; 2 arXiv papers. Local claims are `repo:path:line`; DB claims name their SQL. Rust and TypeScript were READ, not executed — no test was run for this report."
+verified-by: "5 researcher angles (3 local code reads, 2 web) + direct reads of this tree at `feature/mark-done-host-verb` HEAD `3f40f7a1` + one read-only query pass over the live database at `~/.local/share/archimedes/fulcrum.db` (514 MB, newest Session row `1795689660601`). Web: n8n official docs (docs.n8n.io), LangChain/LangGraph, OpenAI Agents SDK, Temporal, AWS Step Functions, GitHub Actions, CrewAI, Slack; 2 arXiv papers. Local claims are `repo:path:line`; DB claims name their SQL. Rust and TypeScript were READ, not executed — no test was run for this report."
 task: tsk_d9ef65b5-0df4-4e65-b048-46ed101aa582
 decisions: D1-D6 recorded from the owner in the research session of 2026-11-26; they are approved intent, not findings
 ---

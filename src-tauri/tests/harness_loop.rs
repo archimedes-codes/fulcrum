@@ -11,16 +11,16 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use archimedes_lib::agent::events::RpcEvent;
-use archimedes_lib::agent::harness::{
+use async_trait::async_trait;
+use fulcrum_lib::agent::events::RpcEvent;
+use fulcrum_lib::agent::harness::{
     ChatMessage, ChatRole, CompactionConfig, FinishReason, MessageContent, Model, ModelCatalog,
     Prompt, Provider, ProviderError, ProviderEvent, RetryPolicy, SessionStore, SudoDeps, Usage,
 };
-use archimedes_lib::agent::interactive::PendingInteractive;
-use archimedes_lib::agent::tools::ContentBlock;
-use archimedes_lib::agent::{EventSink, PendingPermissions, PermissionOutcome, TodoStore};
-use archimedes_lib::storage::Db;
-use async_trait::async_trait;
+use fulcrum_lib::agent::interactive::PendingInteractive;
+use fulcrum_lib::agent::tools::ContentBlock;
+use fulcrum_lib::agent::{EventSink, PendingPermissions, PermissionOutcome, TodoStore};
+use fulcrum_lib::storage::Db;
 use futures_util::stream::BoxStream;
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -62,7 +62,7 @@ impl MockProvider {
 impl Provider for MockProvider {
     async fn complete(
         &self,
-        _req: &archimedes_lib::agent::harness::ModelRequest,
+        _req: &fulcrum_lib::agent::harness::ModelRequest,
     ) -> Result<BoxStream<'static, ProviderEvent>, ProviderError> {
         let next = self
             .responses
@@ -111,8 +111,8 @@ fn test_model(context_window: u32) -> Model {
 
 /// The loop's `space_cwd`, OWNED (#96 task 06). Absorbed into `Harness` as a
 /// trailing field by its only caller — it never needs to escape the builder.
-fn temp_cwd() -> archimedes_lib::test_support::ScratchDir {
-    archimedes_lib::test_support::ScratchDir::in_env_temp("harness-loop-", "cwd")
+fn temp_cwd() -> fulcrum_lib::test_support::ScratchDir {
+    fulcrum_lib::test_support::ScratchDir::in_env_temp("harness-loop-", "cwd")
 }
 
 struct Harness {
@@ -124,11 +124,11 @@ struct Harness {
     /// The `Db` dir (#96 task 06). LAST-BUT-ONE on purpose: struct fields drop
     /// in DECLARATION order, so this goes after `store` — which is what holds
     /// the `Arc<Db>` whose SQLite file lives inside it.
-    _dir: archimedes_lib::test_support::ScratchDir,
+    _dir: fulcrum_lib::test_support::ScratchDir,
     /// The loop's `space_cwd` (#96 task 06), also AFTER `store` for the same
     /// reason. The loop task can outlive it on a FAILING assertion — recorded
     /// limit, see the plan's CRUX section (task 03's identical limit).
-    _cwd: archimedes_lib::test_support::ScratchDir,
+    _cwd: fulcrum_lib::test_support::ScratchDir,
 }
 
 /// Build the loop (a mock `Provider` + a temp `Db`) and spawn its
@@ -163,17 +163,17 @@ async fn build_harness_with_settings(
     settings: Option<&str>,
 ) -> (Harness, tokio::task::JoinHandle<()>) {
     let parsed = settings.map(|json| {
-        serde_json::from_str::<archimedes_lib::config::Settings>(json)
+        serde_json::from_str::<fulcrum_lib::config::Settings>(json)
             .expect("the fixture's settings document parses")
     });
-    let dir = archimedes_lib::test_support::ScratchDir::in_env_temp("harness-loop-", "db");
+    let dir = fulcrum_lib::test_support::ScratchDir::in_env_temp("harness-loop-", "db");
     // The loop's `space_cwd` — its own guard, same prefix, different tag, so
     // one census glob still covers both dirs.
     let cwd = temp_cwd();
     let db = Arc::new(Db::open(&dir.join("db.sqlite")).unwrap());
     // The `native_messages` rows FK to `sessions`: record the test session
     // so transcript inserts (and the `run_compaction` rewrite) are valid.
-    db.record_session(&archimedes_lib::agent::SessionInfo {
+    db.record_session(&fulcrum_lib::agent::SessionInfo {
         session_id: "ns1".to_string(),
         cwd: std::path::PathBuf::from("/tmp"),
         capabilities: serde_json::json!({}),
@@ -200,7 +200,7 @@ async fn build_harness_with_settings(
     // dropped — the `events` mpsc is the test's observation channel).
     let turn_cancel: Arc<Mutex<CancellationToken>> = Arc::new(Mutex::new(CancellationToken::new()));
     let (settle_tx, _settle_rx) = watch::channel(0u64);
-    let loop_ = archimedes_lib::agent::harness::AgentLoop::new(
+    let loop_ = fulcrum_lib::agent::harness::AgentLoop::new(
         "ns1".to_string(),
         cwd.to_path_buf(),
         model,
@@ -234,7 +234,7 @@ async fn build_harness_with_settings(
         // itself, because `harness` moves into `fulcrum-core` and `open.rs` is
         // `tauri`. This fixture injects the NO-OP opener: no test here drives
         // the MCP `auth` action and a test must never launch a real browser.
-        Arc::new(archimedes_lib::agent::mcp::NoOpenRequester),
+        Arc::new(fulcrum_lib::agent::mcp::NoOpenRequester),
     );
     // Only package when the test asked for a policy: `None` must leave the loop
     // on its inert packaged state (the layer that cannot speak), so the two
@@ -413,7 +413,7 @@ async fn tool_call_gates_executes_loops_and_settles() {
     let (mut h, task) = build_harness_with_settings(
         MockProvider::with(vec![
             MockResponse::Stream(vec![
-                ProviderEvent::ToolCall(archimedes_lib::agent::harness::ToolCall {
+                ProviderEvent::ToolCall(fulcrum_lib::agent::harness::ToolCall {
                     id: "call_1".to_string(),
                     name: "bash".to_string(),
                     arguments: json!({ "command": "echo hi" }),

@@ -130,7 +130,7 @@ That is still a real problem, but it is an *installer-size* problem, and §3 sho
 
 `src-tauri/tauri.conf.json` sets `build.frontendDist: "../dist"` with `bundle.active: true`, and Tauri's own
 docs describe `FrontendDist` as the *"assets to embed in the application"*. Verified against a **built**
-artifact rather than inferred — `target/release/bundle/appimage/Archimedes.AppDir/usr/bin/archimedes`
+artifact rather than inferred — `target/release/bundle/appimage/Fulcrum.AppDir/usr/bin/archimedes`
 (36,406,489 B):
 
 ```

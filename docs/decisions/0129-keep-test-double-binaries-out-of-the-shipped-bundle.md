@@ -12,7 +12,7 @@ superseded-by:
 `tauri-cli` the list is built by `interface/rust.rs`'s `get_binaries`, which reads the
 manifest's `[[bin]]` entries and then **also scans `src-tauri/src/bin/`**, adding anything
 it finds; the macOS bundler copies every returned entry into
-`Archimedes.app/Contents/MacOS`, the deb into `/usr/bin`, the NSIS installer likewise.
+`Fulcrum.app/Contents/MacOS`, the deb into `/usr/bin`, the NSIS installer likewise.
 
 This repo keeps two test doubles in `src-tauri/src/bin/`: `fake_mcp_stdio.rs` (an MCP
 server fixture) and `fake_worker.rs` (the Worker protocol fixture, ADR 0025). Neither is
@@ -22,7 +22,7 @@ in seven integration targets, and `fake_mcp_stdio`'s only desktop consumer is a
 user's machine:
 
 ```
-$ dpkg-deb -c Archimedes_0.16.0_amd64.deb | grep usr/bin
+$ dpkg-deb -c Fulcrum_0.16.0_amd64.deb | grep usr/bin
 -rwxr-xr-x  410288  usr/bin/fake_mcp_stdio
 -rwxr-xr-x 31831568 usr/bin/archimedes
 -rwxr-xr-x  906960  usr/bin/fake_worker

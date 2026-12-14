@@ -1,7 +1,7 @@
 ---
 status: current
 last-verified: 2026-11-25
-verified-by: 3 parallel researcher subagents (read path / write path+executor / retirement+back-compat) read against `feature/tool-separation` at `3c0bca1d`, plus first-person re-verification of every load-bearing claim and one read-only SQLite census of the live production database (`~/.local/share/archimedes/archimedes.db`, 2,989 sessions) — no test was executed, so every "would redden" below is derived from what an assertion compares, not from a run
+verified-by: 3 parallel researcher subagents (read path / write path+executor / retirement+back-compat) read against `feature/tool-separation` at `3c0bca1d`, plus first-person re-verification of every load-bearing claim and one read-only SQLite census of the live production database (`~/.local/share/archimedes/fulcrum.db`, 2,989 sessions) — no test was executed, so every "would redden" below is derived from what an assertion compares, not from a run
 task: tsk_6ff47c39-9d12-4d10-a820-b102fa705569
 ---
 
@@ -329,7 +329,7 @@ of the same gate in three files.**
 
 All three research angles reported the same gap: no evidence of what models actually write. It was
 measurable, so I ran a **read-only** census of the live production database
-(`file:…/archimedes.db?mode=ro`, 2,989 sessions, 120 with `todos_json`, 99 linked to a card):
+(`file:…/fulcrum.db?mode=ro`, 2,989 sessions, 120 with `todos_json`, 99 linked to a card):
 
 | Measurement | Result |
 |---|---|
@@ -443,10 +443,10 @@ cheapest way to settle it.
 
 **Engine text** — the crates.io-pinned `fulcrum-harness = "0.8.0"` (`src-tauri/Cargo.toml:145`), read
 from the immutable registry extract. Labelled *crate:* above. The sibling checkout at
-`/home/daniel/Coding/Archimedes/fulcrum` was deliberately **not** used as authority:
+`/home/daniel/Coding/Fulcrum/fulcrum` was deliberately **not** used as authority:
 `.cargo/config.toml` is absent, so the build consumes the crates.io crate, not the sibling.
 
-**Production measurement** — `sqlite3` / Python over `file:~/.local/share/archimedes/archimedes.db?mode=ro`
+**Production measurement** — `sqlite3` / Python over `file:~/.local/share/archimedes/fulcrum.db?mode=ro`
 (`mode=ro`, no writes): 2,989 sessions, 120 with non-null `todos_json`, 99 present in `task_sessions`,
 last `created_at` 2026-11-25 22:57. Trailer commit timestamp from
 `git log -1 --format=%ad 391d322a` → 2026-11-25 15:03 +0100.

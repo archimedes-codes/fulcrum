@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use archimedes_lib::agent::harness::{
+use fulcrum_lib::agent::harness::{
     ArgumentDefect, ChatMessage, ChatRole, MessageContent, SessionStore, ToolCall,
 };
-use archimedes_lib::agent::SessionInfo;
-use archimedes_lib::storage::Db;
+use fulcrum_lib::agent::SessionInfo;
+use fulcrum_lib::storage::Db;
 use serde_json::json;
 
 /// A temp `Db` with its scratch dir OWNED (#96 task 06). The guard is FIRST:
@@ -24,8 +24,8 @@ use serde_json::json;
 ///
 /// A fresh file per test — `Db` is a single `rusqlite::Connection` behind a
 /// `std::sync::Mutex`.
-fn temp_db() -> (archimedes_lib::test_support::ScratchDir, Arc<Db>) {
-    let dir = archimedes_lib::test_support::ScratchDir::in_env_temp("harness-store-", "db");
+fn temp_db() -> (fulcrum_lib::test_support::ScratchDir, Arc<Db>) {
+    let dir = fulcrum_lib::test_support::ScratchDir::in_env_temp("harness-store-", "db");
     let path = dir.join("db.sqlite");
     let db = Arc::new(Db::open(&path).unwrap());
     (dir, db)

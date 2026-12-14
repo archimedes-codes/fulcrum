@@ -4,7 +4,7 @@ last-verified: 2026-11-16
 verified-by: >-
   Re-measured against the shipped code, not copied from the plan whose durable half this is. Engine `main` IS the
   published crate: `git describe --tags` → `v0.3.2` (the `fulcrum#26` squash, on the engine's `origin/main`);
-  `diff -rq /home/daniel/Coding/Archimedes/fulcrum/src
+  `diff -rq /home/daniel/Coding/Fulcrum/fulcrum/src
   ~/.cargo/registry/src/index.crates.io-*/fulcrum-harness-0.3.2/src` → **exit 0, no output**. Desktop:
   `grep -n '^fulcrum-harness' src-tauri/Cargo.toml` → `0.3.2`; root `Cargo.lock` → `version = "0.3.2"`,
   `checksum = "c7b609f0ce0b4a6a3d9a4ffa1f0f9f1b20c5ba2e9d898632d16b0bc386b5e685"`; pin commit `61ba91ee` is on

@@ -233,7 +233,7 @@ jobs:
 
       # BEFORE `cargo test`, and that ordering carries a second load: a step's
       # `$GITHUB_ENV` writes apply to SUBSEQUENT steps only, so
-      # `ARCHIMEDES_TEST_CENSUS_BASE` reaches the Rust premise test precisely because
+      # `FULCRUM_TEST_CENSUS_BASE` reaches the Rust premise test precisely because
       # this step ran first. Move it below `cargo test` and
       # `test_support::the_census_base_is_the_temp_dir_the_suite_actually_uses`
       # silently takes its inert "unset means a local run" arm — green, having
@@ -260,7 +260,7 @@ jobs:
         shell: bash
         run: |
           bash scripts/check-temp-dir-census.sh snapshot --state "$RUNNER_TEMP/archimedes-temp-census.txt"
-          echo "ARCHIMEDES_TEST_CENSUS_BASE=$(bash scripts/check-temp-dir-census.sh base)" >> "$GITHUB_ENV"
+          echo "FULCRUM_TEST_CENSUS_BASE=$(bash scripts/check-temp-dir-census.sh base)" >> "$GITHUB_ENV"
 
       # The crash-log leak guard (crash-log-hardening Task 7), in two halves: the
       # `cargo test` step below runs the suite with its data dir REDIRECTED into
@@ -310,7 +310,7 @@ jobs:
         if: runner.os == 'linux'
         env:
           XDG_DATA_HOME: ${{ runner.temp }}/archimedes-test-data
-          ARCHIMEDES_TEST_DATA_DIR: ${{ runner.temp }}/archimedes-test-data
+          FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/archimedes-test-data
         run: cargo test
 
       # The same step, macOS-shaped: `HOME` is the only variable `dirs` consults
@@ -323,7 +323,7 @@ jobs:
         if: runner.os == 'macos'
         env:
           HOME: ${{ runner.temp }}/archimedes-test-data
-          ARCHIMEDES_TEST_DATA_DIR: ${{ runner.temp }}/archimedes-test-data
+          FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/archimedes-test-data
         run: cargo test
 
       # Windows runs the suite UNGATED-and-unredirected: nothing to point it at
@@ -335,7 +335,7 @@ jobs:
 
       # The guard's second half. Re-exports the same path on THIS step, because
       # step-level `env` does not leak between steps — a step that just said
-      # `"$ARCHIMEDES_TEST_DATA_DIR"` would expand to the empty string, and the
+      # `"$FULCRUM_TEST_DATA_DIR"` would expand to the empty string, and the
       # script rejects an empty argument precisely so a lost `env:` here reddens
       # the step instead of scanning nothing and passing.
       #
@@ -355,8 +355,8 @@ jobs:
       - name: Check the test suite wrote no crash log
         if: runner.os != 'windows'
         env:
-          ARCHIMEDES_TEST_DATA_DIR: ${{ runner.temp }}/archimedes-test-data
-        run: bash scripts/check-test-data-dir.sh "$ARCHIMEDES_TEST_DATA_DIR"
+          FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/archimedes-test-data
+        run: bash scripts/check-test-data-dir.sh "$FULCRUM_TEST_DATA_DIR"
 
       # The census bracket's second half (#96 task 09). `if:` is spelled
       # `steps.census_snapshot.outcome == 'success' && !cancelled()`, and every part

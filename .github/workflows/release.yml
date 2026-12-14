@@ -91,7 +91,7 @@ jobs:
           TAG="$GITHUB_REF_NAME"
           gh release view "$TAG" >/dev/null 2>&1 \
             || gh release create "$TAG" --draft --verify-tag \
-                 --title "Archimedes $TAG" --notes "Archimedes $TAG"
+                 --title "Fulcrum $TAG" --notes "Fulcrum $TAG"
           echo "release-id=$(gh release view "$TAG" --json databaseId -q .databaseId)" >> "$GITHUB_OUTPUT"
 
   # Stage 2: per-OS build jobs. `needs:` is UNCONDITIONAL and the `if:` guard is
@@ -127,7 +127,7 @@ jobs:
           # `bundle_update_macos` tars `bundle/macos/{product_name}.app` and adds
           # `.tar.gz` — the updater payload name carries NO version and NO arch —
           # and `tauri-action`'s `getAssetName` renames the upload from the target
-          # it built (`Archimedes_<version>_<arch>.app.tar.gz`). Two per-arch rows
+          # it built (`Fulcrum_<version>_<arch>.app.tar.gz`). Two per-arch rows
           # therefore hand the publish job two `*.app.tar.gz.sig` files, and
           # `compose-updater-manifest.sh` has ONE darwin slot: it refuses with
           # "two signatures claim the same platform", which is the correct refusal
@@ -737,7 +737,7 @@ jobs:
             --tag "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --out latest.json \
-            --notes "${NOTES_SUMMARY:-Archimedes $TAG}" \
+            --notes "${NOTES_SUMMARY:-Fulcrum $TAG}" \
             --arch darwin-universal \
             ${require_args[@]+"${require_args[@]}"}
 

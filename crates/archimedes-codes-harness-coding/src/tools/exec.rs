@@ -62,7 +62,7 @@ pub(crate) use skills::{exec_list_skills, exec_read_skill, model_skills_for, ski
 /// of this crate's own test call sites name it, which is churn. But the sibling
 /// desktop repo's integration tests (`archimedes/src-tauri/tests/skill_tools_boundary.rs`
 /// and `skill_catalog_drift.rs`) import it through
-/// `archimedes_lib::agent::tools::execute_tool`, and the desktop consumes a
+/// `fulcrum_lib::agent::tools::execute_tool`, and the desktop consumes a
 /// crates.io revision — so **NO test in this workspace can see that breakage**.
 /// Removing it or re-signaturing it is a cross-repo breaking change with zero
 /// in-repo witness. It is also what a loop-internal-free caller (a test, a host

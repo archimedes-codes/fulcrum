@@ -3,7 +3,7 @@
 //! ## Why the types move and the codec stays
 //!
 //! Plan Step E.1/E.3 (edges E1 and E3): the crate must be able to NAME these
-//! types, and it cannot name a type that lives in `archimedes_lib`. Two edges
+//! types, and it cannot name a type that lives in `fulcrum_lib`. Two edges
 //! forced it — `agent/persist.rs:56` consumes `StoreFrame` and
 //! `agent/subagent.rs:29` builds `SubagentDispatchWire` — and once `StoreFrame`
 //! moved, `StartEnv`/`StartMode`/`DesktopConfig` had to come with it, because
@@ -27,7 +27,7 @@
 //! The desktop's `agent/worker/mod.rs` re-export shell still re-exports every
 //! item below (and `worker/protocol.rs` re-exports the codec), so all ~200
 //! existing `crate::agent::worker::protocol::*` and
-//! `archimedes_lib::agent::worker::protocol::*` paths keep resolving with ZERO
+//! `fulcrum_lib::agent::worker::protocol::*` paths keep resolving with ZERO
 //! edits — which, per the S4 ruling, IS the E1/E3 proof. The serde attributes are
 //! untouched, so no byte on the wire changes.
 //!

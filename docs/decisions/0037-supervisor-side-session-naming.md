@@ -61,7 +61,7 @@ What bounds a runaway now is **time, not output**.
 
 **(4) Failures are no longer silent — ADR 0110 logs them always-on.** The `eprintln!` 3-failure line in
 this ADR's Consequences had no reader in a bundled app, and every other diagnostic in the pass went through
-`debuglog::log`, which returns at its first statement unless `ARCHIMEDES_DEBUG=1` — so a launch from a
+`debuglog::log`, which returns at its first statement unless `FULCRUM_DEBUG=1` — so a launch from a
 desktop entry produced no file, no message, and no clue. **ADR 0110 arms a second engine channel,
 `fulcrum_harness::diagnostics`, writing to `diagnostics.log` with no gate**, curated so it carries no
 prompts, no transcript, no tokens and no bearer. The gated `debuglog` switch deliberately does NOT flip:

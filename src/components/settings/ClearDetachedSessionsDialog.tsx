@@ -74,7 +74,7 @@ export default function ClearDetachedSessionsDialog({
           ))}
         </div>
         <DialogDescription>
-          This permanently removes these sessions' transcripts from Archimedes'
+          This permanently removes these sessions' transcripts from Fulcrum'
           storage. This can't be undone. These sessions belong to Spaces that
           are not open; you can also remove them one at a time from the list.
         </DialogDescription>

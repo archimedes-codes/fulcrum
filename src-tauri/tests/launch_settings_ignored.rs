@@ -35,11 +35,11 @@
 
 use std::collections::HashMap;
 
-use archimedes_lib::agent::harness::launch::resolve_launch;
-use archimedes_lib::agent::harness::{Model, ModelCatalog};
-use archimedes_lib::agent::subagent::LaunchConfig;
-use archimedes_lib::config::{load_settings, AgentOverrideFields};
-use archimedes_lib::test_support::ScratchDir;
+use fulcrum_lib::agent::harness::launch::resolve_launch;
+use fulcrum_lib::agent::harness::{Model, ModelCatalog};
+use fulcrum_lib::agent::subagent::LaunchConfig;
+use fulcrum_lib::config::{load_settings, AgentOverrideFields};
+use fulcrum_lib::test_support::ScratchDir;
 
 /// `HOME` restore guard (scope-exit `Drop` — the restore happens even when an
 /// assertion panics mid-test, so a failure here cannot leave `HOME` pointing at a
@@ -136,7 +136,7 @@ fn resolve_launch_ignores_a_settings_file_holding_a_different_override() {
     // `test_support::env_lock()` is `pub(crate)`; the STATIC it locks is `pub`,
     // so an integration target locks the same mutex directly (poison-tolerant,
     // the same rule the helper documents).
-    let _lock = std::sync::Mutex::lock(&archimedes_lib::test_support::ENV_LOCK)
+    let _lock = std::sync::Mutex::lock(&fulcrum_lib::test_support::ENV_LOCK)
         .unwrap_or_else(|p| p.into_inner());
     let original_home = std::env::var_os("HOME");
     // SAFETY: the `ENV_LOCK` guard is held for the whole set→assert→restore span;
@@ -168,7 +168,7 @@ fn resolve_launch_ignores_a_settings_file_holding_a_different_override() {
     );
     assert_eq!(
         resolution,
-        archimedes_lib::agent::subagent::AgentNameResolution::Matched,
+        fulcrum_lib::agent::subagent::AgentNameResolution::Matched,
         "the definition was found — so the model below came from a RESOLVE, \
          not from the miss arm returning the launch verbatim"
     );

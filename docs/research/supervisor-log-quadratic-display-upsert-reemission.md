@@ -201,7 +201,7 @@ middle link is true and the conclusion does not follow, because **those lines ne
 `debuglog` at all.** The real chain:
 
 ```
-ARCHIMEDES_DEBUG=1 in the SUPERVISOR's launch env
+FULCRUM_DEBUG=1 in the SUPERVISOR's launch env
   → lib.rs:545 debuglog::init_from_env()      ← the only production call; it is the Supervisor
   → Worker eprintln!("harness: …") → ITS OWN STDERR
   → WorkerHandle::spawn pipes stderr (client.rs:333)
@@ -214,16 +214,16 @@ names the Worker's stderr as **the** log channel and the Supervisor's `log_trunc
 Its point is that `debuglog::log` would be a no-op *in the Worker's own process*, not that the line is
 unreachable to a user.
 
-**`ARCHIMEDES_DEBUG` is not scrubbed either** (this was the angle's stated highest-risk hypothesis).
+**`FULCRUM_DEBUG` is not scrubbed either** (this was the angle's stated highest-risk hypothesis).
 `hostenv::scrub` iterates a hardcoded `TAINTED_VARS` const (`hostenv.rs:68-90`, 21 AppImage path
-variables) and `grep -c ARCHIMEDES src/hostenv.rs` → **0**. The doc at `:289-291` states that walking
+variables) and `grep -c FULCRUM src/hostenv.rs` → **0**. The doc at `:289-291` states that walking
 the const "keeps an inherited name that is not on the tainted list entirely untouched". The var
 reaches the Worker unchanged on every platform.
 
 **The four real reachability failures**, each independently sufficient to lose a report:
 
 1. **The README never says the switch captures Worker diagnostics.** `README.md:414-436` documents
-   `ARCHIMEDES_DEBUG=1` correctly but `grep -n "worker-stderr\|stderr\|diagnostic" README.md` → **no
+   `FULCRUM_DEBUG=1` correctly but `grep -n "worker-stderr\|stderr\|diagnostic" README.md` → **no
    matches**. A user learns the log holds "Worker lifecycle … the raw Worker IPC lines" and never learns
    it also holds the harness's own failure lines.
 2. **No in-app affordance of any kind**, and on macOS **nothing in the repo** makes the var settable
@@ -343,12 +343,12 @@ only protection."*
 
 **One mitigation the card omits:** the log is *not* redundant with the DB. Both sessions named in the
 log (`arch_308ca2d1…`, `arch_f61f0dcc…`) have **0 rows** in `sessions` and `messages` while the 2.4 GB
-`archimedes.db` holds 2,371 sessions spanning Oct 4 → Nov 15. So the log is currently the only record of
+`fulcrum.db` holds 2,371 sessions spanning Oct 4 → Nov 15. So the log is currently the only record of
 those turns — which argues for *summarising* the snapshots, not for treating the transcript as disposable.
 
 ### 10. Mechanism constraints any fix inherits (from the `debuglog` census)
 
-- **One env var, one boolean, no levels.** `debuglog.rs` reads `ARCHIMEDES_DEBUG` at `:43` with
+- **One env var, one boolean, no levels.** `debuglog.rs` reads `FULCRUM_DEBUG` at `:43` with
   `.is_ok_and(\|v\| v == "1")` (exact string — `"true"`/`"TRUE"`/`"2"` all disable). No `Level`, no
   category, no per-call-site filter (`grep 'Level\|severity\|category\|filter'` → 0 hits). No `log` /
   `tracing` / `env_logger` dependency, and **no `[features]` table** in the crate at all.
@@ -366,8 +366,8 @@ those turns — which argues for *summarising* the snapshots, not for treating t
   line can be **spliced mid-write**, and both processes racing the rotation would clobber one `.old`
   generation. Relevant if a fix ever makes the Worker write logs directly.
 - **The one-switch contract is defended as a decision twice.** ADR 0063: *"the diagnostic surface stays
-  **one** switch (`ARCHIMEDES_DEBUG`) … **The accepted cost, named:** a person reporting a bug must set
-  `ARCHIMEDES_DEBUG=1` **before** reproducing it … **If the switch proves too costly in practice, reopen
+  **one** switch (`FULCRUM_DEBUG`) … **The accepted cost, named:** a person reporting a bug must set
+  `FULCRUM_DEBUG=1` **before** reproducing it … **If the switch proves too costly in practice, reopen
   this bullet rather than re-deriving it.**"* ADR 0088 repeats it, and two call sites carry "no second
   flag to drift" (`commands/tasks.rs:1254`, `commands/sessions.rs:57`). **A second env var must engage
   with that, not ignore it** — and this finding may not need one at all, since the fix is per-frame-type

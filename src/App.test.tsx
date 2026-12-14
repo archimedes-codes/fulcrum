@@ -428,12 +428,12 @@ describe("App (the Settings door + the settings view swap)", () => {
     expect(root.className).not.toContain("rounded-xl");
   });
 
-  it("the header shows the vector app logo and NO 'Archimedes' text (the word was removed — icon only)", () => {
+  it("the header shows the vector app logo and NO 'Fulcrum' text (the word was removed — icon only)", () => {
     render(<App />);
     // The top-left header-bar icon (the label is gone — icon only).
-    const icon = screen.getByRole("img", { name: "Archimedes" });
+    const icon = screen.getByRole("img", { name: "Fulcrum" });
     expect(icon.tagName.toLowerCase()).toBe("svg");
-    expect(screen.queryByText("Archimedes")).toBeNull();
+    expect(screen.queryByText("Fulcrum")).toBeNull();
   });
 
   it("the chrome bar is the drag region (the whole bar — draggable + double-click to maximize; the inner buttons stay interactive)", () => {
@@ -534,11 +534,11 @@ describe("App (the Settings door + the settings view swap)", () => {
     // pane toggle and NO app-control cluster`.)
     const door = screen.getByRole("button", { name: "Settings" });
     expect(door.getAttribute("aria-pressed")).toBe("true");
-    const logo = screen.getByRole("img", { name: "Archimedes" }).parentElement!;
+    const logo = screen.getByRole("img", { name: "Fulcrum" }).parentElement!;
     // No inline width — the segment is `flex-1` (full width, the old
     // chrome-bar behavior), icon only (the word was removed).
     expect(logo.style.width).toBe("");
-    expect(screen.queryByText("Archimedes")).toBeNull();
+    expect(screen.queryByText("Fulcrum")).toBeNull();
   });
 
   it("the tabs align with the chat island below and the logo aligns with the sidebar icon column", () => {
@@ -551,7 +551,7 @@ describe("App (the Settings door + the settings view swap)", () => {
     // app icon lines up with the sidebar icons below it.
     expect(chrome.className).not.toContain("pl-");
     expect(chrome.className).not.toContain("px-");
-    const logo = screen.getByRole("img", { name: "Archimedes" }).parentElement!;
+    const logo = screen.getByRole("img", { name: "Fulcrum" }).parentElement!;
     expect(logo.className).toContain("pl-5");
     // …and the tabs container has `pl-1` (4px) to line up flush with the
     // chat island's `m-1` (4px) directly below it.

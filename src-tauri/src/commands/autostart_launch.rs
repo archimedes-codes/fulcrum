@@ -187,7 +187,7 @@ pub(crate) fn apply(handle: &tauri::AppHandle, enabled: bool) -> Result<(), Stri
 /// Startup reconciliation plus the hide — and the reconcile is NOT gated on
 /// [`LAUNCH_MARKER`], so it runs on EVERY launch, not only on a marked login launch.
 /// Two consequences are intended, and both are visible to a user who never touched
-/// the setting: someone who added Archimedes to their login items BY HAND and never
+/// the setting: someone who added Fulcrum to their login items BY HAND and never
 /// enabled the switch gets that entry REMOVED at the next launch (stored `false`,
 /// OS says `true` → reconcile to stored), and someone whose stored `true` disagrees
 /// with the OS gets it RE-ENABLED. Neither is a bug — that is startup reconciliation,
@@ -255,7 +255,7 @@ pub(crate) fn apply_login_launch(handle: &tauri::AppHandle) {
         // NAMED on the way out, not only in the mismatch notice above: when the
         // STORED answer is `false` this call REMOVES an OS login entry, and it
         // does so on every launch — the reconcile is gated on neither the marker
-        // nor the setting, so a user who added Archimedes to their login items by
+        // nor the setting, so a user who added Fulcrum to their login items by
         // hand and never opened the switch has that entry deleted here. That is
         // the recorded decision, not a bug (item 8 of
         // `docs/features/autostart-into-tray-known-gaps.md`), and this is the line

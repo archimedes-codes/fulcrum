@@ -171,7 +171,7 @@ mod tests {
     #[tokio::test]
     async fn builder_with_mail_service_wires_mail_into_session_manager_and_host_tool_context() {
         let dir = TempDir::new().expect("temp dir");
-        let db = Arc::new(Db::open(&dir.path().join("archimedes.db")).expect("open db"));
+        let db = Arc::new(Db::open(&dir.path().join("fulcrum.db")).expect("open db"));
         let sink: Arc<dyn EventSink> = Arc::new(NoopSink);
         let mail = Arc::new(MailService::open(dir.path(), sink.clone()).expect("open mail"));
         let persister = Arc::new(TranscriptPersister::new(db.clone()));

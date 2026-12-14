@@ -4,19 +4,19 @@ last-verified: 2026-11-14
 task: tsk_c2b9389e-258f-4c1b-ba0a-c6f9af6eea06
 verified-by: >-
   Six parallel research angles + parent forensics, 2026-11-14. (a) SQLite forensics against a
-  READ-ONLY SNAPSHOT of this machine's real `archimedes.db` (2,333,728,768 B; 325,929 rows; 2,259
+  READ-ONLY SNAPSHOT of this machine's real `fulcrum.db` (2,333,728,768 B; 325,929 rows; 2,259
   sessions; 2026-10-04 → 2026-11-14) — the live DB was LOCKED by the running desktop, so every
   figure below comes from `sqlite3 "file:/home/daniel/arch-research-write-stall/snap.db?mode=ro"`
   (a `cp` of the live file, 2.33 GB, taken 15:12 local). That snapshot is a WORKING FILE, not a
   durable artifact: it is outside the repo and unrecoverable if deleted. It is STILL ON DISK and
   queryable as of 2026-11-14, and the figures below are pinned to it — read the Appendix preamble
   before re-taking it. (b) Engine source read at the sibling checkout
-  `/home/daniel/Coding/Archimedes/fulcrum` (HEAD `7f21099` = tag `v0.2.0`), which IS the source of
+  `/home/daniel/Coding/Fulcrum/fulcrum` (HEAD `7f21099` = tag `v0.2.0`), which IS the source of
   the pinned `fulcrum-harness = "0.2.0"` the desktop links — verified by md5-comparing
   `worker/client.rs`, `harness/loop.rs`, `harness/loop/turn.rs`, `harness/loop/emit.rs`,
   `debuglog.rs` against the registry copies at
   `~/.cargo/registry/src/*/fulcrum-harness-0.2.0/`: all five SAME. (c) Desktop source at
-  `/home/daniel/Coding/Archimedes/archimedes`. (d) Both crash logs and both `supervisor.log` files
+  `/home/daniel/Coding/Fulcrum/archimedes`. (d) Both crash logs and both `supervisor.log` files
   in `~/.local/share/archimedes/`. (e) Nine upstream projects read at source level + vendor docs.
   Citations are BY CONTENT (function, event, struct, enum variant) not by line number, per this
   repo's locate-by-content rule; the engine's files move between the desktop and the crate.
@@ -322,7 +322,7 @@ that changes root cause C's severity.
 **out of date**: since `6e88058` (2026-10-11) `WorkerHandle::spawn` pipes stderr and a dedicated
 `spawn_pipe_reader` drain forwards every line as `debuglog::log_truncated("worker-stderr:", …)`; the
 docblock names *"the harness's `eprintln!`s"* as the motivation and `src-tauri/tests/worker_stderr.rs`
-pins it. But `debuglog::log` returns at its **first statement** unless `ARCHIMEDES_DEBUG=1` was set
+pins it. But `debuglog::log` returns at its **first statement** unless `FULCRUM_DEBUG=1` was set
 **before launch** (read once at startup; the README says setting it while running does nothing), and
 the Worker process never calls `init_from_env` by design. So the honest status of all **9**
 `eprintln!("harness: …")` sites is: **the line exists, is written, and is unreachable by a user.**
@@ -423,7 +423,7 @@ responses gracefully"*): *"append a notice so the reader knows the output is inc
 
 **7a. A `write` that was announced, never dispatched, and never reported — and the model asserted
 success.** Session `arch_a2f7a58c-ecc8-4fdd-bbce-da13d9e301e1`, 2026-11-06 19:42:33,
-`cwd = …/Archimedes/archimedes`:
+`cwd = …/Fulcrum/archimedes`:
 
 - a `write` display row at `status: 'in_progress'`, **never settled**, carrying the **full 19,798-byte**
   markdown in `rawInput.content` — so the arguments were **complete**, i.e. **not** the truncation path;
@@ -481,12 +481,12 @@ contains the cure"*. **False as of desktop `v0.13.0`**, which pins `fulcrum-harn
 **Local, primary (highest credibility — this is the system under investigation):**
 
 - `/home/daniel/arch-research-write-stall/snap.db` — read-only `cp` of the live 2.33 GB
-  `~/.local/share/archimedes/archimedes.db`. **A working file outside the repo; not durable** — but
+  `~/.local/share/archimedes/fulcrum.db`. **A working file outside the repo; not durable** — but
   present and queryable, dated and hashed in the Appendix preamble. Every figure here is reproducible
   with `sqlite3 "file:…/snap.db?mode=ro"` and the queries in the Appendix.
-- Engine `/home/daniel/Coding/Archimedes/fulcrum` @ `7f21099` (= tag `v0.2.0`), md5-verified identical
+- Engine `/home/daniel/Coding/Fulcrum/fulcrum` @ `7f21099` (= tag `v0.2.0`), md5-verified identical
   to the vendored `fulcrum-harness-0.2.0` for all five files the argument turns on.
-- Desktop `/home/daniel/Coding/Archimedes/archimedes` @ `60033785`-era working tree.
+- Desktop `/home/daniel/Coding/Fulcrum/archimedes` @ `60033785`-era working tree.
 - `~/.config/archimedes/settings.json` (`defaultModel`, `defaultThinkingLevel`, `defaultThinkingLevels`).
 - `~/.local/share/archimedes/{supervisor.log,supervisor.log.old,crash-*.log}`.
 
@@ -525,7 +525,7 @@ pre-fix / 3 post-fix split, the 29× median-length ratio, and the 72.1 KiB/s + 9
 
 1. **"Worker stderr is discarded" vs "Worker stderr is captured."** Both researchers were half right,
    and the disagreement is not about code. It **is** piped and drained into `debuglog` (VERIFIED,
-   byte-identical in the vendored crate), and it **is** unreachable (VERIFIED, `ARCHIMEDES_DEBUG` is
+   byte-identical in the vendored crate), and it **is** unreachable (VERIFIED, `FULCRUM_DEBUG` is
    off by default, read once at startup, and the Worker never initialises the logger). *"The log line
    exists"* and *"a user can reach it"* are separated by a startup flag, a 71-second rotation, and a
    knowledge requirement — three independent failures, only one of which is about code.
@@ -559,7 +559,7 @@ pre-fix / 3 post-fix split, the 29× median-length ratio, and the 72.1 KiB/s + 9
    So the "126 of 128 re-prompts → `Qwen3.8-Flash-Next`" concentration is an artifact of every
    interactive session using that model, **not** evidence it is 63× worse. Any cross-model rate
    comparison from this DB is unsound.
-4. **No log covers any incident window.** `ARCHIMEDES_DEBUG` was unset for essentially all of the
+4. **No log covers any incident window.** `FULCRUM_DEBUG` was unset for essentially all of the
    41-day history, so no file was created for those sessions at all.
 5. **No canonical name for this failure mode.** The nearest formal term is MAST's `FM-3.1 Premature
    termination`, which is about agent *intent*, not provider truncation. Practitioner vocabulary is
@@ -632,7 +632,7 @@ past.
 All DB queries against the read-only snapshot:
 
 ```bash
-DB=/home/daniel/arch-research-write-stall/snap.db      # a cp of ~/.local/share/archimedes/archimedes.db
+DB=/home/daniel/arch-research-write-stall/snap.db      # a cp of ~/.local/share/archimedes/fulcrum.db
 Q() { sqlite3 "file:$DB?mode=ro" "$1"; }
 ```
 
@@ -647,7 +647,7 @@ Q() { sqlite3 "file:$DB?mode=ro" "$1"; }
 | 7 | Reasoning persists despite the docblock | `Q "select count(*) from messages where kind='agent-thought';"` → `126713`; `… and payload_json like '%<invoke name=%'` → `12` |
 | 8 | Announced, never dispatched | `Q "select json_extract(payload_json,'\$.title'), count(*) from messages where kind='tool-call' and json_extract(payload_json,'\$.status')='in_progress' group by 1 order by 2 desc;"` → 1,067 total; `write` 3, `edit` 28 |
 | 9 | Terminal-row length buckets | the `lr` CTE + a `case` bucket over `length(json_extract(…,'$.content'))` → 751 at 1–4k, 974 at 4–16k, 265 at 16–65k, 3 >65k |
-| 10 | `FinishReason::Length` is unread by the turn loop | `cd /home/daniel/Coding/Archimedes/fulcrum && grep -rn "FinishReason::Length" src/harness/loop.rs src/harness/loop/ \| grep -v /tests/` → **no output** |
+| 10 | `FinishReason::Length` is unread by the turn loop | `cd /home/daniel/Coding/Fulcrum/fulcrum && grep -rn "FinishReason::Length" src/harness/loop.rs src/harness/loop/ \| grep -v /tests/` → **no output** |
 | 11 | `acc.finish` has two production readers | `grep -rn "acc\.finish\|\.finish ==" src/harness/ --include=*.rs \| grep -v /tests/` → 3 lines (1 write, 2 reads) |
 | 12 | `max_tokens` is never sent by the turn loop | `grep -rn "max_tokens: Some" src/ --include=*.rs \| grep -v tests \| grep -v provider/` → **only** `compact.rs` (the summariser) |
 | 13 | Anthropic clamp arithmetic | run the engine's own `anthropic_request_body_max_tokens_default_and_clamp` test |

@@ -1,4 +1,4 @@
-//! Test support utilities for Archimedes Desktop.
+//! Test support utilities for Fulcrum.
 //!
 //! Provides helpers for common patterns in integration and unit testing.
 //!
@@ -140,7 +140,7 @@ pub fn is_incarnation_stamp(s: &str) -> bool {
 /// This module is NOT `#[cfg(test)]`-gated (see the module docs): these items
 /// are compiled into release builds and into the rlib `tests/*.rs` links
 /// against, which is what lets an integration test reach
-/// `archimedes_lib::test_support::ScratchDir`. A `Drop` impl in a shipping
+/// `fulcrum_lib::test_support::ScratchDir`. A `Drop` impl in a shipping
 /// binary is harmless — it removes a directory this type created — and it is
 /// here deliberately, not left behind by accident.
 pub struct ScratchDir {
@@ -273,7 +273,7 @@ mod tests {
     /// instead of the leak guard quietly becoming decoration.
     ///
     /// **Unset means "a local run" and the test returns immediately** — that arm
-    /// is inert, not dead. `ARCHIMEDES_TEST_DATA_DIR` is set only by the CI
+    /// is inert, not dead. `FULCRUM_TEST_DATA_DIR` is set only by the CI
     /// steps that redirect; a developer running plain `cargo test` has no
     /// redirect to verify, and demanding one here would turn every local run red
     /// for nothing. Nothing here sets or mutates an environment variable: the
@@ -306,7 +306,7 @@ mod tests {
     /// Task 2's census alone; that gap is recorded, not closed.
     #[test]
     fn the_ci_data_dir_redirect_took_effect() {
-        let Some(var) = std::env::var_os("ARCHIMEDES_TEST_DATA_DIR") else {
+        let Some(var) = std::env::var_os("FULCRUM_TEST_DATA_DIR") else {
             // A local run: no redirect was asked for, so there is nothing to
             // verify (see the doc comment — this arm is inert by design).
             return;
@@ -321,7 +321,7 @@ mod tests {
         assert!(
             actual.starts_with(expected),
             "the CI data-dir redirect did not take effect: `dirs::data_dir()` is \
-             {actual:?}, which is not under `ARCHIMEDES_TEST_DATA_DIR` = {expected:?}. \
+             {actual:?}, which is not under `FULCRUM_TEST_DATA_DIR` = {expected:?}. \
              On Linux the redirect is `XDG_DATA_HOME` (so the two are EQUAL); on macOS it \
              is `HOME` (so `data_dir()` is `$HOME/Library/Application Support`, i.e. UNDER \
              it). Without the redirect the crash-log leak guard in \
@@ -358,7 +358,7 @@ mod tests {
     /// the macOS `Library/Application Support` nesting.
     ///
     /// **Unset means "a local run" and the test returns immediately** — the arm is
-    /// inert, not dead. `ARCHIMEDES_TEST_CENSUS_BASE` is written by the CI snapshot
+    /// inert, not dead. `FULCRUM_TEST_CENSUS_BASE` is written by the CI snapshot
     /// step into `$GITHUB_ENV`, which exports it to SUBSEQUENT steps only, so it
     /// reaches this test precisely because the snapshot runs BEFORE `cargo test`;
     /// move that step below the suite and this test silently takes the unset arm
@@ -375,7 +375,7 @@ mod tests {
     /// as its only leak guard, a recorded gap and not an oversight.
     #[test]
     fn the_census_base_is_the_temp_dir_the_suite_actually_uses() {
-        let Some(var) = std::env::var_os("ARCHIMEDES_TEST_CENSUS_BASE") else {
+        let Some(var) = std::env::var_os("FULCRUM_TEST_CENSUS_BASE") else {
             // A local run: no bracket was asked for, so there is nothing to
             // verify (see the doc comment — this arm is inert by design).
             return;

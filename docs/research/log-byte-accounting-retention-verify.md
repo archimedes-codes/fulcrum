@@ -426,7 +426,7 @@ Two short excerpts (both `display-upsert` bodies, the same assistant-thought tex
 inputs/outputs** — shell commands, `rawInput.command`, patch-like content; (c) **absolute filesystem
 paths** including `/home/daniel/...` working directories (3,957 path occurrences, 7 distinct roots);
 (d) **session ids** (7,596); (e) **benchmark/fixture identifiers** (`arch_…`); (f) **model output about
-this very codebase** — i.e. substantive technical narrative about Archimedes internals, including
+this very codebase** — i.e. substantive technical narrative about Fulcrum internals, including
 references to the earlier investigation.
 **Not found:** credentials, tokens, JWTs, private keys, emails, URLs, git SHAs.
 
@@ -468,7 +468,7 @@ so the reasoning is persisted regardless of the log.
   **19 lines / 9,245 B = 0.12%** of the log, and all four `Start` frames are already truncated at the
   2,070-byte cap. The actual exposure — **99.27%** — is the **inbound `←` frame stream**, specifically
   the assistant's reasoning and tool I/O, which the warning describes only in passing.
-- ✘ **"This file only exists if you asked for it" (`ARCHIMEDES_DEBUG=1`, read once at startup, exact
+- ✘ **"This file only exists if you asked for it" (`FULCRUM_DEBUG=1`, read once at startup, exact
   value `1`)** — this is an opt-in by construction, which the card's framing ("the README flags as a
   privacy liability") does not convey. The README warns the user *how to scrub the file they deliberately
   asked for*; it does not claim the app logs conversations by default.
@@ -480,20 +480,20 @@ smallest exposure (outbound prompts) and under-sells the dominant one (inbound r
 
 ## 7. Duplication into SQLite — the log's transcript content is NOT redundant, but the DB holds the same *kind* of content
 
-DB path: `~/.local/share/archimedes/archimedes.db` — **2,414,338,048 B (2.25 GiB)**, plus a 6.97 MB
-`-wal` and 32 KB `-shm`. Opened strictly read-only (`file:archimedes.db?mode=ro`); nothing modified.
+DB path: `~/.local/share/archimedes/fulcrum.db` — **2,414,338,048 B (2.25 GiB)**, plus a 6.97 MB
+`-wal` and 32 KB `-shm`. Opened strictly read-only (`file:fulcrum.db?mode=ro`); nothing modified.
 
 ```
-$ sqlite3 "file:archimedes.db?mode=ro" ".tables"
+$ sqlite3 "file:fulcrum.db?mode=ro" ".tables"
 messages            sessions     stages             task_sessions
 native_messages     spaces       task_artifacts     tasks
 
-$ sqlite3 "file:archimedes.db?mode=ro" "select 'messages',count(*) from messages union all select 'sessions',count(*) from sessions union all select 'native_messages',count(*) from native_messages;"
+$ sqlite3 "file:fulcrum.db?mode=ro" "select 'messages',count(*) from messages union all select 'sessions',count(*) from sessions union all select 'native_messages',count(*) from native_messages;"
 messages|383561
 sessions|2367
 native_messages|349686
 
-$ sqlite3 "file:archimedes.db?mode=ro" "select kind,count(*) from messages group by kind order by 2 desc;"
+$ sqlite3 "file:fulcrum.db?mode=ro" "select kind,count(*) from messages group by kind order by 2 desc;"
 tool-call|198160
 agent-thought|135528
 agent-text|49543
@@ -507,7 +507,7 @@ $ grep -ao 'arch_[0-9a-f-]\{36\}' supervisor.log* | sort -u
 arch_308ca2d1-2e9e-468b-b7a7-e1da6be256c2
 arch_f61f0dcc-ce77-4999-92ce-0c1906e59d1c
 
-$ sqlite3 "file:archimedes.db?mode=ro" "select ... where id='$s';"
+$ sqlite3 "file:fulcrum.db?mode=ro" "select ... where id='$s';"
 --- arch_308ca2d1-2e9e-468b-b7a7-e1da6be256c2
 sessions|0   messages|0   native|0
 --- arch_f61f0dcc-ce77-4999-92ce-0c1906e59d1c

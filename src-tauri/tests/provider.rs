@@ -2,7 +2,7 @@
 //! (native-agent-harness Task 4): `complete()` against a mock HTTP server
 //! (wiremock) serving canned SSE streams / canned status codes.
 
-use archimedes_lib::agent::harness::{
+use fulcrum_lib::agent::harness::{
     ChatMessage, ChatRole, FinishReason, MessageContent, ModelOptions, ModelRequest,
     OpenAiCompatibleProvider, Provider, ProviderError, ProviderEvent,
 };
@@ -393,8 +393,8 @@ async fn a_400_about_something_else_is_fatal_and_not_retried() {
 
 // ── T3b (#131): the per-model wire acceptance ──────────────────────────
 
-use archimedes_lib::agent::harness::provider::build_provider;
-use archimedes_lib::agent::harness::{Model, ToolSpec};
+use fulcrum_lib::agent::harness::provider::build_provider;
+use fulcrum_lib::agent::harness::{Model, ToolSpec};
 
 /// A catalog `Model` on ONE wire, pointed at the mock server (the
 /// `tests/provider_headers.rs` shape).

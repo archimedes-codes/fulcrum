@@ -48,7 +48,7 @@
 # composer harness asserts that (case 17, "the accepted-suffix hint mentions …").
 # That pin paid for itself the day it was written: the string used to advertise
 # `*_setup.exe`, while the arm is `*-setup.exe` and the real asset is
-# `Archimedes_0.2.0_x64-setup.exe` — so an operator holding a rejected NSIS
+# `Fulcrum_0.2.0_x64-setup.exe` — so an operator holding a rejected NSIS
 # installer was told to look for a suffix the bundler never produces, and would
 # have concluded their asset name was wrong when it was right. The wording is also
 # pinned from the other side (the failure must name the rpm shape, or an operator

@@ -12,13 +12,13 @@
 
 use std::path::Path;
 
-use archimedes_lib::agent::{FsBackend, FsError};
+use fulcrum_lib::agent::{FsBackend, FsError};
 
 /// Create a fresh temp directory to act as the sandbox root, OWNED (#96 task
 /// 06): the guard removes the root and everything under it — including the
 /// symlinks the two `#[cfg(unix)]` tests plant inside — when it drops.
-fn temp_root() -> archimedes_lib::test_support::ScratchDir {
-    archimedes_lib::test_support::ScratchDir::in_env_temp("fs-backend-", "root")
+fn temp_root() -> fulcrum_lib::test_support::ScratchDir {
+    fulcrum_lib::test_support::ScratchDir::in_env_temp("fs-backend-", "root")
 }
 
 /// A single-root backend (the pre-ADR-0030 shape: `roots == vec![cwd]`).

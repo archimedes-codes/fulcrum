@@ -1,6 +1,6 @@
 //! SQLite persistence for session history and message transcripts.
 //!
-//! The database lives at `app.path().app_data_dir()/archimedes.db`. The
+//! The database lives at `app.path().app_data_dir()/fulcrum.db`. The
 //! client owns history: every session is recorded when it is established
 //! (or resumed), and every message is upserted as it streams in, so a
 //! restart restores the full conversation with no duplicate rows.
@@ -39,7 +39,7 @@ use rusqlite::{params, Connection, Transaction};
 
 // T5/S4 (plan Step B-bis): the ROW TYPES moved to `fulcrum-core`, because the
 // crate's `FulcrumPersistence` trait returns them and a crate cannot name a type
-// that lives in `archimedes_lib`. They are pure serde data (8 and 6 `pub` fields,
+// that lives in `fulcrum_lib`. They are pure serde data (8 and 6 `pub` fields,
 // zero `rusqlite` references) — the SQL stayed here with `SESSION_COLUMNS` /
 // `MESSAGE_COLUMNS` and the row mappers. Re-imported (desktop→crate, the allowed
 // direction) so `crate::storage::SessionRow` and every other existing spelling

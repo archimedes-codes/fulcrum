@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Archimedes",
+  "productName": "Fulcrum",
   "version": "0.21.0",
-  "identifier": "codes.archimedes.desktop",
+  "identifier": "codes.fulcrum.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Archimedes",
+        "title": "Fulcrum",
         "width": 800,
         "height": 600,
         "dragDropEnabled": false,
@@ -27,8 +27,15 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "app", "dmg", "appimage", "deb", "rpm"],
-    "shortDescription": "Archimedes Desktop Coding Agent",
+    "targets": [
+      "nsis",
+      "app",
+      "dmg",
+      "appimage",
+      "deb",
+      "rpm"
+    ],
+    "shortDescription": "Fulcrum Coding Agent",
     "category": "DeveloperTool",
     "createUpdaterArtifacts": true,
     "icon": [

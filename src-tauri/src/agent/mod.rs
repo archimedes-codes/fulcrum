@@ -41,7 +41,7 @@ pub mod worker;
 // named `pub use`s below keep the bare-symbol imports working too.
 //
 // `skills` and `agents` are in this list so `src-tauri/src/lib.rs` can re-export
-// them at the CRATE root (`crate::skills::…`, `archimedes_lib::agents::…`)
+// them at the CRATE root (`crate::skills::…`, `fulcrum_lib::agents::…`)
 // without a `pub mod` of their own. `roots` is deliberately absent: it was
 // `pub(crate)` on the desktop and its only two callers (`skills.rs`,
 // `agents.rs`) moved with it, so it stays crate-internal on both sides.
@@ -56,7 +56,7 @@ pub mod worker;
 // * DESKTOP paths (the reason the aliases exist): `commands/mcp.rs` names
 //   `crate::agent::mcp::config::*` and `commands/settings.rs` names
 //   `crate::agent::mcp::{types,manager,oauth}::*`; `tests/harness_loop.rs` names
-//   `archimedes_lib::agent::interactive::PendingInteractive`.
+//   `fulcrum_lib::agent::interactive::PendingInteractive`.
 // * CRATE-internal paths (NOT desktop consumers — these files moved to the crate,
 //   so they name their own package): `harness/loop/codemode.rs` is crate-owned
 //   since T8 and spells `crate::codemode::engine::CODEMODE_MEMORY_LIMIT`

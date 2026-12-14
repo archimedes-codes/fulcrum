@@ -7,7 +7,7 @@ superseded-by:
 # A naming failure is logged always-on, and the protocol transcript stays opt-in
 
 A session that could not be titled said so nowhere. Every diagnostic in the naming pass went through
-`debuglog::log`, which returns at its **first statement** unless `ARCHIMEDES_DEBUG=1`. A user who
+`debuglog::log`, which returns at its **first statement** unless `FULCRUM_DEBUG=1`. A user who
 launches from a desktop entry sets no env var, and in a bundled app `eprintln!` has no reader at all,
 so a refusal produced no file, no message, and no clue — and a supporter asking "why is there no
 title?" had nothing to ask for. Issue #143's whole diagnosis needed the user to reproduce with a
@@ -29,7 +29,7 @@ So the desktop now arms a second engine channel, `fulcrum_harness::diagnostics`,
 
 | | `debuglog` | `diagnostics` |
 |---|---|---|
-| gate | `ARCHIMEDES_DEBUG=1` | **none** |
+| gate | `FULCRUM_DEBUG=1` | **none** |
 | file | `supervisor.log` | `diagnostics.log` |
 | content | full transcript, prompts included | curated; no prompts, transcript, tokens, or bearer |
 | rotation | 5 MB | 1 MB |

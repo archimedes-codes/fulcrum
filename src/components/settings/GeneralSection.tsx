@@ -272,7 +272,7 @@ export default function GeneralSection({
           removes the login entry, but the app has no uninstall path of its own at all. */}
       <SettingsRow
         label="Start at login"
-        description="When this is on, Archimedes starts when you log in to your computer, and the change takes effect the next time you log in. On macOS and Windows it starts in the system tray instead of on screen — click the tray icon to show the window. On Linux it starts normally with its window shown, because a hidden window with no tray to bring it back would be unreachable. Turning this off removes the start-at-login entry."
+        description="When this is on, Fulcrum starts when you log in to your computer, and the change takes effect the next time you log in. On macOS and Windows it starts in the system tray instead of on screen — click the tray icon to show the window. On Linux it starts normally with its window shown, because a hidden window with no tray to bring it back would be unreachable. Turning this off removes the start-at-login entry."
         control={
           <Switch
             checked={settings.startAtLogin}

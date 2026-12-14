@@ -13,11 +13,11 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use archimedes_lib::agent::provider_auth::store::{self, OidcCredential, ProviderCredential};
-use archimedes_lib::agent::provider_auth::{self as provider_auth, oidc};
-use archimedes_lib::agent::provider_auth::{refresh, resolve_bearer_at};
-use archimedes_lib::config::{OidcConfig, ProviderConfig};
-use archimedes_lib::test_support::ScratchDir;
+use fulcrum_lib::agent::provider_auth::store::{self, OidcCredential, ProviderCredential};
+use fulcrum_lib::agent::provider_auth::{self as provider_auth, oidc};
+use fulcrum_lib::agent::provider_auth::{refresh, resolve_bearer_at};
+use fulcrum_lib::config::{OidcConfig, ProviderConfig};
+use fulcrum_lib::test_support::ScratchDir;
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -173,7 +173,7 @@ async fn fake_idp(sub: &str) -> (MockServer, OidcConfig, Arc<Mutex<Vec<String>>>
                     .unwrap_or_default()
                     .to_string()
             };
-            let now = archimedes_lib::agent::mcp::oauth::now_epoch_secs();
+            let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
             let token = id_token(serde_json::json!({
                 "iss": issuer,
                 "aud": ["archimedes"],
@@ -517,7 +517,7 @@ async fn a_refresh_rejects_a_swapped_sub_account() {
     let store_path = store_dir.path().join("provider-auth.json");
     let (_server, cred, slot) = refresh_idp("alice").await;
     // The mock answers with a token for BOB while the stored anchor is ALICE.
-    let now = archimedes_lib::agent::mcp::oauth::now_epoch_secs();
+    let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
     *slot.lock().unwrap() = id_token(serde_json::json!({
         "iss": cred.issuer,
         "aud": ["archimedes"],
@@ -566,7 +566,7 @@ async fn a_refresh_rejects_a_swapped_sub_account() {
 #[tokio::test]
 async fn a_refresh_with_a_matching_sub_rotates_the_token() {
     let (_server, cred, slot) = refresh_idp("alice").await;
-    let now = archimedes_lib::agent::mcp::oauth::now_epoch_secs();
+    let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
     *slot.lock().unwrap() = id_token(serde_json::json!({
         "iss": cred.issuer,
         "aud": ["archimedes"],
@@ -605,7 +605,7 @@ async fn a_refresh_that_fails_claims_validation_is_refused() {
     // never becomes the bearer — EVEN with the account we expect (the `sub` guard is
     // an addition to claims validation, never a replacement for it).
     let (_server, cred, slot) = refresh_idp("alice").await;
-    let now = archimedes_lib::agent::mcp::oauth::now_epoch_secs();
+    let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
     let cases: Vec<(&str, serde_json::Value)> = vec![
         (
             "wrong issuer",
@@ -763,7 +763,7 @@ async fn resolve_refreshes_an_expiring_id_token_and_persists_it() {
     let store_path = store_dir.path().join("provider-auth.json");
     let config_dir = scratch("resolve-refresh-config");
     let (_server, mut cred, slot) = refresh_idp("alice").await;
-    let now = archimedes_lib::agent::mcp::oauth::now_epoch_secs();
+    let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
     *slot.lock().unwrap() = id_token(serde_json::json!({
         "iss": cred.issuer.clone(),
         "aud": ["archimedes"],
@@ -807,7 +807,7 @@ async fn resolve_never_serves_a_swapped_sub_token_it_serves_the_stored_one() {
     let store_path = store_dir.path().join("provider-auth.json");
     let config_dir = scratch("resolve-sub-swap-config");
     let (_server, mut cred, slot) = refresh_idp("alice").await;
-    let now = archimedes_lib::agent::mcp::oauth::now_epoch_secs();
+    let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
     *slot.lock().unwrap() = id_token(serde_json::json!({
         "iss": cred.issuer, "aud": ["archimedes"], "sub": "mallory", "exp": now + 3600,
     }));

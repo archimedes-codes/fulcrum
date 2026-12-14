@@ -772,7 +772,7 @@ pub(super) fn parse_arguments(args: &str) -> (Value, Option<ArgumentDefect>) {
 //     half would cost;
 //   * no `diagnosticsDir` (an old Supervisor, every
 //     `StartEnv::from_parts` fixture) → the `record` half is a no-op and the
-//     `eprintln!` half survives ONLY with `ARCHIMEDES_DEBUG=1`, because its reader
+//     `eprintln!` half survives ONLY with `FULCRUM_DEBUG=1`, because its reader
 //     is the `worker/client.rs` drain task feeding `debuglog`, which returns at its
 //     first statement without the var.
 //

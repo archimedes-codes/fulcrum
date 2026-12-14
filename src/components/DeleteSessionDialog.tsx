@@ -40,7 +40,7 @@ export default function DeleteSessionDialog({
         <p className="truncate text-ui-base font-medium">{title}</p>
         <DialogDescription>
           This permanently removes the session's transcript from
-          Archimedes' storage. This can't be undone.
+          Fulcrum' storage. This can't be undone.
         </DialogDescription>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>

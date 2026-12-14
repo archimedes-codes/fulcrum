@@ -141,7 +141,7 @@ Useful as a record of where design and implementation diverged by decision, not 
 ## What was deliberately NOT built in v1
 
 - No ranking for discovery — `searchTools` is case-insensitive substring matching on name
-  and description, reusing the `mcp` search rule. Archimedes has no BM25 ranker and the spec
+  and description, reusing the `mcp` search rule. Fulcrum has no BM25 ranker and the spec
   deferred ranking.
 - No structured per-tool results (see the uniform-shape decision above).
 - No per-call limit override. The spec left it open in §7 and nothing has asked for it since.

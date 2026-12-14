@@ -1911,7 +1911,7 @@ impl AgentLoop {
                 // stderr half only, and only with the var set.
                 //
                 // * `eprintln!` is the UNARMED Worker's only reader, and only
-                //   WITH `ARCHIMEDES_DEBUG=1` set: the Worker's stderr is drained
+                //   WITH `FULCRUM_DEBUG=1` set: the Worker's stderr is drained
                 //   by a task in `worker/client.rs` into `debuglog`, which returns
                 //   at its first statement without the var.
                 // * `diagnostics::record` is un-gated by env var but UNARMED until

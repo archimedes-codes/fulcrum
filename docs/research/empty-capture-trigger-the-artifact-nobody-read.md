@@ -173,7 +173,7 @@ The registry's negative evidence — "no `worker pump lagged` line appears in th
   the engine's own doc calls that "the load-bearing default, not an omission".
 - The test process never calls `diagnostics::init` (only `src-tauri/src/lib.rs::run()` does, and no
   integration test reaches `run()`). The **child** is unarmed too.
-- The `ARCHIMEDES_DEBUG=1` route is inert here for the same reason: a missing `init`, not a missing
+- The `FULCRUM_DEBUG=1` route is inert here for the same reason: a missing `init`, not a missing
   var. Measured — a scratch `XDG_DATA_HOME` produced **zero** files.
 
 Enumerating every hop from the child's stdout to `feed_capture` yields **eleven sites**, of which two
@@ -288,7 +288,7 @@ it is the one the entry itself already singles out as the run that then passed o
    533,327 bytes under `--attempt 1` and carries the string (§6.1, gap 3).
 6. **A documentation defect found, not fixed:** `src-tauri/src/bin/fake_worker.rs`'s module header
    claims the `worker_e2e` flake family spawns *that* binary. It does not — both tests spawn the real
-   binary via `RealWorkerFactory` / `CARGO_BIN_EXE_archimedes`. Anyone who reaches for `fake_worker`'s
+   binary via `RealWorkerFactory` / `CARGO_BIN_EXE_fulcrum`. Anyone who reaches for `fake_worker`'s
    scripted scenarios is aiming at the wrong process.
 7. **"Rare" means something different than it did a week ago, and the count is what says so.** A
    30-day window scan of this repo's `CI` workflow — 604 runs, 580 of them `CI` push/pull_request —

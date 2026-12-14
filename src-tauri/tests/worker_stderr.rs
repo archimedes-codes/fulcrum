@@ -1,4 +1,4 @@
-//! A Worker's OWN diagnostics reach the `ARCHIMEDES_DEBUG` log.
+//! A Worker's OWN diagnostics reach the `FULCRUM_DEBUG` log.
 //!
 //! A Worker reports its failures on stderr — `bad inbound line`,
 //! `prompt send failed`, a panic. While `WorkerHandle::spawn` piped stderr
@@ -13,10 +13,10 @@
 
 use std::time::Duration;
 
-use archimedes_lib::agent::debuglog;
-use archimedes_lib::agent::harness::catalog::{Model, ModelCatalog};
-use archimedes_lib::agent::worker::client::WorkerHandle;
-use archimedes_lib::agent::worker::protocol::{StartEnv, StartMode};
+use fulcrum_lib::agent::debuglog;
+use fulcrum_lib::agent::harness::catalog::{Model, ModelCatalog};
+use fulcrum_lib::agent::worker::client::WorkerHandle;
+use fulcrum_lib::agent::worker::protocol::{StartEnv, StartMode};
 
 fn model() -> Model {
     Model {

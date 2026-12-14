@@ -30,17 +30,16 @@
 
 use std::path::PathBuf;
 
-use archimedes_lib::agent::SessionInfo;
-use archimedes_lib::storage::Db;
+use fulcrum_lib::agent::SessionInfo;
+use fulcrum_lib::storage::Db;
 
 /// A scratch dir plus the path of a database file inside it. The guard is
 /// FIRST in the tuple on purpose: destructured locals drop in reverse
 /// declaration order, so the `Db` opened at `path` closes before the dir
 /// holding it is removed (#96's Windows half — Unix tolerates the unlink,
 /// Windows does not, and no Windows run has been performed from this box).
-fn temp_db(tag: &str) -> (archimedes_lib::test_support::ScratchDir, PathBuf) {
-    let dir =
-        archimedes_lib::test_support::ScratchDir::in_env_temp("archimedes-storage-test-", tag);
+fn temp_db(tag: &str) -> (fulcrum_lib::test_support::ScratchDir, PathBuf) {
+    let dir = fulcrum_lib::test_support::ScratchDir::in_env_temp("archimedes-storage-test-", tag);
     let path = dir.join("t.db");
     (dir, path)
 }
@@ -266,8 +265,8 @@ fn delete_session_cascades_native_messages() {
 #[test]
 fn native_messages_fk_migrated_on_preexisting_databases() {
     let base =
-        archimedes_lib::test_support::ScratchDir::in_env_temp("archimedes-native-mig-", "scratch");
-    let path = base.join("archimedes.db");
+        fulcrum_lib::test_support::ScratchDir::in_env_temp("archimedes-native-mig-", "scratch");
+    let path = base.join("fulcrum.db");
     // A pre-migration database: the OLD `native_messages` (no FK) with a
     // row, plus a session row for it.
     {

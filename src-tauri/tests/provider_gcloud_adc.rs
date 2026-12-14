@@ -28,12 +28,12 @@
 
 use std::path::{Path, PathBuf};
 
-use archimedes_lib::agent::provider_auth::gcloud::{
+use fulcrum_lib::agent::provider_auth::gcloud::{
     self, AdcCredential, AdcFileSource, TestAdcOverride,
 };
-use archimedes_lib::agent::provider_auth::{resolve_bearer_at, ProviderCredential};
-use archimedes_lib::config::ProviderConfig;
-use archimedes_lib::test_support::ScratchDir;
+use fulcrum_lib::agent::provider_auth::{resolve_bearer_at, ProviderCredential};
+use fulcrum_lib::config::ProviderConfig;
+use fulcrum_lib::test_support::ScratchDir;
 use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -44,7 +44,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 /// test locks the mutex itself). A test that mutates the process environment must
 /// not interleave with a sibling's read.
 fn env_lock() -> std::sync::MutexGuard<'static, ()> {
-    archimedes_lib::test_support::ENV_LOCK
+    fulcrum_lib::test_support::ENV_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner())
 }
@@ -239,7 +239,7 @@ async fn minting_a_token_never_writes_the_provider_auth_store() {
         store_file.display()
     );
     assert!(
-        !watched.join("archimedes").exists(),
+        !watched.join("fulcrum").exists(),
         "the ADC flow created the store's directory"
     );
     // And NOTHING at all appeared in the watched dir — the strongest form: no
@@ -397,11 +397,11 @@ async fn resolve_bearer_degrades_on_a_service_account_and_logs_the_fix() {
     struct RestoreDebuglog;
     impl Drop for RestoreDebuglog {
         fn drop(&mut self) {
-            archimedes_lib::agent::debuglog::init(false, None);
+            fulcrum_lib::agent::debuglog::init(false, None);
         }
     }
     let _log = RestoreDebuglog;
-    archimedes_lib::agent::debuglog::init(true, Some(log_dir.to_path_buf()));
+    fulcrum_lib::agent::debuglog::init(true, Some(log_dir.to_path_buf()));
 
     let store_dir = ScratchDir::in_env_temp("gcloud-adc-", "store");
     let got = resolve_bearer_at(
@@ -663,8 +663,8 @@ async fn token_is_none_when_no_adc_file_exists_anywhere() {
 /// (and never persists a minted ADC token).
 #[tokio::test]
 async fn the_refresher_passes_a_gcloud_adc_credential_through_unchanged() {
-    let cred = ProviderCredential::OAuth(
-        archimedes_lib::agent::provider_auth::store::OAuthCredential {
+    let cred =
+        ProviderCredential::OAuth(fulcrum_lib::agent::provider_auth::store::OAuthCredential {
             flow: "gcloud_adc".to_string(),
             access_token: "ya29.stored".to_string(),
             refresh_token: Some("adc-refresh".to_string()),
@@ -673,10 +673,9 @@ async fn the_refresher_passes_a_gcloud_adc_credential_through_unchanged() {
             client_id: Some("client".to_string()),
             token_endpoint: None,
             resource: None,
-        },
-    );
+        });
     let client = reqwest::Client::new();
-    let next = archimedes_lib::agent::provider_auth::refresh(&cred, &client)
+    let next = fulcrum_lib::agent::provider_auth::refresh(&cred, &client)
         .await
         .expect("the gcloud_adc route is a no-op, never an error");
     assert_eq!(

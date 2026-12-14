@@ -12,12 +12,12 @@ verified-by: web research (penguin-mail, rusty-inbox, Fastmail OAuth2/JMAP RFCs,
 
 ## 1. Problem Statement & Goals
 
-Bring first-class email support into Archimedes Desktop alongside the coding workspace:
+Bring first-class email support into Fulcrum alongside the coding workspace:
 
 1. **Top-level mode switching** between **Spaces mode** (coding workspace) and **Mail mode** via a compact two-state pill toggle inspired by `penguin-mail`.
 2. **Fastmail-first integration** via web-based OAuth2 (RFC 8252 PKCE) + JMAP (RFC 8620/8621), built behind a clean provider boundary (`MailProvider` + `TokenSource`) for future providers (Gmail API, Microsoft Graph, IMAP).
-3. **Deep Agent integration** reusing Archimedes' native Rust **Agent harness** (`fulcrum-harness` Workers + Supervisor `host_tools`) to read, search, summarize, translate, check for phishing, and draft replies — while keeping sending strictly human-confirmed.
-4. **Cross-mode Space awareness** so Archimedes and the Agent understand when an email relates to a **Space** (or Task) in Spaces mode and can bridge directly between the two views.
+3. **Deep Agent integration** reusing Fulcrum' native Rust **Agent harness** (`fulcrum-harness` Workers + Supervisor `host_tools`) to read, search, summarize, translate, check for phishing, and draft replies — while keeping sending strictly human-confirmed.
+4. **Cross-mode Space awareness** so Fulcrum and the Agent understand when an email relates to a **Space** (or Task) in Spaces mode and can bridge directly between the two views.
 
 ---
 
@@ -37,9 +37,9 @@ Aligned with `CONTEXT.md` (where **Agent harness** is the shared Rust runtime an
 
 ### 3.1 Reference Clients Analyzed
 
-| Pattern | [`c9dev/penguin-mail`](https://github.com/c9dev/penguin-mail) (Rust + GTK4/libadwaita) | [`karem505/rusty-inbox`](https://github.com/karem505/rusty-inbox) (Rust + Qt6/QML) | Adopted in Archimedes |
+| Pattern | [`c9dev/penguin-mail`](https://github.com/c9dev/penguin-mail) (Rust + GTK4/libadwaita) | [`karem505/rusty-inbox`](https://github.com/karem505/rusty-inbox) (Rust + Qt6/QML) | Adopted in Fulcrum |
 |---|---|---|---|
-| **Mode switcher & visual grammar** | *"Two drawers, one switch"* (`DESIGN.md`): Capsule Grey pill track + raised active segment; layered tonal planes; *"one primary button per region"*. | Multi-pane native layout; keyboard-first (`j`/`k`, `e`, `s`, `r`, `c`). | 3-segment pill dock (`Spaces` \| `Mail` \| `Settings` gear) anchored at the **bottom of the persistent left sidebar** on `bg-frame` (keeping `chrome-bar` clean), using Archimedes' ADR 0097 two-plane tokens (`bg-frame` chrome + `bg-chat` islands) + keyboard shortcuts. |
+| **Mode switcher & visual grammar** | *"Two drawers, one switch"* (`DESIGN.md`): Capsule Grey pill track + raised active segment; layered tonal planes; *"one primary button per region"*. | Multi-pane native layout; keyboard-first (`j`/`k`, `e`, `s`, `r`, `c`). | 3-segment pill dock (`Spaces` \| `Mail` \| `Settings` gear) anchored at the **bottom of the persistent left sidebar** on `bg-frame` (keeping `chrome-bar` clean), using Fulcrum' ADR 0097 two-plane tokens (`bg-frame` chrome + `bg-chat` islands) + keyboard shortcuts. |
 | **Local-first & shared core** | SQLite cache + per-account `sync/` loops; **one shared action core** invoked identically by GUI, CLI, and AI tools. | *"UI never waits on the network"*: UI reads SQLite locally while Tokio pushes signals; **SQLite Outbox (`send_at`)** for crash-safe Undo Send / Send Later. | Dedicated Supervisor `MailService` + `mail.db` (WAL + FTS5 + `mail_outbox`); GUI commands and `host_tools` call the exact same `MailService` methods. |
 | **Smart Inbox & HTML safety** | Sandboxed platform webview (scripts disabled, remote images blocked by default); folded older messages & dimmed quotes. | **Deterministic header-based Smart Inbox** on ingest (`List-Unsubscribe`/`List-Id` → Newsletters, calendar MIME → Invitations, `Precedence: bulk`/`noreply@` → Notifications, else People); per-message `<iframe sandbox>` without `allow-scripts` + system-browser links. | Deterministic header-based Smart Inbox + Rust `ammonia` sanitization + `<iframe sandbox>` (no `allow-scripts`) + remote images blocked by default + `externalOpen` (ADR 0051). |
 | **AI UX & safety** | Opt-in Assistant pane (`Ctrl+J`), collapsible thinking/tool traces, **separate translation model**, explicit confirmation gates on external/irreversible mutations. | Opt-in BYO-AI, single-message context (no whole-mailbox cloud sync), structured JSON summaries + action items + **SPF/DKIM/DMARC phishing checks**. | Both: toggleable `⌘J` **Mail Session** sidecar + inline Summarize/Translate/Phishing/Draft quick actions (with optional separate translation model) + **draft-only** Agent tool boundary. |
@@ -60,7 +60,7 @@ Aligned with `CONTEXT.md` (where **Agent harness** is the shared Rust runtime an
   - `keyring` (`v4.2.0`) for native OS credential stores (macOS Keychain, Windows Credential Manager, Linux Secret Service), paired with an atomic `0600` file fallback for headless/minimal Linux WMs without a keyring daemon.
   - `mail-parser` / `mail-builder` are **not needed for JMAP MVP** because JMAP delivers parsed JSON bodies/attachments and accepts JSON `Email/set` drafts.
 
-### 3.3 Archimedes Codebase Seams Verified
+### 3.3 Fulcrum Codebase Seams Verified
 
 - **Frontend (`src/`):**
   - `src/components/SpacesList.tsx:766-820`: The bottom command band of the `LEFT_PANE_WIDTH` (`260px`) left sidebar (`bg-frame`) currently holds only a single **Settings** row (with the `bg-caution` update-available dot). Hosting the pill switcher + Settings gear icon in a shared bottom dock of a persistent left-sidebar shell keeps `chrome-bar` (`src/App.tsx:538-573`) completely untouched and keeps all three top-level destinations (`Spaces`, `Mail`, `Settings`) anchored at the same bottom-left muscle-memory coordinate across every mode.
@@ -81,16 +81,16 @@ Aligned with `CONTEXT.md` (where **Agent harness** is the shared Rust runtime an
 ### Chosen: Approach 1 — Local-First Supervisor `MailService` (`mail.db`) + Thin Custom JMAP Client + Shared Core
 
 - **Why chosen:**
-  - **Zero lock contention:** Dedicated `mail.db` (SQLite WAL + FTS5) prevents inbox sync/backfill and FTS5 indexing from contending with `archimedes.db`'s single `StdMutex<Connection>` during live coding Session transcript persistence.
-  - **Zero dependency/TLS skew:** A thin custom JMAP client (~450–600 LOC) over Archimedes' existing `reqwest 0.12` (`rustls-tls`) + `serde_json` gives complete control over OAuth 401 refresh, rotated refresh tokens, Fastmail `"temporary": true` handling, `#resultReference` batching, and `EventSource` SSE auto-reconnect.
+  - **Zero lock contention:** Dedicated `mail.db` (SQLite WAL + FTS5) prevents inbox sync/backfill and FTS5 indexing from contending with `fulcrum.db`'s single `StdMutex<Connection>` during live coding Session transcript persistence.
+  - **Zero dependency/TLS skew:** A thin custom JMAP client (~450–600 LOC) over Fulcrum' existing `reqwest 0.12` (`rustls-tls`) + `serde_json` gives complete control over OAuth 401 refresh, rotated refresh tokens, Fastmail `"temporary": true` handling, `#resultReference` batching, and `EventSource` SSE auto-reconnect.
   - **Instant UI & single source of truth:** UI reads from `mail.db` without blocking on network I/O; GUI commands and Agent host tools share `MailService` methods identically.
   - **Safe by construction:** Draft-only Agent host tools (`save_mail_draft`) plus human-only `submit_mail_draft` routed through a crash-safe SQLite Outbox (`mail_outbox`).
 
 ### Rejected Alternatives & Trade-Offs
 
-1. **Approach 2 — `jmap-client` crate + shared `archimedes.db`:**
+1. **Approach 2 — `jmap-client` crate + shared `fulcrum.db`:**
    - *Pros:* Less JMAP boilerplate initially; no extra service passed into `host_tools::run`.
-   - *Why rejected:* Risks `reqwest` major-version/TLS duplication while still needing custom wrappers for OAuth refresh rotation and SSE reconnect; sharing `archimedes.db`'s single mutex puts heavy mail sync writes in direct contention with live coding Session persistence and grows `archimedes.db` unboundedly.
+   - *Why rejected:* Risks `reqwest` major-version/TLS duplication while still needing custom wrappers for OAuth refresh rotation and SSE reconnect; sharing `fulcrum.db`'s single mutex puts heavy mail sync writes in direct contention with live coding Session persistence and grows `fulcrum.db` unboundedly.
 2. **Approach 3 — Online-first JMAP proxy (no local mail SQLite cache):**
    - *Pros:* Smallest initial backend surface; skips delta sync / `cannotCalculateChanges` handling.
    - *Why rejected:* Network latency on every thread open/search, no offline reading, no crash-safe Undo Send outbox, and Tier-1 local Space Link matching would stall on network fetches.
@@ -113,7 +113,7 @@ Aligned with `CONTEXT.md` (where **Agent harness** is the shared Rust runtime an
     1. **Spaces** (e.g., `Terminal` / `Code2` icon) — activates Spaces mode (and exits Settings if open).
     2. **Mail** (`Mail` icon + optional subtle unread dot) — activates Mail mode (and exits Settings if open).
     3. **Settings** (`Settings` gear icon + existing `bg-caution` `"Update available"` dot when `updatePending` is true, preserving `aria-label="Settings"` and `aria-pressed={view === "settings"}`) — toggles `SettingsPage` from either mode; clicking **Spaces** or **Mail** jumps straight back out of Settings into that mode.
-  - **`chrome-bar` stays clean:** Keeps the 16×16 Archimedes icon on the left and `<WindowControls />` on the right; shows `<SpaceTabs />` in Spaces mode, compact Mail controls (`Search`, `Compose`, sync indicator, drag spacer) in Mail mode, and the full-width drag strip in Settings.
+  - **`chrome-bar` stays clean:** Keeps the 16×16 Fulcrum icon on the left and `<WindowControls />` on the right; shows `<SpaceTabs />` in Spaces mode, compact Mail controls (`Search`, `Compose`, sync indicator, drag spacer) in Mail mode, and the full-width drag strip in Settings.
 - **Orthogonal State (`src/store/appMode.ts`, `src/store/mail.ts`):**
   - `useAppMode` (`mode: "spaces" | "mail"`, registered in `src/test/resetStores.ts`) stays orthogonal to `AppView` so switching modes restores exact Space/Session/View state.
   - Coding event listeners stay mounted in `App.tsx`; `useAttentionAlertClick` switches back to `"spaces"` when a coding alert is clicked. `useAppShortcuts` dispatches `⌘N` / `⌘O` / `⌘J` by active mode.
@@ -127,7 +127,7 @@ Aligned with `CONTEXT.md` (where **Agent harness** is the shared Rust runtime an
      - Folded older messages, dimmed quotes, expandable headers, attachment chips.
      - **Safe HTML rendering:** `ammonia`-sanitized HTML inside `<iframe sandbox>` (no `allow-scripts`, strict CSP), remote images blocked by default with opt-in *"Load remote images"*, links routed via `externalOpen(url)` (ADR 0051).
      - Inline/docked **Composer** (From/Identity picker, To/Cc/Bcc chips, Markdown ↔ rich/plain, attachments, auto-saved JMAP Draft, toast **Undo Send** bar).
-  4. **Toggleable Mail Session Sidecar (`⌘J`, right-hand `bg-chat` island):** Reuses Archimedes' transcript/composer components to run live **Mail Sessions** with collapsible thinking/tool-call cards.
+  4. **Toggleable Mail Session Sidecar (`⌘J`, right-hand `bg-chat` island):** Reuses Fulcrum' transcript/composer components to run live **Mail Sessions** with collapsible thinking/tool-call cards.
 - **Settings → Email (`SettingsPage.tsx`):** Fastmail OAuth2 connect/disconnect, API Token fallback, sync status & credential storage backend disclosure, per-Space mail rules, optional separate **Translation model** selector.
 
 ### 5.2 Backend — Fastmail Auth, `MailProvider` & `mail.db`
@@ -169,7 +169,7 @@ src-tauri/src/mail/
 
 ### 5.4 Space Links & Cross-Mode Workflows
 
-- **`SpaceIndex`:** Combines `archimedes.db` (`spaces.path`, active `tasks`, recent `sessions.title`), lazily cached `.git/config` remote `(host, org, repo)` + short `CONTEXT.md`/`README.md` headers (Tier-2 only), and user-defined `space_mail_rules`.
+- **`SpaceIndex`:** Combines `fulcrum.db` (`spaces.path`, active `tasks`, recent `sessions.title`), lazily cached `.git/config` remote `(host, org, repo)` + short `CONTEXT.md`/`README.md` headers (Tier-2 only), and user-defined `space_mail_rules`.
 - **Two-Tier Matching:**
   - *Tier 1 (offline local heuristic on ingest/open):* Explicit `space_mail_rules` → exact `org/repo` / git-host notifications & `#task-number` → stop-word-filtered token overlap against Space basename & active Tasks. Writes `state = 'suggested'` without overwriting `confirmed` or `dismissed` links.
   - *Tier 2 (on-demand Agent):* Triggered via **"Check Spaces"** or Mail Session conversation using `list_spaces_context` + `link_mail_to_space` with a human-readable `reason`.
@@ -196,7 +196,7 @@ Before writing task-level plans in `specify`, resolve or schedule these as early
 3. **Sync Window & Cache Bounds:** Decide initial bootstrap horizon (e.g., 90 days / 500 threads) and disk retention policy for downloaded attachments in `<data_dir>/archimedes/mail-blobs/`.
 4. **ADRs to Capture During Planning/Implementation:** Consider recording ADRs (checking `ls docs/decisions/ | grep -oE '^[0-9]{4}' | sort | uniq -d` for no new collisions) for:
    - Amending ADR 0095 for the unified bottom-of-sidebar 3-segment pill dock (`Spaces` | `Mail` | `Settings` gear) replacing the standalone `SpacesList` Settings text row (and updating the corresponding bottom-band pin in `SpacesList.test.tsx`)
-   - Separate `mail.db` vs `archimedes.db`
+   - Separate `mail.db` vs `fulcrum.db`
    - Draft-only Agent mail host tools (no `send_mail` verb)
    - Mail Session `cwd` isolation (`<data_dir>/archimedes/mail-workspace/` without `upsert_space`)
 5. **Glossary Updates:** Add the settled terms (**Client Mode**, **Mail account**, **Mail thread**, **Mail Session**, **Space Link**) to `CONTEXT.md` when Phase 1 lands.

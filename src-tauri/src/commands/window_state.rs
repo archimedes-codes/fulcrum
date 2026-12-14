@@ -221,7 +221,7 @@ pub(crate) enum ReopenAction {
 /// site, and no needle in `lib.rs` matches the token `reopen_action` at all. It
 /// would be green on all three platforms, and it would invert the product in
 /// exactly the two directions the deleted mutant did — either a hidden
-/// Archimedes on macOS has no way back but the tray (the gap ADR 0141 recorded as
+/// Fulcrum on macOS has no way back but the tray (the gap ADR 0141 recorded as
 /// the whole reason the arm exists), or every Dock click fights a window the user
 /// deliberately left alone. Recorded rather than closed: a needle for it costs a
 /// code line in `lib.rs`, which is at exactly its 795-of-795 baseline, so the gap
@@ -267,7 +267,7 @@ pub(crate) fn reopen_action(has_visible_windows: bool) -> ReopenAction {
 /// refusal of one step does NOT stop the next — `unminimize()` on a window that
 /// is already un-minimized is a no-op or an error depending on the platform, and
 /// the two calls that could still bring the window forward must not be lost
-/// because of it. Each step's outcome reaches the `ARCHIMEDES_DEBUG` log as the
+/// because of it. Each step's outcome reaches the `FULCRUM_DEBUG` log as the
 /// one line `raise_trace` forms for it, so a report of "the alert was clicked and
 /// nothing happened" is readable without attaching a debugger.
 ///
@@ -546,7 +546,7 @@ mod tests {
             reopen_action(false),
             ReopenAction::Reveal,
             "A Dock reopen with no visible window IS the reveal request: if this \
-             reports `Ignore`, a hidden Archimedes on macOS has no way back but \
+             reports `Ignore`, a hidden Fulcrum on macOS has no way back but \
              the tray, which is the gap ADR 0141 recorded."
         );
     }

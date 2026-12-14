@@ -57,7 +57,7 @@ export default function OnboardingWorkflowsStep(): ReactElement {
           How Tasks and Workflows fit together
         </h2>
         <p className="text-ui-base leading-6 text-foreground-subtle">
-          Archimedes turns coding work into repeatable stages instead of
+          Fulcrum turns coding work into repeatable stages instead of
           one-off prompts.
         </p>
       </div>

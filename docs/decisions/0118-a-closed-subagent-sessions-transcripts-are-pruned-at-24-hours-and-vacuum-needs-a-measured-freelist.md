@@ -29,7 +29,7 @@ superseded-by:
 > percentage in this ADR names its census.** Do not attach Census B's 72% to Census A's denominator, and do
 > not "update" Census A to Census C — an undated figure is the failure mode this note exists to prevent.
 
-`~/.local/share/archimedes/archimedes.db` measures **2,976,337,920 bytes** on the machine this decision
+`~/.local/share/archimedes/fulcrum.db` measures **2,976,337,920 bytes** on the machine this decision
 was taken on — **Census A** (726,645 pages × 4096, `journal_mode = wal`, `auto_vacuum = 0`,
 `freelist_count` = 8 — so **32,768 bytes** of it is reclaimable and the rest is retained data, not churn).
 **2,649 of its 2,790 `sessions` rows are Subagent sessions** (Census A), and 2,594 of those are older than
@@ -307,7 +307,7 @@ and because the same filter is the fact this whole decision is built on.
   provider transcript is gone entirely and its stored display rows are gone except the newest, and **nothing can
   recover them**. This is the hard-to-reverse core of the decision, named here rather than in a footnote, in the
   spirit of ADR 0022's *"gone by design"*.
-- `~/.local/share/archimedes/archimedes.db` is **bounded** for the first time. The one-time sweep reclaims
+- `~/.local/share/archimedes/fulcrum.db` is **bounded** for the first time. The one-time sweep reclaims
   ~2,042 MB of a 2,825 MB file on the upgrade (**Census B**, the research report's correction-6 snapshot — see
   the census note at the top; the file had already grown past 2.9 GB by Census A the same day); after that the
   file grows and shrinks on a periodic cycle (days, not boots) instead of monotonically.

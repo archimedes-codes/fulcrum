@@ -4,17 +4,17 @@ last-verified: 2026-11-16
 task: tsk_076eb5dd-4ed8-45e7-91ba-1747092deb7d
 verified-by: >-
   Four parallel research angles + parent re-measurement of every load-bearing claim, 2026-11-15/16.
-  (a) SQLite forensics against a READ-ONLY SNAPSHOT of this machine's real `archimedes.db`
+  (a) SQLite forensics against a READ-ONLY SNAPSHOT of this machine's real `fulcrum.db`
   (`/home/daniel/silent-turn-escape/snap.db`, a `cp` taken 2026-11-15 23:18 local,
   2,429,169,664 B; 351,312 `native_messages`; 385,408 `messages`; 2,372 sessions — 96 main,
   2,276 subagent; range 2026-10-04 11:47 → 2026-11-15 23:14). The live DB is LOCKED by the running
   desktop, so every figure is `sqlite3 "file:/home/daniel/silent-turn-escape/snap.db?mode=ro"`.
   **That snapshot is a working file outside the repo and unrecoverable if deleted — re-take it the
   same way to re-run the census.** (b) Engine source at the sibling checkout
-  `/home/daniel/Coding/Archimedes/fulcrum`, branch `feature/anthropic-output-ceiling`, HEAD `3c9d416`
+  `/home/daniel/Coding/Fulcrum/fulcrum`, branch `feature/anthropic-output-ceiling`, HEAD `3c9d416`
   (`git describe` → `v0.3.1-6-g3c9d416`), cross-read against the published
   `~/.cargo/registry/src/*/fulcrum-harness-0.3.1/`. (c) Desktop source at
-  `/home/daniel/Coding/Archimedes/archimedes`, `main` @ `700714b2`, pinning
+  `/home/daniel/Coding/Fulcrum/archimedes`, `main` @ `700714b2`, pinning
   `fulcrum-harness = "0.3.1"` (`src-tauri/Cargo.toml`). (d) Eleven upstream agent codebases read at
   pinned SHAs (listed in Evidence) + vendor/gateway issue trackers. (e) The running AppImage binary
   at `/tmp/.mount_archim*/usr/bin/archimedes`. Citations are BY CONTENT (function, struct, enum
@@ -483,9 +483,9 @@ turns** before writing code.
 ## Evidence
 
 **Local, primary.** `/home/daniel/silent-turn-escape/snap.db` (read-only `cp` of the live 2.43 GB
-`~/.local/share/archimedes/archimedes.db`, taken 2026-11-15 23:18; **a working file outside the repo, not
-durable**). Engine `/home/daniel/Coding/Archimedes/fulcrum` @ `3c9d416` + the published
-`fulcrum-harness-0.3.1`. Desktop `/home/daniel/Coding/Archimedes/archimedes` @ `700714b2`. Running binary
+`~/.local/share/archimedes/fulcrum.db`, taken 2026-11-15 23:18; **a working file outside the repo, not
+durable**). Engine `/home/daniel/Coding/Fulcrum/fulcrum` @ `3c9d416` + the published
+`fulcrum-harness-0.3.1`. Desktop `/home/daniel/Coding/Fulcrum/archimedes` @ `700714b2`. Running binary
 `/tmp/.mount_archim*/usr/bin/archimedes`. **Upstream SHAs read at source:** opencode `aa2960fa` ·
 cline `72b3d714` · codex `a394ff9c` · aider `5dc9490b` · goose `2365bc5e` · crush `0f9de6aa` ·
 continue `5522c6f4` · openhands-sdk `5e49ddac` · kilo `94dd9028` (+ PR #5377 merge `f895b75f`) ·
@@ -573,7 +573,7 @@ Ranked by cost-to-coverage, and **the detector is last**:
 ## Appendix — re-runnable instruments
 
 ```bash
-DB=/home/daniel/silent-turn-escape/snap.db   # a cp of ~/.local/share/archimedes/archimedes.db
+DB=/home/daniel/silent-turn-escape/snap.db   # a cp of ~/.local/share/archimedes/fulcrum.db
 Q() { sqlite3 "file:$DB?mode=ro" "$1"; }      # NEVER open the live DB read-write; the desktop locks it
 ```
 

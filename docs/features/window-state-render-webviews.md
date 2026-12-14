@@ -48,7 +48,7 @@ escalates at all, so a raw fetch cannot reproduce it however bad the page is.
 The filter check in `on_window_ready` returns **before** the plugin inserts the label into its state cache, and
 `save_window_state` serialises that whole cache on `RunEvent::Exit` **without consulting the filter**. Nothing
 ever prunes an entry. Unfiltered, every escalated fetch therefore appended a permanent
-`web-fetch-render-<uuid>` key to `~/.local/share/codes.archimedes.desktop/.window-state.json`, for the life of
+`web-fetch-render-<uuid>` key to `~/.local/share/codes.fulcrum.desktop/.window-state.json`, for the life of
 the config dir. The same one-line filter closes this too, because a filtered label is never inserted.
 
 This half is proven from vendored source alone and needs no GUI to be true.

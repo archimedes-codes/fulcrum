@@ -4,7 +4,7 @@ last-verified: 2026-12-02
 task: tsk_8f47d34f-7093-4180-9991-69a71b589d62
 verified-by: >-
   Local re-measurement at HEAD f343d98a (2026-12-02) in the worktree
-  /home/daniel/Coding/Archimedes/archimedes-docs-hygiene-consolidation, branch
+  /home/daniel/Coding/Fulcrum/archimedes-docs-hygiene-consolidation, branch
   feature/docs-hygiene-consolidation off main. Five parallel researcher
   dispatches, each read-only, each verifying git rev-parse --show-toplevel
   before its first command. Instruments named per claim: scripts/check-file-size.sh's own
@@ -694,7 +694,7 @@ defect `file-size.md:119-122` already names as *the* governance-doc failure.
 crate").** It stays its own card. This session established the two prerequisites a planning session needs:
 the pinned crate is **`fulcrum-harness 0.12.0`** (`Cargo.lock`), its source **is** present locally at
 `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fulcrum-harness-0.12.0/src/`, **`.cargo/config.toml`
-is absent** (only `.example`), and a sibling engine checkout exists at `/home/daniel/Coding/Archimedes/fulcrum`
+is absent** (only `.example`), and a sibling engine checkout exists at `/home/daniel/Coding/Fulcrum/fulcrum`
 — so **the desktop builds the crates.io pin, never the sibling**, and an edit to the sibling followed by a
 `cargo test` here reports green having tested none of that edit. Per-symbol classification against the crate
 source was not run.

@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use archimedes_lib::skills::{discover_in_roots, discover_skills, space_roots, SkillScope};
+use fulcrum_lib::skills::{discover_in_roots, discover_skills, space_roots, SkillScope};
 
 /// Write one file into `dir` (creating the file's parent dirs first).
 fn write_file(dir: &Path, name: &str, contents: &str) {
@@ -22,9 +22,9 @@ fn write_skill(root: &Path, name: &str, content: &str) {
 
 /// The skill's row, or panic with context.
 fn find_row<'a>(
-    rows: &'a [archimedes_lib::skills::SkillInfo],
+    rows: &'a [fulcrum_lib::skills::SkillInfo],
     name: &str,
-) -> &'a archimedes_lib::skills::SkillInfo {
+) -> &'a fulcrum_lib::skills::SkillInfo {
     rows.iter()
         .find(|s| s.name == name)
         .unwrap_or_else(|| panic!("skill {name:?} not found in {rows:?}"))
@@ -734,7 +734,7 @@ fn discover_skills_none_returns_only_user_scope_rows() {
 /// The `list_skills` Tauri command (Task 2): a THIN wrapper over
 /// `discover_skills` — the command is `async` and takes NO `State` (a pure
 /// fs read, no manager/db access), so the test is a plain direct call via
-/// the `archimedes_lib` crate path (integration tests are a separate crate
+/// the `fulcrum_lib` crate path (integration tests are a separate crate
 /// — `crate::` would refer to the test crate, not the library).
 #[tokio::test]
 async fn list_skills_command_is_a_thin_wrapper() {
@@ -747,8 +747,7 @@ async fn list_skills_command_is_a_thin_wrapper() {
     // present and `Space`-scoped (the space root shadows any same-named
     // user skill — it is walked first).
     let rows =
-        archimedes_lib::commands::skills::list_skills(Some(dir.to_str().unwrap().to_string()))
-            .await;
+        fulcrum_lib::commands::skills::list_skills(Some(dir.to_str().unwrap().to_string())).await;
     assert_eq!(
         find_row(&rows, "alpha").scope,
         SkillScope::Space,
@@ -757,7 +756,7 @@ async fn list_skills_command_is_a_thin_wrapper() {
 
     // `None` → user-level skills only: Ok, and every row is `User`-scoped
     // (deterministic for ANY real `HOME` contents — no `Space` rows).
-    let none_rows = archimedes_lib::commands::skills::list_skills(None).await;
+    let none_rows = fulcrum_lib::commands::skills::list_skills(None).await;
     assert!(
         none_rows.iter().all(|s| s.scope == SkillScope::User),
         "None must return user-level skills only: {none_rows:?}"

@@ -25,7 +25,7 @@ This is the single most-reported Windows bug class in the Rust/Tauri agent-app e
 
 Two consequences for triage, both verified:
 - **Invisible in `tauri dev`.** The subsystem attribute is `cfg_attr(not(debug_assertions), …)`, so a dev build owns a console and children simply inherit it. CI builds Windows in **debug** only — the `.github/workflows/ci.yml` matrix (`os: [ubuntu-latest, windows-latest, macos-latest]`) runs no release profile; `release.yml` is the only thing that ever produces the affected binary.
-- **Every shipped Windows build is affected** — NSIS `Archimedes_x64-setup.exe`, v0.1.0 → v0.3.0, fresh installs and auto-updates alike.
+- **Every shipped Windows build is affected** — NSIS `Fulcrum_x64-setup.exe`, v0.1.0 → v0.3.0, fresh installs and auto-updates alike.
 
 ## Findings
 
@@ -122,7 +122,7 @@ Repo facts, verified against `8cb499c` (v0.3.0):
 - `Cargo.lock`: `archimedes` names no `windows`/`windows-sys`/`winapi`; all three are present transitively via `tauri`/`wry`/`tokio`/`mio`.
 - The CI matrix in `.github/workflows/ci.yml` runs `windows-latest` in **debug**; `.github/workflows/release.yml` ships Windows **release**, `nsis` target. `tauri.conf.json` has no `bundle.windows` key, so no manifest override is involved.
 - `tauri-plugin-shell` is not a dependency (`package.json`, `capabilities/default.json`) — nothing else can be setting the flag.
-- Releases: v0.3.0 (Latest), v0.2.0, v0.1.1, v0.1.0, each with `Archimedes_<ver>_x64-setup.exe`. No MSI. Updater live (`plugins.updater.pubkey` committed), so installed bases auto-update within the affected range.
+- Releases: v0.3.0 (Latest), v0.2.0, v0.1.1, v0.1.0, each with `Fulcrum_<ver>_x64-setup.exe`. No MSI. Updater live (`plugins.updater.pubkey` committed), so installed bases auto-update within the affected range.
 - No existing issue/PR/commit matches `cmd|console|CREATE_NO_WINDOW|subsystem` — this is a new report.
 
 ## Gaps / what remains unknown

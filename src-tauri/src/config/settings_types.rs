@@ -647,7 +647,7 @@ pub struct Settings {
     /// `~/Library/LaunchAgents` on macOS, a Run key under HKCU on Windows, an
     /// autostart desktop entry on Linux — and that entry **outlives the app**. Every
     /// other setting here is a fact ABOUT this document; this one is a fact about the
-    /// desktop that survives uninstalling Archimedes. So a `true` default would
+    /// desktop that survives uninstalling Fulcrum. So a `true` default would
     /// register the app at login on a machine where nobody asked for it, and it
     /// would do it with a side effect no in-app control removes: this repo has NO
     /// uninstall path, so nothing in the app can clean up the entry after the fact.

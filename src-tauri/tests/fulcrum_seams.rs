@@ -67,22 +67,22 @@ use std::sync::Arc;
 
 use archimedes_codes_harness::seams::{Dispatcher, FulcrumPersistence, StoreError};
 
-use archimedes_lib::agent::harness::catalog::{Model, ModelCatalog};
-use archimedes_lib::agent::harness::store::DisplayRow;
+use fulcrum_lib::agent::harness::catalog::{Model, ModelCatalog};
+use fulcrum_lib::agent::harness::store::DisplayRow;
 // `TrustSource` comes in through the DESKTOP's re-export path (the one
 // `harness/mod.rs` / `harness/loop.rs` / `worker/core.rs` import), so these
 // pins exercise the re-export seam as well as the impl.
-use archimedes_lib::agent::harness::trust::{SqliteTrustSource, TrustSource};
-use archimedes_lib::agent::subagent::{
+use fulcrum_lib::agent::harness::trust::{SqliteTrustSource, TrustSource};
+use fulcrum_lib::agent::subagent::{
     AgentNameResolution, SubagentFailureReason, SubagentMetrics, SubagentOutcome,
 };
-use archimedes_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
-use archimedes_lib::agent::worker::protocol::{
+use fulcrum_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
+use fulcrum_lib::agent::worker::protocol::{
     DesktopConfig, StartEnv, StartMode, StoreFrame, SubagentDispatchWire,
 };
-use archimedes_lib::agent::worker::{WorkerError, WorkerErrorKind, WorkerHandle};
-use archimedes_lib::storage::{Db, DbError, MessageRow, SessionRow};
-use archimedes_lib::types::{ContextUsage, SessionInfo};
+use fulcrum_lib::agent::worker::{WorkerError, WorkerErrorKind, WorkerHandle};
+use fulcrum_lib::storage::{Db, DbError, MessageRow, SessionRow};
+use fulcrum_lib::types::{ContextUsage, SessionInfo};
 
 // ── Pin 1 — `Db` satisfies `FulcrumPersistence` ───────────────────────────────
 
@@ -437,7 +437,7 @@ fn moved_dtos_keep_every_existing_desktop_path_resolving() {
     fn info_from_types(v: SessionInfo) -> archimedes_codes_harness::store_rows::SessionInfo {
         v
     }
-    fn info_from_agent(v: archimedes_lib::agent::SessionInfo) -> SessionInfo {
+    fn info_from_agent(v: fulcrum_lib::agent::SessionInfo) -> SessionInfo {
         v
     }
     fn usage(v: ContextUsage) -> archimedes_codes_harness::store_rows::ContextUsage {
@@ -570,7 +570,7 @@ fn the_subagent_vocabulary_is_one_type_across_the_boundary() {
 /// Two independent mechanisms, because they catch different breakages:
 ///
 ///   * **The identity fns** prove the TYPE — for the FOUR that still cross. Each
-///     takes the `archimedes_lib::` spelling and returns the `archimedes_codes_harness::`
+///     takes the `fulcrum_lib::` spelling and returns the `archimedes_codes_harness::`
 ///     spelling of the same value. If
 ///     the two spellings ever denote two DIFFERENT structs (a desktop twin, or a
 ///     re-export quietly replaced by a local mirror), the `return` is `E0308` —
@@ -589,17 +589,17 @@ fn the_subagent_vocabulary_is_one_type_across_the_boundary() {
 #[test]
 fn the_config_dtos_are_one_type_across_the_boundary() {
     fn providers_move_across(
-        p: archimedes_lib::config::ProviderConfig,
+        p: fulcrum_lib::config::ProviderConfig,
     ) -> Vec<archimedes_codes_harness::config_types::ProviderConfig> {
         vec![p]
     }
     fn overrides_move_across(
-        o: archimedes_lib::config::AgentOverrideFields,
+        o: fulcrum_lib::config::AgentOverrideFields,
     ) -> archimedes_codes_harness::config_types::AgentOverrideFields {
         o
     }
     fn oidc_move_across(
-        c: archimedes_lib::config::OidcConfig,
+        c: fulcrum_lib::config::OidcConfig,
     ) -> archimedes_codes_harness::config_types::OidcConfig {
         c
     }
@@ -607,7 +607,7 @@ fn the_config_dtos_are_one_type_across_the_boundary() {
     // `archimedes_codes_harness::web::config` and `config.rs` re-exports it from there, so the
     // desktop spelling is the `agent::web::config` module-alias path.
     fn web_settings_move_across(
-        w: archimedes_lib::agent::web::config::WebSettings,
+        w: fulcrum_lib::agent::web::config::WebSettings,
     ) -> archimedes_codes_harness::web::config::WebSettings {
         w
     }
@@ -616,7 +616,7 @@ fn the_config_dtos_are_one_type_across_the_boundary() {
     // A pre-feature `settings.json` row still parses to the same defaults — the
     // serde default FUNCTIONS moved with the struct, and `load_settings`'s
     // corrupt-file fallback depends on that not changing.
-    let bare: archimedes_lib::config::ProviderConfig = serde_json::from_str(
+    let bare: fulcrum_lib::config::ProviderConfig = serde_json::from_str(
         r#"{"id":"a","name":"A","baseUrl":"http://127.0.0.1:4000/v1","apiKey":""}"#,
     )
     .expect("a pre-feature provider row parses untouched");
@@ -627,7 +627,7 @@ fn the_config_dtos_are_one_type_across_the_boundary() {
 
     // ADR 0067: an absent field is the ONLY spelling of "this layer does not
     // speak", and an empty override serialises to `{}` rather than a wall of nulls.
-    let quiet: archimedes_lib::config::AgentOverrideFields =
+    let quiet: fulcrum_lib::config::AgentOverrideFields =
         serde_json::from_str("{}").expect("an empty override says nothing");
     assert_eq!(quiet.model, None);
     assert_eq!(
@@ -640,7 +640,7 @@ fn the_config_dtos_are_one_type_across_the_boundary() {
     // Serialize the desktop's own declaration and read its bytes back: the camelCase
     // keys and the `true`-by-default bools are the wire contract the renderer's
     // `AppSettings` declares required.
-    let settings_json = serde_json::to_string(&archimedes_lib::config::Settings::default())
+    let settings_json = serde_json::to_string(&fulcrum_lib::config::Settings::default())
         .expect("the settings document is always encodable");
     assert!(
         settings_json.contains("\"theme\":\"dark\""),
@@ -668,7 +668,7 @@ fn the_config_dtos_are_one_type_across_the_boundary() {
     );
     // And the reverse direction: a pre-feature sparse file parses to the same
     // defaults through the desktop spelling.
-    let sparse: archimedes_lib::config::Settings =
+    let sparse: fulcrum_lib::config::Settings =
         serde_json::from_str("{}").expect("a pre-feature settings file parses to the defaults");
     assert_eq!(sparse.theme, "dark");
     assert!(sparse.session_naming_enabled);
@@ -681,7 +681,7 @@ fn the_config_dtos_are_one_type_across_the_boundary() {
     // missing-field default leaves them `None` (the frontend's own CSS stack
     // applies then). So parsing `{}` is NOT `FontSettings::default()`, and this is
     // where that asymmetry is recorded.
-    let bare_font: archimedes_lib::config::FontSettings =
+    let bare_font: fulcrum_lib::config::FontSettings =
         serde_json::from_str("{}").expect("an absent font block is legal");
     assert_eq!(
         bare_font.size_px, 14,
@@ -694,10 +694,10 @@ fn the_config_dtos_are_one_type_across_the_boundary() {
     assert!(bare_font.code_family.is_none());
     assert_ne!(
         bare_font,
-        archimedes_lib::config::FontSettings::default(),
+        fulcrum_lib::config::FontSettings::default(),
         "the hand-written `Default` names the shipped families; serde absence does not"
     );
-    let font_json = serde_json::to_string(&archimedes_lib::config::FontSettings {
+    let font_json = serde_json::to_string(&fulcrum_lib::config::FontSettings {
         size_px: 16,
         ui_family: Some("Inter".to_string()),
         code_family: None,
@@ -709,7 +709,7 @@ fn the_config_dtos_are_one_type_across_the_boundary() {
     );
 
     // ── `OidcConfig` — 4 fields, two of them REQUIRED ─────────────────────────
-    let oidc_json = serde_json::to_string(&oidc_move_across(archimedes_lib::config::OidcConfig {
+    let oidc_json = serde_json::to_string(&oidc_move_across(fulcrum_lib::config::OidcConfig {
         issuer: "https://idp.example".to_string(),
         client_id: "archimedes".to_string(),
         scope: None,
@@ -742,11 +742,11 @@ fn the_config_dtos_are_one_type_across_the_boundary() {
         serde_json::from_str("{}").expect("an absent web block is legal");
     assert_eq!(
         bare_web,
-        archimedes_lib::agent::web::config::WebSettings::default(),
+        fulcrum_lib::agent::web::config::WebSettings::default(),
         "an absent `web` block is exactly `WebSettings::default()` (all empty ⇒ only the keyless Search provider is live)"
     );
     let web_json = serde_json::to_string(&web_settings_move_across(
-        archimedes_lib::agent::web::config::WebSettings {
+        fulcrum_lib::agent::web::config::WebSettings {
             brave_api_key: "k".to_string(),
             keenable_api_key: "k2".to_string(),
             ..Default::default()
@@ -769,7 +769,7 @@ fn the_config_dtos_are_one_type_across_the_boundary() {
     // And the packaged envelope carries the SAME types (`StartEnv.providers` is a
     // `Vec<ProviderConfig>` — the field that forced this move).
     let env = minimal_start_env();
-    let packaged: Vec<archimedes_lib::config::ProviderConfig> = env.providers.clone();
+    let packaged: Vec<fulcrum_lib::config::ProviderConfig> = env.providers.clone();
     assert!(packaged.is_empty());
 }
 
@@ -841,7 +841,7 @@ fn resolve_composed_model_keeps_its_lookup_rules_after_the_move() {
 /// `StaticTrustSource` moved to `archimedes_codes_harness::trust`, and `SqliteTrustSource`
 /// stayed desktop because it holds a `storage::Db` the crate must never name
 /// (`rusqlite` is not in the crate's graph — Step B-bis — and reaching
-/// `crate::storage` would be the `archimedes-codes-harness → archimedes_lib` edge that IS
+/// `crate::storage` would be the `archimedes-codes-harness → fulcrum_lib` edge that IS
 /// the package cycle T5 severs). So the desktop now holds an IMPLEMENTATION of
 /// a CRATE trait, exactly as `web/render.rs` holds the crate's
 /// `RenderRequester` impl and `open.rs` holds the crate's `OpenRequester` impl.
@@ -875,7 +875,7 @@ fn sqlite_trust_source_satisfies_the_crate_trait() {
     // below only compiles if the two `dyn` types are the same type. A
     // re-declared desktop trait would fail here, not at the call.
     fn desktop_spelling_is_the_crate_trait(
-        v: &dyn archimedes_lib::agent::harness::trust::TrustSource,
+        v: &dyn fulcrum_lib::agent::harness::trust::TrustSource,
     ) -> &dyn archimedes_codes_harness::trust::TrustSource {
         v
     }
@@ -920,7 +920,7 @@ fn sqlite_trust_source_satisfies_the_crate_trait() {
 /// `config { trusted }` update + the `trust-space` flip) is unchanged.
 #[test]
 fn static_trust_source_is_the_crate_type_at_the_desktop_spelling() {
-    let desktop = archimedes_lib::agent::harness::trust::StaticTrustSource::new(false);
+    let desktop = fulcrum_lib::agent::harness::trust::StaticTrustSource::new(false);
     let crate_side: archimedes_codes_harness::trust::StaticTrustSource = desktop;
     crate_side.set(true);
     let via_desktop: Arc<dyn archimedes_codes_harness::trust::TrustSource> = Arc::new(crate_side);
@@ -935,8 +935,8 @@ fn static_trust_source_is_the_crate_type_at_the_desktop_spelling() {
 /// A temp `Db` (the `harness_store.rs` pattern: the scratch dir is returned and
 /// dropped LAST by the caller, so the SQLite file outlives the connection — the
 /// ordering Windows needs and Linux cannot show).
-fn temp_db(prefix: &str) -> (archimedes_lib::test_support::ScratchDir, Arc<Db>) {
-    let dir = archimedes_lib::test_support::ScratchDir::in_env_temp(prefix, "db");
+fn temp_db(prefix: &str) -> (fulcrum_lib::test_support::ScratchDir, Arc<Db>) {
+    let dir = fulcrum_lib::test_support::ScratchDir::in_env_temp(prefix, "db");
     let path = dir.join("db.sqlite");
     let db = Arc::new(Db::open(&path).expect("a temp db opens"));
     (dir, db)
@@ -1067,8 +1067,8 @@ fn test_model_shape() -> Model {
 #[test]
 fn session_store_and_ipc_store_satisfy_the_crate_store() {
     use archimedes_codes_harness::harness::store::Store;
-    use archimedes_lib::agent::harness::SessionStore;
-    use archimedes_lib::agent::worker::IpcStore;
+    use fulcrum_lib::agent::harness::SessionStore;
+    use fulcrum_lib::agent::worker::IpcStore;
 
     fn assert_store<T: Store>() {}
     assert_store::<SessionStore>();
@@ -1080,13 +1080,13 @@ fn session_store_and_ipc_store_satisfy_the_crate_store() {
     // re-declaration of `Store` — the failure mode a split invites — fails HERE,
     // not at some later call site.
     fn desktop_spelling_is_the_crate_trait(
-        v: &dyn archimedes_lib::agent::harness::Store,
+        v: &dyn fulcrum_lib::agent::harness::Store,
     ) -> &dyn archimedes_codes_harness::harness::store::Store {
         v
     }
 
     // ── `SessionStore`, behind the shape the loop holds ──────────────────────
-    let dir = archimedes_lib::test_support::ScratchDir::in_env_temp("fulcrum-seams-store-", "db");
+    let dir = fulcrum_lib::test_support::ScratchDir::in_env_temp("fulcrum-seams-store-", "db");
     let db = Arc::new(Db::open(&dir.join("t.db")).expect("a temp db"));
     db.record_session(&SessionInfo {
         session_id: "s1".to_string(),
@@ -1132,15 +1132,13 @@ fn session_store_and_ipc_store_satisfy_the_crate_store() {
 
     // ── `IpcStore`, behind the same shape ────────────────────────────────────
     let (tx, mut rx) =
-        tokio::sync::mpsc::unbounded_channel::<archimedes_lib::agent::worker::protocol::Outbound>();
+        tokio::sync::mpsc::unbounded_channel::<fulcrum_lib::agent::worker::protocol::Outbound>();
     let ipc: Arc<dyn archimedes_codes_harness::harness::store::Store> = Arc::new(IpcStore::new(tx));
     desktop_spelling_is_the_crate_trait(ipc.as_ref())
         .insert_message("s1", 3, "assistant", r#"{"role":"assistant"}"#)
         .expect("the frame send never fails (unbounded)");
     match rx.try_recv().expect("the frame is on the channel") {
-        archimedes_lib::agent::worker::protocol::Outbound::TranscriptInsert {
-            seq, role, ..
-        } => {
+        fulcrum_lib::agent::worker::protocol::Outbound::TranscriptInsert { seq, role, .. } => {
             assert_eq!(
                 (seq, role.as_str()),
                 (3, "assistant"),

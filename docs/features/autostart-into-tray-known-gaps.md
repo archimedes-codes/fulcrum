@@ -54,7 +54,7 @@ neither is `SMAppService`. So macOS gets `~/Library/LaunchAgents/<app_name>.plis
 
 Two consequences a user will notice and this design does not hide:
 
-- **Login Items shows the signing cert's team name**, not "Archimedes", because a plist has no code
+- **Login Items shows the signing cert's team name**, not "Fulcrum", because a plist has no code
   identity to display.
 - **The item never appears under "Open at Login"** in System Settings, which lists `SMAppService`
   registrations only. A user who looks there will conclude the switch did nothing.
@@ -152,7 +152,7 @@ being on, nor the platform, nor the tray. It runs on EVERY launch, for every use
 the OS toward the STORED value in both directions.
 
 So a user whose stored `start_at_login` is `false` but whose OS login entry EXISTS has that entry
-REMOVED at the next launch — including a user who added Archimedes to their login items by hand and
+REMOVED at the next launch — including a user who added Fulcrum to their login items by hand and
 never touched the switch. There is **no in-app undo** (the switch was never on, so there is nothing
 to turn on and off again; restoring the entry means re-adding it in the OS's own login-items UI, or
 flipping the switch and flipping it back), and **no uninstall path cleans it** — nothing this app

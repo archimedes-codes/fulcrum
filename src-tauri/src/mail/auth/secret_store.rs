@@ -121,7 +121,7 @@ impl FileSecretStore {
     /// `<data_dir>/archimedes/email-auth.json`.
     pub fn default_path() -> Result<PathBuf, MailError> {
         dirs::data_dir()
-            .map(|d| d.join("archimedes").join("email-auth.json"))
+            .map(|d| d.join("fulcrum").join("email-auth.json"))
             .ok_or_else(|| MailError::Storage("no data directory".into()))
     }
 

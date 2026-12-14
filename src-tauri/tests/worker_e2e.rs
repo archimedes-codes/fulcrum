@@ -1,6 +1,6 @@
 //! End-to-end Worker integration (ADR 0025 Task 7 — the architecture's
 //! whole proof): a REAL `archimedes` binary (the
-//! `env!("CARGO_BIN_EXE_archimedes")` — NOT the `fake_worker`) as a
+//! `env!("CARGO_BIN_EXE_fulcrum")` — NOT the `fake_worker`) as a
 //! Worker, driven by the REAL Supervisor code (the `WorkerManager`
 //! production factory) against a CANNED provider (wiremock — the
 //! `harness/provider.rs` tests' pattern: a mock HTTP server with canned
@@ -22,20 +22,20 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use archimedes_lib::agent::events::RpcEvent;
-use archimedes_lib::agent::harness::catalog::{Model, ModelCatalog};
-use archimedes_lib::agent::harness::prompt::build_child_system_message;
-use archimedes_lib::agent::worker::client::{WorkerError, WorkerHandle, WorkerInboundEvent};
-use archimedes_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
-use archimedes_lib::agent::worker::protocol::{DesktopConfig, StartEnv};
-use archimedes_lib::agent::{EventSink, PermissionOutcome, TranscriptPersister};
+use fulcrum_lib::agent::events::RpcEvent;
+use fulcrum_lib::agent::harness::catalog::{Model, ModelCatalog};
+use fulcrum_lib::agent::harness::prompt::build_child_system_message;
+use fulcrum_lib::agent::worker::client::{WorkerError, WorkerHandle, WorkerInboundEvent};
+use fulcrum_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
+use fulcrum_lib::agent::worker::protocol::{DesktopConfig, StartEnv};
+use fulcrum_lib::agent::{EventSink, PermissionOutcome, TranscriptPersister};
 // The production `SessionManager` ↔ `WorkerManager` wiring (the `lib.rs` builder).
 // The subagent-refusal case needs it: every other case here drives `E2e`, whose
 // `WorkerManager` collects events instead of routing them. `SessionManager`
 // itself is NOT imported: the builder hands back the `Arc`, and no case here
 // names the type.
-use archimedes_lib::agent::SessionManagerBuilder;
-use archimedes_lib::storage::Db;
+use fulcrum_lib::agent::SessionManagerBuilder;
+use fulcrum_lib::storage::Db;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use wiremock::matchers::{body_string_contains, method};
@@ -49,15 +49,15 @@ struct RealWorkerFactory;
 
 impl WorkerFactory for RealWorkerFactory {
     fn spawn(&self) -> Result<WorkerHandle, WorkerError> {
-        WorkerHandle::spawn(Path::new(env!("CARGO_BIN_EXE_archimedes")))
+        WorkerHandle::spawn(Path::new(env!("CARGO_BIN_EXE_fulcrum")))
     }
 }
 
 /// A unique temp dir, OWNED (#96 task 06): the dir and everything in it is
 /// removed when the guard drops. NOT `Clone` — `to_path_buf()` is the escape
 /// hatch for a call site that needs an owned `PathBuf`.
-fn temp_dir() -> archimedes_lib::test_support::ScratchDir {
-    archimedes_lib::test_support::ScratchDir::in_env_temp("worker-e2e-", "scratch")
+fn temp_dir() -> fulcrum_lib::test_support::ScratchDir {
+    fulcrum_lib::test_support::ScratchDir::in_env_temp("worker-e2e-", "scratch")
 }
 
 /// A wiremock-backed OpenAI-compatible model (the `harness/provider.rs`
@@ -151,7 +151,7 @@ struct E2e {
     /// in DECLARATION order, so this goes after `db` and `persister` — the
     /// SQLite handle living inside the dir closes BEFORE the dir holding it is
     /// removed. Linux unlinks happily with the handle open; Windows refuses.
-    _dir: archimedes_lib::test_support::ScratchDir,
+    _dir: fulcrum_lib::test_support::ScratchDir,
 }
 
 impl E2e {
@@ -461,7 +461,7 @@ fn start_env(
     trusted: bool,
     enabled_tools: Option<Vec<String>>,
     subagent_enabled: bool,
-) -> (StartEnv, archimedes_lib::test_support::ScratchDir) {
+) -> (StartEnv, fulcrum_lib::test_support::ScratchDir) {
     start_env_with_file_policy(
         session_id,
         cwd,
@@ -503,13 +503,13 @@ fn start_env_with_file_policy(
     trusted: bool,
     enabled_tools: Option<Vec<String>>,
     subagent_enabled: bool,
-    file_policy: Option<archimedes_lib::agent::policy::FilePolicy>,
-) -> (StartEnv, archimedes_lib::test_support::ScratchDir) {
+    file_policy: Option<fulcrum_lib::agent::policy::FilePolicy>,
+) -> (StartEnv, fulcrum_lib::test_support::ScratchDir) {
     let config_dir = temp_dir();
     let env = StartEnv::from_parts(
         session_id.to_string(),
         cwd.display().to_string(),
-        archimedes_lib::agent::worker::protocol::StartMode::Fresh,
+        fulcrum_lib::agent::worker::protocol::StartMode::Fresh,
         None,
         model,
         catalog,
@@ -545,7 +545,7 @@ fn start_env_with_file_policy(
     // a routing bug. Reached through the production `host_tool_specs()` and NOT
     // re-spelled here — a second literal list would be a second owner of the
     // advertised surface, which is the drift ADR 0102's census exists to catch.
-    let env = env.with_host_tools(archimedes_lib::agent::host_tools::host_tool_specs());
+    let env = env.with_host_tools(fulcrum_lib::agent::host_tools::host_tool_specs());
     (env, config_dir)
 }
 
@@ -566,7 +566,7 @@ fn start_env_with_file_policy(
 #[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn full_turn_real_worker_canned_provider() {
-    let _lock = archimedes_lib::test_support::ENV_LOCK
+    let _lock = fulcrum_lib::test_support::ENV_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let mut h = E2e::new().await;
@@ -895,10 +895,10 @@ async fn permission_round_trip_real_worker() {
         // so a permission round-trip test must pin `ask` explicitly —
         // otherwise the Worker would run the `bash` ungated and the
         // `PermissionRequest` below would never arrive.
-        Some(archimedes_lib::agent::policy::FilePolicy {
-            reads: archimedes_lib::agent::policy::AccessPolicy::Ask,
-            writes: archimedes_lib::agent::policy::AccessPolicy::Ask,
-            shell: archimedes_lib::agent::policy::AccessPolicy::Ask,
+        Some(fulcrum_lib::agent::policy::FilePolicy {
+            reads: fulcrum_lib::agent::policy::AccessPolicy::Ask,
+            writes: fulcrum_lib::agent::policy::AccessPolicy::Ask,
+            shell: fulcrum_lib::agent::policy::AccessPolicy::Ask,
             rules: Vec::new(),
         }),
     );
@@ -1208,7 +1208,7 @@ async fn subagent_dispatch_end_to_end_real_workers() {
     // `~/.pi/agent/agents` (the `resolve_launch` pre-flight reads
     // discovered agent definitions from the `~/.pi/agent` / `~/.agents`
     // roots — the Worker process inherits the env).
-    let _lock = archimedes_lib::test_support::ENV_LOCK
+    let _lock = fulcrum_lib::test_support::ENV_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let original_home = std::env::var_os("HOME");
@@ -1553,7 +1553,7 @@ async fn a_child_with_a_tools_list_and_an_empty_body_gets_no_main_prompt() {
     // The `HOME` isolation (the `test_support` `ENV_LOCK` pattern, verbatim
     // in spirit from `subagent_dispatch_end_to_end_real_workers`): the
     // canned definition is the ONLY one the Worker can discover.
-    let _lock = archimedes_lib::test_support::ENV_LOCK
+    let _lock = fulcrum_lib::test_support::ENV_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let original_home = std::env::var_os("HOME");
@@ -1751,7 +1751,7 @@ async fn a_child_with_a_tools_list_and_an_empty_body_gets_no_main_prompt() {
 #[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn the_definition_permission_deny_refuses_the_child_real_worker() {
-    let _lock = archimedes_lib::test_support::ENV_LOCK
+    let _lock = fulcrum_lib::test_support::ENV_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let original_home = std::env::var_os("HOME");
@@ -2180,7 +2180,7 @@ async fn config_update_push_reaches_a_live_worker() {
     // the Worker reads `HOME` for its protected-dir list while a sibling test
     // may be mutating it. An EMPTY scratch home also guarantees there is no
     // user-level `settings.json` in play.
-    let _lock = archimedes_lib::test_support::ENV_LOCK
+    let _lock = fulcrum_lib::test_support::ENV_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let home = temp_dir();
@@ -2278,10 +2278,10 @@ async fn config_update_push_reaches_a_live_worker() {
         .handle_for("e2e-push")
         .expect("the session is attached")
         .send_config_update(
-            Some(archimedes_lib::agent::policy::FilePolicy {
-                reads: archimedes_lib::agent::policy::AccessPolicy::Sandboxed,
-                writes: archimedes_lib::agent::policy::AccessPolicy::Sandboxed,
-                shell: archimedes_lib::agent::policy::AccessPolicy::Allow,
+            Some(fulcrum_lib::agent::policy::FilePolicy {
+                reads: fulcrum_lib::agent::policy::AccessPolicy::Sandboxed,
+                writes: fulcrum_lib::agent::policy::AccessPolicy::Sandboxed,
+                shell: fulcrum_lib::agent::policy::AccessPolicy::Allow,
                 rules: Vec::new(),
             }),
             None,
@@ -2504,7 +2504,7 @@ async fn a_frontmatter_tool_the_user_disabled_refuses_the_dispatch_and_starts_no
     // The `HOME` isolation, verbatim from the sibling subagent case: the Worker
     // CHILD discovers definitions under `~/.pi/agent/agents`, and without the
     // lock + scratch home this dispatch could find the DEVELOPER's definitions.
-    let _lock = archimedes_lib::test_support::ENV_LOCK
+    let _lock = fulcrum_lib::test_support::ENV_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let home = temp_dir();

@@ -20,7 +20,7 @@
 //! The line goes to BOTH sinks (`provider/mod.rs`'s `log_wire` is the
 //! precedent, and this restates its finding rather than paraphrasing it more
 //! cheerfully): the `eprintln!` half is the Worker's stderr, which the
-//! Supervisor's drain task reads into `debuglog` ONLY with `ARCHIMEDES_DEBUG=1`
+//! Supervisor's drain task reads into `debuglog` ONLY with `FULCRUM_DEBUG=1`
 //! set; the `diagnostics::record` half takes no env var but is UNARMED until a
 //! host injects a directory. A Worker now injects one itself, from the `start`
 //! envelope's `diagnosticsDir` (`worker/core.rs`'s `Inbound::Start` arm), so

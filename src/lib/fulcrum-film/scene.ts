@@ -1,11 +1,11 @@
 /**
- * The Archimedes ASCII film — the three.js scene, rendered offscreen.
+ * The Fulcrum ASCII film — the three.js scene, rendered offscreen.
  *
  * This is a port of `/home/daniel/Downloads/archimedes_cinematic_ascii_film.html`
  * (three r128, CDN) onto pinned `three@0.186.1`. Geometry, materials, the human
  * rig, the choreography and the IK maths are carried over with their numbers
  * verbatim; what changed is the API surface (ADR 0070) and the lighting (see
- * `RE-LIGHT` below). The scene is Archimedes levering a boulder: a 10.5 s loop
+ * `RE-LIGHT` below). The scene is Fulcrum levering a boulder: a 10.5 s loop
  * of reach-in, isometric struggle, full heave, and an earth-shattering slam.
  *
  * ## The output contract (Task 3 pinned this)
@@ -118,7 +118,7 @@ export function evaluateChoreography(time: number): Choreography {
     strain = 0.65 + p * 0.55;
     shake = 0.25 + p * 0.45;
   } else if (t < 7.6) {
-    // Full heave: Archimedes drives downward into a deep lunge as the boulder rises
+    // Full heave: Fulcrum drives downward into a deep lunge as the boulder rises
     const p = (t - 4.6) / 3.0;
     const easeOut = 1 - Math.pow(1 - p, 3);
     push = 0.62 + easeOut * 0.38;
@@ -805,7 +805,7 @@ function updateScene(
   boulderGroup.rotation.z = -seq.lift * 0.26;
   boulderGroup.rotation.y = 0.35 + seq.lift * 0.08;
 
-  // Position Archimedes' feet in a wide heroic lunge stance
+  // Position Fulcrum' feet in a wide heroic lunge stance
   scratchLeftFoot.set(-3.55, 0.06, 0.28);
   scratchRightFoot.set(-2.38, 0.06, -0.28);
   rig.lFoot.position.copy(scratchLeftFoot);

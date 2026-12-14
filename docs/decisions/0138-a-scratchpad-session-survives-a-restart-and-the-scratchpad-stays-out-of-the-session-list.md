@@ -6,7 +6,7 @@ superseded-by:
 
 # A Scratchpad session SURVIVES a restart and is RE-ATTACHED on entry, its stored seq-0 prompt is REFRESHED because the engine discards it on `Resume`, and the surface stays OUT of the session list with `Clear` still destructive
 
-A **Scratchpad** — the per-Space scratch surface reached from the **Space** tab strip — stops being an **Ephemeral session** and becomes what its own system prompt always claimed: a **Session** in every sense that matters. Its transcript is persisted to `archimedes.db` like any other, it survives a crash and an app restart, and entering the Space **re-attaches** it rather than replacing it with a fresh one. Three decisions carry that, and each closes a gap the surface shipped with:
+A **Scratchpad** — the per-Space scratch surface reached from the **Space** tab strip — stops being an **Ephemeral session** and becomes what its own system prompt always claimed: a **Session** in every sense that matters. Its transcript is persisted to `fulcrum.db` like any other, it survives a crash and an app restart, and entering the Space **re-attaches** it rather than replacing it with a fresh one. Three decisions carry that, and each closes a gap the surface shipped with:
 
 1. **The boot purge is gone.** `lib.rs` used to delete every `scratchpad_sessions` row at startup, before the user saw anything. That single call was the only event that actually wiped a transcript — every navigation (a **Space** switch, a **Mode** switch, a remount) already left the rows intact.
 2. **`scratchpad_start_session` is renamed `scratchpad_ensure_session` and RESUMES.** It attaches the Space's stored session if one exists and otherwise starts a fresh one, so the store's existing call site needed no new branch. The rename is the honest half: a verb called "start" that resumes is a lie on the wire, and a second `…resume…` name would invite a caller that skips the fresh-start fallback.
@@ -82,7 +82,7 @@ Two details that are easy to read as bugs:
 
 ## The Scratchpad stays HIDDEN, and that is a separate decision from persisting
 
-The two facts are independent and it is worth saying so, because "it is a Session now" invites "so why is it not in the list". It is a **Session** in the persistence sense — its rows are in `archimedes.db`, they survive a restart, and they are reachable by id. It is not a **Session** in the list sense: `scratchpad_session_ids` feeds `TenantFilter`, so it appears in no **Session list**, no **History window**, and no host tool that reads the list.
+The two facts are independent and it is worth saying so, because "it is a Session now" invites "so why is it not in the list". It is a **Session** in the persistence sense — its rows are in `fulcrum.db`, they survive a restart, and they are reachable by id. It is not a **Session** in the list sense: `scratchpad_session_ids` feeds `TenantFilter`, so it appears in no **Session list**, no **History window**, and no host tool that reads the list.
 
 **Save Session** is the only door out, and it is deliberate that it is one click rather than automatic. A transcript the user never chose to keep does not belong in a list they did not put it in.
 

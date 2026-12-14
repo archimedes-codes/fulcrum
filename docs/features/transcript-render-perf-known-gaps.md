@@ -78,7 +78,7 @@ build — verified with `git merge-base --is-ancestor <commit> v0.9.2`, not assu
 | "memoize tool-call cards and diffs" | No | the only genuinely open direction; see §2 |
 
 So the leading explanations the issue proposes are **eliminated, not implemented**, and the
-reporter's measurements stand unexplained: a 687 MB `archimedes.db` and growing, 25 WebView2
+reporter's measurements stand unexplained: a 687 MB `fulcrum.db` and growing, 25 WebView2
 renderer processes at ~2.4 GB with two carrying ~42,000 accumulated CPU-seconds, while the Rust host
 is nearly idle. The "typing stays smooth, everything around it stutters" signature is consistent
 with renderer saturation but no cause was found.
@@ -359,7 +359,7 @@ gsettings set org.gnome.desktop.a11y.interface reduced-motion "$ORIG"     # rest
 #    `immutable=1` tells sqlite3 the file is not being written, so it takes no locks at all —
 #    safe against a live app, and it is what makes this a read-only handle rather than a polite one.
 sqlite3 -cmd "PRAGMA busy_timeout=10000;" \
-        "file:$HOME/.local/share/archimedes/archimedes.db?mode=ro&immutable=1" "
+        "file:$HOME/.local/share/archimedes/fulcrum.db?mode=ro&immutable=1" "
 SELECT 'all_messages='              || (SELECT count(*) FROM messages),
        'in_progress_tool_calls='     || (SELECT count(*) FROM messages
                                           WHERE kind='tool-call'
@@ -474,7 +474,7 @@ database's growth (≈33 MiB/day) rounded to a power of two. Pages below it are 
 toward not running. Re-runnable against the live file, read-only:
 
 ```bash
-sqlite3 'file:'"$HOME"'/.local/share/archimedes/archimedes.db?mode=ro' \
+sqlite3 'file:'"$HOME"'/.local/share/archimedes/fulcrum.db?mode=ro' \
   'PRAGMA page_size; PRAGMA page_count; PRAGMA freelist_count; PRAGMA auto_vacuum;'   # 3 ms, no lock contention
 ```
 

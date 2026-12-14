@@ -38,7 +38,7 @@ export const ONBOARDING_STEPS: readonly OnboardingStepMeta[] = [
 
 /**
  * The default board workflow (matching the `default` workflow configured in the
- * Archimedes space):
+ * Fulcrum space):
  * Backlog → Research (auto, $research, worktree prefix) → Specify (auto, $specify)
  * → Implement (auto, $implement) → Done (auto) → Archive.
  */
@@ -137,12 +137,12 @@ function formatBuiltinSkillMessage(
   );
 }
 
-const SKILLS_WALKTHROUGH_SKILL_BODY = `# Archimedes Starter Skills & Agents Setup
+const SKILLS_WALKTHROUGH_SKILL_BODY = `# Fulcrum Starter Skills & Agents Setup
 
-You are guiding a user through onboarding into **Archimedes Desktop**.
+You are guiding a user through onboarding into **Fulcrum**.
 
 ## Goal
-Fetch the official default kit of skills and subagents from **${DEFAULT_SKILLS_REPO_URL}**, install them into the user's \`~/.agents\` directory (where Archimedes discovers user-level \`skills/\` and \`agents/\`), and walk the user through what each one does.
+Fetch the official default kit of skills and subagents from **${DEFAULT_SKILLS_REPO_URL}**, install them into the user's \`~/.agents\` directory (where Fulcrum discovers user-level \`skills/\` and \`agents/\`), and walk the user through what each one does.
 
 ## Steps
 1. **Check what is already installed** in the current directory (\`~/.agents\`, specifically \`~/.agents/skills/\` and \`~/.agents/agents/\`) so you know whether this is a fresh install or an update.
@@ -152,7 +152,7 @@ Fetch the official default kit of skills and subagents from **${DEFAULT_SKILLS_R
    - If \`~/.agents/skills/\` and \`~/.agents/agents/\` are empty, install the kit cleanly (following the repo's own install script or copying its \`skills/\` and \`agents/\` folders into \`~/.agents/\`), then clean up any temporary clone directory.
 3. **Walk the user through the kit**:
    - Present a crisp, scannable overview of the **Skills** (invoked with \`$skill-name\`) and **Agents** (invoked with \`@agent-name\` or dispatched as subagents).
-   - Highlight how the core workflow skills (\`$research\`, \`$specify\`, \`$implement\`, \`$trees-and-branches\`, \`$review\`, \`$finish\`, etc.) connect to Archimedes' **Default workflow** (\`Backlog → Research → Specify → Implement → Done → Archive\`).
+   - Highlight how the core workflow skills (\`$research\`, \`$specify\`, \`$implement\`, \`$trees-and-branches\`, \`$review\`, \`$finish\`, etc.) connect to Fulcrum' **Default workflow** (\`Backlog → Research → Specify → Implement → Done → Archive\`).
    - Mention that they can inspect or tweak agent models anytime in **Settings → Agents** and browse skills via the \`$\` picker in any chat.
 4. Keep your tone welcoming, concise, and practical. Let the user know they can ask follow-up questions here or click **Continue** below to open their first Space.`;
 
@@ -167,12 +167,12 @@ export function buildSkillsWalkthroughPrompt(): string {
   );
 }
 
-const SPACE_INTRO_SKILL_BODY = `# Space Introduction & Archimedes Readiness
+const SPACE_INTRO_SKILL_BODY = `# Space Introduction & Fulcrum Readiness
 
-This is the user's **first-time introduction** to this Space in **Archimedes Desktop**.
+This is the user's **first-time introduction** to this Space in **Fulcrum**.
 
 ## Goal
-Read and understand the project in the current working directory, give the user a clear orientation, and help get the Space ready to work smoothly with Archimedes.
+Read and understand the project in the current working directory, give the user a clear orientation, and help get the Space ready to work smoothly with Fulcrum.
 
 ## Steps
 1. **Survey the Space** (read-only first — do not edit files without asking):
@@ -182,7 +182,7 @@ Read and understand the project in the current working directory, give the user 
 2. **Present a concise briefing**:
    - **What this Space is**: 2–3 sentences summarizing the project, tech stack, and layout.
    - **Build & test commands**: the exact commands you discovered (or note if none were obvious).
-   - **Archimedes readiness check**:
+   - **Fulcrum readiness check**:
      - Whether an \`AGENTS.md\` (agent guide with build/test/conventions) already exists or would be valuable to create.
      - Whether project-local skills/agents or workflow tweaks (e.g. matching the Task board's stages) would help.
 3. **Offer concrete next steps** (ask before editing files):
@@ -197,7 +197,7 @@ Keep the response crisp, well-structured, and ready to act on.`;
 export function buildSpaceIntroPrompt(spaceName: string): string {
   const cleanName = spaceName.trim() || "this Space";
   return formatBuiltinSkillMessage(
-    `Welcome to ${cleanName} — inspect this project and help get it ready for Archimedes. $space-onboarding`,
+    `Welcome to ${cleanName} — inspect this project and help get it ready for Fulcrum. $space-onboarding`,
     "space-onboarding",
     SPACE_INTRO_SKILL_BODY,
   );

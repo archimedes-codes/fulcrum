@@ -52,18 +52,18 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, watch, Mutex as TokioMutex};
 use tokio_util::sync::CancellationToken;
 
-use archimedes_lib::agent::events::RpcEvent;
-use archimedes_lib::agent::harness::{
+use fulcrum_lib::agent::events::RpcEvent;
+use fulcrum_lib::agent::harness::{
     FinishReason, InProcessDispatcher, Model, ModelCatalog, PromptTurn, Provider, ProviderError,
     ProviderEvent, RetryPolicy, SubagentDispatcher, SudoDeps, ToolCall,
 };
-use archimedes_lib::agent::subagent::SubagentSessionManager;
-use archimedes_lib::agent::worker::client::{WorkerError, WorkerHandle, WorkerInboundEvent};
-use archimedes_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
-use archimedes_lib::agent::worker::protocol::{DesktopConfig, StartEnv, StartMode};
-use archimedes_lib::agent::{EventSink, PendingPermissions, TodoStore};
-use archimedes_lib::config::{load_settings, AgentOverrideFields};
-use archimedes_lib::test_support::ScratchDir;
+use fulcrum_lib::agent::subagent::SubagentSessionManager;
+use fulcrum_lib::agent::worker::client::{WorkerError, WorkerHandle, WorkerInboundEvent};
+use fulcrum_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
+use fulcrum_lib::agent::worker::protocol::{DesktopConfig, StartEnv, StartMode};
+use fulcrum_lib::agent::{EventSink, PendingPermissions, TodoStore};
+use fulcrum_lib::config::{load_settings, AgentOverrideFields};
+use fulcrum_lib::test_support::ScratchDir;
 
 /// The spawn-bound the crate fixture uses for waits that cover SPAWNING A REAL
 /// PROCESS (verbatim from `loop/tests/support.rs`'s `SPAWN_MS` — the relocated
@@ -95,7 +95,7 @@ impl ScriptedProvider {
 impl Provider for ScriptedProvider {
     async fn complete(
         &self,
-        _req: &archimedes_lib::agent::harness::ModelRequest,
+        _req: &fulcrum_lib::agent::harness::ModelRequest,
     ) -> Result<futures_util::stream::BoxStream<'static, ProviderEvent>, ProviderError> {
         let i = self.calls.fetch_add(1, Ordering::SeqCst) as usize;
         let entry = if i < self.scripts.len() {
@@ -228,13 +228,13 @@ fn build_loop_with_dispatcher(
     subagent: Option<Arc<dyn SubagentDispatcher>>,
     models: Vec<Model>,
     agent_overrides: Option<&HashMap<String, AgentOverrideFields>>,
-) -> (FixtureDirs, archimedes_lib::agent::harness::AgentLoop) {
+) -> (FixtureDirs, fulcrum_lib::agent::harness::AgentLoop) {
     let space = ScratchDir::in_env_temp("harness-loop-test-", "dispatch");
     // The store's own scratch dir, guarded FIRST so it drops LAST (the `Db`'s
     // SQLite file lives inside it — the Windows-critical ordering).
     let db_dir = ScratchDir::in_env_temp("harness-loop-test-", "db");
-    let db = Arc::new(archimedes_lib::storage::Db::open(&db_dir.join("t.db")).expect("a temp db"));
-    db.record_session(&archimedes_lib::agent::SessionInfo {
+    let db = Arc::new(fulcrum_lib::storage::Db::open(&db_dir.join("t.db")).expect("a temp db"));
+    db.record_session(&fulcrum_lib::agent::SessionInfo {
         session_id: "s1".to_string(),
         cwd: PathBuf::from("/tmp/space"),
         capabilities: json!({}),
@@ -251,7 +251,7 @@ fn build_loop_with_dispatcher(
     // store the loop still holds. The `Db` guard is attached to the loop's own
     // lifetime by parking it in the loop's `space_cwd` owner — see the
     // `_db_dir` binding the callers below keep alive through the loop.
-    let store = Arc::new(archimedes_lib::agent::harness::SessionStore::new(db));
+    let store = Arc::new(fulcrum_lib::agent::harness::SessionStore::new(db));
     let model = models.first().cloned().expect("at least one model");
     let catalog = ModelCatalog {
         models: models.clone(),
@@ -259,7 +259,7 @@ fn build_loop_with_dispatcher(
         compaction: Default::default(),
     };
     let (prompt_tx, prompt_rx) = mpsc::channel(8);
-    let mut loop_ = archimedes_lib::agent::harness::AgentLoop::new(
+    let mut loop_ = fulcrum_lib::agent::harness::AgentLoop::new(
         "s1".to_string(),
         space.to_path_buf(),
         model,
@@ -283,7 +283,7 @@ fn build_loop_with_dispatcher(
         // (Fulcrum T3) No settings dir: the override layer arrives packaged.
         None,
         "t".to_string(),
-        Arc::new(archimedes_lib::agent::mcp::NoOpenRequester),
+        Arc::new(fulcrum_lib::agent::mcp::NoOpenRequester),
     );
     // The PACKAGED ADR 0066 layer the parent loop hands to `resolve_launch` on
     // every dispatch (`loop/tools.rs` reads `self.packaged_agent_overrides`).

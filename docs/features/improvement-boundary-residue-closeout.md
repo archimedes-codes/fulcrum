@@ -139,7 +139,7 @@ this checkout**. Its algorithm, which a reader would have to rebuild to re-measu
    the line span of every `#[cfg(test)]` block by brace-counting from the attribute. A hit inside one of
    those spans counts as **test** usage, never production usage. Skip comments when scanning, and strip
    string literals before matching so a name that only appears inside a string is not a reference.
-4. **Match each name three ways**, against each per-file root (`crate::agent` and `archimedes_lib::agent`,
+4. **Match each name three ways**, against each per-file root (`crate::agent` and `fulcrum_lib::agent`,
    etc.): the **root-qualified** path, any **module-qualified prefix** (`worker::manager::WorkerManager`
    makes `manager` live), and the **bare spelling** as a word-boundary regex.
 5. **Classify on the first bucket that fires**, in this order: any production hit → **LIVE**; else any hit

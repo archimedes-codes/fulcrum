@@ -19,7 +19,7 @@
 //! file stays the pure countdown.
 //!
 //! Every decision this countdown can take is narrated into the
-//! `ARCHIMEDES_DEBUG` log with the `attention:` prefix — the timeline is pinned
+//! `FULCRUM_DEBUG` log with the `attention:` prefix — the timeline is pinned
 //! by `tests/attention_trace.rs`. That is not decoration: "no notification
 //! arrived" has three causes (never armed / dropped because the window was
 //! focused / delivery failed), and a D-Bus capture cannot tell them apart,
@@ -274,7 +274,7 @@ mod tests {
         timer
             .arm(
                 Duration::from_secs(15),
-                "Archimedes".into(),
+                "Fulcrum".into(),
                 "api-server finished — waiting for you".into(),
                 "tok-1".into(),
                 // Deliberately an id this crate does not recognise, in a case it
@@ -302,7 +302,7 @@ mod tests {
         assert_eq!(
             taken(&got),
             vec![AlertText {
-                title: "Archimedes".into(),
+                title: "Fulcrum".into(),
                 body: "api-server finished — waiting for you".into(),
                 click_token: "tok-1".into(),
                 // The cue id rides with its OWN arming unchanged — untrimmed,
@@ -327,7 +327,7 @@ mod tests {
         timer
             .arm(
                 Duration::from_secs(15),
-                "Archimedes".into(),
+                "Fulcrum".into(),
                 "api-server needs your answer".into(),
                 "tok-1".into(),
                 "pop".into(),
@@ -354,7 +354,7 @@ mod tests {
         timer
             .arm(
                 Duration::from_secs(15),
-                "Archimedes".into(),
+                "Fulcrum".into(),
                 "api-server needs your answer".into(),
                 "tok-1".into(),
                 "pop".into(),
@@ -441,7 +441,7 @@ mod tests {
         assert_eq!(
             timer.arm(
                 Duration::from_secs(1),
-                "Archimedes".into(),
+                "Fulcrum".into(),
                 "api-server finished — waiting for you".into(),
                 "tok-1".into(),
                 "pop".into(),

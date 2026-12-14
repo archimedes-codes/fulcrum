@@ -1,5 +1,5 @@
 //! Compile-time + smoke compatibility pin for the umbrella `archimedes-codes-harness`
-//! crate: proves every historical Archimedes Desktop API path continues to
+//! crate: proves every historical Fulcrum API path continues to
 //! resolve cleanly through `archimedes_codes_harness::*` after the 7-crate split.
 
 use std::path::Path;
@@ -63,7 +63,7 @@ fn desktop_umbrella_reexports_full_historical_surface() {
     let _ = archimedes_codes_harness::provider_auth::store::auth_file_path;
     let _ = Path::new(".");
 
-    // Fixture bodies for Archimedes Desktop's unsuffixed `fake_worker` / `fake_mcp_stdio`
+    // Fixture bodies for Fulcrum's unsuffixed `fake_worker` / `fake_mcp_stdio`
     let _ = archimedes_codes_harness::fixtures::worker::worker_main;
     let _ = archimedes_codes_harness::fixtures::mcp_stdio::mcp_stdio_main;
 }

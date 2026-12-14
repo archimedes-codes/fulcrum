@@ -24,7 +24,7 @@
 //! them, so they live where the database is.
 //!
 //! `normalize`, `compute_display_rows` and `ThoughtState` are the CRATE's code,
-//! reached through `archimedes_lib::agent::normalize` — the widening that made
+//! reached through `fulcrum_lib::agent::normalize` — the widening that made
 //! this possible is the documented Step A.3 change in that module. Precedent for
 //! the shape: `tests/permission_gate_db.rs` (S5a), `tests/skill_catalog_drift.rs`
 //! (S2), `tests/persist_frames_db.rs` (the S5b sibling of this file).
@@ -32,10 +32,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex};
 
-use archimedes_lib::agent::harness::{SessionStore, Store};
-use archimedes_lib::agent::normalize::{compute_display_rows, normalize, ThoughtState, TurnState};
-use archimedes_lib::agent::RpcEvent;
-use archimedes_lib::storage::Db;
+use fulcrum_lib::agent::harness::{SessionStore, Store};
+use fulcrum_lib::agent::normalize::{compute_display_rows, normalize, ThoughtState, TurnState};
+use fulcrum_lib::agent::RpcEvent;
+use fulcrum_lib::storage::Db;
 use serde_json::{json, Value};
 
 /// A temp-dir `Db` with a recorded `sessions` row (the `messages` rows FK to
@@ -51,7 +51,7 @@ use serde_json::{json, Value};
 fn temp_db() -> (Arc<Db>, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("a temp dir");
     let db = Arc::new(Db::open(&dir.path().join("t.db")).expect("db should open"));
-    db.record_session(&archimedes_lib::agent::SessionInfo {
+    db.record_session(&fulcrum_lib::agent::SessionInfo {
         session_id: "s1".to_string(),
         cwd: std::path::PathBuf::from("/tmp"),
         capabilities: serde_json::json!({}),

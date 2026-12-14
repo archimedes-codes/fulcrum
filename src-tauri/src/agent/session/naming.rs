@@ -1870,7 +1870,7 @@ mod tests {
     // and a Worker-stderr route does not exist for a pass that runs in the
     // SUPERVERVISOR (ADR 0037). These tests are the proof that the lines land in
     // `diagnostics.log` — the file a supporter can read WITHOUT the user having
-    // set `ARCHIMEDES_DEBUG` (ADR 0110). They asserted `supervisor.log` before,
+    // set `FULCRUM_DEBUG` (ADR 0110). They asserted `supervisor.log` before,
     // and that was true only of a build the user opted into; in the build a user
     // actually runs, the pass was silent.
     //
@@ -1977,7 +1977,7 @@ mod tests {
     /// The migration MOVED these lines; it did not duplicate them.
     ///
     /// The separation is the whole reason the engine grew a second channel
-    /// (fulcrum ADR / ADR 0110): `supervisor.log` is the `ARCHIMEDES_DEBUG`
+    /// (fulcrum ADR / ADR 0110): `supervisor.log` is the `FULCRUM_DEBUG`
     /// protocol transcript — every `→`/`←` frame, prompts included — and it
     /// stays opt-in. A naming line written to BOTH would mean a user who
     /// opted into the transcript is the only one whose refusals are recorded

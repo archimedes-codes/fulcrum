@@ -43,7 +43,7 @@ the map is correct, the **key handed to it** is wrong.
 (a panic in the spawned answering task, an unset `worker_manager` `OnceLock`, a `tokio::spawn` on a
 shutting-down runtime, a `Lagged` frame-ring drop, a stdin writer `break`) — so the arm gains always-on
 `diagnostics::record` on every path that fails to answer, following `pump.rs:62-77`'s reasoning that *"a
-line behind `ARCHIMEDES_DEBUG` cannot answer 'why did nothing happen' for a user who never set the var."*
+line behind `FULCRUM_DEBUG` cannot answer 'why did nothing happen' for a user who never set the var."*
 A reply-bearing frame must also **never** fall back to the delivery id when its originator field is absent:
 `router.rs:78-86` already warns of exactly that fallback — *"Do not read it as a safe default."* And the
 seam's only end-to-end test attaches a MAIN session (`src-tauri/tests/worker_e2e.rs:2529`), where delivery

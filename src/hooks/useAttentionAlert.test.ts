@@ -282,7 +282,7 @@ describe("useAttentionAlert — arming", () => {
     mountRunning("s1");
     act(() => useSessions.getState().turnCompleted("s1", "end_turn"));
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
-    expect(arm).toHaveBeenCalledWith(15, "Archimedes", "s1 finished — waiting for you", "s1", "pop");
+    expect(arm).toHaveBeenCalledWith(15, "Fulcrum", "s1 finished — waiting for you", "s1", "pop");
     expect(disarmsAfterBoot()).toBe(0);
   });
 
@@ -291,7 +291,7 @@ describe("useAttentionAlert — arming", () => {
     renderHook(() => useAttentionAlert());
     act(() => addGate("s1", "g1"));
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
-    expect(arm).toHaveBeenCalledWith(15, "Archimedes", "Refactor auth needs your answer", "s1", "pop");
+    expect(arm).toHaveBeenCalledWith(15, "Fulcrum", "Refactor auth needs your answer", "s1", "pop");
   });
 
   it("passes the configured delay through to Rust unchanged", async () => {
@@ -299,7 +299,7 @@ describe("useAttentionAlert — arming", () => {
     mountRunning("s1");
     act(() => useSessions.getState().turnCompleted("s1", "end_turn"));
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
-    expect(arm).toHaveBeenCalledWith(60, "Archimedes", "s1 finished — waiting for you", "s1", "pop");
+    expect(arm).toHaveBeenCalledWith(60, "Fulcrum", "s1 finished — waiting for you", "s1", "pop");
   });
 
   it("arms with the sound the settings document names, forwarded verbatim", async () => {
@@ -312,7 +312,7 @@ describe("useAttentionAlert — arming", () => {
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
     expect(arm).toHaveBeenCalledWith(
       15,
-      "Archimedes",
+      "Fulcrum",
       "s1 finished — waiting for you",
       "s1",
       "chime",
@@ -331,7 +331,7 @@ describe("useAttentionAlert — arming", () => {
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
     expect(arm).toHaveBeenCalledWith(
       15,
-      "Archimedes",
+      "Fulcrum",
       "s1 finished — waiting for you",
       "s1",
       "alert",
@@ -345,7 +345,7 @@ describe("useAttentionAlert — arming", () => {
       useSessions.getState().turnCompleted("s1", "end_turn");
     });
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
-    expect(arm).toHaveBeenCalledWith(15, "Archimedes", "s1 needs your answer", "s1", "pop");
+    expect(arm).toHaveBeenCalledWith(15, "Fulcrum", "s1 needs your answer", "s1", "pop");
   });
 
   it("never arms for a stalled session's fall (a crash did not finish)", async () => {
@@ -415,7 +415,7 @@ describe("useAttentionAlert — arming", () => {
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
     expect(arm).toHaveBeenCalledWith(
       15,
-      "Archimedes",
+      "Fulcrum",
       "Investigate flaky test needs your answer",
       // The CHILD's gate carries the PARENT's token — the click lands on the
       // Session the user knows, not on the child id they have never seen.
@@ -465,7 +465,7 @@ describe("useAttentionAlert — a child's gate IS its parent's pause (the snapsh
     // which `spent` has never seen — arms on the same pass.
     act(() => answer("sub1", "call_0"));
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(2));
-    expect(arm).toHaveBeenLastCalledWith(15, "Archimedes", "main1 needs your answer", "main1", "pop");
+    expect(arm).toHaveBeenLastCalledWith(15, "Fulcrum", "main1 needs your answer", "main1", "pop");
   });
 
   it("orders a parent's own gates fully ahead of its children's, whichever store key was inserted first", async () => {
@@ -522,7 +522,7 @@ describe("useAttentionAlert — a child's gate IS its parent's pause (the snapsh
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
     expect(arm).toHaveBeenCalledWith(
       15,
-      "Archimedes",
+      "Fulcrum",
       "Investigate flaky test needs your answer",
       // The CHILD's gate carries the PARENT's token — the click lands on the
       // Session the user knows, not on the child id they have never seen.
@@ -578,12 +578,12 @@ describe("useAttentionAlert — a child's gate IS its parent's pause (the snapsh
       addGate("B", "gB");
     });
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
-    expect(arm).toHaveBeenCalledWith(15, "Archimedes", "main1 needs your answer", "main1", "pop");
+    expect(arm).toHaveBeenCalledWith(15, "Fulcrum", "main1 needs your answer", "main1", "pop");
     // The ladder underneath still holds: answering the winner hands the slot to
     // B's question (one command — `arm` subsumes the owed `disarm`).
     act(() => answer("sub1", "gS"));
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(2));
-    expect(arm).toHaveBeenLastCalledWith(15, "Archimedes", "B needs your answer", "B", "pop");
+    expect(arm).toHaveBeenLastCalledWith(15, "Fulcrum", "B needs your answer", "B", "pop");
     expect(disarmsAfterBoot()).toBe(0);
   });
 
@@ -600,12 +600,12 @@ describe("useAttentionAlert — a child's gate IS its parent's pause (the snapsh
       addGate("B", "call_0");
     });
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
-    expect(arm).toHaveBeenLastCalledWith(15, "Archimedes", "main1 needs your answer", "main1", "pop");
+    expect(arm).toHaveBeenLastCalledWith(15, "Fulcrum", "main1 needs your answer", "main1", "pop");
     // Answering the child's gate must not count as answering B's identically
     // named one: B's question arms next.
     act(() => answer("sub1", "call_0"));
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(2));
-    expect(arm).toHaveBeenLastCalledWith(15, "Archimedes", "B needs your answer", "B", "pop");
+    expect(arm).toHaveBeenLastCalledWith(15, "Fulcrum", "B needs your answer", "B", "pop");
   });
 });
 
@@ -665,7 +665,7 @@ describe("useAttentionAlert — an armed countdown survives unrelated writes", (
     renderHook(() => useAttentionAlert());
     act(() => addGate("s1", "g1"));
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
-    expect(arm).toHaveBeenCalledWith(15, "Archimedes", "s1 needs your answer", "s1", "pop");
+    expect(arm).toHaveBeenCalledWith(15, "Fulcrum", "s1 needs your answer", "s1", "pop");
     // The evidence is untouched — the gate is still open — only the setting moved.
     act(() =>
       useSettings.setState({ settings: settingsFixture({ attentionAlertDelaySecs: 60 }) }),
@@ -685,7 +685,7 @@ describe("useAttentionAlert — an armed countdown survives unrelated writes", (
     renderHook(() => useAttentionAlert());
     act(() => addGate("s1", "g1"));
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
-    expect(arm).toHaveBeenCalledWith(15, "Archimedes", "s1 needs your answer", "s1", "pop");
+    expect(arm).toHaveBeenCalledWith(15, "Fulcrum", "s1 needs your answer", "s1", "pop");
     // The evidence is untouched — the gate is still open — only the pick moved.
     act(() =>
       useSettings.setState({ settings: settingsFixture({ attentionAlertSound: "chime" }) }),
@@ -771,7 +771,7 @@ describe("useAttentionAlert — activity signals", () => {
       addGate("other", "g9");
     });
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(2));
-    expect(arm).toHaveBeenLastCalledWith(15, "Archimedes", "other needs your answer", "other", "pop");
+    expect(arm).toHaveBeenLastCalledWith(15, "Fulcrum", "other needs your answer", "other", "pop");
   });
 
   it("ignores a pointerdown inside the window controls (the chrome exemption)", async () => {
@@ -824,7 +824,7 @@ describe("useAttentionAlert — a spent pause must not mute the pause underneath
     renderHook(() => useAttentionAlert());
     act(() => addGate("B", "g1"));
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
-    expect(arm).toHaveBeenCalledWith(15, "Archimedes", "B needs your answer", "B", "pop");
+    expect(arm).toHaveBeenCalledWith(15, "Fulcrum", "B needs your answer", "B", "pop");
 
     // The user comes back and types: the countdown is disarmed and that pause is
     // SPENT. The gate itself stays open — that is the steady state.
@@ -835,7 +835,7 @@ describe("useAttentionAlert — a spent pause must not mute the pause underneath
     // gate vetoes the snapshot, A's alert is lost permanently.
     act(() => useSessions.getState().turnCompleted("A", "end_turn"));
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(2));
-    expect(arm).toHaveBeenLastCalledWith(15, "Archimedes", "A finished — waiting for you", "A", "pop");
+    expect(arm).toHaveBeenLastCalledWith(15, "Fulcrum", "A finished — waiting for you", "A", "pop");
   });
 });
 
@@ -881,7 +881,7 @@ describe("useAttentionAlert — the announced pauses are a SET, not a slot", () 
     // 3. B's run finishes: a NEW pause, so it arms (notification #2 — correct).
     act(() => useSessions.getState().turnCompleted("B", "end_turn"));
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(2));
-    expect(arm).toHaveBeenLastCalledWith(15, "Archimedes", "B finished — waiting for you", "B", "pop");
+    expect(arm).toHaveBeenLastCalledWith(15, "Fulcrum", "B finished — waiting for you", "B", "pop");
 
     // 4. B's countdown elapses. Announcing B must ADD to the record, not replace
     //    A's — and A's gate is still open, so A must stay muted.
@@ -910,7 +910,7 @@ describe("useAttentionAlert — the snapshot reaches the rule", () => {
       }),
     );
     await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
-    expect(arm).toHaveBeenCalledWith(15, "Archimedes", "s1 needs your answer", "s1", "pop");
+    expect(arm).toHaveBeenCalledWith(15, "Fulcrum", "s1 needs your answer", "s1", "pop");
   });
 
   it("labels the alert from the title when there is one, else the folder name", async () => {
@@ -928,7 +928,7 @@ describe("useAttentionAlert — the snapshot reaches the rule", () => {
     // the token from `trigger.sessionId`, so `"s1"` is the only correct value.)
     expect(arm).toHaveBeenCalledWith(
       15,
-      "Archimedes",
+      "Fulcrum",
       "widgets finished — waiting for you",
       "s1",
       "pop",
@@ -996,7 +996,7 @@ describe("useAttentionAlert — a stalled PARENT re-times its children's countdo
     expect(arm.mock.calls).toEqual(
       Array.from({ length: 5 }, () => [
         15,
-        "Archimedes",
+        "Fulcrum",
         "main1 needs your answer",
         // The parked child re-arms with the PARENT's token every time — the
         // re-timing is a delay problem, never a wrong-destination one.

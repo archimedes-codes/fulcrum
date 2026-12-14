@@ -2,7 +2,7 @@
 status: current
 last-verified: 2026-12-11
 verified-by: every command in this file was run in the worktree
-  /home/daniel/Coding/Archimedes/archimedes-adr-fold-t8 on branch
+  /home/daniel/Coding/Fulcrum/archimedes-adr-fold-t8 on branch
   feature/adr-archive-fold-task8 at commit 09e05394 (git rev-parse --short HEAD);
   outputs below are pasted as measured, not quoted from any plan.
 ---
@@ -535,9 +535,9 @@ both numbers are recorded and neither is averaged.
 ## 8. The `0121-a-search-provider` gap — RESOLVED, re-measured 2026-12-12
 
 **Stamp for this section only.** Everything above is measured at `09e05394` in the worktree
-`/home/daniel/Coding/Archimedes/archimedes-adr-fold-t8` (the front matter's `verified-by:` line is left
+`/home/daniel/Coding/Fulcrum/archimedes-adr-fold-t8` (the front matter's `verified-by:` line is left
 untouched, because its stamp still describes the tree it describes). The figures below were re-measured
-on **2026-12-12** in `/home/daniel/Coding/Archimedes/archimedes-adr-fold-fix3` on branch
+on **2026-12-12** in `/home/daniel/Coding/Fulcrum/archimedes-adr-fold-fix3` on branch
 `feature/adr-archive-fold-fix3`, at `65a61f2d` **plus** the fold of `0121-a-search-provider` this
 section accounts for — the tree the fix commit carries. The base `591d4481` is unchanged, so every
 `591d4481..` figure below is comparable with §1–§2. Nothing else in the tree moved: `git status` shows

@@ -37,7 +37,7 @@ import { useSubagentSelection } from "./store/subagentSelection";
 import { flushSubagentQueuedPrompts } from "./store/subagentFollowUp";
 import SpacesList, { LEFT_PANE_WIDTH } from "./components/SpacesList";
 import LeftSidebarShell from "./components/LeftSidebarShell";
-import { ArchimedesLogo } from "./components/ArchimedesLogo";
+import { FulcrumLogo } from "./components/FulcrumLogo";
 import MailSidebar from "./components/mail/MailSidebar";
 import MailEventBridge from "./components/mail/MailEventBridge";
 import MailWorkspace from "./components/mail/MailWorkspace";
@@ -829,7 +829,7 @@ function App() {
       >
         {view === "settings" || onboardingOpen ? (
           <div className="flex h-full flex-1 items-center pl-5">
-            <ArchimedesLogo className="h-4 w-4 text-foreground" />
+            <FulcrumLogo className="h-4 w-4 text-foreground" />
           </div>
         ) : mode === "mail" ? (
           <>
@@ -837,7 +837,7 @@ function App() {
               style={{ width: LEFT_PANE_WIDTH }}
               className="flex h-full shrink-0 items-center pl-5"
             >
-              <ArchimedesLogo className="h-4 w-4 text-foreground" />
+              <FulcrumLogo className="h-4 w-4 text-foreground" />
             </div>
             <div
               data-testid="mail-chrome-header"
@@ -897,7 +897,7 @@ function App() {
               style={{ width: LEFT_PANE_WIDTH }}
               className="flex h-full shrink-0 items-center pl-5"
             >
-              <ArchimedesLogo className="h-4 w-4 text-foreground" />
+              <FulcrumLogo className="h-4 w-4 text-foreground" />
             </div>
             <div
               data-testid="chat-chrome-header"
@@ -912,7 +912,7 @@ function App() {
               style={{ width: LEFT_PANE_WIDTH }}
               className="flex h-full shrink-0 items-center pl-5"
             >
-              <ArchimedesLogo className="h-4 w-4 text-foreground" />
+              <FulcrumLogo className="h-4 w-4 text-foreground" />
             </div>
             {/* No app control is here at all: the bar's only children are the logo
                 segment, the tabs and `WindowControls`. The Settings door lives in the

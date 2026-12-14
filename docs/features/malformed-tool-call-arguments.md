@@ -164,7 +164,7 @@ The cap notice persists as an `agent-text` row on its **own** key `{stamp}:cap:N
   `as_object()?` → `None`) is untested and silently uncheckable by `unknown_param_error`. If a real payload
   shows it, it needs its own defect arm.
 - Whether any historical `native_messages` row holds a non-object `arguments`.
-- Whether `ARCHIMEDES_DEBUG` is present in a packaged AppImage's environment when launched from a desktop
+- Whether `FULCRUM_DEBUG` is present in a packaged AppImage's environment when launched from a desktop
   shell — the README says an icon launch may not inherit a terminal export, so the wire log may be
   unreadable to exactly the users who need it.
 

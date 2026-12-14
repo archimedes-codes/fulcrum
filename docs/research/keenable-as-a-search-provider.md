@@ -5,7 +5,7 @@ verified-by: web + local research — 4 angles (2 web, 2 local-code), 2026-11-22
 task: tsk_d740a5e2-5bc7-4af5-a893-1f9be4f3be8e
 ---
 
-# Keenable as a first-class Search provider in Archimedes
+# Keenable as a first-class Search provider in Fulcrum
 
 > ## What changed since this reading (2026-11-24)
 >
@@ -79,7 +79,7 @@ task: tsk_d740a5e2-5bc7-4af5-a893-1f9be4f3be8e
 
 ---
 
-Research question: *Can Keenable be added as a first-class Search provider in Archimedes (a Rust
+Research question: *Can Keenable be added as a first-class Search provider in Fulcrum (a Rust
 provider plus a Settings row), where should that code live, and is the vendor worth depending on?*
 
 Depth: standard (three planned angles — API surface, pricing/credits/limits, fit against the existing
@@ -89,7 +89,7 @@ five — plus a fourth added mid-run when the user asserted the Search providers
 Two constraints bound every claim below. `KEENABLE_API_KEY` was **not set**, so **no angle called the
 authenticated API** — every API statement rests on docs, the OpenAPI document, or a live *keyless*
 probe. And per `AGENTS.md` the engine is a sibling checkout the desktop does not build from, so the
-local findings are measured at `/home/daniel/Coding/Archimedes/fulcrum` HEAD `20e6060` (crate
+local findings are measured at `/home/daniel/Coding/Fulcrum/fulcrum` HEAD `20e6060` (crate
 `fulcrum-harness` **0.5.1**, resolved from crates.io) against desktop HEAD `07ccb4f3`.
 
 ---
@@ -373,7 +373,7 @@ answer to "a tool that can't show a sign-in page" and is strictly better than a 
 *primary* flow, with paste as fallback.
 
 **ToS verdict (keenable.ai/terms, last revised 2026-10-03): permitted for the BYO-key desktop pattern,
-not a clean all-clear.** The user, not Archimedes, is Keenable's customer, so the "non-sublicensable /
+not a clean all-clear.** The user, not Fulcrum, is Keenable's customer, so the "non-sublicensable /
 not for resale" grant is never exercised; **no clause requires the key to stay server-side**; **no
 attribution is required**; and storing a key in a config file is not prohibited (the ToS instead makes
 confidentiality entirely the account holder's liability). Three caveats: (i) "solely for your internal
@@ -437,7 +437,7 @@ actually want surfaced — `tools.rs:183-188` emits a fixed `json!` with no room
 *lists*, and the `acquired_*`/`published_before` windows. Keenable is strictly more capable than
 `SearchOpts` here.
 
-**Do not adopt `/v1/fetch` / `fetch_page_content`.** It duplicates Archimedes almost entirely:
+**Do not adopt `/v1/fetch` / `fetch_page_content`.** It duplicates Fulcrum almost entirely:
 `extract::extract` (`extract/mod.rs:24`, six extractors incl. github/youtube/pdf and a scoring article
 extractor) vs Keenable's markdown extraction; `tools.rs:235-241` `max_chars`/`truncated` vs Keenable's
 `max_chars`/`truncated`/`total_chars`; `ResponseCache` + `responseId` + `get_search_content` paging

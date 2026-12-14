@@ -76,7 +76,7 @@ can see.
 ### 1. The deciding factor is measured: prose collision is unobserved
 
 The corpus is the live SQLite database of real sessions on this machine
-(`/home/daniel/.local/share/archimedes/archimedes.db`), read-only. Denominators, so the counts mean
+(`/home/daniel/.local/share/archimedes/fulcrum.db`), read-only. Denominators, so the counts mean
 something:
 
 | Denominator | Count |
@@ -114,7 +114,7 @@ Two honesty constraints on these figures, both material:
 
 - **The corpus contains the investigation.** Task titles like `` `image-N` has no delimiters… `` are
   *this card*, persisted into `messages`. Every assistant/thought/tool count is inflated by
-  Archimedes reasoning about this very question and is useless as a measure of "real prose". Angle 1
+  Fulcrum reasoning about this very question and is useless as a measure of "real prose". Angle 1
   flags this for every affected number; I confirm it.
 - **The honest reading is not "0.09%", it is "never observed outside the investigation."** One human,
   one machine, ~2 months. The rate for a general population could be higher. What the measurement
@@ -337,10 +337,10 @@ The local instrument Angle 3 recommended, run: **standalone `image-<digit>` in t
 
 ## Evidence
 
-**Corpus** (read-only, `file:…?mode=ro`): `/home/daniel/.local/share/archimedes/archimedes.db`. Two
+**Corpus** (read-only, `file:…?mode=ro`): `/home/daniel/.local/share/archimedes/fulcrum.db`. Two
 older copies sampled and both contributed **zero** raw candidates.
 
-**Repo**: `/home/daniel/Coding/Archimedes/archimedes-image-marker-delimiters` @ `977162f6` (clean
+**Repo**: `/home/daniel/Coding/Fulcrum/archimedes-image-marker-delimiters` @ `977162f6` (clean
 `main`, nothing modified, nothing committed). Every claim above carries its `file:line`.
 
 **Credibility ranking of the sources behind §4:** official source code and specs (Mattermost's

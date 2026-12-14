@@ -13,7 +13,7 @@ verified-by: >-
   `scripts/file-size-baseline.txt`; the comparison inside that predicate then measured with its
   own forced-form instrument and found NUMERIC, not the textual one an earlier reading of the same
   awk asserted (section (#3) records the measurement, the refutation, and what it leaves standing); the prebuilt `--lib` test binary built from this exact commit
-  (`target/debug/deps/archimedes_lib-999b383d802fd51d`, built 2026-12-11 from a clean tree at
+  (`target/debug/deps/fulcrum_lib-999b383d802fd51d`, built 2026-12-11 from a clean tree at
   `69d922ea`, run with `--exact --test-threads=1` and full filter paths, every row scored on a
   non-zero pass count and never on an exit code), over the four named tests under `TMPDIR` unset
   (all four pass), under a non-repo btrfs directory (all four pass) and under the repo checkout
@@ -270,7 +270,7 @@ Two of its four load-bearing clauses are false at `69d922ea`, and the card that 
 finding (card #107, run measured under PR #273) asserted a cause that is **also** wrong.
 
 **The measured matrix at `69d922ea`** (2026-12-11; instrument: the prebuilt `--lib` binary
-`target/debug/deps/archimedes_lib-999b383d802fd51d`, built from this exact commit from a clean
+`target/debug/deps/fulcrum_lib-999b383d802fd51d`, built from this exact commit from a clean
 tree, run with `--exact --test-threads=1` and full filter paths; every cell scored on a non-zero
 pass count, never on an exit code — a zero-match filter also exits 0):
 
@@ -318,7 +318,7 @@ and this section is the record of which text is right and why. The old bullet it
 premise stopped being true.
 
 **Re-check:** the matrix above, re-run with the newest `--lib` binary
-(`ls -t target/debug/deps/archimedes_lib-* | grep -v '\.d$' | head -1`) and the four full filter
+(`ls -t target/debug/deps/fulcrum_lib-* | grep -v '\.d$' | head -1`) and the four full filter
 paths under `--exact --test-threads=1`, once with `TMPDIR` unset and once with `TMPDIR` set to the
 checkout itself. **Do not export `TMPDIR` repo-wide** — prefix one command with it. If
 `non_git_directory_returns_none` now *passes* with `TMPDIR` set to the checkout, stop: the

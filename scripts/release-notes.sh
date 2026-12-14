@@ -4,7 +4,7 @@
 # file, so a shipped release describes its changes instead of showing the
 # placeholder it was created with.
 #
-# WHY THIS EXISTS. `release.yml` creates the draft with `--notes "Archimedes
+# WHY THIS EXISTS. `release.yml` creates the draft with `--notes "Fulcrum
 # $TAG"` — a non-empty placeholder, chosen so a release page was never blank —
 # and nothing has ever replaced it. Every installed release therefore reads
 # exactly that one line, on the release page AND in Settings → Updates (the

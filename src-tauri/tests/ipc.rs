@@ -63,11 +63,11 @@ use tauri::webview::InvokeRequest;
 use tauri::Listener;
 use tauri::Manager;
 
-use archimedes_lib::agent::worker::client::{WorkerHandle, WorkerInboundEvent};
-use archimedes_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
-use archimedes_lib::agent::SessionInfo;
-use archimedes_lib::setup_dirs_with_factory;
-use archimedes_lib::storage::Db;
+use fulcrum_lib::agent::worker::client::{WorkerHandle, WorkerInboundEvent};
+use fulcrum_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
+use fulcrum_lib::agent::SessionInfo;
+use fulcrum_lib::setup_dirs_with_factory;
+use fulcrum_lib::storage::Db;
 
 /// The `fake_worker` fixture factory (the `WorkerFactory` seam —
 /// `cargo test` builds the bin targets; the fixture speaks the Worker
@@ -78,7 +78,7 @@ use archimedes_lib::storage::Db;
 struct FixtureFactory;
 
 impl WorkerFactory for FixtureFactory {
-    fn spawn(&self) -> Result<WorkerHandle, archimedes_lib::agent::worker::client::WorkerError> {
+    fn spawn(&self) -> Result<WorkerHandle, fulcrum_lib::agent::worker::client::WorkerError> {
         WorkerHandle::spawn(&fixture_path())
     }
 }
@@ -91,7 +91,7 @@ fn fixture_path() -> std::path::PathBuf {
 }
 
 /// A temp config + data dir pair (the `settings.json` home + the
-/// `archimedes.db` home — the `setup_dirs` seam's dirs), OWNED (#96 task 06).
+/// `fulcrum.db` home — the `setup_dirs` seam's dirs), OWNED (#96 task 06).
 ///
 /// NOT `Clone` any more: `_base` is a `ScratchDir`, and a second owner would
 /// `remove_dir_all` the same path twice. The `Clone` this replaces was how 11
@@ -103,12 +103,12 @@ struct TestDirs {
     /// The base dir BOTH paths point into, plus the `space` cwd inside it.
     /// LAST field on purpose: struct fields drop in DECLARATION order, so the
     /// paths (and anything holding a handle inside the dir) die first.
-    _base: archimedes_lib::test_support::ScratchDir,
+    _base: fulcrum_lib::test_support::ScratchDir,
 }
 
 impl TestDirs {
     fn new() -> Self {
-        let base = archimedes_lib::test_support::ScratchDir::in_env_temp("ipc-test-", "scratch");
+        let base = fulcrum_lib::test_support::ScratchDir::in_env_temp("ipc-test-", "scratch");
         // The `cwd` (the Space) — it must EXIST (the `spaces` table is
         // keyed by the canonical path). A subdir of the guard, so `Drop`
         // takes it.
@@ -153,20 +153,20 @@ fn build_app(dirs: &TestDirs) -> TestApp {
     let app_data_dir = dirs.app_data_dir.clone();
     let app = mock_builder()
         .invoke_handler(tauri::generate_handler![
-            archimedes_lib::commands::sessions::start_session,
-            archimedes_lib::commands::sessions::send_prompt,
-            archimedes_lib::commands::sessions::close_session,
-            archimedes_lib::commands::sessions::respond_permission,
-            archimedes_lib::commands::sessions::respond_interactive_request,
-            archimedes_lib::commands::sessions::resume_session,
-            archimedes_lib::commands::sessions::set_session_config_option,
-            archimedes_lib::commands::sessions::cancel_session,
-            archimedes_lib::commands::sessions::get_stalled_info,
-            archimedes_lib::commands::history::list_sessions,
-            archimedes_lib::commands::history::session_recency,
-            archimedes_lib::commands::history::reorder_sessions,
-            archimedes_lib::commands::settings::list_models,
-            archimedes_lib::commands::attention::attention_disarm,
+            fulcrum_lib::commands::sessions::start_session,
+            fulcrum_lib::commands::sessions::send_prompt,
+            fulcrum_lib::commands::sessions::close_session,
+            fulcrum_lib::commands::sessions::respond_permission,
+            fulcrum_lib::commands::sessions::respond_interactive_request,
+            fulcrum_lib::commands::sessions::resume_session,
+            fulcrum_lib::commands::sessions::set_session_config_option,
+            fulcrum_lib::commands::sessions::cancel_session,
+            fulcrum_lib::commands::sessions::get_stalled_info,
+            fulcrum_lib::commands::history::list_sessions,
+            fulcrum_lib::commands::history::session_recency,
+            fulcrum_lib::commands::history::reorder_sessions,
+            fulcrum_lib::commands::settings::list_models,
+            fulcrum_lib::commands::attention::attention_disarm,
         ])
         .setup(move |app| {
             setup_dirs_with_factory(
@@ -190,7 +190,7 @@ fn build_app(dirs: &TestDirs) -> TestApp {
     let deadline = std::time::Instant::now() + Duration::from_secs(15);
     while std::time::Instant::now() < deadline {
         if handle
-            .try_state::<Arc<archimedes_lib::agent::SessionManager>>()
+            .try_state::<Arc<fulcrum_lib::agent::SessionManager>>()
             .is_some()
         {
             break;
@@ -199,7 +199,7 @@ fn build_app(dirs: &TestDirs) -> TestApp {
     }
     assert!(
         handle
-            .try_state::<Arc<archimedes_lib::agent::SessionManager>>()
+            .try_state::<Arc<fulcrum_lib::agent::SessionManager>>()
             .is_some(),
         "the setup completed (the SessionManager is managed state)"
     );
@@ -335,14 +335,14 @@ impl EventCollector {
 /// `test_support` accessor: a `start_session` spawns a Worker —
 /// `test_is_attached` / `test_session_count`).
 fn worker_manager(app: &TestApp) -> Arc<WorkerManager> {
-    archimedes_lib::test_support::worker_manager(&app.handle)
+    fulcrum_lib::test_support::worker_manager(&app.handle)
         .expect("the WorkerManager is managed state")
 }
 
 /// The app's managed `Db` (the `test_support` accessor — the
 /// `TranscriptPersister`'s rows are asserted through it).
 fn db(app: &TestApp) -> Arc<Db> {
-    archimedes_lib::test_support::db(&app.handle).expect("the Db is managed state")
+    fulcrum_lib::test_support::db(&app.handle).expect("the Db is managed state")
 }
 
 /// Seed the config dir with a user provider (a raw-JSON `GET /v1/models`
@@ -386,7 +386,7 @@ async fn seed_default_model(dirs: &TestDirs) -> tokio::task::JoinHandle<()> {
     // synthesized options, `capabilities`, or the `supports_*` flags (the two
     // context-window tests build their own servers), so widening the metadata
     // is inert for all of them — the `cargo test --test ipc` gate is the proof.
-    archimedes_lib::test_support::raw_json_server(
+    fulcrum_lib::test_support::raw_json_server(
         listener,
         200,
         r#"{"data":[{"id":"m/1","reasoningLevels":["off","medium","xhigh"],"supportsReasoningEffort":true}]}"#,
@@ -1383,7 +1383,7 @@ async fn attention_disarm_resolves_through_the_real_ipc_surface() {
     // `setup_dirs_with_factory` the app runs (not a test-local `manage`).
     assert!(
         app.handle
-            .try_state::<Arc<archimedes_lib::attention::AttentionTimer>>()
+            .try_state::<Arc<fulcrum_lib::attention::AttentionTimer>>()
             .is_some(),
         "the Supervisor manages the `AttentionTimer`"
     );
@@ -1606,7 +1606,7 @@ async fn refreshing_a_provider_with_unchanged_metadata_pushes_nothing() {
         serde_json::to_string(&settings).unwrap(),
     )
     .expect("settings.json writes");
-    let _server = archimedes_lib::test_support::raw_json_server(
+    let _server = fulcrum_lib::test_support::raw_json_server(
         listener,
         200,
         r#"{"data":[{"id":"m/1","max_model_len":256000}]}"#,
@@ -1803,16 +1803,16 @@ async fn set_config_option_on_a_closed_session_persists_and_returns_populated_op
 // runs — which is exactly the defect the plan's reviewer flagged.
 
 /// The same app as [`build_app`], but run with the PRODUCTION `app.run` callback
-/// (`archimedes_lib::run_event_callback`) instead of the no-op `|_h, _e| {}` the
+/// (`fulcrum_lib::run_event_callback`) instead of the no-op `|_h, _e| {}` the
 /// other tests use.
 fn build_app_with_exit_callback(dirs: &TestDirs) -> TestApp {
     let config_dir = dirs.config_dir.clone();
     let app_data_dir = dirs.app_data_dir.clone();
     let app = mock_builder()
         .invoke_handler(tauri::generate_handler![
-            archimedes_lib::commands::sessions::start_session,
-            archimedes_lib::commands::sessions::send_prompt,
-            archimedes_lib::commands::sessions::close_session,
+            fulcrum_lib::commands::sessions::start_session,
+            fulcrum_lib::commands::sessions::send_prompt,
+            fulcrum_lib::commands::sessions::close_session,
         ])
         .setup(move |app| {
             setup_dirs_with_factory(
@@ -1826,13 +1826,13 @@ fn build_app_with_exit_callback(dirs: &TestDirs) -> TestApp {
         .expect("the app should build");
     let handle = app.handle().clone();
     let thread = std::thread::spawn(move || {
-        app.run(archimedes_lib::run_event_callback);
+        app.run(fulcrum_lib::run_event_callback);
     });
     // The same bounded setup wait `build_app` uses (a missing setup must be a
     // failure, not a hang).
     for _ in 0..200 {
         if handle
-            .try_state::<Arc<archimedes_lib::agent::SessionManager>>()
+            .try_state::<Arc<fulcrum_lib::agent::SessionManager>>()
             .is_some()
         {
             break;
@@ -1841,7 +1841,7 @@ fn build_app_with_exit_callback(dirs: &TestDirs) -> TestApp {
     }
     assert!(
         handle
-            .try_state::<Arc<archimedes_lib::agent::SessionManager>>()
+            .try_state::<Arc<fulcrum_lib::agent::SessionManager>>()
             .is_some(),
         "the setup completed (the SessionManager is managed state)"
     );
@@ -1910,7 +1910,7 @@ fn the_exit_run_event_flushes_the_buffered_rows() {
     // precisely so a flush point (and this test) can find it.
     let batched = app
         .handle
-        .try_state::<Arc<archimedes_lib::storage::BatchingPersistence>>()
+        .try_state::<Arc<fulcrum_lib::storage::BatchingPersistence>>()
         .expect("the batching decorator is managed state")
         .inner()
         .clone();
@@ -2038,7 +2038,7 @@ fn the_relaunch_teardown_flushes_the_buffered_rows() {
     let d = db(&app);
     let batched = app
         .handle
-        .try_state::<Arc<archimedes_lib::storage::BatchingPersistence>>()
+        .try_state::<Arc<fulcrum_lib::storage::BatchingPersistence>>()
         .expect("the batching decorator is managed state")
         .inner()
         .clone();
@@ -2088,7 +2088,7 @@ fn the_relaunch_teardown_flushes_the_buffered_rows() {
 
     // The relaunch teardown, minus the two things a test must not do: spawn a
     // real successor, and `cleanup_before_exit`.
-    archimedes_lib::commands::update::drain_batch_and_reap_workers(&app.handle);
+    fulcrum_lib::commands::update::drain_batch_and_reap_workers(&app.handle);
 
     let rows = d
         .messages_for("relaunch-flush-session")
@@ -2123,7 +2123,7 @@ fn the_relaunch_teardown_flushes_the_buffered_rows() {
 /// documented number.
 #[test]
 fn a_buffered_row_with_no_flush_point_lands_within_the_interval() {
-    let dir = archimedes_lib::test_support::ScratchDir::in_env_temp("ipc-loss-window-", "scratch");
+    let dir = fulcrum_lib::test_support::ScratchDir::in_env_temp("ipc-loss-window-", "scratch");
     let db = Arc::new(Db::open(&dir.join("t.db")).expect("the db opens"));
     db.record_session(&SessionInfo {
         session_id: "s".to_string(),
@@ -2144,9 +2144,7 @@ fn a_buffered_row_with_no_flush_point_lands_within_the_interval() {
         .expect("a runtime");
     rt.block_on(async {
         use archimedes_codes_harness::seams::FulcrumPersistence;
-        let batched = Arc::new(archimedes_lib::storage::BatchingPersistence::new(
-            db.clone(),
-        ));
+        let batched = Arc::new(fulcrum_lib::storage::BatchingPersistence::new(db.clone()));
         batched
             .record_message("s", "agent-text", Some("k"), r#"{"text":"idle"}"#)
             .expect("buffered");
@@ -2160,14 +2158,14 @@ fn a_buffered_row_with_no_flush_point_lands_within_the_interval() {
                 "the loss window blew its bound: still buffered after {:?} \
                  (documented interval: {:?})",
                 started.elapsed(),
-                archimedes_lib::storage::DEFAULT_FLUSH_INTERVAL
+                fulcrum_lib::storage::DEFAULT_FLUSH_INTERVAL
             );
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         println!(
             "LOSS WINDOW: buffered row reached disk in {:?} (documented interval {:?})",
             started.elapsed(),
-            archimedes_lib::storage::DEFAULT_FLUSH_INTERVAL
+            fulcrum_lib::storage::DEFAULT_FLUSH_INTERVAL
         );
     });
 }
@@ -2201,7 +2199,7 @@ fn the_test_facing_app_manages_a_retention_slot_and_it_is_empty() {
     // manages, so the TypeId matches. Writing `std::sync::Arc<…>` out longhand here would also match;
     // what must NOT happen is a different `Mutex` (a `tokio::sync::Mutex` slot would be a DIFFERENT
     // TypeId and this test would pass vacuously on unmanaged state).
-    type RetentionSlot = Arc<StdMutex<Option<archimedes_lib::agent::retention::RetentionLoop>>>;
+    type RetentionSlot = Arc<StdMutex<Option<fulcrum_lib::agent::retention::RetentionLoop>>>;
     let deadline = std::time::Instant::now() + Duration::from_secs(15);
     while std::time::Instant::now() < deadline && app.handle.try_state::<RetentionSlot>().is_none()
     {

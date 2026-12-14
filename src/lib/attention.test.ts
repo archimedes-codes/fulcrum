@@ -1145,8 +1145,8 @@ describe("attentionAlertText", () => {
     parents: Record<string, string> = {},
   ) => ({ sessions, parents });
 
-  it("titles every alert Archimedes", () => {
-    expect(ATTENTION_TITLE).toBe("Archimedes");
+  it("titles every alert Fulcrum", () => {
+    expect(ATTENTION_TITLE).toBe("Fulcrum");
     expect(
       attentionAlertText(settled("A"), ctx([{ sessionId: "A", cwd: "/w/proj" }])).title,
     ).toBe(ATTENTION_TITLE);

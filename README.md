@@ -147,16 +147,16 @@ Alongside the databases:
 
 - **`diagnostics.log`** — an always-on channel recording anomalies (discarded tool calls, silent settlements). No conversation transcripts.
 - **`crash-<timestamp>-<supervisor|worker>-<pid>.log`** — automatic panic backtraces, retained 30 days / max 50 files.
-- **`supervisor.log`** (+ `.old`) — verbose Worker IPC and stderr protocol log, **only created when `ARCHIMEDES_DEBUG=1`** is set before launch.
+- **`supervisor.log`** (+ `.old`) — verbose Worker IPC and stderr protocol log, **only created when `FULCRUM_DEBUG=1`** is set before launch.
 
 ```sh
 # Linux / macOS
-ARCHIMEDES_DEBUG=1 <path-to-fulcrum-binary>
+FULCRUM_DEBUG=1 <path-to-fulcrum-binary>
 ```
 
 ```powershell
 # Windows PowerShell
-$env:ARCHIMEDES_DEBUG = "1"
+$env:FULCRUM_DEBUG = "1"
 Start-Process Fulcrum
 ```
 

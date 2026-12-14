@@ -1266,7 +1266,7 @@ is a FOURTH tool_specs() read site, so a default-config Session's child
 gets 17 engine names and zero of the seven board verbs, while a
 restrictive parent that names a host verb passes it down.
 
-Co-Authored-By: Archimedes <noreply@archimedes.dev>
+Co-Authored-By: Fulcrum <noreply@archimedes.dev>
 
 ### `8d5da2b51f6805d4772c9394200f94a5d67e5bdf` — fix: correct the rpm files-map direction, the permissions doc, and the TS note union
 

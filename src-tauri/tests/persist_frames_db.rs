@@ -30,11 +30,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use archimedes_lib::agent::harness::DisplayRow;
-use archimedes_lib::agent::worker::protocol::StoreFrame;
-use archimedes_lib::agent::SessionInfo;
-use archimedes_lib::agent::TranscriptPersister;
-use archimedes_lib::storage::Db;
+use fulcrum_lib::agent::harness::DisplayRow;
+use fulcrum_lib::agent::worker::protocol::StoreFrame;
+use fulcrum_lib::agent::SessionInfo;
+use fulcrum_lib::agent::TranscriptPersister;
+use fulcrum_lib::storage::Db;
 use serde_json::{json, Value};
 
 /// A temp-dir `Db` + a `sessions` row (the `native_messages` FK
@@ -48,8 +48,8 @@ use serde_json::{json, Value};
 /// HONEST SIZING: all five callers already ran `remove_dir_all(&dir)` on the
 /// green path, so this file's census delta is 0 BEFORE and 0 AFTER. The win
 /// is the panic path — five dirs that survive a failed assertion today.
-fn temp_db() -> (archimedes_lib::test_support::ScratchDir, Arc<Db>) {
-    let dir = archimedes_lib::test_support::ScratchDir::in_env_temp("persist-test-", "db");
+fn temp_db() -> (fulcrum_lib::test_support::ScratchDir, Arc<Db>) {
+    let dir = fulcrum_lib::test_support::ScratchDir::in_env_temp("persist-test-", "db");
     let db = Arc::new(Db::open(&dir.join("t.db")).unwrap());
     (dir, db)
 }

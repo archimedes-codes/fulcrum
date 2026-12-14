@@ -4,7 +4,7 @@ pub mod agent;
 // `skills::{user_roots,space_roots}` and `agents::{user_roots,space_roots}`).
 // These are RE-EXPORTS at the crate root rather than `pub mod` declarations, so
 // every pre-existing `crate::skills::…` / `crate::agents::…` path inside the
-// desktop and every `archimedes_lib::skills::…` path in `tests/` keeps resolving
+// desktop and every `fulcrum_lib::skills::…` path in `tests/` keeps resolving
 // with ZERO edits — the same Step A.2 mechanism `agent/mod.rs` uses. `roots`
 // stays crate-internal on BOTH sides (its only two callers moved with it), so it
 // is absent here exactly as it was `pub(crate)` before.
@@ -156,7 +156,7 @@ fn init_dir_deps_with_mail<R: tauri::Runtime>(
 ) -> Result<(), Box<dyn std::error::Error>> {
     // The persistence database lives in the app data directory.
     let db = Arc::new(
-        Db::open(&app_data_dir.join("archimedes.db"))
+        Db::open(&app_data_dir.join("fulcrum.db"))
             .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?,
     );
     // NO BOOT PURGE OF `scratchpad_sessions`. A Scratchpad transcript now PERSISTS
@@ -290,7 +290,7 @@ fn init_dir_deps_with_mail<R: tauri::Runtime>(
     // delivery failure (no notification server on this desktop session) is
     // silently swallowed — the alert is a courtesy, never an error to surface.
     // That promise is to the USER and stands unchanged; what changes is that the
-    // `ARCHIMEDES_DEBUG` log now hears the `Display` of the failure instead of
+    // `FULCRUM_DEBUG` log now hears the `Display` of the failure instead of
     // nothing, which is the difference between "we tried and the OS said no" and
     // "we never tried".
     //
@@ -414,11 +414,11 @@ fn init_dir_deps_with_mail<R: tauri::Runtime>(
 ///     hand-off the Worker boundary exists to prove.
 ///   * the crash hook — `agent/crashlog.rs` stays desktop (the crate needs none
 ///     of it), so the desktop passes the install closure. The tag (`"worker"`)
-///     and the `base.join("archimedes")` layout are unchanged; the directory is
+///     and the `base.join("fulcrum")` layout are unchanged; the directory is
 ///     resolved inside the crate at install time and handed to the hook, so the
 ///     hook resolves nothing during the panic.
 ///
-/// The signature stays parameterless — `archimedes_lib::run_worker()` is
+/// The signature stays parameterless — `fulcrum_lib::run_worker()` is
 /// `main.rs`'s contract for the `--worker` flag, and `main.rs` is untouched.
 pub fn run_worker() {
     archimedes_codes_harness::worker::run_worker(
@@ -441,7 +441,7 @@ pub fn run() {
     // (it IS the app — the `release` profile's `panic = "unwind"` only
     // protects the WORKERS), but a `crash-<ts>-supervisor-<pid>.log` now
     // exists; the live Workers exit cleanly on the stdin EOF (the
-    // `worker_smoke` test's EOF case). The `ARCHIMEDES_DEBUG` init
+    // `worker_smoke` test's EOF case). The `FULCRUM_DEBUG` init
     // reads the var ONCE (the cached check — `log` is a free no-op when
     // unset).
     //
@@ -454,7 +454,7 @@ pub fn run() {
     // on it (`lib.rs`, "could not resolve the platform data dir"), so
     // skipping the hook here is belt-and-braces, not a mode.
     if let Some(base) = dirs::data_dir() {
-        crashlog::install_panic_hook("supervisor", base.join("archimedes"));
+        crashlog::install_panic_hook("supervisor", base.join("fulcrum"));
         // The always-on diagnostics channel (ADR 0110): armed HERE, beside the
         // two inits it sits with, because the engine's channel is UNARMED until
         // a host injects the directory — and unlike `debuglog` there is no env
@@ -463,7 +463,7 @@ pub fn run() {
         // by a supporter for a user who never set anything). The directory is
         // the SAME one the crash hook and the protocol log already use, resolved
         // once here — this line adds no second `dirs::data_dir()` call.
-        diagnostics::init(Some(base.join("archimedes")));
+        diagnostics::init(Some(base.join("fulcrum")));
     }
     debuglog::init_from_env();
     // The navigation guard (ADR 0051 Task 3): a navigation to anything that is
@@ -780,19 +780,19 @@ pub fn run() {
             // The on-disk dirs are named `archimedes` (NOT the bundle
             // identifier — Tauri's `config_dir()` / `app_data_dir()`
             // append the identifier, which would give
-            // `…/codes.archimedes.desktop`): `~/.config/archimedes` +
+            // `…/codes.fulcrum.desktop`): `~/.config/archimedes` +
             // `~/.local/share/archimedes` (Linux), `~/Library/Application
             // Support/archimedes` (macOS), `%APPDATA%/archimedes` +
             // `%LOCALAPPDATA%/archimedes` (Windows). `dirs` resolves the
             // platform base dirs the same way Tauri does; a `None` base
             // means the platform home is undeterminable — a hard error
             // (the app has nowhere to persist state).
-            let config_dir = dirs::config_dir()
-                .map(|p| p.join("archimedes"))
-                .ok_or_else(|| -> Box<dyn std::error::Error> {
+            let config_dir = dirs::config_dir().map(|p| p.join("fulcrum")).ok_or_else(
+                || -> Box<dyn std::error::Error> {
                     "could not resolve the platform config dir".into()
-                })?;
-            let app_data_dir = dirs::data_dir().map(|p| p.join("archimedes")).ok_or_else(
+                },
+            )?;
+            let app_data_dir = dirs::data_dir().map(|p| p.join("fulcrum")).ok_or_else(
                 || -> Box<dyn std::error::Error> {
                     "could not resolve the platform data dir".into()
                 },
@@ -860,7 +860,7 @@ fn resolved_product_name(config: &tauri::Config) -> Option<&str> {
 }
 
 /// Syncs the `"main"` window title from `productName` so a `--config` overlay
-/// (e.g. `make dev` setting `"productName": "ArchimedesDev"`) updates the
+/// (e.g. `make dev` setting `"productName": "FulcrumDev"`) updates the
 /// native window title without having to duplicate the `app.windows` array in
 /// the overlay (RFC 7396 merge replaces arrays wholesale).
 fn sync_main_window_title<R: tauri::Runtime>(app: &tauri::App<R>) {
@@ -1505,10 +1505,10 @@ mod tests {
     fn resolved_product_name_returns_non_blank_override_and_ignores_empty() {
         let mut ctx: tauri::Context<tauri::test::MockRuntime> =
             tauri::test::mock_context(tauri::test::noop_assets());
-        ctx.config_mut().product_name = Some("ArchimedesDev".into());
+        ctx.config_mut().product_name = Some("FulcrumDev".into());
         assert_eq!(
             super::resolved_product_name(ctx.config()),
-            Some("ArchimedesDev")
+            Some("FulcrumDev")
         );
 
         ctx.config_mut().product_name = Some("   ".into());
@@ -1521,7 +1521,7 @@ mod tests {
     #[test]
     fn sync_main_window_title_tolerates_missing_or_present_main_window() {
         let mut ctx = tauri::test::mock_context(tauri::test::noop_assets());
-        ctx.config_mut().product_name = Some("ArchimedesDev".into());
+        ctx.config_mut().product_name = Some("FulcrumDev".into());
         let app = tauri::test::mock_builder()
             .build(ctx)
             .expect("mock app should build");
@@ -1529,7 +1529,7 @@ mod tests {
         super::sync_main_window_title(&app);
 
         let _win = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .title("Archimedes")
+            .title("Fulcrum")
             .build()
             .expect("main window should build");
         super::sync_main_window_title(&app);

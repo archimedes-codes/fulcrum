@@ -37,7 +37,7 @@ impl WorkerFactory for NeverFactory {
 /// The ONE database path, so a test that seeds through a raw connection and the `Db` the deps hold
 /// cannot drift apart.
 fn db_file(dir: &Path) -> PathBuf {
-    dir.join("archimedes.db")
+    dir.join("fulcrum.db")
 }
 
 /// A real `Db` + a real (empty) `SessionManager`/`WorkerManager` pair + a real `BatchingPersistence`.
@@ -222,7 +222,7 @@ fn the_upgrade_sweep_is_due_only_below_the_marker() {
 #[test]
 fn the_latch_reads_zero_then_the_marker_and_the_decision_follows() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let db = crate::storage::Db::open(&dir.path().join("archimedes.db")).expect("db opens");
+    let db = crate::storage::Db::open(&dir.path().join("fulcrum.db")).expect("db opens");
     assert_eq!(
         db.retention_schema_version()
             .expect("a fresh file has a header"),

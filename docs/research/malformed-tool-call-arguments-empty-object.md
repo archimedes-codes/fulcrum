@@ -6,13 +6,13 @@ verified-by: >-
   Five research angles, 2026-11-16, at desktop HEAD 74e38fa1 (v0.14.0) pinning
   fulcrum-harness = "0.3.2". (a) Engine source read at the PINNED crates.io copy
   ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fulcrum-harness-0.3.2/,
-  diffed against the sibling dev checkout /home/daniel/Coding/Archimedes/fulcrum
+  diffed against the sibling dev checkout /home/daniel/Coding/Fulcrum/fulcrum
   (git describe v0.3.2) and against the vendored 0.1.0 / 0.2.0 / 0.3.0 / 0.3.1 —
   the sibling's gate.rs, turn.rs, tool_specs.rs and responses.rs are
   byte-identical to the pinned copy, so every finding is true of both.
   (b) SQLite forensics by the parent (not a subagent — the dispatched leaf
   returned nothing) against a read-only snapshot ~/arch-research-empty-args/snap.db
-  (+ snap.db-wal), a cp of the live ~/.local/share/archimedes/archimedes.db taken
+  (+ snap.db-wal), a cp of the live ~/.local/share/archimedes/fulcrum.db taken
   2026-11-16 10:22 local, 2,472,960,000 B, integrity_check ok, 357,601
   native_messages, 194,784 tool calls, spanning 2026-10-04 → 2026-11-16 09:22.
   That snapshot is a WORKING FILE outside the repo and unrecoverable if deleted —
@@ -489,7 +489,7 @@ only the citations rotted. Nothing here was edited into those docs — that is
 
 **Primary (pinned source).**
 `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fulcrum-harness-0.3.2/`.
-Cross-checked against `/home/daniel/Coding/Archimedes/fulcrum` (dev HEAD,
+Cross-checked against `/home/daniel/Coding/Fulcrum/fulcrum` (dev HEAD,
 `git describe` → `v0.3.2`): `gate.rs`, `loop/turn.rs`, `tool_specs.rs`,
 `provider/responses.rs` **byte-identical**, so every finding is true of both.
 Version-to-version: `parse_arguments` identical 0.1.0→0.3.2; `tool_specs.rs`,
@@ -533,7 +533,7 @@ running binary's version.
 3. **"Worker stderr is captured" vs "unreachable"** — unchanged from the earlier
    report and still both-true. The malformed-arguments `eprintln` is written and
    unreadable: `debuglog::log` returns at its first statement unless
-   `ARCHIMEDES_DEBUG` was set before launch, and the Worker never calls
+   `FULCRUM_DEBUG` was set before launch, and the Worker never calls
    `init_from_env` by design.
 4. **`ls`'s spec says `path` is required; its executor defaults it; a test pins the
    default.** Two artifacts in the same crate disagree about one tool's contract,
@@ -620,7 +620,7 @@ why `specify` may want to split them rather than write one plan.
 ## Appendix A — re-runnable instruments
 
 ```bash
-DB=$HOME/arch-research-empty-args/snap.db      # cp of ~/.local/share/archimedes/archimedes.db, 2026-11-16 10:22
+DB=$HOME/arch-research-empty-args/snap.db      # cp of ~/.local/share/archimedes/fulcrum.db, 2026-11-16 10:22
 Q(){ sqlite3 "file:$DB?mode=ro" "$1"; }        # the live DB is LOCKED by the running desktop
 ```
 

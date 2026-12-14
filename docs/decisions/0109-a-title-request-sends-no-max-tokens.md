@@ -60,7 +60,7 @@ truly cannot produce a title still fails and still counts.
 > that blocked it was not effort but the discovery that the gated log is a protocol transcript. Read
 > ADR 0110 for the resolution and for why flipping the existing switch would have been a privacy bug.
 
-The naming pass's failure diagnostics remain gated behind `ARCHIMEDES_DEBUG=1`, and `debuglog` lives in
+The naming pass's failure diagnostics remain gated behind `FULCRUM_DEBUG=1`, and `debuglog` lives in
 the pinned engine crate (`fulcrum-harness-0.3.2`), not in this repo — so "make a naming failure visible
 without the env var" is a separate decision that has to be made against the crate, not against this
 checkout. The same is true of the app-quit path: `RunEvent::Exit` reaps Workers and never reaches

@@ -2,7 +2,7 @@
 //! native-only — the catalog is the Settings' providers list + live
 //! discovery (no pi config seeding; that path was removed, ADR 0022).
 
-use archimedes_lib::agent::harness::{CompactionConfig, Model, ModelCatalog};
+use fulcrum_lib::agent::harness::{CompactionConfig, Model, ModelCatalog};
 
 fn model(id: &str, provider: &str, api: Option<&str>) -> Model {
     Model {
@@ -62,7 +62,7 @@ fn selectable_filters_to_the_three_wires_subset() {
 // `EffectiveCatalog::resolve` write (interface §10 R5) and is asserted THERE, not
 // here — this file claims NOTHING about a `Model`-level effect.
 
-use archimedes_lib::agent::harness::discover_models;
+use fulcrum_lib::agent::harness::discover_models;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 

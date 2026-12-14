@@ -83,7 +83,7 @@ pub fn apply_saved() {
     let Some(dir) = dirs::config_dir() else {
         return;
     };
-    let Ok(raw) = std::fs::read_to_string(dir.join("archimedes").join("settings.json")) else {
+    let Ok(raw) = std::fs::read_to_string(dir.join("fulcrum").join("settings.json")) else {
         return;
     };
     let Ok(doc) = serde_json::from_str::<Doc>(&raw) else {

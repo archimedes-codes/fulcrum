@@ -137,8 +137,8 @@ pub async fn register_dynamic_client(
 ) -> Result<String, MailError> {
     require_https(registration_endpoint)?;
     let body = serde_json::json!({
-        "client_name": "Archimedes Desktop",
-        "software_id": "com.archimedes.desktop",
+        "client_name": "Fulcrum",
+        "software_id": "com.fulcrum.desktop",
         "redirect_uris": [redirect_uri],
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],

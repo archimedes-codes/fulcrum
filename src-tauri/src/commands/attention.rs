@@ -22,7 +22,7 @@ const MAX_BODY_CHARS: usize = 300;
 ///
 /// This is HARDENING THE SURFACE, not fixing a known overflow bug: the renderer's
 /// `attentionAlertText` (`src/lib/attention.ts`) composes bounded text — the
-/// title is the constant `"Archimedes"`, and the body is `"<label> needs your
+/// title is the constant `"Fulcrum"`, and the body is `"<label> needs your
 /// answer"` / `"… finished — waiting for you"` where `<label>` is a session title
 /// Rust already capped at 80 chars (`naming::TITLE_MAX_CHARS`), a folder name, or
 /// `"A session"`. Nothing reachable from the UI overflows a toast today.
@@ -191,18 +191,18 @@ mod tests {
     /// composed — no trimming of inner content, no rewriting.
     #[test]
     fn a_normal_title_and_body_pass_through_untouched() {
-        let text = alert_text("Archimedes", "api-server finished — waiting for you")
+        let text = alert_text("Fulcrum", "api-server finished — waiting for you")
             .expect("a real body is accepted");
-        assert_eq!(text.title, "Archimedes");
+        assert_eq!(text.title, "Fulcrum");
         assert_eq!(text.body, "api-server finished — waiting for you");
     }
 
     /// The only thing padding is good for here is looking tidy in the toast.
     #[test]
     fn surrounding_whitespace_is_trimmed() {
-        let text = alert_text("  Archimedes  \n", "  api-server needs your answer \t")
+        let text = alert_text("  Fulcrum  \n", "  api-server needs your answer \t")
             .expect("a real body is accepted");
-        assert_eq!(text.title, "Archimedes");
+        assert_eq!(text.title, "Fulcrum");
         assert_eq!(text.body, "api-server needs your answer");
     }
 
@@ -233,7 +233,7 @@ mod tests {
         let body = format!("{}{}", "b".repeat(299), "😀".repeat(60));
         assert_eq!(body.chars().count(), 359);
 
-        let text = alert_text("Archimedes", &body).expect("a real body is accepted");
+        let text = alert_text("Fulcrum", &body).expect("a real body is accepted");
         assert_eq!(text.body.chars().count(), 300, "the cap is 300 CHARS");
         assert_eq!(text.body, format!("{}😀", "b".repeat(299)));
         assert_eq!(text.body.len(), 303, "303 bytes for a 300-char cap");
@@ -264,7 +264,7 @@ mod tests {
     fn a_blank_body_is_rejected() {
         for body in ["", "   ", " \n\t ", "\u{a0}\u{2028}"] {
             assert!(
-                alert_text("Archimedes", body).is_err(),
+                alert_text("Fulcrum", body).is_err(),
                 "a body that trims to nothing ({body:?}) must be refused, not shown"
             );
         }
@@ -288,8 +288,8 @@ mod tests {
     /// refused for being empty. It has no parameter either.
     #[test]
     fn the_text_boundary_never_sees_or_invents_a_click_token() {
-        let text = alert_text("Archimedes", "api-server needs your answer")
-            .expect("a real body is accepted");
+        let text =
+            alert_text("Fulcrum", "api-server needs your answer").expect("a real body is accepted");
         assert!(
             text.click_token.is_empty(),
             "`alert_text` composes text and nothing else: {:?}",
@@ -306,7 +306,7 @@ mod tests {
         // And a body that WOULD be refused stays refused for its own reason — the
         // token is not a second input that could rescue it or sink it.
         assert!(
-            alert_text("Archimedes", "   ").is_err(),
+            alert_text("Fulcrum", "   ").is_err(),
             "the empty-BODY refusal is about the body"
         );
     }
@@ -316,7 +316,7 @@ mod tests {
     /// only channel is `logFailure` on the rejected promise.
     #[test]
     fn the_refusal_names_the_reason() {
-        let err = alert_text("Archimedes", "   ").expect_err("a blank body is refused");
+        let err = alert_text("Fulcrum", "   ").expect_err("a blank body is refused");
         assert!(
             err.contains("body") && err.to_lowercase().contains("empty"),
             "the message must say what was wrong, got {err:?}"

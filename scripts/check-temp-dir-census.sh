@@ -397,8 +397,8 @@ unattributed_note() {
 # contain, so the guard passes forever". That argument is about NAMES. What lives
 # here is a SHAPE: *do not count a candidate whose name contains a dot*. It needs
 # no widening as daemons arrive and go (they all reverse-DNS-name, so they all
-# have dots), and it cannot hide a new Archimedes prefix, because — verified
-# against this tree — **no Archimedes minter prefix contains a dot**: every
+# have dots), and it cannot hide a new Fulcrum prefix, because — verified
+# against this tree — **no Fulcrum minter prefix contains a dot**: every
 # `in_env_temp`/`in_tmpfs`/`in_dir` prefix, every prefix in the attribution table,
 # and every historical prefix on disk is dot-free. A dotted name therefore cannot
 # be one of ours, and the guard stays blind to nothing it could ever own. `check-temp-dir-census.test.sh`
@@ -453,7 +453,7 @@ dotted_name() {
 
 # The SECOND shape: a name that contains NO dash anywhere. Why a shape and
 # not a name list is the header's argument — this needs no widening as daemons
-# arrive and go because it cannot match an Archimedes minter: every real
+# arrive and go because it cannot match an Fulcrum minter: every real
 # ScratchDir name is `{prefix}{tag}-{uuid}` (the naming contract on
 # `ScratchDir::in_dir`, re-pinned by the test
 # `the_guard_names_the_dir_after_the_prefix_and_tag_it_is_given`) with a
@@ -468,7 +468,7 @@ dash_free_name() {
   # `*[!-]` still matches any name ENDING in a non-dash, which would swallow
   # the planted `planted-darwin-leak-1a2b3c4d` (it ends in `d`) and break
   # `.test.sh` case 18b. The property we need is "the name contains NO dash
-  # anywhere", which is exactly `[[ "$1" != *-* ]]`. Every Archimedes minter
+  # anywhere", which is exactly `[[ "$1" != *-* ]]`. Every Fulcrum minter
   # prefix ends in a dash, so a dash-free name cannot be one of ours (case
   # 18c(2) pins that in the tree).
   [[ "$1" != *-* ]]
@@ -478,9 +478,9 @@ dash_free_name() {
 # `uname -s`, injectable. NOT a convenience for the tests alone: the platform
 # refusal below is a path that must be TESTABLE, because a refusal nobody can
 # exercise is a refusal nobody has seen fire. Overridable by
-# ARCHIMEDES_CENSUS_UNAME_S; in production nothing sets it.
+# FULCRUM_CENSUS_UNAME_S; in production nothing sets it.
 host_uname_s() {
-  printf '%s\n' "${ARCHIMEDES_CENSUS_UNAME_S:-$(uname -s)}"
+  printf '%s\n' "${FULCRUM_CENSUS_UNAME_S:-$(uname -s)}"
 }
 
 # Resolve the census base THE WAY RUST'S `temp_dir()` DOES — `$TMPDIR` if set,
@@ -854,7 +854,7 @@ run_verify() {
   # dot-free daemon of issue #139 — `betaenrollmentagent`). Applied to the DELTA,
   # BEFORE classification, so an excluded name can reach neither the strict list
   # nor a tolerance count, and can never mask a name shaped like ours — every
-  # Archimedes name carries a dash (`{prefix}{tag}-{uuid}`), so neither shape can
+  # Fulcrum name carries a dash (`{prefix}{tag}-{uuid}`), so neither shape can
   # swallow one.
   local -a excluded=()
   if exclusion_applies_here && [[ -n "$new" ]]; then
@@ -876,7 +876,7 @@ run_verify() {
   # and the count is what tells them the guard looked and set something aside.
   local excluded_note=""
   if (( ${#excluded[@]} > 0 )); then
-    excluded_note="$(printf 'excluded: %s shape-mismatched dir(s) in %s — macOS system daemons share the per-user TMPDIR; no Archimedes minter name contains a dot or a dash (#96)\n' "${#excluded[@]}" "$base")"
+    excluded_note="$(printf 'excluded: %s shape-mismatched dir(s) in %s — macOS system daemons share the per-user TMPDIR; no Fulcrum minter name contains a dot or a dash (#96)\n' "${#excluded[@]}" "$base")"
   fi
 
   # Classify: the STRICT count comes from names matching NO tolerance row,
@@ -1314,7 +1314,7 @@ run_self_test() {
   # user on an unsupported box reads "this platform is not supported because X"
   # rather than a mystery exit code.
   self_status=0
-  self_output="$(env TMPDIR= ARCHIMEDES_CENSUS_UNAME_S=MINGW64_NT-self-test "$script" snapshot --state "$root_canonical/refused.txt" 2>&1)" || self_status=$?
+  self_output="$(env TMPDIR= FULCRUM_CENSUS_UNAME_S=MINGW64_NT-self-test "$script" snapshot --state "$root_canonical/refused.txt" 2>&1)" || self_status=$?
   if [[ "$self_status" == "2" && "$self_output" == *"not supported"* && "$self_output" == *"MINGW64_NT-self-test"* ]]; then
     self_ok "an unrecognised platform is refused (exit 2) and prints the reason"
   else
@@ -1331,12 +1331,12 @@ run_self_test() {
   # case 12 uses for the refusal.)
   self_mk -p "$root_canonical/linux-strict-base"
   self_status=0
-  self_output="$(env TMPDIR= ARCHIMEDES_CENSUS_UNAME_S=Linux "$script" snapshot --state "$root_canonical/linux-strict.txt" --base "$root_canonical/linux-strict-base" 2>&1)" || self_status=$?
+  self_output="$(env TMPDIR= FULCRUM_CENSUS_UNAME_S=Linux "$script" snapshot --state "$root_canonical/linux-strict.txt" --base "$root_canonical/linux-strict-base" 2>&1)" || self_status=$?
   self_test_created+=("$root_canonical/linux-strict.txt")
   if [[ "$self_status" == "0" ]]; then
     self_mk -p "$root_canonical/linux-strict-base/com.apple.Maps.mapssyncd"
     self_status=0
-    self_output="$(env TMPDIR= ARCHIMEDES_CENSUS_UNAME_S=Linux "$script" verify --state "$root_canonical/linux-strict.txt" --base "$root_canonical/linux-strict-base" 2>&1)" || self_status=$?
+    self_output="$(env TMPDIR= FULCRUM_CENSUS_UNAME_S=Linux "$script" verify --state "$root_canonical/linux-strict.txt" --base "$root_canonical/linux-strict-base" 2>&1)" || self_status=$?
     if [[ "$self_status" == "1" && "$self_output" == *"com.apple.Maps.mapssyncd"* && "$self_output" != *"excluded:"* ]]; then
       self_ok "on LINUX a dotted directory is still reported (the exclusion is Darwin-only)"
     else
@@ -1354,14 +1354,14 @@ run_self_test() {
   # nothing fails the dotted half.
   self_mk -p "$root_canonical/darwin-base"
   self_status=0
-  self_output="$(env TMPDIR= ARCHIMEDES_CENSUS_UNAME_S=Darwin "$script" snapshot --state "$root_canonical/darwin-state.txt" --base "$root_canonical/darwin-base" 2>&1)" || self_status=$?
+  self_output="$(env TMPDIR= FULCRUM_CENSUS_UNAME_S=Darwin "$script" snapshot --state "$root_canonical/darwin-state.txt" --base "$root_canonical/darwin-base" 2>&1)" || self_status=$?
   self_test_created+=("$root_canonical/darwin-state.txt")
   if [[ "$self_status" != "0" ]]; then
     self_fail "darwin fixture snapshot exits 0" "exit $self_status: $self_output"
   else
     self_mk -p "$root_canonical/darwin-base/com.apple.Maps.mapssyncd"
     self_status=0
-    self_output="$(env TMPDIR= ARCHIMEDES_CENSUS_UNAME_S=Darwin "$script" verify --state "$root_canonical/darwin-state.txt" --base "$root_canonical/darwin-base" 2>&1)" || self_status=$?
+    self_output="$(env TMPDIR= FULCRUM_CENSUS_UNAME_S=Darwin "$script" verify --state "$root_canonical/darwin-state.txt" --base "$root_canonical/darwin-base" 2>&1)" || self_status=$?
     if [[ "$self_status" == "0" && "$self_output" == *"census clean"* && "$self_output" == *"excluded: 1 shape-mismatched dir(s)"* ]]; then
       self_ok "on DARWIN a dotted daemon dir is excluded, and the exclusion is PRINTED"
     else
@@ -1371,7 +1371,7 @@ run_self_test() {
     # The other half, same base: the dot-free leak survives the exclusion.
     self_mk -p "$root_canonical/darwin-base/planted-darwin-leak-1"
     self_status=0
-    self_output="$(env TMPDIR= ARCHIMEDES_CENSUS_UNAME_S=Darwin "$script" verify --state "$root_canonical/darwin-state.txt" --base "$root_canonical/darwin-base" 2>&1)" || self_status=$?
+    self_output="$(env TMPDIR= FULCRUM_CENSUS_UNAME_S=Darwin "$script" verify --state "$root_canonical/darwin-state.txt" --base "$root_canonical/darwin-base" 2>&1)" || self_status=$?
     if [[ "$self_status" == "1" && "$self_output" == *"planted-darwin-leak-1"* && "$self_output" == *"excluded: 1 shape-mismatched dir(s)"* ]]; then
       self_ok "on DARWIN a dot-free directory is still reported (the exclusion is a shape, not a wildcard)"
     else

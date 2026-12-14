@@ -88,7 +88,7 @@ than a rumour. The desktop's own `DbError` is unchanged for every desktop-only c
 
 `crates/fulcrum-core/src/boundary_pins.rs` (`#[cfg(test)]`, so the module that names the forbidden
 identifiers does not ship into the binary) asserts the crate reads no desktop settings file, names
-no `tauri`/`rusqlite`/`archimedes_lib`, declares none of them as a dependency, and — the S5b
+no `tauri`/`rusqlite`/`fulcrum_lib`, declares none of them as a dependency, and — the S5b
 addition — that **no `crate::config::`, `crate::storage::` or `crate::open::` path survives in the
 crate at all**, by checking every `crate::X::` against the modules `lib.rs` actually declares.
 

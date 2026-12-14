@@ -223,7 +223,7 @@ impl WorkerManager {
     pub async fn attach(&self, session_id: &str, env: &StartEnv) -> Result<(), WorkerError> {
         let handle = (self.state.factory).spawn()?;
         handle.wait_ready(Duration::from_secs(5)).await?;
-        // The lifecycle transition (the `ARCHIMEDES_DEBUG` log — a
+        // The lifecycle transition (the `FULCRUM_DEBUG` log — a
         // no-op when the var is unset).
         debuglog::log(&format!("worker ready: {session_id}"));
         // The read-loop pump (the `on_event` / `on_crash` routing —
@@ -504,7 +504,7 @@ impl WorkerManager {
 // own name for `archimedes_codes_harness::seams::Dispatcher` from inside the package) exists
 // because `SubagentSessionManager` (moving in S5) currently holds an
 // `Arc<WorkerManager>` — edge E2, `subagent.rs:28` — and the crate cannot import
-// `archimedes_lib` to keep holding it. After S5 the manager holds
+// `fulcrum_lib` to keep holding it. After S5 the manager holds
 // `Arc<dyn Dispatcher>` and this block is what makes that resolve back here.
 //
 // The proof S4 asks for is that this COMPILES, not that it runs: both bodies are a

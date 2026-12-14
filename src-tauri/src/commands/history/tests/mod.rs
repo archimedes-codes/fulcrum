@@ -640,7 +640,7 @@ async fn session_recency_drops_a_marked_mail_row_and_keeps_an_ordinary_one() {
     use crate::mail::MailService;
 
     let dir = crate::test_support::ScratchDir::in_env_temp("history-recency-mail-", "db");
-    let db = Arc::new(Db::open(&dir.join("archimedes.db")).expect("db"));
+    let db = Arc::new(Db::open(&dir.join("fulcrum.db")).expect("db"));
     let sink: Arc<dyn crate::agent::EventSink> = Arc::new(NoopSink);
     let mail = Arc::new(MailService::with_components(
         Arc::new(MailDb::open(&dir.join("mail.db")).expect("mail db")),

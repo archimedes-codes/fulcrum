@@ -33,7 +33,7 @@ never could. The transcript's only trace was a `system_chunk` one-liner, and eve
 `{stamp}:system`, which the frontend appends with no separator — so a session that compacts
 repeatedly reads as ONE bubble.
 
-**Measured in the live dev `archimedes.db`.** Count the `messages` rows whose `message_key` ends
+**Measured in the live dev `fulcrum.db`.** Count the `messages` rows whose `message_key` ends
 `:system` — that key is written only by `system_chunk`, so this selection cannot be polluted by a
 session quoting these strings in its own tool output (an earlier count of mine was polluted exactly
 that way and read 75/29; the method below is the one to re-run). Counting occurrences of the three

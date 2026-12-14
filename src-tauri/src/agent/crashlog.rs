@@ -21,7 +21,7 @@
 //! `std::panic` has ONE process-global hook slot, whatever closure
 //! happens to occupy it then decides where every thread's crash log
 //! goes. Both production sites therefore resolve the directory
-//! themselves (`dirs::data_dir().join("archimedes")` — the same
+//! themselves (`dirs::data_dir().join("fulcrum")` — the same
 //! resolution as `lib.rs`'s setup) and hand it over at install time —
 //! which happens before any other thread runs app code (in the Worker a
 //! multi-thread runtime already exists by then, but no thread of it is
@@ -173,7 +173,7 @@ fn write_crash(
 /// `keep` names ONE file — the calling process's own log — and it is
 /// per-process BY CONSTRUCTION: there is nothing else it could name. The
 /// directory is not per-process. Both install sites hand the hook
-/// `base.join("archimedes")` over the same `dirs` base (`lib.rs`, tag
+/// `base.join("fulcrum")` over the same `dirs` base (`lib.rs`, tag
 /// `"supervisor"`; `agent/worker/mod.rs`, tag `"worker"`) — the same directory
 /// `setup` resolves for the app data dir — so the **Supervisor and every
 /// Worker prune one shared directory**, and `keep` cannot see another

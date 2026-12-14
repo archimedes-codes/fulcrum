@@ -15,7 +15,7 @@ import {
 // reference to the scene module is the dynamic `import()` in `loadFilmEngine`
 // below — its own lazy chunk, evaluated only after this file has confirmed a
 // WebGL2 context exists.
-import type { FilmEngine } from "../../lib/archimedes-film/scene";
+import type { FilmEngine } from "../../lib/fulcrum-film/scene";
 import {
   BAND_COUNT,
   FILM_GLYPH_COLOR_CLASS,
@@ -26,7 +26,7 @@ import {
   resolveTokenColor,
   type GridTier,
   type GlyphSink,
-} from "../../lib/archimedes-film/compositor";
+} from "../../lib/fulcrum-film/compositor";
 import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
 
 /**
@@ -127,7 +127,7 @@ export interface EmptyStateFilmProps {
  * dynamic so `three` lands in its own chunk (see the import above).
  */
 const loadFilmEngine = async (): Promise<FilmEngine> => {
-  const scene = await import("../../lib/archimedes-film/scene");
+  const scene = await import("../../lib/fulcrum-film/scene");
   return scene.createFilmEngine();
 };
 
@@ -269,7 +269,7 @@ interface FilmLayout {
 const EMPTY_LAYOUT: FilmLayout = { box: null, tier: null, advanceRatio: 0 };
 
 /**
- * The empty-state film: Archimedes levering a boulder, behind the transcript's
+ * The empty-state film: Fulcrum levering a boulder, behind the transcript's
  * greeting slot, drawn from a live three.js scene into a plain 2D canvas.
  *
  * The document holds one `<canvas>` inside a decorative `aria-hidden` wrapper.

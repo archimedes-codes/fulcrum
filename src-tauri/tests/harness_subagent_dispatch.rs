@@ -20,18 +20,18 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use archimedes_lib::agent::events::RpcEvent;
-use archimedes_lib::agent::harness::{
+use fulcrum_lib::agent::events::RpcEvent;
+use fulcrum_lib::agent::harness::{
     FinishReason, Model, ModelCatalog, Prompt, ProviderEvent, RetryPolicy, SessionStore, SudoDeps,
     ToolCall,
 };
-use archimedes_lib::agent::interactive::PendingInteractive;
-use archimedes_lib::agent::subagent::SubagentSessionManager;
-use archimedes_lib::agent::worker::client::{WorkerError, WorkerHandle};
-use archimedes_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
-use archimedes_lib::agent::worker::protocol::{StartEnv, StartMode};
-use archimedes_lib::agent::{EventSink, PendingPermissions, TodoStore};
-use archimedes_lib::storage::Db;
+use fulcrum_lib::agent::interactive::PendingInteractive;
+use fulcrum_lib::agent::subagent::SubagentSessionManager;
+use fulcrum_lib::agent::worker::client::{WorkerError, WorkerHandle};
+use fulcrum_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
+use fulcrum_lib::agent::worker::protocol::{StartEnv, StartMode};
+use fulcrum_lib::agent::{EventSink, PendingPermissions, TodoStore};
+use fulcrum_lib::storage::Db;
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, watch, Mutex};
 use tokio_util::sync::CancellationToken;
@@ -88,7 +88,7 @@ async fn make_manager(
         Arc::new(
             |_id: String,
              _is_subagent: bool,
-             _evt: archimedes_lib::agent::worker::client::WorkerInboundEvent| {},
+             _evt: fulcrum_lib::agent::worker::client::WorkerInboundEvent| {},
         ),
         Arc::new(move |id: &str| (id == "ns1").then(|| sink.clone())),
     )
@@ -125,7 +125,7 @@ async fn build_harness(
     provider: MockProvider,
     subagent_manager: Option<Arc<SubagentSessionManager>>,
 ) -> (
-    archimedes_lib::test_support::ScratchDir,
+    fulcrum_lib::test_support::ScratchDir,
     mpsc::Sender<Prompt>,
     mpsc::UnboundedReceiver<RpcEvent>,
     mpsc::UnboundedReceiver<(String, Value)>,
@@ -135,9 +135,9 @@ async fn build_harness(
     // declaration order, so `_dir` drops LAST — after `_store`, which holds
     // the `Arc<Db>` whose SQLite file lives inside the dir. That is the
     // Windows-critical edge (Linux unlinks happily with the handle open).
-    let dir = archimedes_lib::test_support::ScratchDir::in_env_temp("harness-subagent-", "db");
+    let dir = fulcrum_lib::test_support::ScratchDir::in_env_temp("harness-subagent-", "db");
     let db = Arc::new(Db::open(&dir.join("db.sqlite")).unwrap());
-    db.record_session(&archimedes_lib::agent::SessionInfo {
+    db.record_session(&fulcrum_lib::agent::SessionInfo {
         session_id: "ns1".to_string(),
         cwd: PathBuf::from("/tmp"),
         capabilities: json!({}),
@@ -161,7 +161,7 @@ async fn build_harness(
         Arc::new(StdMutex::new(CancellationToken::new()));
     let (settle_tx, _settle_rx) = watch::channel(0u64);
     let model = parent_model();
-    let loop_ = archimedes_lib::agent::harness::AgentLoop::new(
+    let loop_ = fulcrum_lib::agent::harness::AgentLoop::new(
         "ns1".to_string(),
         dir.to_path_buf(),
         model,
@@ -180,9 +180,9 @@ async fn build_harness(
         sink,
         Arc::new(TodoStore::new()),
         subagent_manager.as_ref().map(|m| {
-            Arc::new(archimedes_lib::agent::harness::InProcessDispatcher::new(
+            Arc::new(fulcrum_lib::agent::harness::InProcessDispatcher::new(
                 m.clone(),
-            )) as Arc<dyn archimedes_lib::agent::harness::SubagentDispatcher>
+            )) as Arc<dyn fulcrum_lib::agent::harness::SubagentDispatcher>
         }),
         SudoDeps::default(),
         RetryPolicy::default(),
@@ -190,7 +190,7 @@ async fn build_harness(
         "t".to_string(),
         // (T5/S5a, SEAM 2) The no-op opener — see the same note in
         // `harness_loop.rs` for why a fixture injects `NoOpenRequester`.
-        Arc::new(archimedes_lib::agent::mcp::NoOpenRequester),
+        Arc::new(fulcrum_lib::agent::mcp::NoOpenRequester),
     );
     let task = tokio::spawn(loop_.run());
     // Reap the task on drop (the tests don't await it — the `events`

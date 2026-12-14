@@ -113,7 +113,7 @@ workflow can do — is writing notes a person would read.
 
    **`--arch darwin-universal` is not optional on this path, and forgetting it is
    destructive rather than merely wrong.** The macOS updater payload name carries no
-   arch (`tauri-bundler` tars `Archimedes.app` and adds `.tar.gz`), so the composer
+   arch (`tauri-bundler` tars `Fulcrum.app` and adds `.tar.gz`), so the composer
    refuses a `*.app.tar.gz.sig` it cannot assign a key to — and every refusal
    removes `--out`. So the command above, with the flag omitted, exits 1 **and
    deletes the `latest.json` that step 4 downloaded on purpose**. Measured on this
@@ -136,7 +136,7 @@ workflow can do — is writing notes a person would read.
    `--out` (where `latest.json` was just downloaded, which is what makes the
    refusal behaviour below matter). `--notes` is NOT one of them, and the script DOES
    accept its absence — which is exactly why the workflow passes
-   `${NOTES_SUMMARY:-Archimedes $TAG}` rather than omitting it: an empty `notes` is
+   `${NOTES_SUMMARY:-Fulcrum $TAG}` rather than omitting it: an empty `notes` is
    legal JSON that passes self-validation, and the in-app panel renders it as the
    whole update description. Pass the one-line summary, never the markdown body.
    `--arch` is enforced neither always nor never but **conditionally** — required
@@ -251,14 +251,14 @@ workflow can do — is writing notes a person would read.
      | jq -r .notes
    ```
 
-   **Checking for the placeholder is the wrong test.** `Archimedes vX.Y.Z` is
+   **Checking for the placeholder is the wrong test.** `Fulcrum vX.Y.Z` is
    what `create-release` seeds and what the manifest falls back to when the
    notes step FAILS — but that step is `continue-on-error`, and when it
    SUCCEEDS the workflow applies GitHub's generated notes to the body and puts
    its one-line summary in the manifest. So the ordinary way this step gets
    skipped leaves the body opening `## What's Changed` with `by @user` suffixes
    and the manifest notes reading `vX.Y.Z — N changes: <url>`, and a check for
-   `Archimedes vX.Y.Z` passes on both. The manifest half was measured on the
+   `Fulcrum vX.Y.Z` passes on both. The manifest half was measured on the
    live v0.7.0 manifest before its rewrite; the body half is read off
    `release.yml` ("Apply the generated notes to the release" writes the
    generated markdown there) rather than observed — the body is not versioned,
@@ -420,7 +420,7 @@ workflow can do — is writing notes a person would read.
     artifacts — `codesign` ran on the binary, the `.app` and the `.dmg`; notarization
     returned `status Accepted`; `Contents/MacOS/` holds the `archimedes` universal
     binary and nothing else; and the published `.sig` verifies as an Ed25519
-    signature over the BLAKE2b-512 of `Archimedes_0.16.1_universal.app.tar.gz` under
+    signature over the BLAKE2b-512 of `Fulcrum_0.16.1_universal.app.tar.gz` under
     the committed pubkey `2C0BB905F9BAB271`, so installed Macs will accept the
     update. **Not proven: that the app launches.** Notarization does not execute the
     app — it scans for malware and checks the signature — so an `Accepted` ticket is

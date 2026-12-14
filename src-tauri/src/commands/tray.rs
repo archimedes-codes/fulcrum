@@ -299,7 +299,7 @@ fn build(app: &App) -> Result<(), String> {
         // "Sometimes the icon won't be visible unless a menu is set".
         .menu(&menu)
         .icon(icon)
-        .tooltip("Archimedes")
+        .tooltip("Fulcrum")
         // A TEMPLATE: macOS inverts this alpha mask against the menu bar's
         // light/dark mode. **Linux and Windows ignore the flag** — it is
         // macOS-only all the way down (`TrayIconBuilder::icon_as_template` →
@@ -403,7 +403,7 @@ fn build_menu_for<M: tauri::Manager<tauri::Wry>>(
     // predefined Quit is dead grey text the user cannot press. (The four
     // arguments below are TAU'S wrapper's — `manager, id, text, enabled,
     // accelerator`; `muda`'s own `MenuItem::with_id` takes the last four.)
-    let quit = MenuItem::with_id(app, QUIT_ID, "Quit Archimedes", true, None::<&str>)
+    let quit = MenuItem::with_id(app, QUIT_ID, "Quit Fulcrum", true, None::<&str>)
         .map_err(|e| format!("the Quit menu item could not be built: {e}"))?;
     // One id, one label, swapped by rebuilding — see [`set_toggle_label`].
     let toggle = MenuItem::with_id(app, TOGGLE_ID, toggle_label, true, None::<&str>)

@@ -6,7 +6,7 @@ superseded-by:
 
 # The film's WebGL surface never enters the DOM, and liveness is judged by what the compositor drew
 
-The **Transcript**'s **empty state** runs the Archimedes ASCII film from a live three.js scene, in a webview whose graphics stack we do not control. We decided: three renders into an offscreen `WebGLRenderTarget` that is **never attached to the document** — the DOM contains only a 2D canvas — and a dead or unusable renderer is detected **behaviourally**, by compositing one frame and checking that it drew at least one cell, rather than by probing GL capabilities. When either test fails the empty state falls back to the text line.
+The **Transcript**'s **empty state** runs the Fulcrum ASCII film from a live three.js scene, in a webview whose graphics stack we do not control. We decided: three renders into an offscreen `WebGLRenderTarget` that is **never attached to the document** — the DOM contains only a 2D canvas — and a dead or unusable renderer is detected **behaviourally**, by compositing one frame and checking that it drew at least one cell, rather than by probing GL capabilities. When either test fails the empty state falls back to the text line.
 
 ## Why not ask the browser what it can do
 

@@ -109,7 +109,7 @@ This section amends the manual-only launch-check consequence of **ADR 0053**; th
 - **Rust-side GitHub Release body fetch (`src-tauri/src/commands/update.rs`):**
   - Keep all update and GitHub network calls in Rust (ADR 0053, reusing existing `reqwest` — zero new crates, zero capability/ACL changes).
   - Derive `{owner}/{repo}` from the configured updater endpoint URL in `tauri.conf.json` so forks/renames cannot drift.
-  - When `check_update` resolves `Some(update)`, issue a bounded (5s timeout) `GET https://api.github.com/repos/{owner}/{repo}/releases/tags/v{version}` with `User-Agent: Archimedes/{current_version}` and an optional `github_token: Option<&str>` seam (currently `None`, ready for future **Connections → GitHub**).
+  - When `check_update` resolves `Some(update)`, issue a bounded (5s timeout) `GET https://api.github.com/repos/{owner}/{repo}/releases/tags/v{version}` with `User-Agent: Fulcrum/{current_version}` and an optional `github_token: Option<&str>` seam (currently `None`, ready for future **Connections → GitHub**).
   - Extend `CheckOutcome::Available` with `releaseUrl: Option<String>` (the GitHub `html_url`, or derived `https://github.com/{owner}/{repo}/releases/tag/v{version}`).
   - If the GitHub API returns a non-empty `body`, use it as `notes`; on any failure (timeout, 403 rate limit, 404, offline), **silently fall back** to `latest.json`'s `update.body` summary. A release-notes fetch failure must never fail `check_update`.
 - **12-hour automatic checking:**

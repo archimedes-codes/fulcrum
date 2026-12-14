@@ -733,7 +733,7 @@ pub struct SessionManager {
     /// on the envelope from a host that already resolved it.
     ///
     /// **DELIBERATELY THE SAME DIRECTORY THE SUPERVISOR ARMS**: `lib.rs`'s
-    /// `diagnostics::init(Some(base.join("archimedes")))` and this field both come
+    /// `diagnostics::init(Some(base.join("fulcrum")))` and this field both come
     /// from the ONE `app_data_dir` `setup()` resolves, because the design's point
     /// is that a supporter is handed ONE file — the Supervisor's refusal lines and
     /// its Workers' dropped-tool-call lines in the same `diagnostics.log`. Two
@@ -1595,7 +1595,7 @@ impl SessionManager {
         // without this line changes nothing a user can read.
         //
         // The value is the app data dir the Supervisor itself armed `diagnostics`
-        // with (`lib.rs`'s `diagnostics::init(Some(base.join("archimedes")))`) —
+        // with (`lib.rs`'s `diagnostics::init(Some(base.join("fulcrum")))`) —
         // ONE `app_data_dir`, two hosts, one file, which is the whole point of the
         // design (a supporter asks for one log, not two half-logs). The Worker may
         // not resolve a directory itself, so it has to ride the envelope;

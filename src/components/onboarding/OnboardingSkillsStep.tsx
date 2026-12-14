@@ -128,7 +128,7 @@ export default function OnboardingSkillsStep({
             </div>
             <div className="space-y-1">
               <div className="text-ui-base font-medium text-foreground">
-                Archimedes starter kit
+                Fulcrum starter kit
               </div>
               <p className="text-ui-sm leading-5 text-foreground-subtle">
                 Includes the workflow skills (

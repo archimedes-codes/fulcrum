@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use crate::skills::SkillInfo;
 use archimedes_codes_harness_core::harness::provider::ToolSpec;
 
-const PREAMBLE: &str = "You are an expert coding assistant operating inside Archimedes Desktop, a desktop app that connects to coding agents. You help users by reading files, executing commands, editing code, and writing new files.";
+const PREAMBLE: &str = "You are an expert coding assistant operating inside Fulcrum, a desktop app that connects to coding agents. You help users by reading files, executing commands, editing code, and writing new files.";
 
 const TODO_GUIDANCE: &str = "Use manage_todo_list to track multi-step work — write the plan before starting, mark items completed as you go";
 

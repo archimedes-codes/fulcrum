@@ -90,7 +90,7 @@ export default function ModesSection({
             </div>
             <MutedCaption as="p" className="mt-1">
               Enable or hide optional modes and arrange their order in the mode
-              switcher. The topmost enabled mode opens first when Archimedes
+              switcher. The topmost enabled mode opens first when Fulcrum
               launches. Settings always stays on the right.
             </MutedCaption>
           </SettingsDataRow>

@@ -8,7 +8,7 @@ verified-by: web research — 4 researcher angles (AppImage env semantics, cross
 
 **Dated point-in-time record:** the one rev this file cites below, in the out-of-scope note, is a dated coordinate, not an anchor, and it is not reachable from `main` (this repo's squash-merge orphans per-issue commits), so re-derive the claim from the paths, symbols and `readelf`/`ls` probes the prose already carries rather than from a commit a fresh clone does not hold.
 
-Research question: *Why do commands the agent runs (`node`/`tsc`, `git`, …) fail or warn when Archimedes runs as an AppImage, what is the real name of the `LD_…` variable involved, and what is the correct fix?*
+Research question: *Why do commands the agent runs (`node`/`tsc`, `git`, …) fail or warn when Fulcrum runs as an AppImage, what is the real name of the `LD_…` variable involved, and what is the correct fix?*
 
 Decision context: this is the reason an agent session inside the shipped Linux build reports "Node is broken in this sandbox (AppImage lib clash), so I can't run tsc". The implementation plan lives in `docs/roadmap/appimage-child-process-env-scrub.md`.
 

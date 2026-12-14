@@ -156,7 +156,7 @@ impl OAuthCallbackServer {
             };
 
             let ok_html = "<!doctype html><meta charset=\"utf-8\"><title>Authenticated</title>\
-                           <body><h1>Success</h1><p>You can close this tab and return to Archimedes.</p></body>";
+                           <body><h1>Success</h1><p>You can close this tab and return to Fulcrum.</p></body>";
             write_http_response(&mut stream, "200 OK", ok_html).await;
             drop(self.listener);
             return Ok(OAuthCallbackResult { code: auth_code });

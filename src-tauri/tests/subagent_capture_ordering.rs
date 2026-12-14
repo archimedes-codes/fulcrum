@@ -70,7 +70,7 @@
 //! beyond the real-binary one. It also does NOT go through
 //! `src-tauri/src/bin/fake_worker.rs`: that file's module header claims this
 //! flake family spawns it, which is a documentation defect — both flaking tests
-//! spawn the REAL binary (`env!("CARGO_BIN_EXE_archimedes")`), so aiming at
+//! spawn the REAL binary (`env!("CARGO_BIN_EXE_fulcrum")`), so aiming at
 //! `fake_worker`'s scripted scenarios would aim at the wrong process.
 //!
 //! # The instrument's honest blind spot
@@ -127,13 +127,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use archimedes_lib::agent::debuglog;
-use archimedes_lib::agent::harness::catalog::{Model, ModelCatalog};
-use archimedes_lib::agent::worker::client::{WorkerError, WorkerHandle, WorkerInboundEvent};
-use archimedes_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
-use archimedes_lib::agent::worker::protocol::{DesktopConfig, StartEnv};
-use archimedes_lib::agent::{EventSink, TranscriptPersister};
-use archimedes_lib::storage::Db;
+use fulcrum_lib::agent::debuglog;
+use fulcrum_lib::agent::harness::catalog::{Model, ModelCatalog};
+use fulcrum_lib::agent::worker::client::{WorkerError, WorkerHandle, WorkerInboundEvent};
+use fulcrum_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
+use fulcrum_lib::agent::worker::protocol::{DesktopConfig, StartEnv};
+use fulcrum_lib::agent::{EventSink, TranscriptPersister};
+use fulcrum_lib::storage::Db;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use wiremock::matchers::{body_string_contains, method};
@@ -147,14 +147,14 @@ struct RealWorkerFactory;
 
 impl WorkerFactory for RealWorkerFactory {
     fn spawn(&self) -> Result<WorkerHandle, WorkerError> {
-        WorkerHandle::spawn(Path::new(env!("CARGO_BIN_EXE_archimedes")))
+        WorkerHandle::spawn(Path::new(env!("CARGO_BIN_EXE_fulcrum")))
     }
 }
 
 /// A unique temp dir, OWNED (#96 task 06): the dir and everything in it is
 /// removed when the guard drops.
-fn temp_dir() -> archimedes_lib::test_support::ScratchDir {
-    archimedes_lib::test_support::ScratchDir::in_env_temp("capture-ordering-", "scratch")
+fn temp_dir() -> fulcrum_lib::test_support::ScratchDir {
+    fulcrum_lib::test_support::ScratchDir::in_env_temp("capture-ordering-", "scratch")
 }
 
 /// A wiremock-backed OpenAI-compatible model.
@@ -250,7 +250,7 @@ struct Harness {
     /// The `Db` dir, LAST field on purpose (#96 task 06): struct fields drop in
     /// DECLARATION order, so this goes after `db` — the SQLite handle living
     /// inside the dir closes BEFORE the dir holding it is removed.
-    _dir: archimedes_lib::test_support::ScratchDir,
+    _dir: fulcrum_lib::test_support::ScratchDir,
 }
 
 impl Harness {
@@ -394,7 +394,7 @@ fn start_env(
     trusted: bool,
     enabled_tools: Option<Vec<String>>,
     subagent_enabled: bool,
-) -> (StartEnv, archimedes_lib::test_support::ScratchDir) {
+) -> (StartEnv, fulcrum_lib::test_support::ScratchDir) {
     start_env_with_file_policy(
         session_id,
         cwd,
@@ -420,13 +420,13 @@ fn start_env_with_file_policy(
     trusted: bool,
     enabled_tools: Option<Vec<String>>,
     subagent_enabled: bool,
-    file_policy: Option<archimedes_lib::agent::policy::FilePolicy>,
-) -> (StartEnv, archimedes_lib::test_support::ScratchDir) {
+    file_policy: Option<fulcrum_lib::agent::policy::FilePolicy>,
+) -> (StartEnv, fulcrum_lib::test_support::ScratchDir) {
     let config_dir = temp_dir();
     let env = StartEnv::from_parts(
         session_id.to_string(),
         cwd.display().to_string(),
-        archimedes_lib::agent::worker::protocol::StartMode::Fresh,
+        fulcrum_lib::agent::worker::protocol::StartMode::Fresh,
         None,
         model,
         catalog,
@@ -448,7 +448,7 @@ fn start_env_with_file_policy(
     // (ADR 0102 / issue #183 D1) EVERY fixture carries the SAME host tools the
     // ONE production envelope carries, reached through the production
     // `host_tool_specs()` and NOT re-spelled here.
-    let env = env.with_host_tools(archimedes_lib::agent::host_tools::host_tool_specs());
+    let env = env.with_host_tools(fulcrum_lib::agent::host_tools::host_tool_specs());
     (env, config_dir)
 }
 
@@ -1024,7 +1024,7 @@ fn describe_event(e: &WorkerInboundEvent) -> String {
         WorkerInboundEvent::Ready { version } => format!("ready({version})"),
         WorkerInboundEvent::Event(ev) => format!("event({})", ev.kind()),
         WorkerInboundEvent::Store(f) => match f {
-            archimedes_lib::agent::worker::protocol::StoreFrame::Insert { seq, role, .. } => {
+            fulcrum_lib::agent::worker::protocol::StoreFrame::Insert { seq, role, .. } => {
                 format!("store-insert(seq={seq}, role={role})")
             }
             other => format!("store({other:?})"),
@@ -1139,7 +1139,7 @@ fn assert_causal_ordering(log: &InboundLog) {
 #[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn an_answer_chunk_is_never_logged_after_the_settle_that_follows_it_in_causality() {
-    let _lock = archimedes_lib::test_support::ENV_LOCK
+    let _lock = fulcrum_lib::test_support::ENV_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
 
@@ -1178,13 +1178,13 @@ async fn an_answer_chunk_is_never_logged_after_the_settle_that_follows_it_in_cau
     // separable from row 5.
     //
     // ⚠ THE LOCK, and why the spelling below is the reachable one:
-    // `archimedes_lib::test_support::env_lock()` is **NOT** reachable from an
+    // `fulcrum_lib::test_support::env_lock()` is **NOT** reachable from an
     // integration target at all — it is `#[cfg(test)] pub(crate)`, so it is not
     // even compiled into the rlib. The channel is process-global and
     // LAST-CALL-WINS, so an unlocked sibling's `init(None)` would break this
     // reader; the engine's own `diagnostics` module documents that as a flake
     // class, not a hypothetical. The lock therefore taken at the TOP of this test
-    // is the public `archimedes_lib::test_support::ENV_LOCK`, locked directly the
+    // is the public `fulcrum_lib::test_support::ENV_LOCK`, locked directly the
     // way `worker_e2e.rs` does — and `init` is called INSIDE that span.
     // (`src-tauri/tests/provider_headers.rs` and `provider_gcloud_adc.rs` each
     // define a local `fn env_lock()` for the same reason; the public static is
@@ -1195,7 +1195,7 @@ async fn an_answer_chunk_is_never_logged_after_the_settle_that_follows_it_in_cau
     // so an arming dir under it makes `check-test-data-dir.sh` fail by
     // construction — and that guard's own message names exactly this mistake.
     // `ScratchDir::in_env_temp` lands under `std::env::temp_dir()`, which on this
-    // host is `/tmp`: outside `$ARCHIMEDES_TEST_DATA_DIR` and outside `HOME` by
+    // host is `/tmp`: outside `$FULCRUM_TEST_DATA_DIR` and outside `HOME` by
     // construction. And `HOME` is re-pointed at a fresh scratch dir further down
     // anyway, so neither value can be the arming root.
     //
@@ -1213,7 +1213,7 @@ async fn an_answer_chunk_is_never_logged_after_the_settle_that_follows_it_in_cau
         /// never read — `Drop::drop` clears the global and the field's own drop
         /// removes the dir afterwards.
         #[allow(dead_code)]
-        archimedes_lib::test_support::ScratchDir,
+        fulcrum_lib::test_support::ScratchDir,
     );
     impl Drop for ClearDiagnosticsOnExit {
         fn drop(&mut self) {

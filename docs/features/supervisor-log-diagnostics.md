@@ -36,7 +36,7 @@ re-break, the sink inventory a supporter actually needs, and the half that is st
 
 ## 1. What was wrong, measured
 
-`supervisor.log` — the `ARCHIMEDES_DEBUG=1` protocol transcript — rotated in ~71 s of streaming
+`supervisor.log` — the `FULCRUM_DEBUG=1` protocol transcript — rotated in ~71 s of streaming
 because **75.30% of its bytes were `display-upsert` frames**: one accumulating display row
 re-serialised IN FULL on every streamed token. `EmitPipeline::run` emits, per chunk, the delta on the
 sink **and** a full snapshot via `Store::persist_display`; `compute_display_rows` builds that payload
@@ -288,7 +288,7 @@ whatever the daemon does with the process's stderr.
 
 ## 7. Sink inventory — "is this line visible in a default launch?"
 
-With `ARCHIMEDES_DEBUG` unset: **dual-sink** lines (`eprintln!` + `diagnostics::record`) reach
+With `FULCRUM_DEBUG` unset: **dual-sink** lines (`eprintln!` + `diagnostics::record`) reach
 `diagnostics.log`; **`eprintln!`-only** lines reach **nothing at all** (the Worker's stderr is always
 drained, but the drain's forwarder is `debuglog::log_truncated`, which returns immediately without the
 var, and the Supervisor's own stderr is inherited and never persisted — on a
@@ -414,7 +414,7 @@ Still out of scope, and still true:
   frame carries exactly one row and the doc names `message_retracted` (one row per erased thought
   segment) as the plausible large case, but no real large-row frame was observed.
 - **The retention figures** (§9) are the research doc's model re-run on the artifacts, not a measured
-  post-fix log: **no `ARCHIMEDES_DEBUG=1` streaming turn has been run against a 0.4.2 build on this
+  post-fix log: **no `FULCRUM_DEBUG=1` streaming turn has been run against a 0.4.2 build on this
   box**, so no before/after bytes-per-active-second was measured on the shipped code. The 75.30% /
   1,388× / 76.5% figures are pre-fix measurements — that is what the fix removed.
 - **Whether the two sessions in §8/1 have any relationship to this change.** None was found; the

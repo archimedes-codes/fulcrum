@@ -8,7 +8,7 @@ verified-by: >-
   re-measured at main = a23c3bfa, which is 2 commits past the stamp the card's own `investigation`
   artifact used (2b352bea, 2026-12-07). Database figures are a FULL CENSUS of 2,086 persisted
   `subagent` frames, not the 400-frame sample the card's investigation used. Engine-side claims cite
-  the sibling checkout /home/daniel/Coding/Archimedes/fulcrum and name the crate, never a version.
+  the sibling checkout /home/daniel/Coding/Fulcrum/fulcrum and name the crate, never a version.
 
   AMENDED 2026-12-08 at the review pass, one figure only: the corpus has GROWN since the census, and
   the same two queries now read **2,127** `subagent` frames — `task` still present on **100%** of
@@ -17,7 +17,7 @@ verified-by: >-
   the counts move as the operator keeps working, and re-deriving them per review would date the
   document rather than strengthen it. The instrument, re-runnable: `SELECT COUNT(*) FROM messages
   WHERE kind='tool-call' AND json_extract(payload_json,'$.title')='subagent'` against
-  `~/.local/share/archimedes/archimedes.db`, opened read-only. The two figures that DID change
+  `~/.local/share/archimedes/fulcrum.db`, opened read-only. The two figures that DID change
   direction are recorded where they are used — § 2's `bash` command lengths (median 257, p90 712,
   max 27,478 across 67,887 frames) and the `SUMMARY_BUDGET` comment in `src/lib/toolOutput.ts`,
   which claimed 120 sat above the 99th percentile of "every measured family" while this file's own
@@ -95,7 +95,7 @@ case "subagent": {
 `truncate` is a hard `s.slice(0, max) + "…"` — UTF-16 code units, no word or grapheme awareness.
 
 **The census (all 2,086 frames, not a 400 sample).** Queried against the operator's real database
-`~/.local/share/archimedes/archimedes.db`, opened read-only. The corpus table is `messages` with
+`~/.local/share/archimedes/fulcrum.db`, opened read-only. The corpus table is `messages` with
 `kind='tool-call'` (94 sessions, 87,159 tool-call frames, 2,086 of them `title='subagent'`) —
 `native_messages` holds only 4 sessions and is the *resume* path, not the corpus.
 
@@ -500,7 +500,7 @@ actually at **`:127`** (`src/components/lib/transcriptRow.test.tsx`).
 ### Credibility and method
 
 All local claims were read in the worktree
-`/home/daniel/Coding/Archimedes/archimedes-delegating-header` at `main` = `a23c3bfa`, on branch
+`/home/daniel/Coding/Fulcrum/archimedes-delegating-header` at `main` = `a23c3bfa`, on branch
 `feature/subagent-delegating-header-summary`, with `git rev-parse --show-toplevel` confirmed before
 each angle's first read. **No code was written or committed by any angle.** Database access was
 read-only throughout (`file:…?mode=ro`); the file's mtime moved during the session because the

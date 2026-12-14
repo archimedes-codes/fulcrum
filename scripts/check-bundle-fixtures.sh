@@ -9,7 +9,7 @@
 # into `Contents/MacOS`, the deb into `/usr/bin`, the NSIS installer likewise.
 # So a test double that lives in `src/bin/` and is not explicitly gated is
 # installed into every user's PATH. This is not hypothetical: on v0.16.0
-# `dpkg-deb -c Archimedes_0.16.0_amd64.deb` listed `usr/bin/fake_mcp_stdio` and
+# `dpkg-deb -c Fulcrum_0.16.0_amd64.deb` listed `usr/bin/fake_mcp_stdio` and
 # `usr/bin/fake_worker` beside `usr/bin/archimedes`.
 #
 # The gate is `required-features = ["test-doubles"]` on an EXPLICIT `[[bin]]`

@@ -9,14 +9,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use archimedes_lib::agent::harness::discover_models;
-use archimedes_lib::agent::harness::provider::build_provider_with_headers;
-use archimedes_lib::agent::harness::{
+use fulcrum_lib::agent::harness::discover_models;
+use fulcrum_lib::agent::harness::provider::build_provider_with_headers;
+use fulcrum_lib::agent::harness::{
     ChatMessage, ChatRole, MessageContent, Model, ModelOptions, ModelRequest,
 };
-use archimedes_lib::agent::provider_auth;
-use archimedes_lib::config::{load_settings, write_settings, ProviderConfig, Settings};
-use archimedes_lib::test_support::ScratchDir;
+use fulcrum_lib::agent::provider_auth;
+use fulcrum_lib::config::{load_settings, write_settings, ProviderConfig, Settings};
+use fulcrum_lib::test_support::ScratchDir;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -27,7 +27,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 fn env_lock() -> std::sync::MutexGuard<'static, ()> {
     // Poison-tolerant (the lib's `env_lock` is the same): a sibling panicking
     // while holding it must not turn this test's failure into a `PoisonError`.
-    archimedes_lib::test_support::ENV_LOCK
+    fulcrum_lib::test_support::ENV_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner())
 }

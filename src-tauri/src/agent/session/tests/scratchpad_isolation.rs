@@ -102,7 +102,7 @@ fn seed_row_in(db: &Arc<crate::storage::Db>, id: &str, cwd: &std::path::Path) {
 #[test]
 fn a_fresh_start_does_not_destroy_a_marker_less_transcript() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let db = Arc::new(crate::storage::Db::open(&dir.path().join("archimedes.db")).expect("db"));
+    let db = Arc::new(crate::storage::Db::open(&dir.path().join("fulcrum.db")).expect("db"));
     let space = ScratchDir::in_env_temp("scratchpad-marker-", "space");
     let key = space.path().to_str().unwrap().to_string();
     // THE STATE THE WINDOW LEAVES: `s_markerless` has a `sessions` row and a
@@ -157,7 +157,7 @@ fn a_fresh_start_does_not_destroy_a_marker_less_transcript() {
 #[test]
 fn a_marked_surplus_session_is_evicted_transcript_and_all() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let db = Arc::new(crate::storage::Db::open(&dir.path().join("archimedes.db")).expect("db"));
+    let db = Arc::new(crate::storage::Db::open(&dir.path().join("fulcrum.db")).expect("db"));
     let space = ScratchDir::in_env_temp("scratchpad-cap-", "space");
     let key = space.path().to_str().unwrap().to_string();
     seed_row_in(&db, "s_surplus", space.path());

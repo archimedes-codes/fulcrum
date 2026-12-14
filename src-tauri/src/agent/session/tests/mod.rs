@@ -82,7 +82,7 @@ pub fn temp_config_dir() -> ScratchDir {
 
 /// A `Db` in the temp dir (shared with `session::naming`'s tests).
 pub(crate) fn open_db(dir: &Path) -> std::sync::Arc<Db> {
-    std::sync::Arc::new(Db::open(&dir.join("archimedes.db")).expect("db should open"))
+    std::sync::Arc::new(Db::open(&dir.join("fulcrum.db")).expect("db should open"))
 }
 
 /// (ADR 0016) The NATIVE resume carries the stored `archived` flag:
@@ -1008,10 +1008,10 @@ fn lib_rs_arms_the_supervisor_and_the_workers_on_the_same_directory() {
     let lib = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs"))
         .expect("src/lib.rs reads");
 
-    // 1. The Supervisor's own channel: `base.join("archimedes")`, `base` being
+    // 1. The Supervisor's own channel: `base.join("fulcrum")`, `base` being
     //    `dirs::data_dir()`. The pattern the Workers must match.
     assert!(
-        lib.contains(r#"diagnostics::init(Some(base.join("archimedes")))"#),
+        lib.contains(r#"diagnostics::init(Some(base.join("fulcrum")))"#),
         "the Supervisor's diagnostics init moved or changed shape — the pattern the \
          Worker's envelope must match is no longer the one this test pins"
     );
@@ -3626,7 +3626,7 @@ async fn a_turn_start_clears_the_stored_ready_claim() {
         .await
         .expect("the native session started");
     let id = info.session_id.clone();
-    let path = dir.join("archimedes.db");
+    let path = dir.join("fulcrum.db");
 
     // The claim `mark_done` writes (Task 3), seeded as the state a restart
     // would hand the next launch.
@@ -3676,7 +3676,7 @@ async fn a_turn_start_moves_a_never_written_ready_column_to_zero() {
         .await
         .expect("the native session started");
     let id = info.session_id.clone();
-    let path = dir.join("archimedes.db");
+    let path = dir.join("fulcrum.db");
 
     // The column arrives UNWRITTEN (no `DEFAULT`), and the row still reads.
     assert_eq!(
@@ -3733,7 +3733,7 @@ async fn a_missing_row_does_not_fail_the_turn_that_clears_it() {
         .await
         .expect("the native session started");
     let id = info.session_id.clone();
-    let path = dir.join("archimedes.db");
+    let path = dir.join("fulcrum.db");
 
     db.delete_session(&id).expect("the row is deleted");
     assert_eq!(

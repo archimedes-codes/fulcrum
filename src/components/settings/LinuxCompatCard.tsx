@@ -59,7 +59,7 @@ export default function LinuxCompatCard({
     <SettingsGroupCard>
       <SettingsRow
         label="Display backend"
-        description="Run through XWayland instead of native Wayland (GDK_BACKEND=x11). Try this if the window turns invisible on Wayland, common with AMD integrated graphics. Takes effect after restarting Archimedes. A variable already set in your environment wins."
+        description="Run through XWayland instead of native Wayland (GDK_BACKEND=x11). Try this if the window turns invisible on Wayland, common with AMD integrated graphics. Takes effect after restarting Fulcrum. A variable already set in your environment wins."
         control={
           <Select
             value={linux.displayBackend}

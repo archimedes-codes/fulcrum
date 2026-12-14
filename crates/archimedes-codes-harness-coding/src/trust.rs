@@ -19,7 +19,7 @@
 //!   * `SqliteTrustSource` holds the desktop's `storage::Db` and CANNOT
 //!     move: `rusqlite` is deliberately not in this crate's graph (the
 //!     status file's Step B-bis ruling — `DbError` wraps `rusqlite::Error`),
-//!     and a crate that reached `storage::Db` would reach `archimedes_lib`,
+//!     and a crate that reached `storage::Db` would reach `fulcrum_lib`,
 //!     which is the exact package cycle T5 exists to sever.
 //!
 //! So the desktop keeps `SqliteTrustSource` as an implementation of THIS

@@ -72,7 +72,7 @@ The read/write asymmetry is deliberate and it is what makes the wider read bound
 
 ## The `chat_sessions` table: the Task Assistant's shape, not Mail's cross-DB one
 
-`chat_sessions(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, created_at INTEGER NOT NULL)` in `archimedes.db`, with `idx_chat_sessions_created ON chat_sessions(created_at DESC, session_id DESC)` so the list read is an index scan.
+`chat_sessions(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, created_at INTEGER NOT NULL)` in `fulcrum.db`, with `idx_chat_sessions_created ON chat_sessions(created_at DESC, session_id DESC)` so the list read is an index scan.
 
 The Task Assistant's link-table shape was chosen over Mail's, and the reason is `mail_sessions`' own cost record. Mail's link table lives in `mail.db`, so it carries **no foreign key** and needs a hand-written cleanup path, and its own source comment names the crash window as the price. A same-database `REFERENCES sessions(id) ON DELETE CASCADE` cannot leak, cannot drift, and needs no cleanup verb. The schema comment also records the *absence* of a `space_path` column as a decision: a Task Assistant session runs IN the Space, so the Space is what lists it; a Chat session runs in its own private directory, belongs to no Space, and carries its exclusion in the tenant filter — the marker table answers only "is this Session a Chat session", never "whose".
 

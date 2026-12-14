@@ -1,4 +1,4 @@
-//! A `display-upsert` frame reaches the `ARCHIMEDES_DEBUG` log as a SUMMARY,
+//! A `display-upsert` frame reaches the `FULCRUM_DEBUG` log as a SUMMARY,
 //! not as its full body.
 //!
 //! The measured problem this pins: **75.30 %** of a rotated `supervisor.log`

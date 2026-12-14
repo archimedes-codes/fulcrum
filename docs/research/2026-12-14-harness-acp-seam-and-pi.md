@@ -72,7 +72,7 @@ advertises `clientCapabilities: {}` — literally empty — which the spec says 
 capability is **UNSUPPORTED**. Combined with no `authMethods` parsing anywhere in `agent/acp/`, that
 produces the finding that outranks the whole card: **27 of the 43 agents in the ACP registry's own CI
 matrix return `auth_required` on `session/new`, and this client's probe treats that as a crash.** The
-error goes to a debug file that does not exist unless `ARCHIMEDES_DEBUG=1`; the harness silently
+error goes to a debug file that does not exist unless `FULCRUM_DEBUG=1`; the harness silently
 contributes zero models; the user is told nothing and has no in-app way to sign in.
 
 ## Findings
@@ -224,7 +224,7 @@ Ranked by what a real user would notice. All verified in code, not inferred.
    `InitializeResult` (`protocol.rs:126-136`) has no such field, `client.rs` has no `authenticate`
    method among its 706 lines, and `clientCapabilities.auth.terminal` is never advertised. An
    `auth_required` on `session/new` is indistinguishable from a crash: `discovery.rs:113-118` sends the
-   message to debuglog (a no-op unless `ARCHIMEDES_DEBUG=1`) and falls back to a static `models` list
+   message to debuglog (a no-op unless `FULCRUM_DEBUG=1`) and falls back to a static `models` list
    that both UI presets ship empty. **The user sees a harness with no models and no explanation, and
    has no in-app way to sign in.** The only recovery is an external terminal plus a refresh — which
    re-probes, costing up to 10 s each time, because `succeeded` stays false.
@@ -232,7 +232,7 @@ Ranked by what a real user would notice. All verified in code, not inferred.
    capabilities omitted in the `initialize` request as UNSUPPORTED". Off: `fs/*`, `terminal/*`,
    `elicitation/create`, MCP server handoff (`mcp_servers: Vec::new()` at `client.rs:344`), subagents,
    notices, compaction, boolean config options. A third of the protocol is dark, which is *why*
-   Archimedes' own tool/file policy cannot be enforced against an external harness.
+   Fulcrum' own tool/file policy cannot be enforced against an external harness.
 3. **`auto_approve` grants durable permissions with no human in the loop.** Verified path,
    `manager.rs:465-477`: `.find(|o| o.kind.starts_with("allow"))` — and `"allow_always".starts_with("allow")`
    is `true`. It takes the **first** match, so the *agent's* option ordering decides whether a

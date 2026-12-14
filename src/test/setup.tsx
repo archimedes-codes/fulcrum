@@ -43,7 +43,7 @@ if (!Element.prototype.scrollTo) {
  * what is there). Deleting them is a separate, per-file change with its own test
  * run, because four files call `vi.unstubAllGlobals()`
  * (`components/chat/EmptyStateFilm.test.tsx`, `lib/theme.test.ts`,
- * `lib/archimedes-film/compositor.test.ts`, `lib/settings.test.ts`) and that
+ * `lib/fulcrum-film/compositor.test.ts`, `lib/settings.test.ts`) and that
  * call strips ANYTHING stubbed through `vi.stubGlobal` — including these — from
  * the rest of the file. Measured, not assumed: a setup-file `vi.stubGlobal` is
  * gone after the first `unstubAllGlobals()` and does not come back. Those four
@@ -114,7 +114,7 @@ beforeAll(() => {
  *    stub in place the capture finds a function, so the delete branch is dead
  *    code there; harmless, but it is a branch that no longer proves what it says.
  *  - `lib/theme.test.ts`, `lib/settings.test.ts`,
- *    `lib/archimedes-film/compositor.test.ts` — `vi.unstubAllGlobals()`, which
+ *    `lib/fulcrum-film/compositor.test.ts` — `vi.unstubAllGlobals()`, which
  *    strips the global `matchMedia` stub for the remainder of the file. They
  *    are green because each installs what it needs itself, which is exactly the
  *    reason their local stubs stay.

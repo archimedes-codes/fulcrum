@@ -3,7 +3,7 @@ status: current
 last-verified: 2026-12-03
 verified-by: >-
   One session, at the worktree
-  /home/daniel/Coding/Archimedes/archimedes-adr-symbol-anchors on branch
+  /home/daniel/Coding/Fulcrum/archimedes-adr-symbol-anchors on branch
   feature/adr-symbol-anchor-sweep, HEAD 11109433ab61718bc505287d728e34a46b55bb12,
   against the pinned crate fulcrum-harness 0.12.1 read from src-tauri/Cargo.toml and
   the repo-root Cargo.lock and resolved to the single registry directory named by
@@ -67,7 +67,7 @@ The instrument answers one question per backticked source-path anchor: does it r
 measuring device, not a deliverable, and it is deliberately not committed. Invoke it from the worktree root:
 
 ```sh
-cd /home/daniel/Coding/Archimedes/archimedes-adr-symbol-anchors \
+cd /home/daniel/Coding/Fulcrum/archimedes-adr-symbol-anchors \
   && bash /home/daniel/.cache/agent-plans/adr-symbol-anchor-sweep/anchors.sh [paths…]
 ```
 

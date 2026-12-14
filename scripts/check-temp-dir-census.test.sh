@@ -390,12 +390,12 @@ assert_eq "identical non-empty lists exit 0 (grep exits 1 there)" "0" "$status"
 #     `uname` is injected here so the refusal is asserted rather than assumed;
 #     the message must name the reason, so a user on an unsupported box reads
 #     "this platform is not supported because X" instead of a mystery exit code.
-run_check_env "TMPDIR= ARCHIMEDES_CENSUS_UNAME_S=MINGW64_NT-10.0-19041" snapshot --state "$tmp_root/refused-state.txt"
+run_check_env "TMPDIR= FULCRUM_CENSUS_UNAME_S=MINGW64_NT-10.0-19041" snapshot --state "$tmp_root/refused-state.txt"
 assert_eq "an unrecognised platform is refused with exit 2" "2" "$status"
 assert_contains "and the refusal names the platform it refused" "MINGW64_NT-10.0-19041" "$output"
 assert_contains "and says it is not supported" "not supported" "$output"
 
-run_check_env "TMPDIR= ARCHIMEDES_CENSUS_UNAME_S=Linux" base
+run_check_env "TMPDIR= FULCRUM_CENSUS_UNAME_S=Linux" base
 assert_eq "Linux with no TMPDIR resolves to /tmp (Rust's fallback)" "/tmp" "$output"
 
 # ---------------------------------------------------------------------------
@@ -413,7 +413,7 @@ assert_eq "Linux with no TMPDIR resolves to /tmp (Rust's fallback)" "/tmp" "$out
 #     the fully strict whole-temp-dir delta.
 #
 #     The exclusion is a SHAPE (`*.*` — the name contains a dot) and NOT a name
-#     list; see the WHY block in `check-temp-dir-census.sh`. Every Archimedes
+#     list; see the WHY block in `check-temp-dir-census.sh`. Every Fulcrum
 #     minter prefix is dot-free, so a dotted name cannot be one of ours.
 #
 #     THIS CASE IS THE SCOPING PROOF: on Linux a planted DOTTED directory must
@@ -422,10 +422,10 @@ assert_eq "Linux with no TMPDIR resolves to /tmp (Rust's fallback)" "/tmp" "$out
 #     carries the real coverage — silently loses its strictness, and this is the
 #     only assertion that notices.
 fixture linux_dotted
-run_check_env "ARCHIMEDES_CENSUS_UNAME_S=Linux" snapshot --state "$state" --base "$base"
+run_check_env "FULCRUM_CENSUS_UNAME_S=Linux" snapshot --state "$state" --base "$base"
 assert_eq "Linux snapshot exits 0" "0" "$status"
 mkdir -p "$base/com.apple.Maps.mapssyncd"
-run_check_env "ARCHIMEDES_CENSUS_UNAME_S=Linux" verify --state "$state" --base "$base"
+run_check_env "FULCRUM_CENSUS_UNAME_S=Linux" verify --state "$state" --base "$base"
 assert_eq "on LINUX a dotted directory is still a leak (the exclusion is Darwin-only)" "1" "$status"
 assert_contains "and it is named" "com.apple.Maps.mapssyncd" "$output"
 assert_not_contains "and nothing is reported as excluded on Linux" "excluded:" "$output"
@@ -439,7 +439,7 @@ assert_not_contains "and nothing is reported as excluded on Linux" "excluded:" "
 #      which is the leg that carries the real coverage. That is precisely the
 #      regression this branch's own fix is vulnerable to: the shape that saves
 #      `macos-latest` must not leak onto Linux, where a dash-free directory IS a
-#      leak (a real Archimedes name always carries a dash, so nothing of ours is
+#      leak (a real Fulcrum name always carries a dash, so nothing of ours is
 #      sacrificed by keeping it strict there).
 #
 #      The plant is deliberately dash-free AND dot-free — `planteddashfreeleak`
@@ -448,10 +448,10 @@ assert_not_contains "and nothing is reported as excluded on Linux" "excluded:" "
 #      case would test the wrong shape. This is case 18d's plant, run on Linux:
 #      18d proves Darwin excludes it, 17b proves Linux must not.
 fixture linux_dashfree
-run_check_env "ARCHIMEDES_CENSUS_UNAME_S=Linux" snapshot --state "$state" --base "$base"
+run_check_env "FULCRUM_CENSUS_UNAME_S=Linux" snapshot --state "$state" --base "$base"
 assert_eq "Linux snapshot exits 0" "0" "$status"
 mkdir -p "$base/planteddashfreeleak"
-run_check_env "ARCHIMEDES_CENSUS_UNAME_S=Linux" verify --state "$state" --base "$base"
+run_check_env "FULCRUM_CENSUS_UNAME_S=Linux" verify --state "$state" --base "$base"
 assert_eq "on LINUX a dash-free directory is still a leak (the second shape is Darwin-only too) (case 17b)" "1" "$status"
 assert_contains "and it is named" "planteddashfreeleak" "$output"
 assert_not_contains "and nothing is reported as excluded on Linux" "excluded:" "$output"
@@ -460,10 +460,10 @@ assert_not_contains "and nothing is reported as excluded on Linux" "excluded:" "
 #     here, which is why the dot-free half shares a fixture with the dotted half:
 #     a dotted-only fixture stays green under a `*` rule instead of `*.*`.
 fixture darwin_dotted
-run_check_env "ARCHIMEDES_CENSUS_UNAME_S=Darwin" snapshot --state "$state" --base "$base"
+run_check_env "FULCRUM_CENSUS_UNAME_S=Darwin" snapshot --state "$state" --base "$base"
 assert_eq "Darwin snapshot exits 0" "0" "$status"
 mkdir -p "$base/com.apple.Maps.mapssyncd" "$base/com.apple.SafariShared.SafariConfigurationSubscriber"
-run_check_env "ARCHIMEDES_CENSUS_UNAME_S=Darwin" verify --state "$state" --base "$base"
+run_check_env "FULCRUM_CENSUS_UNAME_S=Darwin" verify --state "$state" --base "$base"
 assert_eq "on DARWIN daemon dirs are excluded and the run is clean" "0" "$status"
 assert_contains "the clean message still appears" "census clean" "$output"
 # The exclusion must be VISIBLE, never silent — a silent exclusion is the
@@ -475,19 +475,19 @@ assert_contains "the exclusion is announced with its count" "excluded: 2 shape-m
 # component plus the dash after it is the part that is spelling-independent.
 assert_contains "and it names the base it excluded from" "$(basename "$base") — macOS" "$output"
 assert_contains "and it says why (daemons share the per-user TMPDIR)" "system daemons share the per-user TMPDIR" "$output"
-assert_contains "and it says why the shape is safe (no minter name has a dot)" "no Archimedes minter name contains a dot" "$output"
+assert_contains "and it says why the shape is safe (no minter name has a dot)" "no Fulcrum minter name contains a dot" "$output"
 
 # 18b. THE OTHER HALF, SAME FIXTURE: a DOT-FREE leak on Darwin is still reported,
 #      with the exclusion still announced. `*` instead of `*.*` passes 18 and dies
 #      here.
 mkdir -p "$base/planted-darwin-leak-1a2b3c4d"
-run_check_env "ARCHIMEDES_CENSUS_UNAME_S=Darwin" verify --state "$state" --base "$base"
+run_check_env "FULCRUM_CENSUS_UNAME_S=Darwin" verify --state "$state" --base "$base"
 assert_eq "a dot-free directory on DARWIN is still a leak" "1" "$status"
 assert_contains "and it is named" "planted-darwin-leak-1a2b3c4d" "$output"
 assert_not_contains "the excluded daemon dir is not itself listed as a failure" "com.apple.Maps.mapssyncd" "$output"
 assert_contains "and the exclusion is STILL announced on the failing path" "excluded: 2 shape-mismatched dir(s)" "$output"
 
-# 18c. A DOTTED NAME THAT IS ALSO A KNOWN MINTER PREFIX would be an Archimedes
+# 18c. A DOTTED NAME THAT IS ALSO A KNOWN MINTER PREFIX would be an Fulcrum
 #      leak wearing a daemon's shape. It cannot exist today — verified against
 #      this tree: no `in_env_temp`/`in_tmpfs`/`in_dir` prefix, and no historical
 #      prefix on disk, contains a dot — but if a future minter broke that
@@ -505,7 +505,7 @@ else
   echo "ok   no minter prefix contains a dot (the Darwin dotted-name exclusion depends on this)"
 fi
 
-# 18c(2). A MINTER PREFIX WITH NO DASH would be an Archimedes leak wearing the
+# 18c(2). A MINTER PREFIX WITH NO DASH would be an Fulcrum leak wearing the
 #      shape `betaenrollmentagent` wears. It cannot exist today — every one of
 #      the 87 distinct `in_env_temp`/`in_tmpfs`/`in_dir` prefixes in this tree
 #      ends in a dash — but if a future minter ever mints a dash-free prefix,
@@ -537,10 +537,10 @@ fi
 #      becomes a real assertion only here, where the count says EXACTLY which
 #      set was excluded.
 fixture darwin_dashfree
-run_check_env "ARCHIMEDES_CENSUS_UNAME_S=Darwin" snapshot --state "$state" --base "$base"
+run_check_env "FULCRUM_CENSUS_UNAME_S=Darwin" snapshot --state "$state" --base "$base"
 assert_eq "Darwin snapshot exits 0" "0" "$status"
 mkdir -p "$base/betaenrollmentagent"
-run_check_env "ARCHIMEDES_CENSUS_UNAME_S=Darwin" verify --state "$state" --base "$base"
+run_check_env "FULCRUM_CENSUS_UNAME_S=Darwin" verify --state "$state" --base "$base"
 assert_eq "a dot-free AND dash-free name on DARWIN is excluded and the run is clean" "0" "$status"
 assert_contains "the clean message still appears" "census clean" "$output"
 # The count reflects EXACTLY the excluded set: one planted dash-free dir, one
@@ -548,7 +548,7 @@ assert_contains "the clean message still appears" "census clean" "$output"
 # silently swallowed" (exit 0 + clean already rules that out).
 assert_contains "the exclusion is announced with exactly the excluded set's count" "excluded: 1 shape-mismatched dir(s)" "$output"
 assert_contains "and it says why (daemons share the per-user TMPDIR)" "system daemons share the per-user TMPDIR" "$output"
-assert_contains "and it says why the shapes are safe (no minter name has a dot or a dash)" "no Archimedes minter name contains a dot or a dash" "$output"
+assert_contains "and it says why the shapes are safe (no minter name has a dot or a dash)" "no Fulcrum minter name contains a dot or a dash" "$output"
 assert_not_contains "and the excluded name is never listed as a failure" "betaenrollmentagent" "$output"
 
 # 19. THE GUARD'S TEETH — an injected dash-free literal must trip the twin's

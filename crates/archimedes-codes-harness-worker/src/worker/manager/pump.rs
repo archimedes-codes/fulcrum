@@ -64,7 +64,7 @@ pub(crate) async fn run_pump_loop(
                     // place a frame is DISCARDED, and a dropped `agent_end` is how
                     // a session ends up untitled or a turn looks hung — for the
                     // rest of the session's life, with no other trace. A line
-                    // behind `ARCHIMEDES_DEBUG` cannot answer "why did nothing
+                    // behind `FULCRUM_DEBUG` cannot answer "why did nothing
                     // happen" for a user who never set the var.
                     //
                     // The content is a count and a session id: no prompt, no
@@ -181,7 +181,7 @@ pub(crate) async fn run_pump_loop(
             // an EXPECTED `Exited` (a `detach` / `reap_all` was in
             // flight) fires NO `on_crash`.
             WorkerInboundEvent::Exited(code) => {
-                // The lifecycle transition (the `ARCHIMEDES_DEBUG` log —
+                // The lifecycle transition (the `FULCRUM_DEBUG` log —
                 // a CRASH when the `Exited` is unexpected, a clean
                 // `exit` otherwise; the code + the session id). Computed
                 // BEFORE the drive is woken (below): publishing first would

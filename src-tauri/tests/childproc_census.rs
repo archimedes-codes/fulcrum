@@ -38,7 +38,7 @@
 //! # Scope: `src-tauri/src`, never `src-tauri/tests`
 //!
 //! Test targets legitimately spawn processes — `tests/worker_smoke.rs` and
-//! `tests/worker_stdin.rs` spawn their own binary via `CARGO_BIN_EXE_archimedes`.
+//! `tests/worker_stdin.rs` spawn their own binary via `CARGO_BIN_EXE_fulcrum`.
 //! Policing them would force exceptions and train people to widen the allowlist,
 //! which is how a guard dies. This scan reads `src/` only. (It also inherits the
 //! crate's `**/tests/` exclusion, which removes the seven `src/**/tests/*.rs`

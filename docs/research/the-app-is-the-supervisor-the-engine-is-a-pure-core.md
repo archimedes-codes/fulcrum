@@ -27,8 +27,8 @@ standalone-daemon plan the owner now rejects?*
 Depth: standard (three angles — the daemon's capability inventory and momentum; the measured cost of
 the split and of undoing it; external practice in comparable agent/IDE/daemon systems).
 
-Three trees are cited and must not be conflated. **`[A]`** = `/home/daniel/Coding/Archimedes/archimedes`
-(the desktop, HEAD `5d07b092`). **`[F]`** = `/home/daniel/Coding/Archimedes/fulcrum` (the engine repo,
+Three trees are cited and must not be conflated. **`[A]`** = `/home/daniel/Coding/Fulcrum/archimedes`
+(the desktop, HEAD `5d07b092`). **`[F]`** = `/home/daniel/Coding/Fulcrum/fulcrum` (the engine repo,
 HEAD `7b55e53`, both manifests at 0.8.0, clean tree). **`[R]`** = the **published** crate at
 `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fulcrum-harness-0.8.0/` — **what the desktop
 actually compiles against** (per `AGENTS.md`, the desktop does not build from the sibling checkout).
@@ -72,7 +72,7 @@ actually compiles against** (per `AGENTS.md`, the desktop does not build from th
 | Session outlives the Client's **crash / OOM-kill / panic** | **Yes — structural** | `[A]src-tauri/src/lib.rs:376-382`: *"a Supervisor panic STILL kills the app (it IS the app — the `release` profile's `panic = "unwind"` only protects the WORKERS)"*. ADR 0025 isolates Workers from each other, never the Supervisor from itself |
 | Independent engine upgrade / version skew | **Yes — structural** | `[F]fulcrum/Cargo.toml:25-31` states the guarantee *"a path dependency inside one workspace cannot be built in two versions at once"*; `[A]src-tauri/Cargo.toml:145` is a crates.io version pin. One binary = one engine version |
 | Gates park durably, answerable after restart | **Neither shape has it** | `pending_gates` = **0 occurrences** in `[F]fulcrum/src/db/schema.rs` (4 tables, asserted at `:492`); `handle_frame` accepts only `hello`/`start`/`prompt`/`close` (`serve.rs:2345-2357`); `[R]src/permission.rs:277` awaits with *"NO DEADLINE"* (a 300 s cap was deliberately removed) |
-| `fulcrum.db` authoritative store | No | The desktop already owns `archimedes.db` with identical WAL pragmas (`[A]src-tauri/src/storage/db/mod.rs:633-638` vs `[F]fulcrum/src/db/mod.rs:28`). The spec itself scopes sole-writer *"per database"* |
+| `fulcrum.db` authoritative store | No | The desktop already owns `fulcrum.db` with identical WAL pragmas (`[A]src-tauri/src/storage/db/mod.rs:633-638` vs `[F]fulcrum/src/db/mod.rs:28`). The spec itself scopes sole-writer *"per database"* |
 | Restart discovery / rehydrate over the wire | No, mechanically | `[F]fulcrum/src/db/mod.rs:826 list_sessions`, `:880 messages_for` exist; **no frame exposes them** (0 hits for `attach`/`list-sessions`/`afterSeq` in `serve.rs`) |
 | Remote `wss://`, no desktop running | Yes, weakly | `[F]fulcrum/src/transport/mod.rs:92-97` — `Endpoint` is `Socket(PathBuf) \| Pipe(String)`, **no TCP**; 0 hits for `TcpListener`/`wss://`. The daemon member has zero `tauri` code references, and `[F]fulcrum/tests/boundary.rs:1171` forbids the UI framework |
 | Config transfer from Settings | No | The spec's own correction (`fulcrum-harness-status.md:928-932`): *"`StartEnv` already carries all five fields… **No config-push work is needed**"* |

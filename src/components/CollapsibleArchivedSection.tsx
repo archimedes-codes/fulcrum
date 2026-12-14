@@ -118,7 +118,7 @@ export function CollapsibleArchivedSection({
               {count === 1
                 ? `this ${noun}'s transcript`
                 : `all ${count} archived ${noun}s' transcripts`}{" "}
-              from Archimedes' storage. This can't be undone.
+              from Fulcrum' storage. This can't be undone.
             </DialogDescription>
             <DialogFooter>
               <Button

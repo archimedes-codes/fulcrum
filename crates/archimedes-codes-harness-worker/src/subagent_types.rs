@@ -26,7 +26,7 @@
 //! The desktop's `agent/subagent.rs` re-exports all four, so
 //! `crate::agent::subagent::{AgentNameResolution, SubagentOutcome, …}`,
 //! `crate::agent::{…}` (via `agent/mod.rs`), and
-//! `archimedes_lib::agent::subagent::{…}` all keep resolving with zero edits at
+//! `fulcrum_lib::agent::subagent::{…}` all keep resolving with zero edits at
 //! the ~40 existing call sites, including the two-sided `worker_e2e` fixtures.
 
 use serde::{Deserialize, Serialize};

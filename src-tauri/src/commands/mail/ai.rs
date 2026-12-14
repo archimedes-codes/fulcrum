@@ -246,7 +246,7 @@ mod tests {
 
     fn seeded_env(json_reply: &str) -> SeededEnv {
         let dir = TempDir::new().expect("tempdir");
-        let db = Arc::new(Db::open(&dir.path().join("archimedes.db")).unwrap());
+        let db = Arc::new(Db::open(&dir.path().join("fulcrum.db")).unwrap());
         let mail_db = Arc::new(MailDb::open(&dir.path().join("mail.db")).unwrap());
         let store = Arc::new(FileSecretStore::new(dir.path().join("auth.json")));
         let blobs = dir.path().join("mail-blobs");

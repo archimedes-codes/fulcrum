@@ -5,8 +5,8 @@ fn main() {
     // The Worker mode (ADR 0025): checked BEFORE Tauri init — the
     // Tauri runtime never starts in a Worker.
     if std::env::args().any(|a| a == "--worker") {
-        archimedes_lib::run_worker();
+        fulcrum_lib::run_worker();
         return;
     }
-    archimedes_lib::run()
+    fulcrum_lib::run()
 }

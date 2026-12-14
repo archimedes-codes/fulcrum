@@ -58,7 +58,7 @@ pub use types::{cost_usd_from_usage, parse_error_chunk, WireToolCall};
 /// # Why two sinks
 ///
 /// * `debuglog::log` is out. It is the GATED full protocol transcript
-///   (`ARCHIMEDES_DEBUG=1` only) and it returns at its first statement without
+///   (`FULCRUM_DEBUG=1` only) and it returns at its first statement without
 ///   that var, so it is a no-op for the whole population this line is for.
 /// * `diagnostics::record` is always on (no env var, `<datadir>/archimedes/
 ///   diagnostics.log`). It covers the case `eprintln!` cannot: from the naming
@@ -68,7 +68,7 @@ pub use types::{cost_usd_from_usage, parse_error_chunk, WireToolCall};
 /// * The `eprintln!` half is what covers the WORKER **when the Worker is
 ///   unarmed**: the Worker's stderr is drained by a dedicated task in
 ///   `worker/client.rs` (`debuglog::log_truncated("worker-stderr:", &line)`), so
-///   it is the only Worker-side sink that survives **with `ARCHIMEDES_DEBUG=1`** —
+///   it is the only Worker-side sink that survives **with `FULCRUM_DEBUG=1`** —
 ///   that drain feeds `debuglog`, which returns immediately without the var.
 ///   Whether the `record` half reaches a file inside a Worker is now a property of
 ///   the envelope, not of the process: the Worker arms the channel with the

@@ -196,7 +196,7 @@ describe("attention arm/disarm (the ADR 0039 IPC boundary)", () => {
 
   it("invokes `attention_arm` with the `delaySecs`/`title`/`body`/`clickToken`/`sound` argument keys", async () => {
     mockedInvoke.mockResolvedValue(undefined);
-    await attentionArm(15, "Archimedes", "b", "tok", "pop");
+    await attentionArm(15, "Fulcrum", "b", "tok", "pop");
     // Same trap as `list_space_listing` above: Tauri maps the camelCase arg KEY
     // to the snake_case Rust parameter (`delaySecs` here → `delay_secs`,
     // `clickToken` → `click_token`, both in
@@ -204,7 +204,7 @@ describe("attention arm/disarm (the ADR 0039 IPC boundary)", () => {
     // in any KEY is a runtime-only failure the hook tests cannot see.
     expect(mockedInvoke).toHaveBeenCalledWith("attention_arm", {
       delaySecs: 15,
-      title: "Archimedes",
+      title: "Fulcrum",
       body: "b",
       clickToken: "tok",
       sound: "pop",
@@ -216,10 +216,10 @@ describe("attention arm/disarm (the ADR 0039 IPC boundary)", () => {
     // `min`-capped, never defaulted — so a falsy-guarded wrapper (`delaySecs ||
     // undefined`) would turn the shortest possible alert into no alert.
     mockedInvoke.mockResolvedValue(undefined);
-    await attentionArm(0, "Archimedes", "b", "tok", "pop");
+    await attentionArm(0, "Fulcrum", "b", "tok", "pop");
     expect(mockedInvoke).toHaveBeenCalledWith("attention_arm", {
       delaySecs: 0,
-      title: "Archimedes",
+      title: "Fulcrum",
       body: "b",
       clickToken: "tok",
       sound: "pop",
@@ -233,18 +233,18 @@ describe("attention arm/disarm (the ADR 0039 IPC boundary)", () => {
     // unchanged (the same no-mutation rule the `delaySecs: 0` case pins for
     // the delay).
     mockedInvoke.mockResolvedValue(undefined);
-    await attentionArm(15, "Archimedes", "b", "tok", "PoP");
-    await attentionArm(15, "Archimedes", "b", "tok", "");
+    await attentionArm(15, "Fulcrum", "b", "tok", "PoP");
+    await attentionArm(15, "Fulcrum", "b", "tok", "");
     expect(mockedInvoke).toHaveBeenNthCalledWith(1, "attention_arm", {
       delaySecs: 15,
-      title: "Archimedes",
+      title: "Fulcrum",
       body: "b",
       clickToken: "tok",
       sound: "PoP",
     });
     expect(mockedInvoke).toHaveBeenNthCalledWith(2, "attention_arm", {
       delaySecs: 15,
-      title: "Archimedes",
+      title: "Fulcrum",
       body: "b",
       clickToken: "tok",
       sound: "",

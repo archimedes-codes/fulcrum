@@ -1,11 +1,11 @@
 {
-  "name": "archimedes",
+  "name": "fulcrum",
   "license": "MIT",
   "packageManager": "pnpm@12.26.0",
   "private": true,
   "version": "0.21.0",
   "type": "module",
-  "//three": "three + @types/three are pinned EXACT and must move together. three ships no .d.ts, so a floated @types/three can describe an API the bundled runtime does not have — same reasoning AGENTS.md applies to @tauri-apps/cli: a floated pin changes shipped output that no local build reproduces. The pair is SKewed by one patch line on purpose: DefinitelyTyped publishes one types bump per three MINOR, so 0.186.0 is the only 0.186.x of @types/three that exists and three@0.186.1's patch changes ride along. ADOPTING A NEW three MINOR MEANS BUMPING BOTH LINES.",
+  "//three": "three + @types/three are pinned EXACT and must move together. three ships no .d.ts, so a floated @types/three can describe an API the bundled runtime does not have \u2014 same reasoning AGENTS.md applies to @tauri-apps/cli: a floated pin changes shipped output that no local build reproduces. The pair is SKewed by one patch line on purpose: DefinitelyTyped publishes one types bump per three MINOR, so 0.186.0 is the only 0.186.x of @types/three that exists and three@0.186.1's patch changes ride along. ADOPTING A NEW three MINOR MEANS BUMPING BOTH LINES.",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
@@ -14,7 +14,7 @@
     "icon": "tauri icon && node -e \"require('fs').copyFileSync('app-icon.png','public/app-icon.png')\"",
     "test": "vitest run"
   },
-  "//deps": "`@xyflow/react` + `@dagrejs/dagre` are in `dependencies` and NOT `devDependencies`, because the Workflows canvas RUNTIME-imports both (`<ReactFlow>` renders, `dagre` lays it out) — they ship in the bundle. `shiki` sits in `devDependencies` while `AgentMarkdown.tsx` and `CodemodeCard.tsx` runtime-import it, which is a MISCLASSIFICATION already in this repo and is deliberately NOT the precedent to copy. Both are MIT; xyflow's peer is `react >=18` (this repo is on 19) and it needs `zustand@5`, already present.",
+  "//deps": "`@xyflow/react` + `@dagrejs/dagre` are in `dependencies` and NOT `devDependencies`, because the Workflows canvas RUNTIME-imports both (`<ReactFlow>` renders, `dagre` lays it out) \u2014 they ship in the bundle. `shiki` sits in `devDependencies` while `AgentMarkdown.tsx` and `CodemodeCard.tsx` runtime-import it, which is a MISCLASSIFICATION already in this repo and is deliberately NOT the precedent to copy. Both are MIT; xyflow's peer is `react >=18` (this repo is on 19) and it needs `zustand@5`, already present.",
   "dependencies": {
     "@dagrejs/dagre": "^3.1.3",
     "@radix-ui/react-use-controllable-state": "^1.2.6",

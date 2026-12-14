@@ -1009,10 +1009,10 @@ async fn connect_api_token_rejects_empty_and_disconnect_cleans_up_account() {
 
 /// ADR 0132's disconnect leak.
 ///
-/// `MailDb::delete_account` cascades `mail_sessions`; `archimedes.db` has no
+/// `MailDb::delete_account` cascades `mail_sessions`; `fulcrum.db` has no
 /// foreign key to it, and EVERY reader that hides a Mail Session reads the
 /// `mail_sidecar` marker in `mail.db`. So without an explicit delete the
-/// Archimedes row survives UNMARKED — indistinguishable from an ordinary coding
+/// Fulcrum row survives UNMARKED — indistinguishable from an ordinary coding
 /// Session in the sidebar and in Settings -> Detached, and resumable with the
 /// full coding toolset.
 #[tokio::test]
@@ -1021,7 +1021,7 @@ async fn disconnect_account_deletes_its_mail_sidecar_sessions_from_archimedes_db
     use crate::types::SessionInfo;
 
     let dir = TempDir::new().unwrap();
-    let app_db = Arc::new(Db::open(&dir.path().join("archimedes.db")).unwrap());
+    let app_db = Arc::new(Db::open(&dir.path().join("fulcrum.db")).unwrap());
     let sink = Arc::new(RecordingSink::default());
     let service = Arc::new(
         MailService::with_components(
@@ -1081,7 +1081,7 @@ async fn disconnect_account_deletes_its_mail_sidecar_sessions_from_archimedes_db
         .collect();
     assert!(
         !survivors.contains(&"ses_sidecar".to_string()),
-        "a disconnected account's Mail Session must not survive in archimedes.db: {survivors:?}"
+        "a disconnected account's Mail Session must not survive in fulcrum.db: {survivors:?}"
     );
     // A `space_handoff` row records a real CODING Session the user opened from an
     // email. That Session outlives the mail account that seeded it, and deleting
@@ -1101,7 +1101,7 @@ async fn disconnect_account_deletes_its_mail_sidecar_sessions_from_archimedes_db
         .unwrap()
         .is_empty());
 
-    // And a service with NO archimedes.db wired still disconnects cleanly — the
+    // And a service with NO fulcrum.db wired still disconnects cleanly — the
     // cleanup is skipped, not an error, because there is nothing to clean.
     let (bare_dir, bare, _bare_sink) = make_service(None);
     bare.db().upsert_account(&fixture_account("acc9")).unwrap();

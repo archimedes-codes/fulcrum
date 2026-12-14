@@ -303,7 +303,7 @@ impl AgentLoop {
 /// B1's acceptance test.
 ///
 /// WHY THIS LIVES HERE and not in `src-tauri/tests/skill_tools_boundary.rs`:
-/// that file is an INTEGRATION test — it links against `archimedes_lib`'s
+/// that file is an INTEGRATION test — it links against `fulcrum_lib`'s
 /// `pub` surface only, and the production population chain this test must
 /// drive (`PermissionContext::new` → `attach_tool_event_sink` →
 /// `to_tool_ctx`) is `pub(crate)` / module-private. A child module sees its

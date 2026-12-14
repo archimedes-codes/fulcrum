@@ -12,7 +12,7 @@ A **Trusted Space** is a Space whose Sessions skip the Permission prompt for the
 
 **Considered Options**
 
-- **Spawn-time gate bypass** (omit `-e` / an env var such as `PI_ARCHIMEDES_GATE=off`): rejected — it would take effect for *new* Sessions only (a mid-session toggle silently not working), the gate would carry a second code path, and "who decides permissions" would have two answers.
+- **Spawn-time gate bypass** (omit `-e` / an env var such as `PI_FULCRUM_GATE=off`): rejected — it would take effect for *new* Sessions only (a mid-session toggle silently not working), the gate would carry a second code path, and "who decides permissions" would have two answers.
 - **A per-Session flag**: rejected — trust would die with the session. The user's trust decision is about the *folder* (the Space), not a conversation.
 - **A Config option advertised over RPC**: rejected — trust is a desktop concept, not an agent concept; the agent has no business knowing about it (the agent is the source of truth for config options; this is the desktop's source of truth).
 

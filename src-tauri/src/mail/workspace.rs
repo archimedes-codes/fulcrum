@@ -64,7 +64,7 @@ impl MailService {
         std::fs::canonicalize(self.mail_workspace_dir()).ok()
     }
 
-    /// Both spellings a mail-workspace `cwd` reaches `archimedes.db` in, or
+    /// Both spellings a mail-workspace `cwd` reaches `fulcrum.db` in, or
     /// `None` when the workspace does not exist on disk.
     ///
     /// The canonical one is what a well-behaved row carries — `start_session` and

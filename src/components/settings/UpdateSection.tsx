@@ -85,7 +85,7 @@ export default function UpdateSection(): ReactElement {
       />
       <SettingsRow
         label="Updates"
-        description="Archimedes checks for updates in the background. Nothing is downloaded without a click."
+        description="Fulcrum checks for updates in the background. Nothing is downloaded without a click."
         detail={<UpdateStatus phase={phase} />}
         control={
           <UpdateControl

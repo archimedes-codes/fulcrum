@@ -4,7 +4,7 @@ last-verified: 2026-09-24
 verified-by: web + local research — 5 angles, 2026-09-24 (pi v0.87.1 source-verified; ACP spec via agentclientprotocol.com)
 ---
 
-# Pi RPC as the replacement for ACP in Archimedes Desktop
+# Pi RPC as the replacement for ACP in Fulcrum
 
 Research question: *Pi has a well-scoped RPC mode. How can the desktop swap ACP for it — and what does it take for the end-state where the tools live in the desktop app?*
 
