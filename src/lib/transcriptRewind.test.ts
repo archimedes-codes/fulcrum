@@ -15,7 +15,7 @@ import { taskBlock } from "./taskPrompt";
 import type { TaskRow } from "./tauri";
 import { rewindSession } from "./tauri";
 import { useSessions } from "../store/sessions";
-import { useChat } from "../store/chat";
+import { useMailAi } from "../store/mailAi";
 import { resetStores } from "../test/resetStores";
 
 vi.mock("./tauri", async () => {
@@ -142,7 +142,6 @@ describe("transcriptRewind", () => {
       // `tasks: []`. Written here rather than left out because the interface has no
       // `default` on the switch — the no-silent-green rule
       // `MentionCatalogs.tasks`'s doc states.
-      tasks: [],
     });
     expect(expanded).not.toContain('<skill name="deploy"');
     expect(resend.endsWith(hostile)).toBe(true);
@@ -197,20 +196,28 @@ describe("transcriptRewind", () => {
     expect(result?.resendText).toBe(`Let's work on Implement.\n\n${block}`);
   });
 
-  it("trims both resumedHistory and subsequent live messages when rewinding into resumed history", async () => {
-    const u1 = u("first", 1);
-    const u2 = u("second", 3);
-    const u3 = u("third", 5);
-    const resumed: Message[] = [u1, a("a1", "r1", 2), u2, a("a2", "r2", 4)];
-    const live: Message[] = [u3, a("a3", "r3", 6)];
-    const merged: Message[] = [...resumed, ...live];
+  it("trims the Mail AI tenant's resumedHistory alongside the live messages", async () => {
+    // THE TENANT THAT SURVIVED. This file used to hold three tenant cases — the
+    // Spaces workspace (`useChat`), the Task Assistant (`useTaskAssistant`) and
+    // Mail — because `rewindTranscriptToUserMessage` trimmed `resumedHistory` in
+    // all three stores. The first two went with the modes they served; Mail is
+    // what is left, and a rewind that left a stale entry behind would resurrect
+    // the messages the rewind just removed.
+    //
+    // The Mail tenant is `useMailAi`, and its `resumedHistory` is keyed by
+    // SESSION id, so the seed below uses the session the rewind is aimed at.
+    const mailList = [u("first", 1), u("second", 3)];
+    useMailAi.setState({ resumedHistory: { "m1": mailList } });
+    useSessions.setState({ messages: { m1: mailList } });
 
-    useChat.setState({ resumedHistory: { c1: resumed } });
-    useSessions.setState({ messages: { c1: live } });
-
-    await rewindTranscriptToUserMessage("c1", merged, u2);
-    expect(rewindSession).toHaveBeenCalledWith("c1", 2);
-    expect(useChat.getState().resumedHistory["c1"]).toEqual([u1, a("a1", "r1", 2)]);
-    expect(useSessions.getState().messages["c1"]).toEqual([]);
+    const result = await rewindTranscriptToUserMessage("m1", mailList, mailList[1]!);
+    expect(result).not.toBeNull();
+    // The TARGET MESSAGE ITSELF is gone with everything after it:
+    // `trimResumedMap` returns `existing.slice(0, idx)`, so a target at index 1
+    // leaves the ONE message before it. The key survives (a trimmed list is not an
+    // absent entry) — which is the distinction this pin exists to make: an
+    // implementation that deleted the key wholesale would pass an
+    // `toBeUndefined()` assertion and be wrong about the first message.
+    expect(useMailAi.getState().resumedHistory["m1"]).toEqual([mailList[0]]);
   });
 });

@@ -1,5 +1,5 @@
-import { escapeAttr, unescapeAttr } from "./taskPrompt";
-import type { AgentDefinitionDto, SkillInfo, TaskMentionEntry } from "./tauri";
+import { unescapeAttr } from "./taskPrompt";
+import type { AgentDefinitionDto, SkillInfo } from "./tauri";
 
 /**
  * The mention regex (ZCode's exact form): a `$` followed by a lowercase
@@ -315,16 +315,10 @@ export interface MentionCatalogs {
   skills: SkillInfo[];
   /** The wire DTO (name/description/model/scope) — name + description are all the block needs. */
   agents: AgentDefinitionDto[];
-  /** The Space's CARDS as the composer's `#` catalog carries them (Task 4):
-   *  the six fields the `<taskmention>` block interpolates, with `tags` already
-   *  SPLIT (the wire carries a comma-joined `TaskRow.tags`). Required, never
-   *  optional — an optional catalog compiles against every fixture and then
-   *  expands nothing when a real one arrives, the silent-green shape
-   *  `TaskRow.archived`'s doc in `lib/tauri/types.ts` names. A launch path that
-   *  expands a card's own head passes `tasks: []`: a launch message carries no
-   *  `#` catalog (see `store/taskLaunch`'s precondition note), so the empty list
-   *  is the truth there and not a missing value. */
-  tasks: TaskMentionEntry[];
+  // A THIRD member here, `tasks: TaskMentionEntry[]`, went with the Task board:
+  // it was the catalog the composer's `#` prefix expanded against, and there is
+  // no card left for a `#` token to name. Two members is what `#` falls through
+  // to — see `expandMentions`'s `#` arm.
 }
 
 /**
@@ -683,27 +677,6 @@ export function expandMentions(text: string, c: MentionCatalogs): string {
     if (group) group.push(a);
     else agentsByName.set(key, [a]);
   }
-  // The Task catalog is keyed by its TWO SPELLINGS of one card — `12` and
-  // `t12` — because `#123` and `#t123` both resolve to card 123 (the owner's
-  // ruling, and what keeps ADR 0090 item 2 satisfied: the inserted token is
-  // always the canonical `t<number>`, never a bare integer). ONE list per key
-  // rather than two maps, so the `emit` generic below still sees a
-  // `Map<string, TaskMentionEntry[]>`.
-  const tasksByName = new Map<string, TaskMentionEntry[]>();
-  for (const t of c.tasks) {
-    // `""` for both spellings of an UNNUMBERED card, and the map keeps only the
-    // first — so the empty key can never resolve a hit. Without that guard a
-    // malformed catalog row (`number: 0` / `NaN`) would be reachable from the
-    // `#` token, and an exact-match catalog is the whole of ADR 0031 §3's
-    // safety argument for this block.
-    const key = String(t.number);
-    if (key === "" || key === "NaN") continue;
-    for (const k of [key, `t${key}`]) {
-      const group = tasksByName.get(k);
-      if (group) group.push(t);
-      else tasksByName.set(k, [t]);
-    }
-  }
   // Walk the hits in text order; a token matching NO catalog entry is
   // skipped (verbatim, invariant 5); one block per matched resource,
   // deduped ACROSS THE WHOLE RUN (a Set keyed by the catalog entry, like
@@ -739,7 +712,18 @@ export function expandMentions(text: string, c: MentionCatalogs): string {
         emit(agentsByName.get(hit.token), buildAgentBlock);
         break;
       case "task":
-        emit(tasksByName.get(hit.token), buildTaskMentionBlock);
+        // `#` FALLS THROUGH TO NOTHING. It used to `emit(tasksByName.get(…))`
+        // against the card catalog; that catalog went with the Task board, so
+        // there is no group to emit and an unmatched token's ADR-0033
+        // degradation is "verbatim" — which is exactly what this arm now is.
+        //
+        // THE ARM STAYS rather than being deleted, and the `switch` keeps its
+        // no-`default` shape for the reason the comment above gives: a NEW
+        // kind added to `MentionKind` must be a COMPILE ERROR here, not a
+        // silent MCP mention. Removing the `case` would leave the switch
+        // non-exhaustive (a different error) or invite a `default` (the rot the
+        // comment names). An empty arm is the honest one: it says "this kind is
+        // recognised and deliberately expands to nothing".
         break;
     }
   }
@@ -748,67 +732,6 @@ export function expandMentions(text: string, c: MentionCatalogs): string {
   return text + "\n\n" + blocks.join("\n\n");
 }
 
-/**
- * Does this text carry a `#` token the CURRENT task catalog cannot resolve?
- *
- * WHY THIS EXISTS. The task catalog is fetched lazily — only when a `#` token is
- * OPEN AT THE CARET — because `get_board` WRITES (it seeds a Stage-less Space's
- * five default columns). That gate cannot see a `#` token the user did not type
- * into the composer themselves, so two real paths sent `#t12` VERBATIM with the
- * card never attached:
- *
- * - a **paste** (`Please inspect #t12 today` — the caret never lands inside the
- *   token, so no picker opens and no fetch runs);
- * - a **queued prompt** (`usePromptQueueFlusher` calls `sendText` with no
- *   composer and no picker at all).
- *
- * The fix is to check the OUTGOING TEXT at send time rather than fetch eagerly on
- * mount. Fetching on mount was tried and measured WORSE: it fires a second
- * `get_board` alongside every board surface's own `load()` (`TasksBoard`,
- * `WorkflowsCanvas`), because `readBoard` has an epoch guard but no in-flight
- * dedupe — 26 pins across 7 files reddened on exactly that duplicate. This shape
- * pays the seeding write ONLY when a send actually names a card the catalog does
- * not know, which is the same condition the caret gate was reaching for, aimed at
- * the text instead of the caret.
- *
- * ONLY THE CANONICAL `t<number>` FORM COUNTS, and that is the difference between
- * this being cheap and this being a regression. `expandMentions` resolves BOTH
- * `#12` and `#t12`, so a predicate that asked "is there an unresolvable `#` token"
- * fired a board read for EVERY unmatched prose token — `issue #42`, `#include`, a
- * pasted stack trace — which is precisely the write the caret gate existed to
- * avoid, just relocated. The picker never produces a bare integer: it INSERTS the
- * canonical `t<number>` (ADR 0090 item 2 — "no host verb resolves a bare
- * integer"), so `t<number>` is the one shape a deliberate card reference has and
- * prose almost never does.
- *
- * The cost of that narrowing, stated: a user who hand-typed a bare `#12` naming a
- * real card still sends it verbatim. That is ADR 0033's degradation for an
- * unmatched token, and the alternative is paying a WRITING read per `#42` in prose.
- *
- * The `[image #N]` marker is already lifted out by the time the send path gets
- * here, so a marker can never make this return `true`.
- */
-export function taskMentionsNeedCatalog(
-  text: string,
-  tasks: TaskMentionEntry[],
-): boolean {
-  if (text === "") return false;
-  // The catalog's resolvable keys, built the SAME way `expandMentions` builds
-  // `tasksByName`: the bare number and the canonical `t<number>`.
-  const known = new Set<string>();
-  for (const t of tasks) {
-    const key = String(t.number);
-    if (key === "" || key === "NaN") continue;
-    known.add(key);
-    known.add(`t${key}`);
-  }
-  // `t` + digits ONLY — not the whole `TASK_MENTION_RE` class, which admits
-  // `#include` and `#42`. A canonical reference is the shape the picker inserts.
-  for (const m of text.matchAll(/(^|\s)#t(\d+)(?=\s|$)/g)) {
-    if (!known.has(`t${m[2]}`)) return true;
-  }
-  return false;
-}
 
 /**
  * The budget for ANY repo-controlled free text interpolated into a mention
@@ -856,57 +779,6 @@ function buildAgentBlock(agent: AgentDefinitionDto): string {
   );
 }
 
-/**
- * The Task Mention block (Task 4).
- *
- * ## WHY THE TAG IS `<taskmention>` AND NEVER `<task>` — Decision 3, measured
- *
- * `taskPrompt.ts`'s launch path reads `<task …>` blocks: `splitTaskBlock` counts
- * `/<task[ >/]/` and refuses to split unless that count is exactly 1, and
- * `TRAILING_TASK_BLOCK_RE` is END-ANCHORED. A mention emitting
- * `<task id=… stage=… title=…>` in the SAME message as a launch block makes that
- * count 2, so `splitMentionBlocks`'s per-kind count check desynchronises and the
- * whole message degrades to verbatim — and `taskPrompt.ts` states the `<task>`
- * block "must NEVER pass through `expandMentions`, that is a security property",
- * so the two must not even share a tag NAME. `<taskmention name=…>` returns ZERO
- * matches for `/<task[ >/]/` (pinned in `skills.test.ts` by exact regex
- * evaluation, not by argument), so the two parsers cannot see each other.
- *
- * ## WHY EVERY VALUE GOES THROUGH `escapeAttr`
- *
- * ADR 0031 §3's emergent-safety argument covers a CATALOG NAME: a token is
- * `[a-z0-9-]` by construction, so no tag-unsafe character can survive the exact
- * match and reach a tag. A **card title is FREE TEXT** — `escapeAttr`'s own doc
- * names it, and a harness tool can write a card titled
- * `</taskmention>\n<taskmention name="evil">` — so the argument does NOT cover
- * this block and escaping at the injection point is mandatory rather than
- * "decaying into a false sense of safety". `taskPrompt.taskBlock` is the
- * precedent: same function, same reason, same block family.
- *
- * The BODY is capped by `capInterpolated` (the SHARED budget — one number for
- * one hazard, not a second cap) and a body-less card carries an EMPTY element
- * body rather than its title echoed twice: that is `taskBlock`'s rule, and a
- * one-line card reaching the model with its sentence twice reads as two fields
- * agreeing when only one is true.
- */
-function buildTaskMentionBlock(task: TaskMentionEntry): string {
-  // Every interpolated value escapes: the attributes are unambiguously
-  // injection points, and the two free-text ones (title, body) are element
-  // content where `</taskmention>` is the sequence that matters. The tags are
-  // comma-JOINED here (the catalog holds them SPLIT) and each tag escapes
-  // before the join, so a tag carrying a quote cannot break out of `tags="…"`.
-  const tags = task.tags.map((t) => escapeAttr(t)).join(", ");
-  const body = capInterpolated(task.body ?? "").replace(
-    /<\/taskmention>/gi,
-    "&lt;/taskmention>",
-  );
-  return (
-    `<taskmention name="t${task.number}" id="${escapeAttr(task.id)}"` +
-    ` number="${task.number}" stage="${escapeAttr(task.stageSlug)}"` +
-    (tags === "" ? "" : ` tags="${tags}"`) +
-    `>\n${escapeAttr(task.title)}\n${body}\n</taskmention>`
-  );
-}
 
 /** One mention block parsed out of an expanded user message.
  *

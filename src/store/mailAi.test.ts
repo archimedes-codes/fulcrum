@@ -199,7 +199,6 @@ describe("useMailAi store", () => {
   it("startMailSession sets activeMailSessionId, refreshes mailSessions, and does not touch Spaces session state", async () => {
     useSessions.setState({
       activeSessionId: "space_sess_1",
-      activeSpacePath: "/tmp/code",
     });
 
     const id = await useMailAi.getState().startMailSession("acc_1", "t1");
@@ -213,13 +212,11 @@ describe("useMailAi store", () => {
       MAIL_SESSION_2,
     ]);
     expect(useSessions.getState().activeSessionId).toBe("space_sess_1");
-    expect(useSessions.getState().activeSpacePath).toBe("/tmp/code");
   });
 
-  it("resumeMailSession calls mailResumeSession + loadHistory and hydrates resumedHistory without mutating Spaces active session", async () => {
+  it("resumeMailSession calls mailResumeSession + loadHistory and hydrates resumedHistory without disturbing the agent session's own selection", async () => {
     useSessions.setState({
       activeSessionId: "space_sess_1",
-      activeSpacePath: "/tmp/code",
     });
 
     await useMailAi.getState().resumeMailSession("mail_sess_1");
@@ -239,7 +236,6 @@ describe("useMailAi store", () => {
       text: "Here is the summary.",
     });
     expect(useSessions.getState().activeSessionId).toBe("space_sess_1");
-    expect(useSessions.getState().activeSpacePath).toBe("/tmp/code");
   });
 
   it("sendMailPrompt auto-starts a Mail Session, records addUserMessage + beginTurn, dispatches unawaited sendPrompt, and calls turnCompleted on settle", async () => {

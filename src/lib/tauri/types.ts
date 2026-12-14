@@ -892,15 +892,6 @@ export interface TaskCardView {
 }
 
 
-/** The board read payload: one column plus its cards. ONE payload rather than
- *  two lists the frontend joins — an empty column arrives as an empty `tasks`.
- *
- *  `tasks` holds [`TaskCardView`]s and NOT bare [`TaskRow`]s: a card is read as
- *  `card.task.id`, and its Sessions as `card.sessions`. */
-export interface StageWithTasks {
-  stage: StageDto;
-  tasks: TaskCardView[];
-}
 
 
 /** What `moveTask` reports.
@@ -2250,6 +2241,20 @@ export interface CompletionEntryDto {
  * keeps filtering synchronously and a fetch happens only when the token's
  * DIRECTORY part changes.
  */
+/** One board column WITH its cards.
+ *
+ * THE CARD LIST IS THE ONE FIELD WITH NO READER ANY MORE. `StageWithTasks` is what
+ * `get_board` answers and what `store/tasks`'s `boardsBySpace` held, so both are
+ * gone with the Task board — but the TYPE is kept because the two workflow-pure
+ * test files (`workflowEdgeWrite.test.ts`, `workflowGraph.test.ts`) build columns
+ * out of it, and the shape it pins is still the shape the Rust command answers.
+ * Deleting it would have meant rewriting those fixtures to a type that does not
+ * exist, which is a worse outcome than one unreferenced interface. */
+export interface StageWithTasks {
+  stage: StageDto;
+  tasks: TaskCardView[];
+}
+
 export interface CompletionDirDto {
   entries: CompletionEntryDto[];
   /** The cap trimmed the directory — the picker says so instead of lying. */

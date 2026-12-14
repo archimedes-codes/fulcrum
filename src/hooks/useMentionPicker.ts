@@ -15,7 +15,7 @@ import type {
   SkillInfo,
   TaskMentionEntry,
 } from "../lib/tauri";
-import type { MentionRow } from "../components/chat/ComposerMentions";
+import type { MentionRow } from "../components/ComposerMentions";
 
 /**
  * The composer's **Mention picker** — cluster C of `ChatStream` (Phase D /

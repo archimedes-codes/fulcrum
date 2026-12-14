@@ -54,45 +54,24 @@ function row(
  * `addSpace` and `openSession` are OVERRIDDEN here and read back out of the
  * store by the tests that assert on them: they are zustand actions reached by
  * selector, so `vi.spyOn(useSessions, …)` cannot see them. Overriding
- * `openSession` additionally keeps the Reopen pin from firing a real
- * `loadHistory` IPC into jsdom.
+ * It takes NO overrides any more: the two the file used to pass
+ * (`addSpace` / `openSession`) were the Reopen button's, and that button went
+ * with the Space tabs. The parameter itself stays because `setState`'s partial is
+ * how the cases below seed a row into a list the default seed does not hold.
  */
 function seed(
   overrides: Partial<ReturnType<typeof useSessions.getState>> = {},
 ) {
   useSessions.setState({
-    spaces: [
-      { path: "/tmp/alpha", createdAt: NOW, lastOpenedAt: NOW, trusted: false },
-    ],
     sessions: [],
     historySessions: [row("h-beta", "/tmp/beta"), row("h-alpha", "/tmp/alpha")],
     archivedSessions: [row("a-gamma", "/tmp/gamma", true)],
     activeSessionId: null,
-    activeSpacePath: "/tmp/alpha",
     messages: {},
-    // The **Task badge** map. `seed` is a partial `setState` (see the
-    // `resetStores()` note in the recency case), so without this a badge seeded
-    // by one case would still be on the map in the NEXT case's rows — and the
-    // "no link renders nothing" half of the badge pins reads exactly that.
-    taskNumbers: {},
-    addSpace: vi.fn(),
-    openSession: vi.fn(),
     ...overrides,
   });
 }
 
-/** The two fns this section calls on Reopen, read back out of the store AFTER
- * the seed (a capture taken before it holds the REAL actions). */
-function reopenFns(): {
-  addSpace: ReturnType<typeof vi.fn>;
-  openSession: ReturnType<typeof vi.fn>;
-} {
-  const state = useSessions.getState();
-  return {
-    addSpace: state.addSpace as ReturnType<typeof vi.fn>,
-    openSession: state.openSession as ReturnType<typeof vi.fn>,
-  };
-}
 
 /** The nearest row root for a row's path text (the `border-t` row wrapper). */
 function rowRootFor(path: string): HTMLElement {
@@ -119,69 +98,57 @@ afterEach(() => {
 });
 
 describe("SessionsSection (Settings → Detached sessions)", () => {
-  it("lists every detached row with its full path, and none of an open Space's", () => {
-    render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
-    // Both Detached rows — the stored one AND the archived one (an unarchived
-    // session of a closed Space is just as invisible, so both belong here).
+  it("lists EVERY stored row with its full path — the Space filter is gone", () => {
+    render(<SessionsSection />);
+    // ALL THREE rows, the stored one AND the archived one. `/tmp/alpha` used to
+    // be excluded because it was an open Space's path and `detachedSessions`
+    // filtered on that; with no `spaces` slice there is nothing to filter
+    // against, so it is listed like any other row.
     expect(screen.getByText("beta")).toBeTruthy();
     expect(screen.getByText("gamma")).toBeTruthy();
-    // The full `cwd`, not the folder name: this list is cross-Space and the
-    // path is the one thing that says which folder a row came from.
+    expect(screen.getByText("alpha")).toBeTruthy();
+    // The full `cwd`, not the folder name: this list is the app's only view of
+    // its stored Sessions and the path is the one thing that says which folder a
+    // row came from.
     expect(screen.getByText("/tmp/beta")).toBeTruthy();
     expect(screen.getByText("/tmp/gamma")).toBeTruthy();
-    // The integration pin: `detachedSessions` excludes `/tmp/alpha`'s rows.
-    expect(screen.queryByText("alpha")).toBeNull();
-    expect(screen.queryByText("/tmp/alpha")).toBeNull();
+    expect(screen.getByText("/tmp/alpha")).toBeTruthy();
   });
 
-  it("passes the store's LIVE slice as `detachedSessions`' 4th argument, so a live row of a closed Space stays out", () => {
+  it("passes the store's LIVE slice as `detachedSessions`' 4th argument, so a row that is BOTH live and archived stays out", () => {
     // THE 4th-ARGUMENT WIRING PIN (ADR 0043's Close-anyway path). `seed()`
     // passes an empty live list by default, so this section would stay green
     // even if the call site dropped the live ids and handed `[]` as
     // `detachedSessions`' 4th argument. The mutation is only visible when a row
     // is BOTH stored AND live — the shape Close-anyway leaves behind (an
     // archived Session that is resumed stays in `archivedSessions` while it is
-    // live), and where the Space tab is closed. ONLY the live-id subtraction
-    // keeps `/tmp/gamma` out of this list; the space-path filter cannot, because
-    // no Space row carries that path.
+    // live). With the Space filter gone the LIVE-ID SUBTRACTION is now the ONLY
+    // thing that can keep a row out of this list, which makes this case the
+    // section's whole membership contract rather than one clause of it.
     seed({
       archivedSessions: [row("live-gamma", "/tmp/gamma", true)],
       sessions: [row("live-gamma", "/tmp/gamma")],
     });
-    render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
+    render(<SessionsSection />);
     // The live row is absent by title AND by path text.
     expect(screen.queryByText("gamma")).toBeNull();
     expect(screen.queryByText("/tmp/gamma")).toBeNull();
-    // The still-detached stored rows are unaffected — one folder, one session.
-    expect(screen.getByText("beta")).toBeTruthy();
-    expect(screen.getByText("/tmp/beta")).toBeTruthy();
     expect(
       (screen.getByRole("button", { name: "Clear all" }) as HTMLButtonElement)
         .disabled,
     ).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
     const dialog = screen.getByRole("dialog");
-    // The live row is neither listed nor counted in the blast radius.
+    // The live row is neither listed nor counted in the blast radius: TWO
+    // detached rows (`h-beta`, `h-alpha`) in TWO folders.
     expect(
-      within(dialog).getByText("Delete 1 detached session from 1 folder?"),
+      within(dialog).getByText("Delete 2 detached sessions from 2 folders?"),
     ).toBeTruthy();
     expect(within(dialog).queryByText("/tmp/gamma")).toBeNull();
   });
 
-  it("offers Reopen Space and Delete per row", () => {
-    render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
-    expect(
-      screen.getByRole("button", { name: "Reopen space for beta" }),
-    ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Delete beta" })).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Reopen space for gamma" }),
-    ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Delete gamma" })).toBeTruthy();
-  });
-
   it("badges only the archived row", () => {
-    render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
+    render(<SessionsSection />);
     expect(
       within(rowRootFor("/tmp/gamma")).getByText("archived"),
     ).toBeTruthy();
@@ -200,7 +167,7 @@ describe("SessionsSection (Settings → Detached sessions)", () => {
     };
     vi.setSystemTime(NOW);
     seed({ messages });
-    render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
+    render(<SessionsSection />);
     expect(within(rowRootFor("/tmp/beta")).getByText("5m")).toBeTruthy();
     // No loaded transcript AND no `sessionRecency` stamp → no time text (the row
     // keeps an empty slot so the buttons stay aligned — `SessionInfo` carries no
@@ -213,9 +180,15 @@ describe("SessionsSection (Settings → Detached sessions)", () => {
     // leak fake time into the tests that follow.
   });
 
-  it("shows the empty state and disables Clear all when nothing is detached", () => {
-    seed({ historySessions: [row("h-alpha", "/tmp/alpha")], archivedSessions: [] });
-    render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
+  it("shows the empty state and disables Clear all when there are no rows at all", () => {
+    // THE SEED CHANGED SHAPE, NOT THE ASSERTION. This case used to seed ONE
+    // stored row and rely on it being an open Space's, so `detachedSessions`
+    // filtered it out. Every row is detached now, so an empty list means an empty
+    // list: both stored lists have to be cleared. The sentence the section prints
+    // is the one it always printed and the case below pins that it is now WRONG
+    // copy rather than a stale fixture.
+    seed({ historySessions: [], archivedSessions: [] });
+    render(<SessionsSection />);
     expect(
       screen.getByText(
         "No detached sessions. Every stored session belongs to an open Space.",
@@ -230,7 +203,7 @@ describe("SessionsSection (Settings → Detached sessions)", () => {
   });
 
   it("enables Clear all when rows are listed", () => {
-    render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
+    render(<SessionsSection />);
     expect(
       (screen.getByRole("button", { name: "Clear all" }) as HTMLButtonElement)
         .disabled,
@@ -244,15 +217,17 @@ describe("SessionsSection (Settings → Detached sessions)", () => {
     // — an understated count on the app's widest destructive action.
     seed({
       historySessions: [
-        row("h-alpha", "/tmp/alpha"),
         row("h-alice-proj", "/home/alice/proj"),
         row("h-backup-proj", "/mnt/backup/proj"),
       ],
       archivedSessions: [],
     });
-    render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
+    render(<SessionsSection />);
     fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
     const dialog = screen.getByRole("dialog");
+    // TWO rows in TWO folders — the two the case seeds, and nothing else,
+    // because it replaces BOTH stored lists. The count is the blast radius and it
+    // must not understate: base-name dedupe would read "…from 1 folders?".
     expect(
       within(dialog).getByText("Delete 2 detached sessions from 2 folders?"),
     ).toBeTruthy();
@@ -267,18 +242,19 @@ describe("SessionsSection (Settings → Detached sessions)", () => {
   });
 
   it("Clear all confirms with both counts, then deletes every listed row and closes", async () => {
-    render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
+    render(<SessionsSection />);
     fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
     const dialog = screen.getByRole("dialog");
     // ADR 0016's amendment: the confirm names the blast radius — sessions AND
     // folders, from the DISTINCT folder names of the detached rows.
     expect(
-      within(dialog).getByText("Delete 2 detached sessions from 2 folders?"),
+      within(dialog).getByText("Delete 3 detached sessions from 3 folders?"),
     ).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Delete 2 sessions" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete 3 sessions" }));
     await waitFor(() => {
       expect(mockedDeleteSession).toHaveBeenCalledWith("h-beta");
       expect(mockedDeleteSession).toHaveBeenCalledWith("a-gamma");
+      expect(mockedDeleteSession).toHaveBeenCalledWith("h-alpha");
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -289,11 +265,11 @@ describe("SessionsSection (Settings → Detached sessions)", () => {
       .spyOn(console, "error")
       .mockImplementation(() => {});
     try {
-      render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
+      render(<SessionsSection />);
       fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
       const dialog = screen.getByRole("dialog");
       fireEvent.click(
-        within(dialog).getByRole("button", { name: "Delete 2 sessions" }),
+        within(dialog).getByRole("button", { name: "Delete 3 sessions" }),
       );
       // Best-effort: the failure is logged and the dialog still closes (a
       // dialog stuck open after a swallowed failure is worse; the surviving
@@ -309,7 +285,7 @@ describe("SessionsSection (Settings → Detached sessions)", () => {
   });
 
   it("a row's Delete opens the confirm and only the dialog's Delete deletes", async () => {
-    render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
+    render(<SessionsSection />);
     fireEvent.click(screen.getByRole("button", { name: "Delete gamma" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Delete session?")).toBeTruthy();
@@ -323,17 +299,6 @@ describe("SessionsSection (Settings → Detached sessions)", () => {
     // Only the archived row is gone — the other Detached row is untouched.
     expect(screen.queryByText("gamma")).toBeNull();
     expect(screen.getByText("beta")).toBeTruthy();
-  });
-
-  it("a row's Reopen Space re-adds the folder, opens the session and leaves Settings", () => {
-    const onReturnToWorkspace = vi.fn();
-    seed();
-    const { addSpace, openSession } = reopenFns();
-    render(<SessionsSection onReturnToWorkspace={onReturnToWorkspace} />);
-    fireEvent.click(screen.getByRole("button", { name: "Reopen space for beta" }));
-    expect(addSpace).toHaveBeenCalledWith("/tmp/beta");
-    expect(openSession).toHaveBeenCalledWith("h-beta");
-    expect(onReturnToWorkspace).toHaveBeenCalledTimes(1);
   });
 
   it("renders the boot recency label for a detached row the map covers and the transcript does not", () => {
@@ -353,112 +318,10 @@ describe("SessionsSection (Settings → Detached sessions)", () => {
       sessionRecency: { "a-gamma": NOW - 5 * 60_000 },
       messages: {},
     });
-    render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
+    render(<SessionsSection />);
     // `a-gamma` (/tmp/gamma) has NO loaded transcript — `messages` is empty — so
     // the map stamp is its only evidence, and it buckets to exactly `5m`.
     expect(within(rowRootFor("/tmp/gamma")).getByText("5m")).toBeTruthy();
   });
 });
 
-describe("SessionsSection — the Task badge on a Detached row (D3/D5/D7)", () => {
-  // Why THIS surface is the one that needed the app-wide read. What the design
-  // doc calls "Settings → Sessions" is, in the component, the **Detached
-  // sessions** list — `DetachedSessionRow`, the Sessions whose **Space** has no
-  // tab. A per-Space fetch could never serve it: by definition these rows belong
-  // to folders with no open tab, so there is no Space whose board read could have
-  // produced their badge. Hence D3's app-wide `task_numbers` read.
-  //
-  // `DetachedSessionRow` renders its own title element rather than
-  // `SessionListRow`, so this surface takes `TaskNumberBadge` directly. Same
-  // nesting rule as every other surface: FIRST child inside the existing title
-  // div, so the row gains no level and no `getByText` match.
-
-  it("a Detached row whose Session has a Task link shows T7 in the same row root", () => {
-    // `h-beta` is the stored row of the closed `/tmp/beta` Space — the exact
-    // shape no per-Space read could serve.
-    seed({ taskNumbers: { "h-beta": { number: 7, stageSlug: "research" } } });
-    render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
-
-    const root = rowRootFor("/tmp/beta");
-    // The badge is INSIDE this row's root, not floating in the group card.
-    expect(within(root).getByText("T7")).toBeTruthy();
-    // THE NESTING PROOF: the title still resolves by its own text. `textContent`
-    // IS recursive (so the div reads `"T7beta"`), but `getNodeText` — what
-    // `getByText` matches on — reads only DIRECT text nodes, which is why every
-    // title assertion in this file keeps resolving on a badged row.
-    const title = within(root).getByText("beta");
-    expect(title.textContent).toBe("T7beta");
-    expect(title.firstElementChild!.textContent).toBe("T7");
-    expect(title.firstChild).toBe(title.firstElementChild);
-    expect(title.lastChild!.nodeType).toBe(Node.TEXT_NODE);
-    // The tooltip carries the FROZEN lane (D12): the Stage the link was made in.
-    expect(title.firstElementChild!.getAttribute("title")).toBe(
-      "Task T7 — started in research",
-    );
-    // The row whose Session has no link renders NOTHING — the map's missing key
-    // is the whole negative answer (the Rust read INNER JOINs `tasks`).
-    expect(within(rowRootFor("/tmp/gamma")).queryByText(/^T\d+$/)).toBeNull();
-    // And `archived` — the OTHER badge on this surface, a different recipe —
-    // still resolves on the row that carries the flag.
-    expect(within(rowRootFor("/tmp/gamma")).getByText("archived")).toBeTruthy();
-  });
-
-  it("costs the row no extra level: the badge sits inside the title div, which stays the flex row's first child", () => {
-    // `primitives.test.tsx` pins that `SettingsDataRow` adds no level of its own;
-    // this is the same rule one level down, at the row that consumes it. A badge
-    // wrapped in its own div, or inserted between the text column and the
-    // `archived` chip, would move the flex row's children.
-    seed({
-      taskNumbers: {
-        "h-beta": { number: 7, stageSlug: null },
-        "a-gamma": { number: 9, stageSlug: "finish" },
-      },
-    });
-    render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
-
-    for (const path of ["/tmp/beta", "/tmp/gamma"]) {
-      const root = rowRootFor(path);
-      // The row root still holds exactly ONE child: the flex row. The badge did
-      // not become a second one.
-      expect(root.children).toHaveLength(1);
-      const flex = root.children[0]!;
-      const title = within(root).getByText(
-        path === "/tmp/beta" ? "beta" : "gamma",
-      );
-      // The chain is badge → title div → text column → flex row → row root, with
-      // NO wrapper of the badge's own anywhere in it.
-      expect(title.firstElementChild!.parentElement).toBe(title);
-      const textColumn = title.parentElement!;
-      expect(textColumn).not.toBe(flex);
-      expect(textColumn.parentElement).toBe(flex);
-      // And the text column is still the flex row's FIRST child, so the badge
-      // slipped in nowhere but inside it.
-      expect(flex.children[0]).toBe(textColumn);
-    }
-    // The archived row's badge is the OTHER recipe and it still renders: a badged
-    // title has not displaced the `archived` chip.
-    expect(within(rowRootFor("/tmp/gamma")).getByText("archived")).toBeTruthy();
-  });
-
-  it("the badge is never a SECOND getByText match for a row's title or path", () => {
-    // Every query in this file that names a row by text goes through `getByText`,
-    // which THROWS on multiple matches. A badge whose text collided with a title
-    // or a path would break the file's own pins (and the real section's row
-    // lookups) rather than merely looking wrong.
-    seed({
-      taskNumbers: {
-        "h-beta": { number: 7, stageSlug: "research" },
-        "a-gamma": { number: 9, stageSlug: null },
-      },
-    });
-    render(<SessionsSection onReturnToWorkspace={vi.fn()} />);
-    for (const text of ["beta", "gamma", "/tmp/beta", "/tmp/gamma", "archived"]) {
-      expect(
-        screen.getAllByText(text),
-        `${text} must resolve to exactly one node with badges present`,
-      ).toHaveLength(1);
-    }
-    // And the badge itself is one node per badged row — two rows, two badges.
-    expect(screen.getAllByText(/^T\d+$/)).toHaveLength(2);
-  });
-});

@@ -1,9 +1,5 @@
 import { create } from "zustand";
-import {
-  listSessions,
-  listSpaces,
-  sessionRecency,
-} from "../lib/tauri";
+import { listSessions, sessionRecency } from "../lib/tauri";
 import { describeIpcError } from "../lib/ipcError";
 import { useSessions } from "./sessions";
 
@@ -51,12 +47,10 @@ export interface AppBootState {
    * `describeIpcError(err)` for the boot fetch's rejection, or `null` when it has
    * not failed.
    *
-   * `null` is the INITIAL value and that is load-bearing, not a formality:
-   * `SpacesList` gates its "loaded but empty" arm on this field, and its rail pin
-   * (`SpacesList.test.tsx`'s "the empty-state sentence sits on the SAME rail")
-   * sets `useSessions.setState({ spaces: [] })` with no boot error and asserts
-   * `No spaces yet.` still renders. A different initial value reddens that, and
-   * every genuinely-empty first run in the app with it.
+   * `null` is the INITIAL value and that is load-bearing, not a formality: it is
+   * what tells "boot has not run" from "boot ran and failed", and
+   * `BootErrorBanner` renders nothing while it is `null`. A different initial
+   * value would put an error line on screen before the first fetch resolved.
    */
   error: string | null;
   /** The boot fetch's own retry entry point. Idempotent, and the ONLY way the
@@ -88,24 +82,20 @@ export const useAppBoot = create<AppBootState>((set) => ({
     set({ error: null });
     try {
       // `Promise.all`, and deliberately NOT `Promise.allSettled`: a half-populated
-      // store rendered as if boot had succeeded is the same class of lie as
-      // `No spaces yet.` over a database that has Spaces in it. One rejection
+      // store rendered as if boot had succeeded is the same class of lie. One
+      // rejection
       // therefore costs the other two arms' results as well, and the store is left
       // honestly unpopulated for the error arm to describe.
-      const [rows, spaces, recency] = await Promise.all([
+      const [rows, recency] = await Promise.all([
         listSessions(true),
-        listSpaces(),
         sessionRecency(),
       ]);
-      // BEFORE setSpaces: setSpaces runs autoSelectActive, which decides the
-      // Landing Session from these maps (ADR 0075). The three calls above have
-      // already settled, so this ordering costs nothing and is the whole
-      // contract — a swap lands boot on the map-less fallback. ONE call fills
-      // BOTH the recency map and the order map: the order number rides this
-      // payload precisely so boot costs no fourth IPC round-trip.
+      // ONE call fills BOTH the recency map and the order map: the order
+      // number rides this payload precisely so boot costs no third IPC
+      // round-trip. (`setSpaces` — the third fetch and the Landing-Session
+      // decision that read it — went with the Spaces mode.)
       useSessions.getState().setHistorySessions(rows);
       useSessions.getState().setSessionRecency(recency);
-      useSessions.getState().setSpaces(spaces);
       // The outcome, on the success path only. `true` here and `false` in the
       // `catch` below is the ENTIRE contract — see `retryBoot`'s own docblock for
       // why a resolved value and not a rejection carries it.
@@ -116,7 +106,7 @@ export const useAppBoot = create<AppBootState>((set) => ({
       // `useEffect` produces an unhandled rejection instead of an error line. The
       // four store writes above stay UN-RUN, which is what makes the store's
       // emptiness agree with the sentence on screen.
-      console.error("failed to load stored sessions/spaces/recency", err);
+      console.error("failed to load stored sessions/recency", err);
       set({ error: describeIpcError(err) });
       return false;
     }

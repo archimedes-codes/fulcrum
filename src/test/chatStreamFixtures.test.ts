@@ -7,7 +7,7 @@ import {
   seedLiveSessionWithImages,
   seedStoredSession,
 } from "./chatStreamFixtures";
-import { makeSessionRow, makeSettings, makeSpaceRow } from "./fixtures";
+import { makeSessionRow, makeSettings } from "./fixtures";
 import { resetStores } from "./resetStores";
 import { useSessions } from "../store/sessions";
 
@@ -61,9 +61,6 @@ describe("chatStreamFixtures (the moved ChatStream test scaffolding)", () => {
     expect(state.activeSessionId).toBe("s1");
     expect(state.sessions).toEqual([
       makeSessionRow({ sessionId: "s1", cwd: "/home/u/proj" }),
-    ]);
-    expect(state.spaces).toEqual([
-      makeSpaceRow({ path: "/home/u/proj", createdAt: 1, lastOpenedAt: 1 }),
     ]);
     expect(state.historySessions).toEqual([]);
     expect(state.messages).toEqual({ s1: [] });

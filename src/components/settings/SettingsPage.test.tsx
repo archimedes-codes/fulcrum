@@ -1,6 +1,5 @@
 import { describe, expect, it, vi, beforeAll, afterEach, beforeEach } from "vitest";
 import {
-  act,
   render,
   screen,
   fireEvent,
@@ -9,10 +8,6 @@ import {
   within,
 } from "@testing-library/react";
 import SettingsPage from "./SettingsPage";
-// The Session list, for the ONE case that pins ADR 0097's chrome/island boundary
-// from the client side (the new describe at the bottom). Nothing else in this
-// file touches it.
-import SpacesList from "@/components/SpacesList";
 import {
   authMcpServer,
   externalOpen,
@@ -420,7 +415,7 @@ async function loaded(): Promise<void> {
 
 /** Navigate to a section (click its sidebar button) and wait for it. */
 async function go(
-  section: "Appearance" | "Models" | "MCP" | "Web search" | "Spaces",
+  section: "Appearance" | "Models" | "MCP" | "Web search" | "Permissions",
 ): Promise<void> {
   fireEvent.click(screen.getByRole("button", { name: section }));
   if (section === "Appearance") await screen.findByText("Theme");
@@ -434,7 +429,7 @@ async function go(
   // server" button, so a `"Permissions"` arm placed after it would never be
   // reached and a navigation test could pass for the wrong reason (the
   // Detached-sessions describe documents this exact trap).
-  else if (section === "Spaces")
+  else if (section === "Permissions")
     await screen.findByRole("switch", {
       name: "Trust new Spaces by default",
     });
@@ -971,7 +966,7 @@ describe("SettingsPage (the ZCode port — sections + immediate save)", () => {
     });
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
-    await go("Spaces");
+    await go("Permissions");
     fireEvent.click(await screen.findByRole("combobox", { name: "Reads" }));
     fireEvent.click(await screen.findByRole("option", { name: "Ask me" }));
     await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
@@ -1021,7 +1016,7 @@ describe("SettingsPage (the ZCode port — sections + immediate save)", () => {
     });
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
-    await go("Spaces");
+    await go("Permissions");
     // Change the Reads posture AND save a rule in the same flow. The
     // precedence-table entry a `deny` rule overrides is the Reads policy, so
     // this is the pair that MUST survive together (T03's row-3 ask).
@@ -1402,9 +1397,16 @@ describe("SettingsPage (the Updates section — ADR 0053)", () => {
       (b) => b.getAttribute("aria-label") ?? "",
     );
     // The section list, in sidebar order (the render chain's order is this).
+    //
+    // THE "Modes" GROUP IS GONE AND WITH IT THREE DOORS: "Modes" (the mode
+    // switcher's own section), "Spaces" (the permissions door, now named
+    // "Permissions") and "Chat". "Email" stays — it is the mail account surface,
+    // not the link-rules editor `EmailSection` used to be — and "Detached
+    // sessions" stays with it, which is why the list is shorter by three rather
+    // than by four.
     expect(buttons).toEqual([
       "General", "Appearance", "Models", "Agents", "Skills", "MCP", "Web search",
-      "Modes", "Spaces", "Chat", "Email", "Detached sessions", "Updates",
+      "Permissions", "Email", "Detached sessions", "Updates",
     ]);
   });
 
@@ -1431,7 +1433,7 @@ describe("SettingsPage (the Updates section — ADR 0053)", () => {
   it("selecting Permissions renders the section, and General still renders after going back", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
-    fireEvent.click(screen.getByRole("button", { name: "Spaces" }));
+    fireEvent.click(screen.getByRole("button", { name: "Permissions" }));
     // The render arm is live; the trust row is the first SettingsRow of the
     // new card (the section's layout) and is unique to the Permissions section.
     expect(
@@ -1484,7 +1486,6 @@ describe("SettingsPage (the Detached sessions section — ADR 0016 amended)", ()
   // reliably empty by the time a later test runs.
   it("selecting Detached sessions renders the section, and General still renders after going back", async () => {
     useSessions.setState({
-      spaces: [],
       sessions: [],
       historySessions: [],
       archivedSessions: [],
@@ -2597,29 +2598,6 @@ describe("SettingsPage (the two islands — ADR 0097)", () => {
     expect(
       screen.getAllByRole("navigation", { name: "Settings sections" }),
     ).toHaveLength(1);
-  });
-
-  it("the Session list is NOT an island", async () => {
-    // ADR 0097's boundary, pinned from the client side: the `bg-frame` plane is
-    // CHROME — the titlebar and the Session list — and everything that happens is
-    // an island above it. `MenuPanel` floats; the Session list must not, or the
-    // two planes collapse into one and the rule stops meaning anything. Rendered
-    // beside the page (not inside it) because the pane is `App`'s, not a Settings
-    // child; `cleanup()` first so the `aside` found below is unambiguous.
-    cleanup();
-    render(<SpacesList />);
-    // The pane fires two boot catalog reads on mount (the Skills + Agents
-    // fetches); flush them so no state update lands outside `act`. Its OWN test
-    // file emits the same warnings by the hundred — this case just declines to
-    // add to the noise.
-    await act(async () => {
-      await Promise.resolve();
-    });
-    const pane = screen.getByText("Sessions").closest("aside") as HTMLElement;
-    expect(pane).toBeTruthy();
-    expect(classTokens(pane)).not.toContain("rounded-xl");
-    expect(classTokens(pane)).not.toContain("m-1");
-    expect(classTokens(pane)).toContain("bg-frame");
   });
 });
 

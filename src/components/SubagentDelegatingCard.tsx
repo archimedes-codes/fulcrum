@@ -27,7 +27,7 @@ type SubagentProgress = SubagentTargetInfo["progressList"][number];
 type SubagentResult = SubagentTargetInfo["resultsList"][number];
 import { StatusIcon } from "./SubagentStatusIcon";
 import { AgentMarkdown } from "./AgentMarkdown";
-import { MessageActionFooter } from "./chat/MessageActionFooter";
+import { MessageActionFooter } from "./MessageActionFooter";
 import { MutedCaption } from "./MutedCaption";
 import { moneyOf } from "./SessionCostLine";
 import { cn } from "./lib/utils";

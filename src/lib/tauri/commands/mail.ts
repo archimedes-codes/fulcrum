@@ -7,7 +7,7 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
-import type { SessionInfo, TaskRow } from "../types";
+import type { SessionInfo } from "../types";
 import type {
   DownloadedAttachment,
   DraftAttachment,
@@ -17,18 +17,14 @@ import type {
   MailMutation,
   MailSessionRecord,
   MailSettings,
-  MailSpaceLink,
-  MailSpaceLinkState,
   MailThreadDetail,
   MailThreadSummary,
   Mailbox,
-  OpenSpaceSessionResult,
   OutboxEntry,
   PhishingCheckResult,
   QuickDraftResult,
   SavedDraft,
   SmartCategory,
-  SpaceMailRule,
   ThreadSummaryResult,
   TranslationResult,
 } from "../mailTypes";
@@ -288,105 +284,5 @@ export async function mailQuickDraftReply(
     accountId,
     threadId,
     instruction,
-  });
-}
-
-export async function mailListSpaceLinks(
-  accountId: string,
-  threadId: string,
-): Promise<MailSpaceLink[]> {
-  return invoke<MailSpaceLink[]>("mail_list_space_links", {
-    accountId,
-    threadId,
-  });
-}
-
-export async function mailLinkThreadToSpace(
-  accountId: string,
-  threadId: string,
-  spacePath: string,
-  rememberSender?: boolean,
-): Promise<MailSpaceLink> {
-  return invoke<MailSpaceLink>("mail_link_thread_to_space", {
-    accountId,
-    threadId,
-    spacePath,
-    rememberSender: rememberSender ?? false,
-  });
-}
-
-export async function mailSetSpaceLinkState(
-  linkId: string,
-  state: MailSpaceLinkState,
-  spacePath?: string | null,
-): Promise<MailSpaceLink> {
-  return invoke<MailSpaceLink>("mail_set_space_link_state", {
-    linkId,
-    state,
-    spacePath: spacePath ?? null,
-  });
-}
-
-export async function mailListSpaceRules(
-  spacePath?: string | null,
-): Promise<SpaceMailRule[]> {
-  return invoke<SpaceMailRule[]>("mail_list_space_rules", {
-    spacePath: spacePath ?? null,
-  });
-}
-
-export async function mailSaveSpaceRule(
-  spacePath: string,
-  patternType: string,
-  pattern: string,
-): Promise<SpaceMailRule> {
-  return invoke<SpaceMailRule>("mail_save_space_rule", {
-    spacePath,
-    patternType,
-    pattern,
-  });
-}
-
-export async function mailDeleteSpaceRule(ruleId: string): Promise<boolean> {
-  return invoke<boolean>("mail_delete_space_rule", { ruleId });
-}
-
-export async function mailLinksForSpace(
-  spacePath: string,
-): Promise<MailSpaceLink[]> {
-  return invoke<MailSpaceLink[]>("mail_links_for_space", { spacePath });
-}
-
-export async function mailLinksForTask(
-  taskId: string,
-): Promise<MailSpaceLink[]> {
-  return invoke<MailSpaceLink[]>("mail_links_for_task", { taskId });
-}
-
-export async function mailOpenSpaceSession(
-  accountId: string,
-  threadId: string,
-  spacePath: string,
-): Promise<OpenSpaceSessionResult> {
-  return invoke<OpenSpaceSessionResult>("mail_open_space_session", {
-    accountId,
-    threadId,
-    spacePath,
-  });
-}
-
-export async function mailCreateTaskInSpace(
-  accountId: string,
-  threadId: string,
-  spacePath: string,
-  title: string,
-  body?: string | null,
-): Promise<TaskRow> {
-  return invoke<TaskRow>("mail_create_task_in_space", {
-    accountId,
-    threadId,
-    spacePath,
-    title,
-    body: body ?? null,
   });
 }

@@ -344,7 +344,17 @@ describe("useMail store", () => {
     expect(mailListThreads).not.toHaveBeenCalled();
   });
 
-  it("setSmartFilter maps people/linked/all to smartCategory and linkedOnly wire args", async () => {
+  it("setSmartFilter maps people/all to smartCategory, and linkedOnly is always false now", async () => {
+    // THE `"linked"` ARM IS GONE. It was the mail↔Space link filter — "threads
+    // linked to a Space" — and the link surface is cut, so
+    // `MailSmartFilter` is `SmartCategory | "all"` and `smartFilterQuery`'s
+    // `linkedOnly` branch went with it. The FIELD stays on the wire args
+    // (`linkedOnly: false`, hard-coded, because `mailListThreads`'s signature
+    // still carries it and Rust still accepts it) — deleting the key would be a
+    // wire change this cut has no reason to make.
+    //
+    // The old third assertion (`setSmartFilter("all")` → `linkedOnly: true`) was
+    // the `"linked"` arm's shape, reached by a filter name that no longer exists.
     await useMail.getState().loadInitial();
     vi.mocked(mailListThreads).mockClear();
 
@@ -354,16 +364,6 @@ describe("useMail store", () => {
       mailboxId: "mb_inbox",
       smartCategory: "people",
       linkedOnly: false,
-      limit: 50,
-      offset: 0,
-    });
-
-    await useMail.getState().setSmartFilter("linked");
-    expect(mailListThreads).toHaveBeenLastCalledWith({
-      accountId: "acc_1",
-      mailboxId: "mb_inbox",
-      smartCategory: null,
-      linkedOnly: true,
       limit: 50,
       offset: 0,
     });

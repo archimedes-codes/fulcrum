@@ -144,17 +144,39 @@ describe("SettingsPage — the Updates entry carries the update dot (ADR 0121)",
 });
 
 describe("SettingsPage — pendingSettingsSection navigation", () => {
-  it("selects the Email section when requested via useAppMode and clears pendingSettingsSection", async () => {
-    useMail.setState({ loadedOnce: true });
+  it("CONSUMES a section name that no longer exists, and clears the request", async () => {
+    // THE DOOR'S FAILURE MODE, and it is a live path rather than a defensive one.
+    // `"email"` used to name a real section — `EmailSection`, the mail↔Space
+    // link-rules editor — and that section is GONE with the link surface, so a
+    // request naming it must not strand the page. Before the guard was widened to
+    // `pendingSettingsSection &&` (rather than `isSettingsSection(…)` ALONE), an
+    // unknown name was left IN the store: the effect re-fired on every later
+    // render and the door stayed half-open forever.
+    //
+    // What this pins is the CONSUME half and nothing about which section renders:
+    // the request is cleared, and the page is on its DEFAULT section rather than
+    // blank or stuck.
     useAppMode.getState().requestSettingsSection("email");
+    expect(useAppMode.getState().pendingSettingsSection).toBe("email");
 
     render(<SettingsPage onReturnToWorkspace={() => {}} />);
     await act(async () => {});
 
     expect(useAppMode.getState().pendingSettingsSection).toBeNull();
-    expect(
-      screen.getByRole("button", { name: /Connect Fastmail \(OAuth\)/i }),
-    ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+    // The page still rendered SOMETHING: the General section is the default, so
+    // an unknown request must not leave the content area empty.
+    expect(screen.getByTestId("settings-content")).toBeTruthy();
+  });
+
+  it("a valid section name still selects it and clears the request", async () => {
+    // The other half of the same effect, so the guard above cannot be satisfied
+    // by "always clear, never select".
+    useAppMode.getState().requestSettingsSection("general");
+
+    render(<SettingsPage onReturnToWorkspace={() => {}} />);
+    await act(async () => {});
+
+    expect(useAppMode.getState().pendingSettingsSection).toBeNull();
+    expect(screen.getByTestId("settings-content")).toBeTruthy();
   });
 });

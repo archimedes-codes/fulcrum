@@ -30,7 +30,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, vi } from "vitest";
 import type { AppSettings } from "../lib/tauri";
 import { useSessions } from "../store/sessions";
-import { makeSessionRow, makeSettings, makeSpaceRow } from "./fixtures";
+import { makeSessionRow, makeSettings } from "./fixtures";
 
 /**
  * The monospace advance as a fraction of font size, used to turn a braille
@@ -59,7 +59,6 @@ export function seedLiveSession(): void {
   useSessions.setState({
     activeSessionId: "s1",
     sessions: [makeSessionRow({ sessionId: "s1", cwd: "/home/u/proj" })],
-    spaces: [makeSpaceRow({ path: "/home/u/proj", createdAt: 1, lastOpenedAt: 1 })],
     historySessions: [],
     messages: { s1: [] },
     inTurn: {},
@@ -81,7 +80,6 @@ export function seedStoredSession(
   useSessions.setState({
     activeSessionId: "s1",
     sessions: [],
-    spaces: [makeSpaceRow({ path: "/home/u/proj", createdAt: 1, lastOpenedAt: 1 })],
     historySessions: [
       makeSessionRow({ sessionId: "s1", cwd: "/home/u/proj", capabilities }),
     ],
@@ -104,7 +102,6 @@ export function seedArchivedSession(
   useSessions.setState({
     activeSessionId: "s9",
     sessions: [],
-    spaces: [makeSpaceRow({ path: "/home/u/arch", createdAt: 1, lastOpenedAt: 1 })],
     historySessions: [],
     archivedSessions: [
       makeSessionRow({
@@ -141,7 +138,6 @@ export function seedLiveSessionWithImages(): void {
   useSessions.setState({
     activeSessionId: "s1",
     sessions: [makeSessionRow({ sessionId: "s1", cwd: "/home/u/proj", capabilities: { promptCapabilities: { image: true } } })],
-    spaces: [makeSpaceRow({ path: "/home/u/proj", createdAt: 1, lastOpenedAt: 1 })],
     historySessions: [],
     messages: { s1: [] },
     inTurn: {},
@@ -181,7 +177,6 @@ export function seedLiveSessionWithArchivedTwinWithoutImages(): void {
         capabilities: { promptCapabilities: { image: true } },
       }),
     ],
-    spaces: [makeSpaceRow({ path: "/home/u/proj", createdAt: 1, lastOpenedAt: 1 })],
     historySessions: [],
     archivedSessions: [
       makeSessionRow({

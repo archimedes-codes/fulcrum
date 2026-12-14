@@ -188,8 +188,6 @@ beforeEach(() => {
     historySessions: [],
     archivedSessions: [],
     activeSessionId: null,
-    activeSpacePath: null,
-    spaces: [],
     closeReasons: {},
     messages: {},
     configOptions: {},

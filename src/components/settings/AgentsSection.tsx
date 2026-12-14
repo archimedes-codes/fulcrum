@@ -9,7 +9,6 @@ import type {
 import { foldAscii, orphanedOverrides, withOverride } from "@/lib/agentOverrides";
 import { clearAgentCatalogCache, useAgentCatalog } from "@/hooks/useAgentCatalog";
 import { useAgentOverridesWrites } from "@/hooks/useAgentOverridesWrites";
-import { useSessions } from "@/store/sessions";
 import { MutedCaption } from "@/components/MutedCaption";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,7 +28,6 @@ interface AgentsCatalogBodyProps {
   models: ModelDto[];
   tools: string[];
   thinkingLevelUnion: string[];
-  activeSpacePath: string | null;
 }
 
 /**
@@ -42,13 +40,14 @@ function AgentsCatalogBody({
   models,
   tools,
   thinkingLevelUnion,
-  activeSpacePath,
 }: AgentsCatalogBodyProps): ReactElement {
-  const rows = useAgentCatalog(activeSpacePath);
+  // `null` = the USER-LEVEL catalog. With no selected Space there is no
+  // project-scoped agent directory to read, and `listAgentDefinitionsForSpace(null)`
+  // is exactly the command case for "user level only".
+  const rows = useAgentCatalog(null);
   const { patchAgentOverrides } = useAgentOverridesWrites();
   const [query, setQuery] = useState("");
 
-  const noSpaceOpen = activeSpacePath === null;
   const needle = query.trim().toLowerCase();
   const filtered =
     needle === ""
@@ -59,10 +58,13 @@ function AgentsCatalogBody({
             r.description.toLowerCase().includes(needle),
         );
 
-  const orphans =
-    rows.length === 0 || noSpaceOpen
-      ? []
-      : orphanedOverrides(settings.agentOverrides, rows);
+  // THERE ARE NO ORPHANED OVERRIDES TO HIDE ANY MORE. An override is "orphaned"
+  // when it names an agent the discovered catalog does not have, and the catalog
+  // was read per Space — a Space-scoped read could name agents the user-level one
+  // does not, so the section HID the list rather than show a false stale warning.
+  // With no selected Space the read IS the user-level one, so `orphanedOverrides`
+  // has no false-positive hazard left and the list is computed for real.
+  const orphans = orphanedOverrides(settings.agentOverrides, rows);
 
   const enabledTools =
     settings.enabledTools.length === 0 ? null : settings.enabledTools;
@@ -133,11 +135,6 @@ function AgentsCatalogBody({
                   className="pl-8"
                 />
               </div>
-              {noSpaceOpen ? (
-                <MutedCaption>
-                  No Space open — showing global definitions
-                </MutedCaption>
-              ) : null}
             </div>
           </div>
         </SettingsDataRow>
@@ -229,7 +226,6 @@ export default function AgentsSection({
   tools,
   thinkingLevelUnion,
 }: AgentsSectionProps): ReactElement | null {
-  const activeSpacePath = useSessions((s) => s.activeSpacePath);
   const [catalogEpoch, setCatalogEpoch] = useState(0);
 
   const handleRemotesMutated = useCallback(() => {
@@ -248,7 +244,6 @@ export default function AgentsSection({
         models={models}
         tools={tools}
         thinkingLevelUnion={thinkingLevelUnion}
-        activeSpacePath={activeSpacePath}
       />
     </div>
   );

@@ -63,12 +63,6 @@ interface OnboardingState {
   completed: boolean;
   /** Whether Step 5 should apply the Default workflow to the opened Space. */
   applyDefaultWorkflow: boolean;
-  /** Active Step 4 skills-walkthrough session id, if started during this run. */
-  skillsSessionId: string | null;
-  /** Canonical `~/.agents` path opened for Step 4, if started during this run. */
-  skillsSessionCwd: string | null;
-  /** Whether `~/.agents` was already an open Space tab before Step 4 started. */
-  skillsSpaceExistedBefore: boolean;
   /** Canonical Space paths that have already run the one-time Space intro skill. */
   introducedSpaces: string[];
 
@@ -76,11 +70,6 @@ interface OnboardingState {
   start: (initialStep?: number) => void;
   setStep: (step: number) => void;
   setApplyDefaultWorkflow: (apply: boolean) => void;
-  setSkillsSession: (
-    sessionId: string | null,
-    cwd: string | null,
-    existedBefore: boolean,
-  ) => void;
   dismiss: () => void;
   markCompleted: () => void;
   hasIntroducedSpace: (spacePath: string) => boolean;
@@ -93,9 +82,6 @@ export const useOnboarding = create<OnboardingState>((set, get) => ({
   step: 0,
   completed: readCompleted(),
   applyDefaultWorkflow: true,
-  skillsSessionId: null,
-  skillsSessionCwd: null,
-  skillsSpaceExistedBefore: false,
   introducedSpaces: readIntroducedSpaces(),
 
   armAutoOpen: () => {
@@ -107,9 +93,6 @@ export const useOnboarding = create<OnboardingState>((set, get) => ({
       open: true,
       step: clampStep(initialStep),
       applyDefaultWorkflow: true,
-      skillsSessionId: null,
-      skillsSessionCwd: null,
-      skillsSpaceExistedBefore: false,
     });
   },
 
@@ -121,22 +104,11 @@ export const useOnboarding = create<OnboardingState>((set, get) => ({
     set({ applyDefaultWorkflow: apply });
   },
 
-  setSkillsSession: (sessionId, cwd, existedBefore) => {
-    set({
-      skillsSessionId: sessionId,
-      skillsSessionCwd: cwd,
-      skillsSpaceExistedBefore: existedBefore,
-    });
-  },
-
   dismiss: () => {
     writeCompleted(true);
     set({
       open: false,
       completed: true,
-      skillsSessionId: null,
-      skillsSessionCwd: null,
-      skillsSpaceExistedBefore: false,
     });
   },
 

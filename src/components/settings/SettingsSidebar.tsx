@@ -7,9 +7,7 @@ import {
   DownloadIcon,
   FolderXIcon,
   GlobeIcon,
-  LayersIcon,
   MailIcon,
-  MessageSquareIcon,
   PaletteIcon,
   ServerIcon,
   Settings2Icon,
@@ -38,9 +36,7 @@ export type SettingsSection =
   | "skills"
   | "mcp"
   | "web-search"
-  | "modes"
   | "permissions"
-  | "chat"
   | "email"
   | "sessions"
   | "updates";
@@ -53,9 +49,7 @@ const SETTINGS_SECTION_IDS: ReadonlySet<string> = new Set<SettingsSection>([
   "skills",
   "mcp",
   "web-search",
-  "modes",
   "permissions",
-  "chat",
   "email",
   "sessions",
   "updates",
@@ -93,11 +87,9 @@ const SIDEBAR_GROUPS: readonly SidebarGroup[] = [
     ],
   },
   {
-    label: "Modes",
+    label: "Access",
     items: [
-      { id: "modes", label: "Modes", icon: LayersIcon },
-      { id: "permissions", label: "Spaces", icon: Code2Icon },
-      { id: "chat", label: "Chat", icon: MessageSquareIcon },
+      { id: "permissions", label: "Permissions", icon: Code2Icon },
       { id: "email", label: "Email", icon: MailIcon },
     ],
   },

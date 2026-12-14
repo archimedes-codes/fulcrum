@@ -225,31 +225,22 @@ const domainModules = (): string[] =>
  * commit that moves either list should re-measure rather than increment.
  * -------------------------------------------------------------------------- */
 const TAURI_PUBLIC_API = [
-  "AccessPolicy",
-  // (permissions-section T05) The two rule-model type names, added ON PURPOSE
-  // per the header above: `FilePolicy.rules` is `AccessRule[]` and a rule's
-  // `direction` is `AccessDirection`. Type-only — they vanish at runtime, so
-  // `TAURI_RUNTIME_API` does NOT gain them.
   "AccessDirection",
+  "AccessPolicy",
   "AccessRule",
+  "AccountSyncStatus",
   "AcpSessionUpdate",
   "AcpToolCallStatus",
+  "AdvanceAdvice",
+  "AdvanceVerdict",
   "AgentDefinitionDto",
   "AgentDefinitionReportDto",
-  // (issue #101) The declared-`permission:` wire types, added ON PURPOSE per the
-  // header above. `AgentDefinitionReportDto.filePermission` is `AgentPermissionBlock | null`
-  // and `.frontmatterNotes` is `AgentFrontmatterNote[]`; the block is an ordered
-  // array of `[AgentToolKey, AgentPermissionRules]` pairs whose rules are
-  // `AgentPermissionRule`s carrying an `AgentPermissionAction`, and a note's
-  // unsupported arm carries an `AgentUnsupportedReason`. All SEVEN are type-only —
-  // they vanish at runtime, so `TAURI_RUNTIME_API` does NOT gain them, exactly as
-  // `AccessDirection`/`AccessRule` above.
   "AgentFrontmatterNote",
   "AgentNameResolution",
   "AgentOverride",
   "AgentOverrideFields",
-  "AgentOverrides",
   "AgentOverrideSources",
+  "AgentOverrides",
   "AgentPermissionAction",
   "AgentPermissionBlock",
   "AgentPermissionRule",
@@ -257,265 +248,84 @@ const TAURI_PUBLIC_API = [
   "AgentToolKey",
   "AgentUnsupportedReason",
   "AppSettings",
-  "AskQuestionDto",
-  "AskResponsePayload",
-  // (attention-alert click route, T2) The `attention-alert-clicked` payload —
-  // the session id an alert's body click navigates to. TYPE-ONLY: it vanishes at
-  // runtime, so `TAURI_RUNTIME_API` does NOT gain it (the
-  // `AccessRule`/`AccessDirection` precedent); its wrapper
-  // `listenAttentionAlertClicked` DOES, among the `listen*` entries below.
-  "AttentionAlertClickedPayload",
-  // (attention-alert cue, ADR 0133) The `attention-alert-sound` payload — the
-  // logical preset id Rust hands the renderer. TYPE-ONLY: it vanishes at
-  // runtime, so `TAURI_RUNTIME_API` does NOT gain it; its wrapper
-  // `listenAttentionAlertSound` DOES, among the `listen*` entries below.
-  "AttentionAlertSoundPayload",
-  // (issue #180 D1, spec §1, ADR 0100) The two Task-artifact wire shapes, added ON
-  // PURPOSE per the header above. TYPE-ONLY — they vanish at runtime, so
-  // `TAURI_RUNTIME_API` does NOT gain them (the `AccessRule`/`AccessDirection`
-  // precedent). `Artifact` is the ONLY shape that carries artifact CONTENT and it
-  // arrives from the single-artifact read alone; `ArtifactMeta` is what a write
-  // answers with, deliberately without the content. The two command wrappers
-  // (`writeArtifact`, `getArtifact`) are runtime values and enter BOTH lists, below.
   "Artifact",
   "ArtifactMeta",
-  // (the workflow graph) The per-Space auto-chain guard ROW — the shape
-  // `getAutoGuards` answers and `setAutoGuards` writes. TYPE-ONLY: it vanishes at
-  // runtime, so `TAURI_RUNTIME_API` does NOT gain it (the
-  // `AccessRule`/`AccessDirection` precedent, `Artifact`/`ArtifactMeta` immediately
-  // above), while its two wrappers enter BOTH lists. Named for the Rust `Serialize`
-  // type it mirrors rather than `AutoGuardsDto`, on the `SpaceRow` rule the board
-  // block below states.
+  "AskQuestionDto",
+  "AskResponsePayload",
+  "AttentionAlertClickedPayload",
+  "AttentionAlertSoundPayload",
+  "AuthHeaderResult",
+  "AuthKind",
   "AutoGuards",
-  // (T6a — the auto-advance chain's GUARD VERDICT) The two names
-  // `workflowRunStep` trades in beyond the row it already carried: `AdvanceVerdict`
-  // is what the command answers now (the row, plus whether the chain may take
-  // another step and the EFFECTIVE bounds that decision was measured against), and
-  // `ChainStop` is the reason-vocabulary it carries. BOTH are TYPE-ONLY — they
-  // vanish at runtime, so `TAURI_RUNTIME_API` does NOT gain them (the
-  // `AccessRule`/`AccessDirection` precedent, `AutoGuards` immediately above) while
-  // the wrapper that returns them, `workflowRunStep`, is already in BOTH lists
-  // below. Both are named for the Rust types they mirror rather than as
-  // `AdvanceVerdictDto` / `ChainStopDto`, on the `SpaceRow` / `AutoGuards` rule.
-  //
-  // WHY THEY ENTER AT ALL rather than living inside `types.ts` unexported: the
-  // runtime that consumes the verdict is a settle-handler in `src/`, and this
-  // barrel is the only sanctioned path to a wire shape (the header of this file is
-  // about exactly that). A type the runtime needs that is not reachable through the
-  // barrel is a type the runtime will re-declare by hand — and a hand-copied
-  // `maxSteps`/`ceilingUsd` pair is the duplicated guard policy the verdict exists
-  // to remove.
-  //
-  // (mark-done node signal) `AdvanceAdvice` enters on the SAME precedent and for the
-  // SAME reason: it is what `workflowAdvanceAdvice` answers with (whether the
-  // Session's card advances, WHERE, and the EFFECTIVE bounds the decision was
-  // measured against), and it is TYPE-ONLY — it vanishes at runtime, so
-  // `TAURI_RUNTIME_API` does NOT gain it, while the wrapper that returns it enters
-  // BOTH lists below. Named for the Rust `Serialize` type it mirrors
-  // (`src-tauri/src/storage/db/advise.rs`) rather than as `AdvanceAdviceDto`, on the
-  // `SpaceRow` / `AutoGuards` rule.
-  "AdvanceAdvice",
-  "AdvanceVerdict",
   "ChainStop",
-  "attentionArm",
-  "attentionDisarm",
-  "LinuxSettings",
-  "playAlertSound",
-  "authMcpServer",
-  "cancelSession",
-  // (ADR 0135) The Chat Client Mode — the third narrowed session tenant. The three
-  // command wrappers are RUNTIME values and enter BOTH lists; the one TYPE name they
-  // traffic in, `ChatSessionRecord`, is TYPE-ONLY and lives HERE alone (the
-  // `AccessRule`/`AccessDirection` precedent, and the `TaskAssistantSessionRecord`
-  // whose shape it mirrors). They land in the SAME commit as their
-  // `generate_handler!` entries and their `src/lib/tauri.ts` re-export lines, because
-  // `scripts/check-commands.sh` reddens a registration with no wrapper and a wrapper
-  // with no registration — and it has no allowlist arm in either direction.
   "ChatFilePolicy",
   "ChatSessionRecord",
   "ChatSettings",
-  "chatStartSession",
-  "chatResumeSession",
-  "chatListSessions",
-  "chatEnsureScratchpadSession",
-  "chatPromoteScratchpadSession",
   "CloseReasonStr",
-  "closeSession",
-  "compactSession",
-  // (task07a / finding 4) The compaction trigger vocabulary, added ON PURPOSE
-  // per the header above: the `compaction_update` frame's `reason` field and
-  // the store's `compacting` value are both this union, so the frame type
-  // forces its return-type presence in the public surface. TYPE-ONLY — it
-  // vanishes at runtime, so `TAURI_RUNTIME_API` does NOT gain it, exactly as
-  // `AccessDirection`/`AccessRule` and the issue #101 seven above.
   "CompactionReason",
   "CompletionDirDto",
   "CompletionEntryDto",
   "ContentBlock",
-  // (Task board, ADR 0090) The board command wrappers enter BOTH lists (they are
-  // runtime values) and the FIVE wire shapes enter THIS list only (type-only,
-  // the `AccessRule`/`AccessDirection` precedent). They land in the same commit as
-  // the `src/lib/tauri.ts` re-export lines, per this file's own rule that a name
-  // may only enter on purpose, in a commit that says so — `reorderTasks` entered
-  // both in the commit that added its wrapper, and `startTaskSession` (A4, spec
-  // §3) entered both in the commit that added its wrapper and its re-export.
-  //
-  // (issue #179, ADRs 0098 + 0099) The eight Stage/board-strict wrappers join it
-  // here: six Stage verbs returning the already-pinned `StageDto`, plus the
-  // Strict-workflow pair returning `void`/`boolean`. NO new TYPE name enters —
-  // `StageDto` gains two FIELDS in the same commit, and widening an existing
-  // interface moves neither list.
-  "createStage",
-  "createTask",
-  "deleteSession",
-  "deleteSpace",
-  // (issue #179) Deletes a column; `deleteStage` refuses rather than stranding
-  // cards, and the refusal sentence is the UI (see the wrapper's doc).
-  "deleteStage",
-  "editTask",
-  "ensureAgentsDir",
+  "DownloadedAttachment",
+  "DraftAttachment",
+  "DraftInput",
+  "EmailAddress",
   "ExternalHarnessConfig",
   "ExternalHarnessUsageDto",
   "ExternalUsageBucketDto",
   "ExternalUsageGroupDto",
-  "externalOpen",
   "FilePolicy",
   "FontSettings",
   "GitDiffStat",
   "GitSummary",
-  // (issue #180 D1, spec §1) The artifact READ — the one call that brings artifact
-  // content over the wire. Returns `Artifact | null`: a missing artifact and a
-  // missing Task both answer `null` (absence is an answer, not an error).
-  "getArtifact",
-  "getBoard",
-  // (the workflow graph) The auto-chain guard READ — the seed for the editor's two
-  // numeric fields, and the only thing that can tell "unset" from "set to the same
-  // number". A RUNTIME value; its row type `AutoGuards` is TYPE-ONLY and lives above,
-  // so this name enters `TAURI_PUBLIC_API` AND `TAURI_RUNTIME_API` while the type
-  // enters this list alone (the `writeArtifact`/`Artifact` precedent two entries up).
-  "getAutoGuards",
-  // (issue #179) The Strict-workflow READ — the Switch seed that must agree with
-  // the flag `move_task` enforces. Returns a primitive `boolean`, so no type name.
-  "getBoardStrict",
-  "getExternalHarnessUsage",
-  "getProviderBudget",
-  // (ADR 0121, Task 5) The desktop-owned Search-provider key's STATE read — a RUNTIME
-  // wrapper, so it is here AND in `TAURI_RUNTIME_API`. The one TYPE name it answers
-  // with, `SearchProviderKeyDto`, is declared below and stays out of the runtime list
-  // (the `getAutoGuards`/`AutoGuards` precedent). It is registered in
-  // `src-tauri/src/lib.rs` in THIS commit, and `scripts/check-commands.sh` counts the
-  // wrapper's literal `invoke("get_search_provider_keys")` as that command's consumer
-  // — a registration without an entry here reddens the gate and an entry without a
-  // registration reddens this file.
-  "getSearchProviderKeys",
-  "getSettings",
-  "getTask",
-  "getWindowState",
-  // (attention-alert click route, T2) The window raise the alert's body click
-  // asks for. A RUNTIME value (a command wrapper, no payload), so it enters BOTH
-  // lists; no TYPE name enters with it.
-  "raiseAttentionWindow",
   "HistoryPage",
   "InteractiveEventPayload",
   "InteractiveRequestClosePayload",
   "InteractiveRequestPayload",
   "InteractiveResponseDto",
   "KnownProvider",
-  "listAgentDefinitionReports",
-  "listAgentDefinitionsForSpace",
-  "listCompletionEntries",
-  // (attention-alert click route, T2) The `attention-alert-clicked` listener —
-  // a RUNTIME value (a function), so it enters BOTH lists; the payload type it
-  // traffics in, `AttentionAlertClickedPayload`, is TYPE-ONLY and lives in
-  // `TAURI_PUBLIC_API` only (the `AccessRule`/`AccessDirection` precedent).
-  "listenAttentionAlertClicked",
-  // (attention-alert cue, ADR 0133) The `attention-alert-sound` listener — a
-  // RUNTIME value (a function), so it enters BOTH lists; the payload type it
-  // traffics in, `AttentionAlertSoundPayload`, is TYPE-ONLY and lives in
-  // `TAURI_PUBLIC_API` only (the `AccessRule`/`AccessDirection` precedent).
-  "listenAttentionAlertSound",
-  "listenInteractiveEvent",
-  "listenInteractiveRequest",
-  "listenInteractiveRequestClose",
-  "listenPermissionRequest",
-  "listenSessionClosed",
-  "listenSessionStalled",
-  "listenSessionTitled",
-  "listenSessionUpdate",
-  "listenSubagentClosed",
-  "listenSubagentSessionStarted",
-  "listenWindowState",
+  "LinuxSettings",
   "ListingDto",
-  "listKnownProviders",
-  "listModels",
-  "listSessions",
-  "listSkills",
-  "listSpaceListing",
-  "listSpaces",
-  "linkSession",
-  "listTools",
-  "loadHistory",
+  "MailAccount",
+  "MailAccountStatusPayload",
+  "MailAttachment",
+  "MailDraftReadyPayload",
+  "MailIdentity",
+  "MailMessage",
+  "MailMutation",
+  "MailOutboxUpdatedPayload",
+  "MailPreviewAction",
+  "MailSessionRecord",
+  "MailSettings",
+  "MailSpaceLink",
+  "MailSpaceLinkSource",
+  "MailSpaceLinkState",
+  "MailSyncUpdatedPayload",
+  "MailThreadDetail",
+  "MailThreadSummary",
+  "Mailbox",
   "McpServerEntry",
   "MessageRow",
   "ModelDto",
   "MoveTaskOutcome",
+  "OpenSpaceSessionResult",
+  "OutboxEntry",
+  "OutboxStatus",
   "OverrideSource",
-  "moveTask",
   "PermissionOption",
   "PermissionOutcome",
   "PermissionRequest",
   "PermissionRequestPayload",
-  "ProviderConfig",
-  // (issue #126 / #127 / #132) The provider-auth suite: SIX RUNTIME names (the
-  // five interactive-login wrappers + the spend/budget read) and the SIX
-  // TYPE-ONLY wire names the provider row's editors name (`ProviderAuthMode`,
-  // `ProviderOidcConfig`, `ProviderLoginStep`, `TeamDto`,
-  // `ProviderBudgetRowDto`, `ProviderBudgetDto`). The type names vanish at
-  // runtime, so `TAURI_RUNTIME_API` gains ONLY the six wrappers — the
-  // `AccessRule`/`AccessDirection` precedent. This moves the pin 121 → 133
-  // (the plan's §0c arithmetic said 131, having counted FOUR type names, while
-  // its own §2.3 instruction re-exports SIX; the assertion compares the sorted
-  // sets, so the tree wins — recorded as a deviation in the commit message).
+  "PhishingCheckResult",
   "ProviderAuthMode",
   "ProviderBudgetDto",
   "ProviderBudgetRowDto",
+  "ProviderConfig",
+  "ProviderKind",
   "ProviderLoginStep",
   "ProviderOidcConfig",
-  "providerLoginOauth",
-  "providerLoginOidc",
-  "providerLoginPasteToken",
-  "providerLoginSsoChooseTeam",
-  "providerLoginSsoPoll",
-  "readClipboardImage",
-  "readFileBytes",
-  // (issue #179) The remaining five Stage/strict wrappers; `createStage`,
-  // `deleteStage` and `getBoardStrict` entered above among their board siblings.
-  "renameStage",
-  "reorderSessions",
-  "reorderSpaces",
-  // (issue #179) The fourth instance of the reorder verb — column ORDER only,
-  // never the transition graph (ADR 0099 keeps the two questions separate).
-  "reorderStages",
-  "reorderTasks",
-  "respondInteractiveRequest",
-  "respondPermission",
-  "resumeSession",
-  "rewindSession",
-  "saveSettings",
-  "scratchpadClearSession",
-  "scratchpadEnsureSession",
-  "getGitSummary",
-  "scratchpadPromoteSession",
-  "sendPrompt",
-  // (ADR 0121, Task 5) The desktop-owned Search-provider key's STATE — the shape
-  // `getSearchProviderKeys` answers and the reason that row is write-only: NO key
-  // field, so a stored secret cannot cross IPC. TYPE-ONLY — it vanishes at runtime, so
-  // `TAURI_RUNTIME_API` does NOT gain it (the `AccessRule`/`AccessDirection`
-  // precedent, and `AutoGuards`/`Artifact` earlier in this list) while its TWO wrappers
-  // enter BOTH lists. Named for the Rust `Serialize` DTO it mirrors rather than as
-  // `SearchProviderKeyRow`, on the `SpaceRow` rule the board block below states. It is
-  // NOT an `AppSettings` field — the value is queried from SQLite rather than carried in
-  // the settings document — so no settings fixture gains a copy of it.
+  "QuickDraftResult",
+  "SavedDraft",
   "SearchProviderKeyDto",
   "SessionClosedPayload",
   "SessionConfigOption",
@@ -525,224 +335,138 @@ const TAURI_PUBLIC_API = [
   "SessionRecency",
   "SessionTitledPayload",
   "SessionUpdatePayload",
-  "sessionRecency",
-  // (ADR 0121, Task 5) The desktop-owned Search-provider key WRITE — a RUNTIME value,
-  // so it is here AND in `TAURI_RUNTIME_API` (the `getSearchProviderKeys` entry above
-  // gives the reason the pair enters together, in one commit with the `generate_handler!`
-  // registration). An empty `apiKey` CLEARS the stored key, and the wrapper answers
-  // `void`, so no TYPE name enters with it beyond `SearchProviderKeyDto` on the read.
-  "setSearchProviderKey",
-  // The card's TAGS write (the tags column). A RUNTIME wrapper, so it is here AND in
-  // `TAURI_RUNTIME_API`, entering in the same commit as its `src/lib/tauri.ts`
-  // re-export line and its `commands/task_tags.rs` `generate_handler!` entry — this
-  // file's own rule: the three are one change and not three. It is deliberately NOT a
-  // fourth argument on `editTask`: a tag set is replaceable as a unit where a title
-  // is not, and `src-tauri/src/commands/tasks.rs` sits at its 735-code-line size
-  // baseline. It answers the already-pinned `TaskRow`, so NO TYPE name enters with it.
-  "setTaskTags",
-  // (issue #179) The Strict-workflow WRITE (ADR 0099's per-Space opt-in).
-  "setBoardStrict",
-  "setSessionArchived",
-  "setSessionConfigOption",
-  // (issue #179) The two Stage writes: the launch Skill (ADR 0098) and the
-  // outgoing transition graph (ADR 0099). Both return the pinned `StageDto`.
-  "setStageNext",
-  "setStageSkill",
-  // (the workflow graph) The two per-COLUMN auto-advance writes. Both return the
-  // already-pinned `StageDto`, which GAINS `auto`/`promptPrefix` in the same commit —
-  // widening an existing interface moves neither list, but leaving it narrow would
-  // make the wired type a lie about columns the database already answers for.
-  "setStageAuto",
-  "setStagePromptPrefix",
-  // (the Workflows canvas) The third per-COLUMN Stage write and the third of the
-  // three that answer the already-pinned `StageDto`, which GAINS
-  // `positionX`/`positionY` in the same commit — widening an existing interface
-  // moves neither list, but leaving it narrow would make the wired type a lie about
-  // columns the database already answers for.
-  "setStagePosition",
-  // (the workflow graph) The auto-chain guard WRITE — the `setBoardStrict` twin, one
-  // call for the PAIR, `void` back. `null` clears a guard to the shipped fallback and
-  // `0` binds it to zero; the wrapper passes both through and never collapses them.
-  "setAutoGuards",
-  "setSpaceTrusted",
   "ShadowedAgent",
   "ShadowedSkill",
-  "shellSandboxAvailable",
   "SkillInfo",
   "SkillRemoteDto",
-  "installSkillRemote",
-  "listSkillRemotes",
-  "removeSkillRemote",
-  "updateSkillRemote",
+  "SmartCategory",
   "SpaceCheck",
-  "spaceForPath",
+  "SpaceMailRule",
   "SpaceRow",
-  "StalledPayload",
   "StageDto",
   "StageWithTasks",
-  "startSession",
-  "startTaskSession",
+  "StalledPayload",
   "StopReason",
   "SubagentClosedPayload",
   "SubagentFailureReason",
   "SubagentMetrics",
   "SubagentSessionStartedPayload",
+  "TaskAssistantSessionRecord",
+  "TaskBadge",
   "TaskCardView",
+  "TaskMentionEntry",
+  "TaskNumberRow",
   "TaskRow",
   "TaskSessionRow",
-  // (spec D3/D12) The **Task badge** pair — TYPE-ONLY, so neither enters
-  // `TAURI_RUNTIME_API` (the `SessionRecency` precedent: a boot-map row type lives
-  // in this list alone). `TaskNumberRow` is the wire shape; `TaskBadge` is the
-  // view type the store map holds, and it lives in `lib/tauri/types.ts` because it
-  // leaves through this barrel.
-  "TaskNumberRow",
-  "TaskBadge",
-  // (Task 4) The composer's `#` **Task Mention** catalog row — TYPE-ONLY, so it
-  // is here alone and NOT in `TAURI_RUNTIME_API` (the `TaskBadge` block above is
-  // the precedent: a TS-only view type in `lib/tauri/types.ts` leaves through
-  // this barrel and never crosses the wire).
-  "TaskMentionEntry",
-  "TaskAssistantSessionRecord",
   "TeamDto",
-  "testMcpServer",
-  "testSearchProvider",
-  // (spec D3/D9/D12) The app-wide **Task badge** read — a RUNTIME value, so it is
-  // here AND in `TAURI_RUNTIME_API` (the `writeArtifact`/`getArtifact` precedent).
-  "taskNumbers",
-  "taskAssistantStartSession",
-  "taskAssistantResumeSession",
-  "taskAssistantListSessions",
-  // (issue #180 D1, spec §1, ADR 0100) The artifact WRITE wrapper — a RUNTIME
-  // value (the two TYPE names it traffics in, `Artifact`/`ArtifactMeta`, are
-  // declared above and stay out of the runtime list).
-  "writeArtifact",
-  // The auto-advance chain's RUN RECORD — the TWO wrappers the runtime counts a
-  // chain's steps and spend against. Both are runtime values, so both are here AND
-  // in `TAURI_RUNTIME_API`; the one TYPE name they traffic in,
-  // `WorkflowRunRow`, is declared above and stays out of the runtime list (the
-  // `writeArtifact`/`Artifact` precedent). They enter in the commit that registers
-  // the two commands in `src-tauri/src/lib.rs` — a command and its consumer are
-  // one change here, because `scripts/check-commands.sh` reddens either half alone.
-  // A THIRD name, `workflowRunOpen`, was DELETED from both lists along with its
-  // wrapper, its command and its `Db` verb: nothing called it, and the consumer
-  // gate could not see that because the wrapper's own `invoke("workflow_run_open")`
-  // literal counted as its consumer.
-  //
-  // (mark-done node signal) `workflowAdvanceAdvice` is the THIRD name in this family
-  // and it enters for the reason the paragraph above states: it is a RUNTIME wrapper,
-  // registered in `src-tauri/src/lib.rs` in the same commit that adds its re-export
-  // line here, and `check-commands.sh` counts its literal `invoke("…")` call site as
-  // that command's consumer — so a registration without an entry here reddens the
-  // gate, and an entry without a registration reddens this file. The one TYPE name it
-  // trades in, `AdvanceAdvice`, is declared above and stays out of the runtime list
-  // (the `workflowRunStep`/`WorkflowRunRow` precedent).
-  "workflowAdvanceAdvice",
-  "workflowRunClose",
-  "workflowRunStep",
+  "ThreadSummaryResult",
   "ToolCallContent",
+  "TranslationResult",
   "WebSettings",
   "WindowFrameState",
   "WireApi",
-  // The auto-advance chain's record — the shape nested inside the `AdvanceVerdict`
-  // that `workflowRunStep` returns, so the runtime can
-  // compare a chain against the two per-Space guards. TYPE-ONLY: it vanishes at runtime, so `TAURI_RUNTIME_API`
-  // does NOT gain it (the `AccessRule`/`AccessDirection` precedent, and `AutoGuards`
-  // earlier in this list) while its TWO wrappers enter BOTH lists. Named for the
-  // Rust `Serialize` type it mirrors rather than as `WorkflowRunRowDto`, on the
-  // `SpaceRow` rule the board block states.
   "WorkflowRunRow",
-  // Mail Mode Phase 1 wire types (TYPE-ONLY, `src/lib/tauri/mailTypes.ts`).
-  "ProviderKind",
-  "AuthKind",
-  "AccountSyncStatus",
-  "MailAccount",
-  "EmailAddress",
-  "MailIdentity",
-  "Mailbox",
-  "SmartCategory",
-  "AuthHeaderResult",
-  "MailAttachment",
-  "MailMessage",
-  "MailSpaceLinkState",
-  "MailSpaceLinkSource",
-  "MailSpaceLink",
-  "SpaceMailRule",
-  "MailThreadSummary",
-  "MailThreadDetail",
-  "DraftAttachment",
-  "DraftInput",
-  "SavedDraft",
-  "OutboxStatus",
-  "OutboxEntry",
-  "MailMutation",
-  "MailPreviewAction",
-  "MailSettings",
-  "DownloadedAttachment",
-  "MailSyncUpdatedPayload",
-  "MailAccountStatusPayload",
-  "MailOutboxUpdatedPayload",
-  "MailDraftReadyPayload",
-  // Mail Mode Phase 2 & 3 AI/Handoff wire types (TYPE-ONLY, `src/lib/tauri/mailTypes.ts`).
-  "MailSessionRecord",
-  "ThreadSummaryResult",
-  "TranslationResult",
-  "PhishingCheckResult",
-  "QuickDraftResult",
-  "OpenSpaceSessionResult",
-  // Mail Mode Phase 1, 2 & 3 command wrappers and event listeners (RUNTIME).
+  "attentionArm",
+  "attentionDisarm",
+  "authMcpServer",
+  "cancelSession",
+  "closeSession",
+  "compactSession",
+  "deleteSession",
+  "externalOpen",
+  "getExternalHarnessUsage",
+  "getGitSummary",
+  "getProviderBudget",
+  "getSearchProviderKeys",
+  "getSettings",
+  "getWindowState",
+  "installSkillRemote",
+  "listAgentDefinitionReports",
+  "listAgentDefinitionsForSpace",
+  "listCompletionEntries",
+  "listKnownProviders",
+  "listModels",
+  "listSessions",
+  "listSkillRemotes",
+  "listSkills",
+  "listSpaceListing",
+  "listTools",
+  "listenAttentionAlertClicked",
+  "listenAttentionAlertSound",
+  "listenInteractiveEvent",
+  "listenInteractiveRequest",
+  "listenInteractiveRequestClose",
+  "listenMailAccountStatus",
+  "listenMailDraftReady",
+  "listenMailOutboxUpdated",
+  "listenMailSyncUpdated",
+  "listenPermissionRequest",
+  "listenSessionClosed",
+  "listenSessionStalled",
+  "listenSessionTitled",
+  "listenSessionUpdate",
+  "listenSubagentClosed",
+  "listenSubagentSessionStarted",
+  "listenWindowState",
+  "loadHistory",
+  "mailCancelSend",
+  "mailCheckPhishing",
+  "mailConnectApiToken",
+  "mailConnectFastmailOauth",
+  "mailDeleteDraft",
+  "mailDisconnectAccount",
+  "mailDownloadAttachment",
+  "mailGetDraft",
+  "mailGetSettings",
+  "mailGetThread",
   "mailListAccounts",
   "mailListIdentities",
-  "mailConnectFastmailOauth",
-  "mailConnectApiToken",
-  "mailDisconnectAccount",
-  "mailSyncNow",
-  "mailGetSettings",
-  "mailSaveSettings",
   "mailListMailboxes",
-  "mailListThreads",
-  "mailGetThread",
-  "mailSearch",
-  "mailMutateMessages",
-  "mailSaveDraft",
-  // The Discard path's DELETE wrapper (wave 4). RUNTIME value returning `void`, so
-  // like every other `invoke` wrapper it enters BOTH pinned lists — the TYPE-only
-  // exemption (`AccessRule`/`AccessDirection`) does not apply to a function.
-  "mailDeleteDraft",
-  // (round 2, FIX-1) The draft READ-BACK wrapper: repairing a draft has to load the
-  // saved body before the composer is editable, because seeding from the outbox row
-  // alone opened an empty composer whose first autosave destroyed the real draft.
-  // RUNTIME value returning `DraftInput`, so it enters BOTH lists like every other
-  // wrapper. It adds no new TYPE name — `DraftInput` is already pinned above — but
-  // `SavedDraft` gains a `cleanupWarning` MEMBER (FIX-5), which likewise does not
-  // move a pinned name.
-  "mailGetDraft",
-  "mailQueueSend",
-  "mailCancelSend",
   "mailListOutbox",
-  "mailDownloadAttachment",
-  "mailUploadAttachment",
-  "mailStartSession",
-  "mailResumeSession",
   "mailListSessions",
-  "mailSummarizeThread",
-  "mailTranslateMessage",
-  "mailCheckPhishing",
+  "mailListThreads",
+  "mailMutateMessages",
+  "mailQueueSend",
   "mailQuickDraftReply",
-  "mailListSpaceLinks",
-  "mailLinkThreadToSpace",
-  "mailSetSpaceLinkState",
-  "mailListSpaceRules",
-  "mailSaveSpaceRule",
-  "mailDeleteSpaceRule",
-  "mailLinksForSpace",
-  "mailLinksForTask",
-  "mailOpenSpaceSession",
-  "mailCreateTaskInSpace",
-  "listenMailSyncUpdated",
-  "listenMailAccountStatus",
-  "listenMailOutboxUpdated",
-  "listenMailDraftReady",
-];
+  "mailResumeSession",
+  "mailSaveDraft",
+  "mailSaveSettings",
+  "mailSearch",
+  "mailStartSession",
+  "mailSummarizeThread",
+  "mailSyncNow",
+  "mailTranslateMessage",
+  "mailUploadAttachment",
+  "playAlertSound",
+  "providerLoginOauth",
+  "providerLoginOidc",
+  "providerLoginPasteToken",
+  "providerLoginSsoChooseTeam",
+  "providerLoginSsoPoll",
+  "raiseAttentionWindow",
+  "readClipboardImage",
+  "readFileBytes",
+  "removeSkillRemote",
+  "reorderSessions",
+  "respondInteractiveRequest",
+  "respondPermission",
+  "resumeSession",
+  "rewindSession",
+  "saveSettings",
+  "scratchpadClearSession",
+  "scratchpadEnsureSession",
+  "scratchpadPromoteSession",
+  "sendPrompt",
+  "sessionRecency",
+  "setSearchProviderKey",
+  "setSessionArchived",
+  "setSessionConfigOption",
+  "shellSandboxAvailable",
+  "startSession",
+  "testMcpServer",
+  "testSearchProvider",
+  "updateSkillRemote",
+]
 
 /** The RUNTIME values of the surface above (the rest are type-only and vanish
  *  at runtime — `Object.keys` of the real module equals this list). NO COUNT IS
@@ -754,74 +478,38 @@ const TAURI_PUBLIC_API = [
 const TAURI_RUNTIME_API = [
   "attentionArm",
   "attentionDisarm",
-  "playAlertSound",
   "authMcpServer",
   "cancelSession",
-  // (ADR 0135) The Chat Client Mode's three session wrappers — all three are RUNTIME
-  // values, so all three enter here alongside `TAURI_PUBLIC_API`, in the same commit
-  // as their `generate_handler!` entries (the gate reddens either half alone). The
-  // TYPE they answer with, `ChatSessionRecord`, stays in `TAURI_PUBLIC_API` alone.
-  "chatStartSession",
-  "chatResumeSession",
-  "chatListSessions",
-  "chatEnsureScratchpadSession",
-  "chatPromoteScratchpadSession",
   "closeSession",
   "compactSession",
-  // (Task board, ADR 0090) The board wrappers. The SIX companion type names
-  // (`StageDto`/`StageWithTasks`/`TaskCardView`/`TaskRow`/`TaskSessionRow`
-  // `/MoveTaskOutcome`) are
-  // in `TAURI_PUBLIC_API` ONLY — they vanish at runtime, so they never enter this
-  // list (the `AccessRule`/`AccessDirection` precedent). No count stated here on
-  // purpose: this file's own header says the ARRAY is the expectation.
-  //
-  // (issue #179, ADRs 0098 + 0099) The eight Stage/strict wrappers enter HERE too
-  // — all eight are runtime values. `StageDto` gains two FIELDS in the same commit
-  // and no TYPE name moves, for the reason spelled on `TAURI_PUBLIC_API`.
-  "createStage",
-  "createTask",
   "deleteSession",
-  "deleteSpace",
-  "deleteStage",
-  "editTask",
-  "ensureAgentsDir",
   "externalOpen",
-  // (issue #180 D1, spec §1) The artifact READ wrapper (see `TAURI_PUBLIC_API`).
-  "getArtifact",
-  "getAutoGuards",
-  "getBoard",
-  "getBoardStrict",
   "getExternalHarnessUsage",
-  // (ADR 0121, Task 5) The desktop-owned Search-provider key STATE read — a RUNTIME
-  // value, so it enters BOTH lists in the same commit as its `generate_handler!` entry
-  // and its `src/lib/tauri.ts` re-export line. The one TYPE name it answers with,
-  // `SearchProviderKeyDto`, is TYPE-ONLY and lives in `TAURI_PUBLIC_API` alone (the
-  // `getAutoGuards`/`AutoGuards` precedent immediately above).
+  "getGitSummary",
+  "getProviderBudget",
   "getSearchProviderKeys",
   "getSettings",
-  "getTask",
   "getWindowState",
-  // (attention-alert click route, T2) The window raise the alert's body click
-  // asks for. A RUNTIME value (a command wrapper, no payload), so it enters BOTH
-  // lists; no TYPE name enters with it.
-  "raiseAttentionWindow",
-  "linkSession",
+  "installSkillRemote",
   "listAgentDefinitionReports",
   "listAgentDefinitionsForSpace",
   "listCompletionEntries",
-  // (attention-alert click route, T2) The `attention-alert-clicked` listener —
-  // a RUNTIME value (a function), so it enters BOTH lists; the payload type it
-  // traffics in, `AttentionAlertClickedPayload`, is TYPE-ONLY and lives in
-  // `TAURI_PUBLIC_API` only (the `AccessRule`/`AccessDirection` precedent).
+  "listKnownProviders",
+  "listModels",
+  "listSessions",
+  "listSkillRemotes",
+  "listSkills",
+  "listSpaceListing",
+  "listTools",
   "listenAttentionAlertClicked",
-  // (attention-alert cue, ADR 0133) The `attention-alert-sound` listener — a
-  // RUNTIME value (a function), so it enters BOTH lists; the payload type it
-  // traffics in, `AttentionAlertSoundPayload`, is TYPE-ONLY and lives in
-  // `TAURI_PUBLIC_API` only (the `AccessRule`/`AccessDirection` precedent).
   "listenAttentionAlertSound",
   "listenInteractiveEvent",
   "listenInteractiveRequest",
   "listenInteractiveRequestClose",
+  "listenMailAccountStatus",
+  "listenMailDraftReady",
+  "listenMailOutboxUpdated",
+  "listenMailSyncUpdated",
   "listenPermissionRequest",
   "listenSessionClosed",
   "listenSessionStalled",
@@ -830,38 +518,46 @@ const TAURI_RUNTIME_API = [
   "listenSubagentClosed",
   "listenSubagentSessionStarted",
   "listenWindowState",
-  "listKnownProviders",
-  "listModels",
-  "listSessions",
-  "listSkills",
-  "listSpaceListing",
-  "listSpaces",
-  "listTools",
   "loadHistory",
-  // (issue #126 / #127 / #132) The provider-auth suite: the five interactive
-  // login wrappers + the spend/budget read — SIX new RUNTIME values, landing in
-  // the same commit as the `src/lib/tauri.ts` re-export lines (this file's own
-  // header: a name may only enter the list on purpose, in a commit that says
-  // so). The companion TYPE-ONLY names (ProviderAuthMode / ProviderOidcConfig /
-  // ProviderLoginStep / TeamDto / ProviderBudgetRowDto / ProviderBudgetDto) are
-  // in `TAURI_PUBLIC_API` ONLY — they vanish at runtime, so they never enter
-  // this list (the `AccessRule`/`AccessDirection` precedent). 52 → 58.
-  "getProviderBudget",
+  "mailCancelSend",
+  "mailCheckPhishing",
+  "mailConnectApiToken",
+  "mailConnectFastmailOauth",
+  "mailDeleteDraft",
+  "mailDisconnectAccount",
+  "mailDownloadAttachment",
+  "mailGetDraft",
+  "mailGetSettings",
+  "mailGetThread",
+  "mailListAccounts",
+  "mailListIdentities",
+  "mailListMailboxes",
+  "mailListOutbox",
+  "mailListSessions",
+  "mailListThreads",
+  "mailMutateMessages",
+  "mailQueueSend",
+  "mailQuickDraftReply",
+  "mailResumeSession",
+  "mailSaveDraft",
+  "mailSaveSettings",
+  "mailSearch",
+  "mailStartSession",
+  "mailSummarizeThread",
+  "mailSyncNow",
+  "mailTranslateMessage",
+  "mailUploadAttachment",
+  "playAlertSound",
   "providerLoginOauth",
   "providerLoginOidc",
   "providerLoginPasteToken",
   "providerLoginSsoChooseTeam",
   "providerLoginSsoPoll",
-  "moveTask",
+  "raiseAttentionWindow",
   "readClipboardImage",
   "readFileBytes",
-  // (issue #179) The remaining five Stage/strict runtime wrappers; `createStage`,
-  // `deleteStage` and `getBoardStrict` entered above among their board siblings.
-  "renameStage",
+  "removeSkillRemote",
   "reorderSessions",
-  "reorderSpaces",
-  "reorderStages",
-  "reorderTasks",
   "respondInteractiveRequest",
   "respondPermission",
   "resumeSession",
@@ -869,159 +565,24 @@ const TAURI_RUNTIME_API = [
   "saveSettings",
   "scratchpadClearSession",
   "scratchpadEnsureSession",
-  "getGitSummary",
   "scratchpadPromoteSession",
   "sendPrompt",
   "sessionRecency",
-  // (ADR 0121, Task 5) The desktop-owned Search-provider key WRITE — the second of the
-  // pair whose read entered above (`getSearchProviderKeys`). Both are RUNTIME values and
-  // both land in this list in the same commit as their `src/lib/tauri.ts` re-export line
-  // and their `generate_handler!` entry — this file's own rule: the three are one change
-  // and not three.
   "setSearchProviderKey",
-  // The card's TAGS write — a RUNTIME wrapper answering the already-pinned `TaskRow`,
-  // so no TYPE name enters with it. It lands in this list in the same commit as its
-  // `src/lib/tauri.ts` re-export line and its `commands/task_tags.rs` registration,
-  // and it is a SEPARATE command rather than a fourth argument on `editTask` for the
-  // two reasons that command's header states (a wholesale replace has no
-  // KEEP/CLEAR/WRITE three-state, and `commands/tasks.rs` is at its size baseline).
-  "setTaskTags",
-  "setBoardStrict",
-  // (the workflow graph) The FOUR workflow wrappers — the two per-Column writes
-  // (`setStageAuto`, `setStagePromptPrefix`, both answering the already-pinned
-  // `StageDto`) and the per-Space guard pair (`getAutoGuards` above, `setAutoGuards`
-  // here). All FOUR are runtime values, so all four entered this list in the same
-  // commit as their `src/lib/tauri.ts` re-export lines; exactly ONE TYPE name entered
-  // with them (`AutoGuards`, `TAURI_PUBLIC_API` only). No count stated here — this
-  // file's own header: the ARRAY is the expectation.
-  "setAutoGuards",
   "setSessionArchived",
   "setSessionConfigOption",
-  "setStageAuto",
-  "setStageNext",
-  // (the Workflows canvas) The node's hand-arranged position — a RUNTIME wrapper
-  // (it answers the already-pinned `StageDto`, which gains `positionX`/`positionY`
-  // in this commit, so no TYPE name enters with it). It enters this list in the same
-  // commit as its `src/lib/tauri.ts` re-export line and its `generate_handler!`
-  // registration, which is this file's own rule for entering a name: the three are
-  // one change and not three. `scripts/check-commands.sh` counts THIS wrapper's
-  // literal `invoke("set_stage_position")` as the command's only consumer until the
-  // canvas's drag handler lands, and the header of that script says plainly why a
-  // wrapper alone is the weak form of the evidence.
-  "setStagePosition",
-  "setStagePromptPrefix",
-  "setStageSkill",
-  "setSpaceTrusted",
   "shellSandboxAvailable",
-  "installSkillRemote",
-  "listSkillRemotes",
-  "removeSkillRemote",
-  "updateSkillRemote",
-  "spaceForPath",
   "startSession",
-  // (A4, spec §3) The Task board's Session starter — a RUNTIME wrapper (it
-  // returns the already-pinned `SessionInfo`, so no TYPE name enters with it).
-  "startTaskSession",
   "testMcpServer",
   "testSearchProvider",
-  // The auto-advance chain's RUN RECORD — the TWO wrappers the runtime counts a
-  // chain against. Both are runtime values (the `WorkflowRunRow` `workflowRunStep`
-  // answers inside its verdict is TYPE-ONLY and lives in
-  // `TAURI_PUBLIC_API` alone — the `Artifact`/`writeArtifact` precedent). They enter
-  // in this commit, the same commit that adds their `src/lib/tauri.ts` re-export
-  // lines, which is this file's own rule for entering a name. `check-commands.sh`
-  // counts their literal `invoke("…")` call sites as the two commands' consumers,
-  // so an entry here and a registration in `lib.rs` are one change and not two.
-  // `workflowRunOpen` is DELETED from this list along with its wrapper, its command
-  // and its `Db` verb — all dead IPC, and the consumer gate could not see that
-  // because the wrapper's own `invoke("workflow_run_open")` literal counted as the
-  // command's only consumer.
-  //
-  // (mark-done node signal) `workflowAdvanceAdvice` enters HERE TOO — it is a RUNTIME
-  // value (a command wrapper), registered in `src-tauri/src/lib.rs` in this same
-  // commit, and `check-commands.sh` counts its literal
-  // `invoke("workflow_advance_advice")` call site as that command's consumer, which
-  // is why a registration and an entry here are one change and not two. The one TYPE
-  // name it trades in, `AdvanceAdvice`, is in `TAURI_PUBLIC_API` ONLY — it vanishes
-  // at runtime (the `workflowRunStep`/`WorkflowRunRow` precedent one line above).
-  "workflowAdvanceAdvice",
-  "workflowRunClose",
-  "workflowRunStep",
-  // (spec D3/D9/D12) The app-wide **Task badge** read — a RUNTIME wrapper. It is
-  // the ONLY name this commit adds to this list: the two TYPE names it traffics in
-  // (`TaskNumberRow`, `TaskBadge`) are in `TAURI_PUBLIC_API` ONLY, the
-  // `Artifact`/`ArtifactMeta` precedent.
-  "taskNumbers",
-  "taskAssistantStartSession",
-  "taskAssistantResumeSession",
-  "taskAssistantListSessions",
-  // (issue #180 D1, spec §1, ADR 0100) The two Task-artifact command wrappers.
-  // Both are RUNTIME values, so both enter this list AND `TAURI_PUBLIC_API`; the
-  // two TYPE names they traffic in (`Artifact`, `ArtifactMeta`) are in
-  // `TAURI_PUBLIC_API` ONLY, the `AccessRule`/`AccessDirection` precedent. Neither
-  // wrapper is a model-facing tool — D1 is the human surface (see
-  // `commands::tasks::tests::artifacts::d1_ships_no_model_facing_artifact_verb`).
-  "writeArtifact",
-  // Mail Mode Phase 1, 2 & 3 command wrappers and event listeners (RUNTIME).
-  "mailListAccounts",
-  "mailListIdentities",
-  "mailConnectFastmailOauth",
-  "mailConnectApiToken",
-  "mailDisconnectAccount",
-  "mailSyncNow",
-  "mailGetSettings",
-  "mailSaveSettings",
-  "mailListMailboxes",
-  "mailListThreads",
-  "mailGetThread",
-  "mailSearch",
-  "mailMutateMessages",
-  "mailSaveDraft",
-  // The Discard path's DELETE wrapper (wave 4). RUNTIME value returning `void`, so
-  // like every other `invoke` wrapper it enters BOTH pinned lists — the TYPE-only
-  // exemption (`AccessRule`/`AccessDirection`) does not apply to a function.
-  "mailDeleteDraft",
-  // (round 2, FIX-1) The draft READ-BACK wrapper: repairing a draft has to load the
-  // saved body before the composer is editable, because seeding from the outbox row
-  // alone opened an empty composer whose first autosave destroyed the real draft.
-  // RUNTIME value returning `DraftInput`, so it enters BOTH lists like every other
-  // wrapper. It adds no new TYPE name — `DraftInput` is already pinned above — but
-  // `SavedDraft` gains a `cleanupWarning` MEMBER (FIX-5), which likewise does not
-  // move a pinned name.
-  "mailGetDraft",
-  "mailQueueSend",
-  "mailCancelSend",
-  "mailListOutbox",
-  "mailDownloadAttachment",
-  "mailUploadAttachment",
-  "mailStartSession",
-  "mailResumeSession",
-  "mailListSessions",
-  "mailSummarizeThread",
-  "mailTranslateMessage",
-  "mailCheckPhishing",
-  "mailQuickDraftReply",
-  "mailListSpaceLinks",
-  "mailLinkThreadToSpace",
-  "mailSetSpaceLinkState",
-  "mailListSpaceRules",
-  "mailSaveSpaceRule",
-  "mailDeleteSpaceRule",
-  "mailLinksForSpace",
-  "mailLinksForTask",
-  "mailOpenSpaceSession",
-  "mailCreateTaskInSpace",
-  "listenMailSyncUpdated",
-  "listenMailAccountStatus",
-  "listenMailOutboxUpdated",
-  "listenMailDraftReady",
-];
+  "updateSkillRemote",
+]
 
 describe("the scanner actually reads the tree", () => {
   it("walks every source file including tests, and can resolve an import", () => {
     // Vacuity guard: a broken walk would leave every rule below green for the
     // wrong reason — the failure `themeTokens.test.ts` records being bitten by.
-    expect(SOURCES.length).toBeGreaterThan(200);
+    expect(SOURCES.length).toBeGreaterThan(120);
     expect(SOURCES).toContain(BARREL);
     expect(SOURCES.some((f) => f.endsWith(".test.tsx"))).toBe(true);
     // Resolution is exercised on a REAL edge, not a synthetic one.
@@ -1050,8 +611,19 @@ describe("the scanner actually reads the tree", () => {
           stripJsComments(sweep.listed(f) ?? ""),
         ),
     );
-    // SET SIZE, pinned: 48 files mock the barrel by path. The number may only
-    // move when a test file is added or removed, in a commit that says so — this
+    // SET SIZE, pinned: 51 files mock the barrel by path (50 of them spreading
+    // `vi.importActual`). The number may only move when a test file is added or
+    // removed, in a commit that says so. The mail-only cut moved it 107 -> 51,
+    // and the reason is the one this comment has been recording all along: every
+    // deleted test file was a mocker, and ~56 of them belonged to the Spaces/Chat
+    // surfaces (`SpacesList*`, `TasksBoard*`, `TaskCard*`, `WorkflowsCanvas*`,
+    // `ChatStream*`, `store/{chat,tasks,workflows,taskAssistant,scratchpad,
+    // boardWriteSignal,mailLinks}.test.ts`, `hooks/useDragCard.test.tsx`, …).
+    // The number is a COUNT of what the tree holds, never a target — the earlier
+    // prose here listed each move and went stale at least once, which is why the
+    // assertions read `SOURCES`/`mockers` and not a comment.
+    //
+    // THE HISTORY, kept because the shape of each move is the useful part: this
     // one moved 34 -> 35 when D2 wired `useAgentOverridesWrites` into `SpacesList`
     // and landed its test file, which mocks the barrel the documented way, and
     // 35 -> 36 when #85 added `store/modelCatalog.test.ts` (the catalog store the
@@ -1642,12 +1214,12 @@ describe("the scanner actually reads the tree", () => {
     // button through the real action. NO mocker is REMOVED, and neither file adds a
     // name to the barrel's pinned API list — it consumes three wrappers that have
     // existed since the split.
-    expect(mockers).toHaveLength(107);
+    expect(mockers).toHaveLength(51);
     expect(
       mockers.filter((f) =>
         /vi\.importActual/.test(sweep.listed(f) ?? ""),
       ).length,
-    ).toBe(105);
+    ).toBe(50);
   });
 });
 

@@ -46,8 +46,7 @@ import { CHROME_BUTTON, CHROME_BUTTON_CLOSE } from "./chromeButton";
  *  2. the SHAPE of the pair (same geometry, only the hover pair differs), which
  *     is the invariant that makes two constants right and a boolean prop wrong;
  *  3. a SOURCE gate that the chrome-bar geometry is spelled in exactly one
- *     production file, which is Finding 6a's acceptance criterion, plus its
- *     negative half: `SpaceTabs.tsx` must NOT import this module.
+ *     production file, which is Finding 6a's acceptance criterion.
  *
  * The source gate follows the precedent this repo already has for a CONVENTION
  * scanner (`src/lib/themeTokens.test.ts`'s comment-stripped reads, and the
@@ -175,21 +174,4 @@ describe("the chrome-bar class string is spelled exactly once (Finding 6a's acce
     expect(offenders).toEqual(["src/components/chromeButton.ts"]);
   });
 
-  it("SpaceTabs.tsx does NOT import the chrome-button constant (the second cluster stays separate on purpose)", () => {
-    // ADR 0038 + CONTEXT.md's (now-RETIRED) **Chrome controls** entry: the tab
-    // strip's ✕ and `+` are a DIFFERENT cluster — `size-5`/`size-8`,
-    // `bg-surface-hover` not `bg-hover`, `rounded` not `rounded-md`, and NO
-    // `transition-colors` (SpaceTabs' own
-    // comment records the hover fill is always-on). A later "dedupe the chrome
-    // buttons" sweep that pulls them onto this constant is exactly what this
-    // guard reddens. The glossary entry that first named the two clusters is
-    // retired (ADR 0095 deleted one of them), but THIS rule outlives it — it was
-    // always about the tab strip, not about the gear. It is a guard against a
-    // future wrong move, so it is green
-    // today by design — the mutation that proves it has force is adding the
-    // import.
-    const source = stripJsComments(read("src/components/SpaceTabs.tsx"));
-    expect(source).not.toMatch(/from\s+["']\.\/chromeButton["']/);
-    expect(source).not.toContain("CHROME_BUTTON");
-  });
 });

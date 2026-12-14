@@ -196,7 +196,7 @@ describe("MessageBubble", () => {
       kind: "user",
       text: expandMentions("ping @scout", {
         skills: [],
-        agents: [makeAgent()], tasks: [] }),
+        agents: [makeAgent()] }),
       at: 1,
     };
     render(<MessageBubble message={message} />);
@@ -210,7 +210,7 @@ describe("MessageBubble", () => {
       kind: "user",
       text: expandMentions("ping @scout", {
         skills: [],
-        agents: [makeAgent()], tasks: [] }),
+        agents: [makeAgent()] }),
       at: 1,
     };
     const { container } = render(<MessageBubble message={message} />);
@@ -712,7 +712,7 @@ describe("MessageBubble", () => {
         kind: "user",
         text: expandMentions("ping @scout", {
           skills: [],
-          agents: [makeAgent()], tasks: [] }),
+          agents: [makeAgent()] }),
         at: 1,
       };
       const { container } = render(<MessageBubble message={message} />);
@@ -741,7 +741,7 @@ describe("MessageBubble", () => {
         kind: "user",
         text: expandMentions("fix $debug", {
           skills: [makeSkill()],
-          agents: [], tasks: [] }),
+          agents: [] }),
         at: 1,
       };
       render(<MessageBubble message={message} />);
@@ -766,7 +766,7 @@ describe("MessageBubble", () => {
         kind: "user",
         text: expandMentions("x $debug @scout", {
           skills: [makeSkill()],
-          agents: [makeAgent()], tasks: [] }),
+          agents: [makeAgent()] }),
         at: 1,
       };
       const { container } = render(<MessageBubble message={message} />);
@@ -830,7 +830,7 @@ describe("MessageBubble", () => {
         kind: "user",
         text: expandMentions(draft, {
           skills: [makeSkill({ name: "readme" }), makeSkill({ name: "file" })],
-          agents: [makeAgent({ name: "readme" }), makeAgent({ name: "file" })], tasks: [] }),
+          agents: [makeAgent({ name: "readme" }), makeAgent({ name: "file" })] }),
         at: 1,
       };
       const { container, unmount } = render(<MessageBubble message={message} />);
@@ -859,7 +859,7 @@ describe("MessageBubble", () => {
       kind: "user",
       text: expandMentions("ask @scout about ?README.md", {
         skills: [makeSkill()],
-        agents: [makeAgent()], tasks: [] }),
+        agents: [makeAgent()] }),
       at: 1,
     };
     const { container } = render(<MessageBubble message={message} />);

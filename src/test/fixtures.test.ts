@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AppSettings, SessionInfo, SpaceRow } from "../lib/tauri";
+import type { AppSettings, SessionInfo } from "../lib/tauri";
 import type { Message } from "../store/sessions";
 import type { SubagentEntry } from "../store/subagents";
 import type { SessionConfigSource } from "../lib/sessionConfig";
@@ -16,20 +16,15 @@ import { useQueuedPrompts } from "../store/queuedPrompts";
 import { usePermissions } from "../store/permissions";
 import { useAppBoot } from "../store/appBoot";
 import {
-  getNewSpaceDialogOpen,
-  setNewSpaceDialogOpen,
-} from "../lib/newSpaceDialogState";
-import {
   DEFAULT_SETTINGS,
   makeConfigSource,
   makeMessage,
   makeSessionRow,
   makeSettings,
-  makeSpaceRow,
   makeSubagentEntry,
   makeSubagentState,
 } from "./fixtures";
-import { resetModuleFlags, resetStores } from "./resetStores";
+import { resetStores } from "./resetStores";
 
 /**
  * The shared test seam (Finding 9, Task B4a).
@@ -225,7 +220,7 @@ describe("makeSettings — the one place AppSettings is spelled", () => {
   });
 });
 
-describe("makeSessionRow / makeSpaceRow (the sidebar's rows)", () => {
+describe("makeSessionRow (the sidebar's rows)", () => {
   it("defaults are internally consistent and carry NO optional key at all", () => {
     const row: SessionInfo = makeSessionRow();
     expect(row.sessionId).toBeTruthy();
@@ -277,15 +272,6 @@ describe("makeSessionRow / makeSpaceRow (the sidebar's rows)", () => {
     expect(zero.costUsd).toBe(0);
     expect(makeSessionRow({ costUsd: 0.25 }).costUsd).toBe(0.25);
   });
-
-  it("makeSpaceRow defaults a closed, untrusted space row", () => {
-    const row: SpaceRow = makeSpaceRow();
-    expect(row.path).toBeTruthy();
-    expect(row.trusted).toBe(false);
-    expect(row.createdAt).toBeLessThanOrEqual(row.lastOpenedAt);
-    expect(makeSpaceRow({ path: "/w/x", trusted: true }).trusted).toBe(true);
-  });
-});
 
 describe("makeMessage (the transcript union, one factory)", () => {
   it("defaults to an agent-text message with a stable messageId", () => {
@@ -418,8 +404,6 @@ describe("resetStores — the store half of the isolation", () => {
       historySessions: [makeSessionRow({ sessionId: "dirty-stored" })],
       archivedSessions: [makeSessionRow({ sessionId: "dirty-archived", archived: true })],
       activeSessionId: "dirty-live",
-      activeSpacePath: "/w/dirty",
-      spaces: [makeSpaceRow({ path: "/w/dirty" })],
       closeReasons: { "dirty-live": "user" },
       messages: { "dirty-live": [makeMessage("user", { text: "stale" })] },
       configOptions: { "dirty-live": [] },
@@ -429,7 +413,6 @@ describe("resetStores — the store half of the isolation", () => {
       stopReasons: { "dirty-live": "end_turn" },
       stalled: { "dirty-live": { at: 1, crashLog: null } },
       history: { "dirty-live": { oldestRowId: 1, hasMore: true, loadingMore: false, generation: 1, epoch: 1 } },
-      newSessionError: "boom",
     });
     useSettings.getState().setSettings(makeSettings({ palette: "dracula" }));
     useSubagents.getState().addSession({
@@ -521,8 +504,6 @@ describe("resetStores — the store half of the isolation", () => {
     expect(sessions.historySessions).toEqual([]);
     expect(sessions.archivedSessions).toEqual([]);
     expect(sessions.activeSessionId).toBeNull();
-    expect(sessions.activeSpacePath).toBeNull();
-    expect(sessions.spaces).toEqual([]);
     expect(sessions.closeReasons).toEqual({});
     expect(sessions.messages).toEqual({});
     expect(sessions.configOptions).toEqual({});
@@ -532,7 +513,6 @@ describe("resetStores — the store half of the isolation", () => {
     expect(sessions.stopReasons).toEqual({});
     expect(sessions.stalled).toEqual({});
     expect(sessions.history).toEqual({});
-    expect(sessions.newSessionError).toBeNull();
     expect(useSettings.getState().settings).toBeNull();
     expect(useSettings.getState().loaded).toBe(false);
     expect(useSubagents.getState().entries).toEqual({});
@@ -667,19 +647,6 @@ describe("resetStores — the store half of the isolation", () => {
   });
 });
 
-describe("resetModuleFlags — the module-scope half, named for what it touches", () => {
-  it("restores the one module flag to the value it had at import", () => {
-    // The dialog flag persists NOTHING, so `false` is unambiguously its initial
-    // value — there is nothing to capture at import time, unlike the two pane
-    // collapse flags this seam used to own (both panes are permanent now, so
-    // those modules are deleted and their persistence with them).
-    setNewSpaceDialogOpen(true);
-    expect(getNewSpaceDialogOpen()).toBe(true);
-    resetModuleFlags();
-    expect(getNewSpaceDialogOpen()).toBe(false);
-  });
-});
-
 describe("the seam is usable from inside a hoisted vi.mock factory", () => {
   it("await import() inside the factory reaches the fixture (the SpacesList.test.tsx:100-104 blocker)", () => {
     // `getSettings` is mocked ABOVE, by a factory that pulls `makeSettings` in
@@ -696,4 +663,5 @@ describe("the seam is usable from inside a hoisted vi.mock factory", () => {
       expect(Object.keys(settings).sort()).toEqual(APP_SETTINGS_FIELDS);
     });
   });
+});
 });

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { isTranscriptShort } from "../components/chat/transcriptScrollHelpers";
+import { isTranscriptShort } from "../components/transcriptScrollHelpers";
 
 const SCROLL_DURATION_MS = 180;
 

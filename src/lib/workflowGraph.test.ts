@@ -59,7 +59,9 @@ function stage(overrides: Partial<StageDto> = {}): StageDto {
 
 /** The board shape the derivation reads — a column with no cards is enough. */
 function column(overrides: Partial<StageDto> = {}): StageWithTasks {
-  return { stage: stage(overrides), tasks: [] };
+  // `tasks: []` — a column with no cards is enough, and the type still requires
+  // the field even though nothing reads it since the board went.
+  return { tasks: [], stage: stage(overrides) };
 }
 
 /** The four-column board the components' fixtures use, `sortOrder` 0..3. */

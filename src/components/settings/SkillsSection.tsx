@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import { SearchIcon } from "lucide-react";
 import { listSkills, type SkillInfo } from "@/lib/tauri";
-import { useSessions } from "@/store/sessions";
 import { Input } from "@/components/ui/input";
 import { MutedCaption } from "@/components/MutedCaption";
 import {
@@ -17,22 +16,21 @@ import GitRemotesCard from "./GitRemotesCard";
  * `~/.agents/agents/`), plus a live searchable catalog of discovered skills.
  */
 export default function SkillsSection(): ReactElement {
-  const activeSpacePath = useSessions((s) => s.activeSpacePath);
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [query, setQuery] = useState("");
 
   const refreshSkillsCatalog = useCallback(async () => {
     try {
-      const next = await listSkills(activeSpacePath);
+      const next = await listSkills(null);
       setSkills(next);
     } catch {
       // Discovery is total; degrade silently in non-webview environments.
     }
-  }, [activeSpacePath]);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    listSkills(activeSpacePath)
+    listSkills(null)
       .catch(() => [] as SkillInfo[])
       .then((skillList) => {
         if (cancelled) return;
@@ -41,7 +39,7 @@ export default function SkillsSection(): ReactElement {
     return () => {
       cancelled = true;
     };
-  }, [activeSpacePath]);
+  }, []);
 
   const needle = query.trim().toLowerCase();
   const filteredSkills =
@@ -67,9 +65,8 @@ export default function SkillsSection(): ReactElement {
                   Discovered skills
                 </div>
                 <MutedCaption as="p" className="mt-0.5">
-                  {activeSpacePath === null
-                    ? "Showing user-level skills from ~/.agents/skills/ and ~/.pi/agent/skills/."
-                    : "Showing project + user-level skills for the active Space."}
+                  Showing user-level skills from ~/.agents/skills/ and
+                  ~/.pi/agent/skills/.
                 </MutedCaption>
               </div>
               {skills.length > 0 && (

@@ -12,7 +12,7 @@ import { useSessions } from "../../store/sessions";
 import { groupConsecutiveFileWrites } from "../../lib/toolGroups";
 import { FLOATING_ASSISTANT_WINDOW_CLASS } from "../FloatingAssistantShell";
 import { IpcErrorLine } from "../IpcErrorLine";
-import { TranscriptUnitList } from "../chat/TranscriptUnitList";
+import { TranscriptUnitList } from "../TranscriptUnitList";
 import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
 import {

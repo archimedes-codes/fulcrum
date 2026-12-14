@@ -147,7 +147,6 @@ describe("MailSessionSidecar", () => {
     });
     useSessions.setState({
       activeSessionId: "space_sess_1",
-      activeSpacePath: "/tmp/space",
       messages: {
         mail_sess_1: [
           // Duplicate of resumed history row
@@ -184,9 +183,9 @@ describe("MailSessionSidecar", () => {
     expect(screen.getByText("Live reply text")).toBeTruthy();
     // ToolCallCard renders title
     expect(screen.getByText("mail_get_thread")).toBeTruthy();
-    // Spaces state untouched
+    // The sessions store still holds the selection (a Mail Session IS an agent
+    // session, ADR 0132); what is gone is the Space it used to also select.
     expect(useSessions.getState().activeSessionId).toBe("space_sess_1");
-    expect(useSessions.getState().activeSpacePath).toBe("/tmp/space");
   });
 
   // THE LEAK GUARD. THE SUBAGENT VIEW IS THE ONE SURFACE THAT DELIBERATELY DOES
@@ -204,7 +203,6 @@ describe("MailSessionSidecar", () => {
     });
     useSessions.setState({
       activeSessionId: "space_sess_1",
-      activeSpacePath: "/tmp/space",
       messages: {
         mail_sess_1: [
           { kind: "user", text: "check the thread", at: 100 },
@@ -246,7 +244,6 @@ describe("MailSessionSidecar", () => {
 
     useSessions.setState({
       activeSessionId: "space_sess_1",
-      activeSpacePath: "/tmp/space",
     });
     useMail.setState({ activeAccountId: "acc_1", activeThreadId: "t1" });
     useMailAi.setState({
@@ -282,7 +279,6 @@ describe("MailSessionSidecar", () => {
       threadId: "t1",
     });
     expect(useSessions.getState().activeSessionId).toBe("space_sess_1");
-    expect(useSessions.getState().activeSpacePath).toBe("/tmp/space");
   });
 });
 

@@ -15,9 +15,8 @@ import CodemodeCard from "./CodemodeCard";
 import SubagentDelegatingCard from "./SubagentDelegatingCard";
 import DiffBlock from "./DiffBlock";
 import { AgentMarkdown, COPY_GLYPH_WALL } from "./AgentMarkdown";
-import { InlineMentionText } from "./chat/InlineMentionText";
-import { MessageActionFooter } from "./chat/MessageActionFooter";
-import { TaskPromptCard } from "./chat/TaskPromptCard";
+import { InlineMentionText } from "./InlineMentionText";
+import { MessageActionFooter } from "./MessageActionFooter";
 import { MutedCaption } from "./MutedCaption";
 import { cn } from "./lib/utils";
 import { Reasoning, ReasoningTrigger, ReasoningContent } from "./Reasoning";
@@ -350,7 +349,13 @@ export default memo(
         // persisted/sent text is unchanged. Images render as a read-only
         // thumbnail grid (the transcript is history — NO remove buttons).
         // `data:` URLs are safe here: the transcript is local.
-        const { text: withoutTask, task: taskBlock } = splitTaskBlock(message.text);
+        // `splitTaskBlock` still runs, and it is NOT dead code — it is the
+        // compatibility path. A `<task>` block already persisted in a transcript
+        // (written while the Task board existed) must not render as raw
+        // `<task …>` text in the user's own bubble; the prose is kept and the
+        // block is dropped, because the card it named is gone and there is no
+        // `TaskPromptCard` left to render it with.
+        const { text: withoutTask } = splitTaskBlock(message.text);
         const { text, blocks } = splitMentionBlocks(withoutTask);
         return (
           <div className="my-5 flex flex-col items-end" data-testid="user-message">
@@ -364,11 +369,6 @@ export default memo(
                 className="w-fit max-w-[85%] whitespace-pre-wrap rounded-xl bg-composer px-3 py-2 [overflow-wrap:anywhere] text-ui-base text-foreground"
               >
                 <InlineMentionText text={text} mode="bubble" />
-              </div>
-            )}
-            {taskBlock && (
-              <div className={cn("max-w-[85%]", text !== "" && "mt-2")}>
-                <TaskPromptCard task={taskBlock} />
               </div>
             )}
             {blocks.length > 0 && (

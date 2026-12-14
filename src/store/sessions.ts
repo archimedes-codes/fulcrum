@@ -4,40 +4,23 @@ import {
   cancelSession as cancelSessionCommand,
   closeSession as closeSessionCommand,
   deleteSession as deleteSessionCommand,
-  deleteSpace as deleteSpaceCommand,
   loadHistory,
-  reorderSessions as reorderSessionsCommand,
-  reorderSpaces as reorderSpacesCommand,
   resumeSession as resumeSessionCommand,
   setSessionArchived as setSessionArchivedCommand,
-  setSpaceTrusted as setSpaceTrustedCommand,
-  startSession as startSessionCommand,
-  taskNumbers as taskNumbersCommand,
   type AcpSessionUpdate,
   type CloseReasonStr,
   type CompactionReason,
   type SessionConfigOption,
   type SessionInfo,
   type SessionRecency,
-  type SpaceRow,
   type StopReason,
-  type TaskBadge,
-  type TaskNumberRow,
 } from "../lib/tauri";
-import { basenameOfPath } from "../lib/paths";
 import { firstPromptLabelOf } from "../lib/sessionTitle";
-import {
-  mostRecentByRecency,
-  sortByManualOrder,
-  sortByRecency,
-  type RecencyEvidence,
-} from "../lib/sessionRecency";
-import { describeIpcError } from "../lib/ipcError";
+
 import {
   mergeArchivedRowLists,
   splitStoredRows,
 } from "../lib/storedSessionRows";
-import { openNewSpaceDialog } from "../lib/newSpaceDialogState";
 import type { SessionUpdateBatchItem } from "../lib/batchSessionUpdates";
 import type { Message } from "../lib/sessionTypes";
 import { isStaleCompactionStart, mergeDedupeKey } from "../lib/transcript/identity";
@@ -342,241 +325,12 @@ export function releaseUnseenTranscripts(
  * arrangement, not the Session the user used last.
  */
 
-/**
- * All live session IDs belonging to a space, most recently STARTED first (that
- * one at index 0 — a fact about when the Worker began, NOT recency: ADR 0075).
- *
- * `sessions` is in insertion order (appended by `addSession` / `resumeSession`),
- * so reversing the filtered slice yields most-recently-STARTED first.
- */
-export function liveSessionsInSpace(
-  sessions: SessionInfo[],
-  spacePath: string,
-): string[] {
-  return sessions
-    .filter((s) => s.cwd === spacePath)
-    .reverse()
-    .map((s) => s.sessionId);
-}
 
-/**
- * The ID of the most recent live session a space "points at" (for the space row's
- * live dot and boot auto-select), or `null`.
- *
- * **Multi-live (the one-live cap is lifted):** a space may hold
- * MORE than one live session (a second `start_session` / `resume_session`
- * no longer supersedes the first). Returns the most-recently-started live session
- * in the space (the head of `liveSessionsInSpace`), keeping the space row's live dot
- * coherent with the active chat. With a single live session (the common case) it is
- * just that session.
- */
-export function mostRecentLiveInSpace(
-  sessions: SessionInfo[],
-  path: string,
-): string | null {
-  return liveSessionsInSpace(sessions, path)[0] ?? null;
-}
 
-/**
- * Which Session boot LANDS on: the FIRST Space in manual order that owns any
- * Session, and within it a LIVE one, else the most RECENT stored one, else the
- * most recent ARCHIVED one.
- *
- * Spaces are in the user's MANUAL ORDER, so the FIRST Space that owns any
- * session is the leftmost tab with something to show — that is the meaning
- * boot wants, and it is unchanged. What changed is the WITHIN-Space choice:
- * the most RECENT stored Session by `recencyOf`, not the head of the
- * subsequence (ADR 0075).
- *
- * The ARCHIVED arm is a THIRD arm and a LAST resort, never a max over stored ∪
- * archived: it fires only when the Space owns no live and no stored Session. It
- * exists because an archived-only Space is not an empty Space — before it, an
- * install whose every Session was archived booted with NO active Session at
- * all (issue #185), which took the Task board's Space derivation down with it.
- */
-export function autoSelectActive(
-  spaces: SpaceRow[],
-  sessions: SessionInfo[],
-  historySessions: SessionInfo[],
-  archivedSessions: SessionInfo[],
-  evidence: RecencyEvidence,
-): string | null {
-  for (const space of spaces) {
-    // A space may hold MORE than one live session (the one-live cap is
-    // lifted): `mostRecentLiveInSpace` picks the
-    // most-recently-started one (coherent with `activeSessionId`).
-    const live = mostRecentLiveInSpace(sessions, space.path);
-    if (live) return live;
-    const stored = historySessions
-      .filter((s) => s.cwd === space.path)
-      .map((s) => s.sessionId);
-    const recent = mostRecentByRecency(stored, evidence);
-    if (recent !== null) return recent;
-    // The last resort, AFTER the stored arm (the ordering is the rule — see the
-    // doc comment): a Space whose only Sessions are archived still has one to
-    // land on.
-    const archived = archivedSessions
-      .filter((s) => s.cwd === space.path)
-      .map((s) => s.sessionId);
-    const lastResort = mostRecentByRecency(archived, evidence);
-    if (lastResort !== null) return lastResort;
-  }
-  return null;
-}
 
-/**
- * One per-space group for the UI (used by both this store and the Task 6
- * components). Built with the same input-order rule as `autoSelectActive`.
- *
- * A Space may hold more than one live session; `liveSessionId` points to the
- * most recently STARTED one (or `null`) — the tab's live dot.
- * `sessionIds` is what the rows RENDER — one sequence, not a live block.
- *
- * Note: a session without a space is NOT a case here by design — a space is
- * born at the same time as a session (the `record_session → upsert_space`
- * hook), and it references a space row on boot after backfill. So there is
- * no "unknown sessions" group to render.
- */
-export interface SpaceView {
-  path: string;
-  /** Display label (base name; `""` if the base name is empty — the UI falls back to `path`). */
-  title: string;
-  /**
-   * THE one order this Space's sidebar rows render (ADR 0075): ONE sequence
-   * spanning live and stored, no group headers, no re-sorting by anything the
-   * user did not do. Built from this Space's live and stored rows plus the boot
-   * order map by ONE function (`mergeSessionOrder`) so the rows and the tab
-   * strip cannot disagree, and so a row keeps its slot whether its
-   * Worker is live, stored, or has just been resumed.
-   * Position here means position, nothing more — recency is `lib/sessionRecency`.
-   */
-  sessionIds: string[];
-  /** The most recent live session in this space, or `null` (the tab's live dot). */
-  liveSessionId: string | null;
-  /**
-   * Archived sessions of this space (NOT rendered in the Space group —
-   * used only for `view` membership, so a space whose only sessions are
-   * archived still resolves its `view`). Its own order comes from
-   * `archivedInSpace`, not from this field or from `sessionIds`.
-   */
-  archivedSessionIds: string[];
-  /** Whether the space is trusted (permission prompts for gated tools are auto-approved). */
-  trusted: boolean;
-  /** Close reason of the space's Landing Session (a live one preferred, else the most RECENT stored Session by `recencyOf`, else the most recent archived one as a last resort), if any. */
-  lastReason: CloseReasonStr | undefined;
-}
 
-/**
- * THE one sequence a **Space**'s sidebar rows render: live and stored rows
- * interleaved by their stored order numbers, ONE sequence with no group
- * boundary (ADR 0075; the spec's Section 2 — the live-before-stored split has
- * no headers, so keeping it was an invisible rule that made a dragged row jump
- * when its Session closed or resumed, i.e. "stop them moving around" half-fixed).
- *
- * A row the order map does not know — a Session started after the boot fetch —
- * goes at the BOTTOM, which is the spec's "new rows join at the bottom" rule
- * restated for a client that has not written the row's number yet.
- *
- * With an EMPTY map every id is unknown, every id ties, and the answer is live
- * rows then stored rows in input order: the pre-T03 sequence. That is not
- * a fallback path, it is stability under no information, and it is what keeps
- * every pre-existing fixture's expected order honest.
- */
-export function mergeSessionOrder(
-  liveSessionIds: readonly string[],
-  storedSessionIds: readonly string[],
-  orderMap: Record<string, number>,
-): string[] {
-  // ONE union, ONE sort. A live id is never in `storedSessionIds` (both
-  // `addSession` and `resumeSession` filter it out of the stored arm when they
-  // add it to the live one), so the concatenation cannot double-count a row.
-  return sortByManualOrder([...liveSessionIds, ...storedSessionIds], orderMap);
-}
 
-export function spaceViewFor(
-  space: SpaceRow,
-  sessions: SessionInfo[],
-  historySessions: SessionInfo[],
-  closeReasons: Record<string, CloseReasonStr>,
-  archivedSessions: SessionInfo[],
-  evidence: RecencyEvidence,
-  orderMap: Record<string, number>,
-): SpaceView {
-  const liveSessionIds = liveSessionsInSpace(sessions, space.path);
-  const liveSessionId = liveSessionIds[0] ?? null;
-  // Store input order = the server's MANUAL ORDER. NOT re-sorted, and NOT
-  // evidence of anything (ADR 0075; the ordering note above says why). The
-  // order MAP is what lets a live row rejoin this sequence by position.
-  const storedSessionIds = historySessions
-    .filter((s) => s.cwd === space.path)
-    .map((s) => s.sessionId);
-  // Archived sessions are view-membership only (never rendered in the
-  // Space group — see `SpaceView.archivedSessionIds`).
-  const archivedSessionIds = archivedSessions
-    .filter((s) => s.cwd === space.path)
-    .map((s) => s.sessionId);
-  // The session the user would LAND on for this Space: a live one first (a
-  // Space holding a Worker mid-turn shows that turn), else the most RECENT
-  // stored Session by `recencyOf` — NOT the head of the stored subsequence,
-  // which since ADR 0075 is merely the first row of a manual arrangement —
-  // else the most recent archived one as a last resort (the close-reason banner
-  // must not silently vanish for an archived-only Space). Note this ordering
-  // PREFERENCE is orthogonal to `sessionIds`: which row a tab opens and where
-  // the row RENDERs are different questions with different rules.
-  const landingId =
-    liveSessionId ??
-    mostRecentByRecency(storedSessionIds, evidence) ??
-    mostRecentByRecency(archivedSessionIds, evidence);
-  return {
-    path: space.path,
-    title: basenameOfPath(space.path),
-    sessionIds: mergeSessionOrder(liveSessionIds, storedSessionIds, orderMap),
-    liveSessionId,
-    archivedSessionIds,
-    trusted: space.trusted,
-    lastReason: landingId === undefined ? undefined : closeReasons[landingId],
-  };
-}
 
-/**
- * The **Archived** section's rows for one **Space**, in EXPLICIT recency order.
- *
- * This is the list ADR 0075 calls the trap: it used to render `archived.filter(…)`
- * in input order and INHERIT recency for free from `list_sessions`. That query
- * now returns the manual order, so the same filter would present a manual
- * arrangement under a recency heading — and pass every pre-existing test while
- * doing it. So the sort is said out loud, here, by the one function the section
- * calls.
- *
- * The two filters are the section's existing ones and are load-bearing: the
- * sticky live ids are excluded (a resumed archived Session renders in its Space
- * group — CONTEXT.md "Archived session"), and rows of another Space are
- * excluded (a row whose Space has no tab is **Detached** and belongs to
- * Settings, not here). `spacePath === null` matches nothing, so the section's
- * "No archived sessions." empty state with no Space selected is preserved.
- *
- * Returns ROWS, not ids, mirroring `detachedSessions`: the section renders
- * `title`/`cwd` straight off them.
- */
-export function archivedInSpace(
-  spacePath: string | null,
-  archivedSessions: SessionInfo[],
-  liveSessions: SessionInfo[],
-  evidence: RecencyEvidence,
-): SessionInfo[] {
-  const liveIds = new Set(liveSessions.map((s) => s.sessionId));
-  const visible = archivedSessions.filter(
-    (s) => s.cwd === spacePath && !liveIds.has(s.sessionId),
-  );
-  const byId = new Map(visible.map((s) => [s.sessionId, s]));
-  // The `!` is safe by construction — every id came out of `visible` — and the
-  // store already uses this idiom (`bySession.get(sessionId)!` in
-  // `applySessionUpdates`). `Map.get` cannot be narrowed any cheaper here.
-  return sortByRecency(
-    visible.map((s) => s.sessionId),
-    evidence,
-  ).map((id) => byId.get(id)!);
-}
 
 /**
  * Every **Detached session** — a stored Session whose `cwd` matches no open
@@ -627,7 +381,7 @@ export function detachedSessions(
 
 /**
  * THE session-keyed fields of `SessionsState`, in interface order — the ONE
- * hand-written list of the store's session-keyed maps, current count **12**.
+ * hand-written list of the store's session-keyed maps, current count **11**.
  * Adding a session-keyed `Record<string, …>` field to `SessionsState` without
  * adding it here fails the type-level completeness pin in
  * `src/store/sessions.test.ts` (`pnpm build`, not merely a runtime test).
@@ -642,10 +396,6 @@ export const SESSION_KEYED_FIELDS = [
   "closeReasons",
   "sessionRecency",
   "sessionOrder",
-  // (spec D3/D12) The Task badge map, in INTERFACE order (right after
-  // `sessionOrder`, where the field is declared — the list is pinned to that
-  // order, so an append at the END fails `pnpm build`).
-  "taskNumbers",
   "messages",
   "configOptions",
   "contextUsage",
@@ -731,15 +481,6 @@ export interface SessionsState {
   titleSession: (sessionId: string, title: string) => void;
   activeSessionId: string | null;
   /**
-   * The selected Space's path — the top tabs' state (a Space is a tab,
-   * like a browser tab): the sidebar's Sessions list shows this space's
-   * sessions, and `⌘N` / `New Session` start in it. `null` when no space
-   * is selected (no spaces yet, or the last one was removed).
-   */
-  activeSpacePath: string | null;
-  /** Space bookkeeping rows (from `list_spaces` on boot; upserted by `addSpace`). */
-  spaces: SpaceRow[];
-  /**
    * Close reason recorded on `session-closed`, per session id (for the
    * paused banner copy). Merge-only: a reason outlives its event, so
    * keys are never deleted.
@@ -768,38 +509,6 @@ export interface SessionsState {
    * by `mergeSessionOrder` via `sortByManualOrder`.
    */
   sessionOrder: Record<string, number>;
-  /**
-   * The **Task badge** per Session id — the per-Space `tasks.number` of the most
-   * recently LINKED Task that still resolves, with the **Stage** the link was made
-   * in (spec D3/D12). Boot-fetched from the app-wide `taskNumbers()` command, and
-   * like `sessionRecency` it is a SNAPSHOT: `setTaskNumbers` replaces the WHOLE
-   * map, because the read answers "every Session with a live link as of now" and a
-   * stale badge must not outlive the link it described.
-   *
-   * A Session with no badge has NO KEY — never a `null` value. The Rust read
-   * INNER JOINs `tasks`, so there is no row to send, and an absent key and a real
-   * number must never be collapsible (ADR 0082's rule for cost, same shape).
-   *
-   * Read ONLY through `lib/taskNumber`'s `taskBadgeOf` — never indexed by a call
-   * site, or the one rule has two owners. Being a session-keyed `Record`, it is in
-   * `SESSION_KEYED_FIELDS`, which is what makes `deleteSession` drop the entry
-   * while a Session CLOSE keeps it: a stored Session still has its Task.
-   */
-  taskNumbers: Record<string, TaskBadge>;
-  /** Replace the whole badge map from `taskNumbers()`'s rows (boot, its OWN fetch — spec D9, not a `Promise.all` arm). */
-  setTaskNumbers: (rows: TaskNumberRow[]) => void;
-  /**
-   * Read the badge map and publish it — the ONE owner of that fetch, so both call
-   * sites (boot's own read, and a Task launch's refetch) share one staleness rule
-   * instead of each inventing one.
-   *
-   * A reply is applied only if no LATER refresh has been dispatched since it
-   * started (`taskNumbersEpoch`), which is what stops an older snapshot from
-   * erasing badges a newer one already published. Never rejects: the badge is
-   * cosmetic next to a Session that has genuinely started, so a failed read logs
-   * and resolves.
-   */
-  refreshTaskNumbers: () => Promise<void>;
   /** Replace BOTH maps from `sessionRecency()`'s rows (boot, alongside `setHistorySessions`). ONE call, ONE IPC round-trip's payload: the two maps must never be observable out of step. */
   setSessionRecency: (rows: SessionRecency[]) => void;
   /**
@@ -901,157 +610,6 @@ export interface SessionsState {
    * history fetches from tests that never asked for one.
    */
   setActiveSession: (sessionId: string | null) => void;
-  /**
-   * Select a Space (the tab click): it becomes `activeSpacePath` and its
-   * **Landing Session** opens — a LIVE session first (the most-recently
-   * started one, the one-live-cap-lifted rule), then the most RECENT stored
-   * one (`recencyOf`, which is NOT necessarily the first row of the Space's
-   * manual order), then the most RECENT ARCHIVED one, then NOTHING (an empty
-   * space lands on the chat's empty state). The archived arm is a LAST resort
-   * — it fires only when the Space owns no live and no stored Session, and it
-   * is never a max over stored ∪ archived (ADR 0075's amendment; ADR 0016's
-   * sticky membership, which landing on an archived row does not disturb). It
-   * exists because an archived-only Space is not an empty Space (issue #185).
-   * A no-op for an unknown path.
-   *
-   * A NAVIGATION, and the SECOND owner of transcript release: a tab click frees
-   * the `messages` + `history` of every session it leaves behind that is not
-   * live, not in a turn and not named by a `SubagentEntry` — including the
-   * arm where the Space has NO session of its own, where `openSession` is never
-   * reached and the chat's empty state is exactly the surface with no transcript
-   * on screen (ADR 0073's amendment, issue #155).
-   */
-  selectSpace: (path: string) => void;
-  /**
-   * Boot: replace the spaces list (from `list_spaces`, in the user's MANUAL
-   * ORDER). If nothing is active yet, select via `autoSelectActive` (the
-   * LEFTMOST Space that owns a session, its most RECENT session, live
-   * preferred) and load it: `autoSelectActive` lands on a stored session (live
-   * ones never survive a restart), so the `openSession` call loads its
-   * transcript and boot lands on CONTENT, not an empty chat (no-op for live /
-   * already-loaded sessions; the fetch is self-guarding against a mid-flight
-   * switch).
-   */
-  setSpaces: (rows: SpaceRow[]) => void;
-  /**
-   * Single-space upsert after a successful `start_session` (from the dialog):
-   * existing row → refresh `lastOpenedAt`; missing row → append with
-   * `createdAt = lastOpenedAt = Date.now()` (approximate; the next boot's
-   * `list_spaces` corrects reality on the server side).
-   */
-  addSpace: (path: string) => void;
-  /**
-   * "Forget this space": `delete_space` command + local removal. Does NOT
-   * touch `sessions`/`historySessions` (conversations stay stored — design
-   * decision) and does NOT touch `activeSessionId` — this knows which Space is
-   * gone, not what the user should be looking at next.
-   *
-   * RETURNS the Space the view has to fall back to when the removed one WAS
-   * the selected one: the LEFTMOST remaining tab (the first row of the manual
-   * order — since ADR 0075 that is what a neighbour tab means), or `null` when
-   * none remains. Removing a Space that was NOT selected
-   * also answers `null` (there is nothing to fall back to), so a caller that
-   * must tell "no Space left" from "a background Space went" has to remember
-   * whether the removed Space was the selected one — which is exactly what
-   * `closeSpace` does.
-   */
-  removeSpace: (path: string) => Promise<string | null>;
-  /**
-   * Close a Space TAB (the tab bar's ×, or a middle-click): stop the Sessions
-   * the caller named, then `removeSpace`. The caller decides WHICH Sessions to
-   * name — the tab bar asks the user first when the Space still has a live one
-   * (`CloseSpaceDialog`), so the store carries no opinion about that; it only
-   * guarantees the three consequences of a close:
-   *
-   * 1. Stopping is BEST-EFFORT. A `close_session` failure (the Worker already
-   * gone → `UnknownSession`) is logged, not propagated: a tab that cannot be
-   * closed because something is already dead is a worse bug than a session
-   * that outlives its tab, which is what the "Close anyway" button is for.
-   * 2. Conversations survive — `removeSpace` touches no `sessions` row (the
-   * standing decision recorded on it), so re-opening the folder returns the
-   * Space WITH its history.
-   * 3. Closing the SELECTED tab lands the user on the neighbour it fell back
-   * to (the LEFTMOST remaining tab), through `selectSpace` — so the chat shows
-   * that Space's **Landing Session** (a live one first, else the most RECENT
-   * stored one by `recencyOf`) rather than a transcript whose tab is gone. The
-   * fallback path itself is `removeSpace`'s decision; this reads the result
-   * instead of restating the rule. When there is NO fallback
-   * (the last tab), this clears `activeSessionId` so the chat shows its empty
-   * state — see the note in the implementation.
-   */
-  closeSpace: (path: string, stopSessionIds?: string[]) => Promise<void>;
-  /**
-   * Start a new Session in the SELECTED Space (`activeSpacePath`) — the one
-   * flow the **Session list**'s `Sessions` header `+` and the
-   * `⌘N` chord both share.
-   *
-   * It lives in the store rather than in a hook closure because its callers
-   * do not share a component: a root-level chord listener has to reach it
-   * with nothing mounted. (The pane it used to sit behind is permanent and
-   * renders in every view now, so that is no longer the only reason — the
-   * chord listener still needs the action with no component mounted at all.)
-   *
-   * With NO Space to start in — nothing selected, or a selected path that is
-   * no longer a Space row (a legacy cwd) — it opens the Open Space dialog
-   * instead of starting anything, which is what the sidebar's button did with
-   * an `undefined` view. On success it records the Session (`addSession`,
-   * which SELECTS it) and the Space (`addSpace`, which selects that too).
-   */
-  startSessionInActiveSpace: () => Promise<void>;
-  /**
-   * Why the last `startSessionInActiveSpace` failed, as the command's message
-   * (`null` when the last run succeeded or none has run) — what the sidebar's
-   * `New Session` `+` button shows as its `title`, so a dead control says why.
-   * Cleared ONLY by the reset at the top of the next run: a stale message on
-   * a control that has since worked would blame the wrong thing.
-   */
-  newSessionError: string | null;
-  /**
-   * Flip a space's `trusted` flag: optimistic local update first (the spaces
-   * store has NO live refresh — the flag must flip immediately, not wait for
-   * a round-trip), then the `set_space_trusted` command; on rejection the
-   * flag rolls back to the previous value.
-   */
-  setSpaceTrusted: (path: string, trusted: boolean) => void;
-  /**
-   * Rewrite the manual order of ONE Space's visible Session rows (the sidebar
-   * drag's write path, ADR 0075). Optimistic — the ORDER MAP `sessionOrder` is
-   * updated synchronously, then `reorder_sessions` fires with the WHOLE slice in
-   * its new order — and on rejection the last COMMITTED map is restored (see
-   * `committedReorder`: the store's CURRENT map may be an earlier drag's
-   * uncommitted one) and the failure logged. NEVER rejects: the call site
-   * `void`s it and a rejection would be an
-   * unhandled rejection in the webview (see `useAgentOverridesWrites` for why that
-   * matters and where the epoch rule comes from).
-   *
-   * THE MAP, NOT THE ARRAY, AND THAT IS THE WHOLE POINT: `mergeSessionOrder`
-   * re-sorts the live∪stored union from `sessionOrder` on every derivation, so a
-   * write that only reordered `historySessions` would be undone by the next
-   * `spaceViewFor` — the row would snap back. `sessionOrder` is a boot snapshot
-   * until this action writes it.
-   *
-   * `ids` is the whole visible slice (`SpaceView.sessionIds`), live rows included
-   * (a live Session HAS a `sessions` row — `record_session` writes it at start —
-   * so renumbering it is meaningful) and archived rows EXCLUDED (the Archived
-   * section is recency-ordered and must not be renumbered invisibly). The store
-   * does not re-derive that slice: what is visible is the render layer's answer,
-   * and a second owner of it is a second thing that can disagree.
-   */
-  reorderSessions: (ids: string[]) => Promise<void>;
-  /**
-   * Rewrite the manual order of the Space tab strip (the tab drag's write path,
-   * ADR 0075). Same shape as `reorderSessions` — optimistic, ONE
-   * `reorder_spaces` call with the WHOLE strip, rollback on rejection, never
-   * rejects — with one deliberate asymmetry: **Spaces carry position in the
-   * ARRAY**, because `spaces.map(…)` IS the tab strip and `SpaceRow` carries no
-   * order field (the column never crosses the wire), while Sessions carry it in
-   * `sessionOrder`. So there is no map to write here and no snap-back hazard;
-   * what this action owns instead is the array's integrity — a row the slice does
-   * not name is KEPT, at the bottom (the approved new-row rule, so a tab opened
-   * mid-drag survives the write instead of vanishing with it), and a path the
-   * store has no row for is skipped, because it cannot be rendered.
-   */
-  reorderSpaces: (paths: string[]) => Promise<void>;
   /** Populate the history list from `list_sessions` (boot). */
   setHistorySessions: (rows: SessionInfo[]) => void;
   /** Merge a mid-run `list_sessions` snapshot into the two stored lists, APPEND-ONLY
@@ -1189,191 +747,6 @@ export interface SessionsState {
   ) => void;
   turnCompleted: (sessionId: string, stopReason: StopReason) => void;
 }
-
-// Per-path queue of in-flight `set_space_trusted` commands: a toggle is
-// chained after the previous one for the same path, so the DB commits in
-// click order (two overlapping invokes could otherwise land in either
-// order and the DB could end on the OPPOSITE value from the optimistic
-// UI). The stored promise never rejects (its errors are handled below),
-// so a failed toggle cannot break the chain for later ones.
-const inFlightToggles = new Map<string, Promise<void>>();
-// The last value known to be committed per path: a failed command rolls
-// the flag back to THIS (not the value at click time — which may itself
-// be an optimistic value from a still-pending toggle, and rolling two
-// failures back to their per-click `previous` could settle on the wrong
-// side). Seeded from the DB rows in `setSpaces` / `addSpace` (and
-// pruned in `removeSpace`), so every known path has a committed
-// baseline; the UI-value fallback below is a last resort only.
-const committedTrusted = new Map<string, boolean>();
-
-// The reorder write path (ADR 0075). ONE chain per list: two drags in the same
-// list must land in the order they happened, exactly as `inFlightToggles` does
-// for the trust flag. App-global per LIST (not per Space): the command rewrites
-// a whole slice, so two overlapping writes to the same table cannot be ordered
-// by anything but a chain. A stored promise never rejects (each link catches), so
-// a failed drag cannot poison the next one.
-const reorderChain: { sessions: Promise<void>; spaces: Promise<void> } = {
-  sessions: Promise.resolve(),
-  spaces: Promise.resolve(),
-};
-// How many optimistic reorder publishes each list has made. A failing link
-// compares its own epoch and DISCARDS its rollback if a newer drag has published
-// since — a rollback IS a publish, and a stale one deletes a newer move
-// (`useAgentOverridesWrites`' rule, copied). What is NOT copied from that hook is
-// its read-modify-write of a document: there is no file to re-read here, and the
-// epoch does not affect the success path at all.
-const reorderEpoch = { sessions: 0, spaces: 0 };
-
-// The last order each list is KNOWN to hold in the DATABASE — the rollback target
-// for a failed drag, and the reason a drag no longer captures
-// `get().sessionOrder` / `get().spaces` as its undo snapshot. The store's CURRENT
-// value is not the committed one: both actions publish optimistically, and the epoch
-// guard above deliberately DISCARDS an older drag's rollback — so with two drags
-// whose commands BOTH fail, a snapshot taken from the store restores the FIRST
-// drag's optimistic, never-committed order and the list settles on an arrangement
-// the database never held (it re-arranges at the next boot into something the user
-// never asked for and was never told had failed). The same argument as
-// `committedTrusted` above, one level up: a rollback target is what the database
-// says, never what the UI shows.
-//
-// WRITERS, and only these, because only they are DB-backed truth: `setSessionRecency`
-// (the boot map, filled from each row's `sort_order`) and `setSpaces` (the boot
-// array); a drag whose command SUCCEEDED, whose slice is APPLIED to the baseline
-// rather than copied out of the store; and the non-drag `spaces` writers
-// (`addSpace` / `removeSpace` / `setSpaceTrusted`) through `recordSpacesWrite`. An
-// optimistic publish NEVER writes it. That is the whole point.
-//
-// MODULE-SCOPE, so `resetStores()` cannot reach it (its own docs say so, and
-// `src/test/fixtures.test.ts` pins that). Neither `reorderChain` nor `reorderEpoch`
-// has a reset and none is added here; instead the snapshot is made HARMLESS when it
-// leaks: it is only trusted when the store's value cannot be an outstanding publish,
-// so ANY other writer — a boot fill, `resetStores()`, a test's `setState` — re-seeds
-// it from the store. Every test's boot path (`setSessionRecency` / `setSpaces`) also
-// reseeds it directly.
-const committedReorder: {
-  sessions: Record<string, number>;
-  spaces: SpaceRow[];
-} = { sessions: {}, spaces: [] };
-// What the LAST optimistic publish of each list installed, while its command may
-// still be in flight (`null` = nothing outstanding). The store holding THIS object is
-// the only way to tell "the user is looking at a drag the database has not agreed to"
-// from "the store is showing committed truth" — the publish destroys the evidence,
-// which is exactly why the baseline is recorded at publish time. Any OTHER value the
-// store holds is committed truth by elimination, and the resolvers below re-seed from
-// it rather than trusting a module value that no reset can reach.
-const uncommittedReorder: { sessions: unknown; spaces: unknown } = {
-  sessions: null,
-  spaces: null,
-};
-
-/** The Sessions list's COMMITTED order as of the store value handed in. Called at a
- *  publish (to record what the optimistic write is about to overwrite), and again at
- *  a rollback (so a DB-backed write that landed mid-drag is part of what comes back
- *  instead of being erased by it). */
-function committedSessionsOrder(
-  current: Record<string, number>,
-): Record<string, number> {
-  if (current !== uncommittedReorder.sessions) {
-    committedReorder.sessions = current;
-  }
-  return committedReorder.sessions;
-}
-
-/** The Spaces half of the same rule, on the ARRAY (a Space carries its position in
- *  the array, so the array IS the order there). */
-function committedSpacesArray(current: SpaceRow[]): SpaceRow[] {
-  if (current !== uncommittedReorder.spaces) {
-    committedReorder.spaces = current;
-  }
-  return committedReorder.spaces;
-}
-
-/** Re-point the "uncommitted order" marker at the array a NON-drag writer
- *  (`addSpace` / `removeSpace` / a trust toggle) just built FROM the store, and
- *  change NOTHING ELSE. Those writes replace the array with a fresh object, so the
- *  object the marker named is gone — without this the resolver would read the store
- *  as committed truth and LAUNDER a drag the database has not agreed to into the
- *  baseline, which that drag's own rollback would then RESTORE. The baseline is left
- *  alone because a value carried over from the store may BE that uncommitted order.
- *  Handed the array as the store held it BEFORE the write. */
-function carrySpacesOrder(before: SpaceRow[], after: SpaceRow[]): void {
-  if (uncommittedReorder.spaces === before) {
-    uncommittedReorder.spaces = after;
-  }
-}
-
-/** A NON-drag write whose OWN change is committed in the database (`addSpace` and
- *  `removeSpace`, both after their command; `setSpaceTrusted` on success, and on its
- *  rollback, which restores the committed flag). The baseline takes that change and
- *  NOT the store's order: it keeps its own committed sequence and applies `edit` to
- *  its OWN rows — a flag flipped, a row's `lastOpenedAt`, nothing else moved — and
- *  loses the rows this write dropped. The baseline never adopts a row object out of
- *  the store, because with a drag in flight (or a toggle still optimistic) that object
- *  may carry a value the database has not agreed to, and a rollback would then RESTORE
- *  it. `edit` is the one exception because the caller knows its own write landed.
- *  A row the baseline has never seen is NEW, and a new Space enters at the BOTTOM of
- *  the strip — the same rule the optimistic publish uses, and what `upsert_space`'s
- *  `MAX(sort_order) + 1` means. Handed the array as the store held it BEFORE the write. */
-function recordSpacesWrite(
-  before: SpaceRow[],
-  after: SpaceRow[],
-  edit: (row: SpaceRow) => SpaceRow,
-): void {
-  carrySpacesOrder(before, after);
-  // MEMBERSHIP is safe to read off the store and ORDER is not: a drag reorders rows,
-  // it never adds or drops one, so which paths exist is committed truth even while one
-  // is in flight — which is what lets a removal reach the baseline without an
-  // uncommitted sequence ever doing so.
-  const present = new Set(after.map((s) => s.path));
-  const committedPaths = new Set(committedReorder.spaces.map((s) => s.path));
-  committedReorder.spaces = [
-    ...committedReorder.spaces
-      .filter((s) => present.has(s.path))
-      .map(edit),
-    ...after.filter((s) => !committedPaths.has(s.path)).map(edit),
-  ];
-}
-
-/** The Sessions write itself, as a function of the order it is applied to: the slice
- *  index becomes the new number and ids OUTSIDE the slice keep their entries (the
- *  command updates only the ids it is given, so a wholesale map would sink every other
- *  Space's rows to the bottom). ONE implementation for the optimistic publish and for
- *  the success that confirms it — the two must agree exactly, which is the invariant
- *  the field docs already claim about `Db::reorder_sessions`. */
-function appliedSessionOrder(
-  current: Record<string, number>,
-  ids: readonly string[],
-): Record<string, number> {
-  return {
-    ...current,
-    ...Object.fromEntries(ids.map((id, index) => [id, index])),
-  };
-}
-
-/** The Spaces write itself, the same rule for the same reason: a path the store has no
- *  row for is skipped (it cannot be rendered, so inserting it would put `undefined` in
- *  the strip) and a row the slice does not name goes to the BOTTOM (the approved
- *  new-row rule, and the reason a tab opened mid-drag survives the write rather than
- *  vanishing with it). */
-function appliedSpaceOrder(
-  current: SpaceRow[],
-  paths: readonly string[],
-): SpaceRow[] {
-  const byPath = new Map(current.map((s) => [s.path, s]));
-  const moved = paths.flatMap((p) => {
-    const found = byPath.get(p);
-    return found ? [found] : [];
-  });
-  const named = new Set(paths);
-  return [...moved, ...current.filter((s) => !named.has(s.path))];
-}
-
-// One new-session command at a time. APP-GLOBAL, not per-Space: there is one
-// selected Space and one new-session flow, and the thing it suppresses is two
-// entry points (the button and the `⌘N` chord, or a double-click) firing in the
-// same tick — a key per Space would let both through.
-let newSessionInFlight = false;
-
 // The `messageId` for a Client-authored transcript line (see `addSystemLine`).
 // A MODULE-LOCAL counter, not a timestamp: two lines appended in the same
 // millisecond must still differ, or `agent_message_chunk`'s same-id append
@@ -1385,33 +758,14 @@ function clientSystemMessageId(): string {
   return `client:${++clientMessageSeq}`;
 }
 
-// The **Task badge** map's publish epoch — the same shape `store/tasks.ts`'s
-// `loadEpoch` uses, for the same reason. `taskNumbers()` is a SNAPSHOT read and
-// `setTaskNumbers` replaces the WHOLE map, so with two reads in flight (boot's,
-// and a Task launch's refetch — two independent call sites that never see each
-// other) whichever reply arrives LAST would own the map. Arrival order is
-// precisely what the bug is made of, so it cannot also be the tie-breaker: the
-// ticket is taken at DISPATCH, and a reply is applied only while it is still the
-// newest thing dispatched. An older read that lands late is dropped, and the
-// newer badges it knows nothing about survive.
-//
-// A module `let`, not store state — so `resetStores()` cannot reach it, exactly
-// as the four above. That is safe here rather than merely tolerated: every
-// refresh takes a NEW, higher ticket, so a refresh left in flight by one test is
-// discarded the moment the next one starts.
-let taskNumbersEpoch = 0;
-
 export const useSessions = create<SessionsState>((set, get) => ({
   sessions: [],
   historySessions: [],
   archivedSessions: [],
   activeSessionId: null,
-  activeSpacePath: null,
-  spaces: [],
   closeReasons: {},
   sessionRecency: {},
   sessionOrder: {},
-  taskNumbers: {},
   messages: {},
   history: {},
   configOptions: {},
@@ -1420,7 +774,6 @@ export const useSessions = create<SessionsState>((set, get) => ({
   inTurn: {},
   stopReasons: {},
   stalled: {},
-  newSessionError: null,
 
   markStalled: (sessionId, at, crashLog) =>
     set((state) => ({
@@ -1466,410 +819,14 @@ export const useSessions = create<SessionsState>((set, get) => ({
 
   setActiveSession: (sessionId) => set({ activeSessionId: sessionId }),
 
-  setSpaces: (rows) => {
-    const state = get();
-    const selectedId =
-      state.activeSessionId === null
-        ? autoSelectActive(
-            rows,
-            state.sessions,
-            state.historySessions,
-            state.archivedSessions,
-            { recency: state.sessionRecency, messages: state.messages },
-          )
-        : state.activeSessionId;
-    // The selected session's space (matched by `cwd` — the session's `cwd`
-    // IS the Space's folder); when nothing is selected, the LEFTMOST tab (the
-    // FIRST row — `list_spaces` returns the user's MANUAL ORDER).
-    const owner =
-      selectedId === null
-        ? null
-        : rows.find((s) => {
-            const live = state.sessions.find(
-              (x) => x.sessionId === selectedId,
-            );
-            const stored =
-              state.historySessions.find(
-                (x) => x.sessionId === selectedId,
-              ) ?? state.archivedSessions.find((x) => x.sessionId === selectedId);
-            return (live?.cwd ?? stored?.cwd) === s.path;
-          }) ?? null;
-    set({
-      spaces: rows,
-      activeSessionId: selectedId,
-      activeSpacePath: owner ? owner.path : rows[0]?.path ?? null,
-    });
-    // `list_spaces` IS the database's manual order (`ORDER BY sort_order`), so this
-    // array is the committed tab strip — the baseline a later drag rolls back to, and
-    // the reason a leaked module value cannot survive a boot.
-    committedReorder.spaces = rows;
-    // Seed the committed-trusted baseline from the DB rows: every path
-    // now has a known-committed value, so a rollback target is never
-    // inferred from a possibly-optimistic UI value.
-    for (const s of rows) committedTrusted.set(s.path, s.trusted);
-    // `autoSelectActive` lands on a stored session (live ones never survive
-    // a restart): load its transcript so boot lands on content, not an
-    // empty chat. (No-op for live / already-loaded sessions.)
-    if (selectedId) get().openSession(selectedId);
-  },
 
-  addSpace: (path) => {
-    // A fresh space is committed as `trusted: false` in the DB: seed the
-    // baseline so the first toggle's rollback targets the DB value, not
-    // a possibly-optimistic UI value. (A re-added space keeps its
-    // existing baseline — `setSpaces` re-seeds it from the DB.)
-    if (!committedTrusted.has(path)) committedTrusted.set(path, false);
-    const before = get().spaces;
-    const now = Date.now();
-    let written = before;
-    set((state) => {
-      const existing = state.spaces.find((s) => s.path === path);
-      const spaces = existing
-        ? state.spaces.map((s) =>
-            s.path === path ? { ...s, lastOpenedAt: now } : s,
-          )
-        : [...state.spaces, { path, createdAt: now, lastOpenedAt: now, trusted: false }];
-      written = spaces;
-      // The start flow (the dialog / `⌘N`) lands on the new space: it
-      // becomes the selected one (the tab bar highlights it).
-      return { spaces, activeSpacePath: path };
-    });
-    // The row this writes IS a DB row (`record_session`'s `upsert_space` hook ran
-    // before this), so the baseline takes it — at the BOTTOM, which is what
-    // `upsert_space`'s `MAX(sort_order) + 1` means. See `recordSpacesWrite`.
-    recordSpacesWrite(before, written, (row) =>
-      row.path === path ? { ...row, lastOpenedAt: now } : row,
-    );
-  },
 
-  selectSpace: (path) => {
-    const state = get();
-    if (!state.spaces.some((s) => s.path === path)) return;
-    // Live first (the most-recently-started one — the one-live-cap-lifted
-    // rule), then the most RECENT stored Session (ADR 0075 — NOT the first row
-    // of the Space's manual order), then the most RECENT ARCHIVED Session
-    // (ADR 0075's `## Amendment (2026-11-12)`: an archived-only Space is not an
-    // empty Space), and only then nothing — which now means a Space with no
-    // row in ANY of the three lists, not merely no live/stored one (→ the
-    // chat's empty state). Both maps go in because this action reads state
-    // imperatively: there is no subscription here, so none of the re-render
-    // cost that keeps `messages` out of the sidebar's call site applies.
-    const live = mostRecentLiveInSpace(state.sessions, path);
-    const evidence: RecencyEvidence = {
-      recency: state.sessionRecency,
-      messages: state.messages,
-    };
-    const stored = mostRecentByRecency(
-      state.historySessions.filter((s) => s.cwd === path).map((s) => s.sessionId),
-      evidence,
-    );
-    // The last resort, AFTER the stored arm (the ordering is the rule — see the
-    // action's doc comment): a Space whose only Sessions are archived still has
-    // one to land on (issue #185).
-    const archived = mostRecentByRecency(
-      state.archivedSessions.filter((s) => s.cwd === path).map((s) => s.sessionId),
-      evidence,
-    );
-    const id = live ?? stored ?? archived;
-    set({ activeSpacePath: path, activeSessionId: id });
-    // A tab click is a NAVIGATION, so it owns the release too (ADR 0073's
-    // amendment, issue #155). It runs HERE and not only inside `openSession`
-    // because of the `id === null` arm: a Space with no Session of its own never
-    // reaches `openSession`, and the chat's empty state is precisely the surface
-    // with NO transcript on screen — leaving the sweep to `openSession` would
-    // keep every transcript the user has left mounted while showing none of
-    // them. It runs AFTER the recency reads above, which are what the sweep's
-    // salvage must not disturb.
-    releaseUnseenTranscripts(id);
-    // Load the opened session's transcript (a no-op when already loaded —
-    // `openSession` self-guards a mid-flight switch too).
-    if (id) get().openSession(id);
-  },
 
-  removeSpace: async (path) => {
-    await deleteSpaceCommand(path);
-    // Prune the per-path state: a re-added space must not inherit a
-    // stale rollback target (or a stale in-flight queue entry) from a
-    // removed one.
-    inFlightToggles.delete(path);
-    committedTrusted.delete(path);
-    // The fallback is decided from the SAME `set` updater that removes the row
-    // (so the two can never disagree) and handed back to the caller, which is
-    // the only thing that knows what the view should show next.
-    let fallback: string | null = null;
-    const before = get().spaces;
-    let written = before;
-    set((state) => {
-      const remaining = state.spaces.filter((s) => s.path !== path);
-      const wasSelected = state.activeSpacePath === path;
-      fallback = wasSelected ? (remaining[0]?.path ?? null) : null;
-      written = remaining;
-      return {
-        spaces: remaining,
-        // The removed space was the selected one: fall back to the LEFTMOST
-        // remaining tab — since ADR 0075 the first row is the user's left-most
-        // tab, which is what a neighbour tab means — or `null`.
-        ...(wasSelected ? { activeSpacePath: fallback } : {}),
-      };
-    });
-    // The `deleteSpaceCommand` above has LANDED, so the row is gone from the
-    // database too: the baseline loses it and nothing else moves (`sort_order` is
-    // untouched by a delete). See `recordSpacesWrite`.
-    recordSpacesWrite(before, written, (row) => row);
-    return fallback;
-  },
 
-  closeSpace: async (path, stopSessionIds = []) => {
-    const wasSelected = get().activeSpacePath === path;
-    // All settled together: every named Session's Worker is detached (or fails
-    // to be) BEFORE the Space row goes, so a rejection cannot be mistaken for
-    // "the Space was never asked to close".
-    const settled = await Promise.allSettled(
-      stopSessionIds.map((id) => closeSessionCommand(id)),
-    );
-    for (const result of settled) {
-      if (result.status === "rejected") {
-        console.error(`failed to stop a session of ${path}:`, result.reason);
-      }
-    }
-    const landing = await get().removeSpace(path);
-    if (!wasSelected) return;
-    // This close removed the Space the user was looking at, so the view has to
-    // be moved by hand. A landing Space goes through `selectSpace`, which does
-    // what a click on that tab would do — including loading the transcript it
-    // lands on. With NO landing (the last tab) the honest surface is the chat's
-    // empty state ("No active session — open a Space from the tabs above"), so
-    // the session is dropped here: `removeSpace` deliberately leaves
-    // `activeSessionId` alone, and leaving it pointed at a Session whose Space
-    // row is gone would show a transcript the sidebar can no longer reach —
-    // a transcript with no tab is not a view.
-    if (landing) get().selectSpace(landing);
-    else set({ activeSessionId: null });
-  },
 
-  startSessionInActiveSpace: async () => {
-    const { activeSpacePath, spaces } = get();
-    // No Space selected, or the selected path is a legacy cwd that is no
-    // longer a Space row → route the request to the Open Space dialog.
-    // Equivalent to the old `activeView === undefined` (`spaceViewFor`
-    // returns `path` verbatim, so `views.find(…)` was undefined iff no row
-    // carried the path). The `=== null` clause is for tsc NARROWING only — a
-    // `SpaceView.path` can never be null — so do not "simplify" it away: the
-    // build breaks.
-    if (
-      activeSpacePath === null ||
-      !spaces.some((s) => s.path === activeSpacePath)
-    ) {
-      // BEFORE the in-flight guard: opening a dialog is not an in-flight
-      // command, and a second press must still open it.
-      openNewSpaceDialog();
-      return;
-    }
-    if (newSessionInFlight) return;
-    newSessionInFlight = true;
-    set({ newSessionError: null });
-    try {
-      const info = await startSessionCommand(activeSpacePath);
-      // `addSession` selects the new session (it sets `activeSessionId`);
-      // `addSpace` refreshes `lastOpenedAt` and sets `activeSpacePath`.
-      get().addSession(info);
-      get().addSpace(info.cwd);
-    } catch (err) {
-      set({ newSessionError: describeIpcError(err) });
-    } finally {
-      newSessionInFlight = false;
-    }
-  },
 
-  setSpaceTrusted: (path, trusted) => {
-    // Optimistic: flip the flag now, roll back if the command fails (the
-    // spaces store has no live refresh — the flag must not wait for a
-    // round-trip). The rollback target is the last COMMITTED value, not
-    // the UI value at click time (see `committedTrusted` above).
-    const previous =
-      committedTrusted.get(path) ??
-      get().spaces.find((s) => s.path === path)?.trusted ??
-      false;
-    const beforeToggle = get().spaces;
-    let toggled = beforeToggle;
-    set((state) => {
-      toggled = state.spaces.map((s) =>
-        s.path === path ? { ...s, trusted } : s,
-      );
-      return { spaces: toggled };
-    });
-    // This flag is OPTIMISTIC — the command has not landed — so the baseline is NOT
-    // told about it, exactly as an optimistic reorder publish is not: a rollback must
-    // never restore a flag the database refused. The marker still has to follow the
-    // new object, or a drag in flight would look committed to the resolver.
-    carrySpacesOrder(beforeToggle, toggled);
-    // Chain this command after the previous one for the path (the
-    // per-path queue above) so the DB commits in click order. The stored
-    // `done` promise never rejects (its errors are handled below), so a
-    // failed toggle cannot break the chain for later ones.
-    const run = () =>
-      inFlightToggles
-        .get(path)
-        ?.then(() => setSpaceTrustedCommand(path, trusted))
-        ?? setSpaceTrustedCommand(path, trusted);
-    const done = run().then(
-      () => {
-        // Gate on the path still being present in the store: a success
-        // that lands AFTER a `removeSpace` (its prune) must not
-        // re-insert a baseline entry — a re-added space would then keep
-        // the stale value over its fresh `trusted: false` DB row. (The
-        // rejection handler below only maps `state.spaces` — a no-op for
-        // a removed path — and never writes `committedTrusted`.)
-        if (get().spaces.some((s) => s.path === path)) {
-          committedTrusted.set(path, trusted);
-          // The flag is DB truth now, so the baseline takes THE FLAG and nothing
-          // else: the order it holds stays the order it had, because another drag may
-          // have published on top of the store since and those numbers are not
-          // committed just because this command landed. Without this a tab drag that
-          // lands after the toggle would roll back to a row whose flag is stale.
-          recordSpacesWrite(toggled, get().spaces, (row) =>
-            row.path === path ? { ...row, trusted } : row,
-          );
-        }
-      },
-      (err) => {
-        console.error(`Failed to set trusted for ${path}:`, err);
-        const beforeRollback = get().spaces;
-        let restored = beforeRollback;
-        set((state) => {
-          restored = state.spaces.map((s) =>
-            s.path === path ? { ...s, trusted: previous } : s,
-          );
-          return { spaces: restored };
-        });
-        // The flag rolled back to the COMMITTED value, so the baseline's row must
-        // carry it too — it may still be holding the flag this command just refused.
-        // Same rule as the success arm: the edit only, never the store's order.
-        recordSpacesWrite(beforeRollback, restored, (row) =>
-          row.path === path ? { ...row, trusted: previous } : row,
-        );
-      },
-    );
-    inFlightToggles.set(path, done);
-  },
 
-  reorderSessions: (ids) => {
-    // The store cannot see a visible slice (that is the render layer's answer), so
-    // it guards only the one degenerate case it CAN see. The "nothing moved" case
-    // is `useDragReorder`'s to refuse, where the list is visible.
-    if (ids.length === 0) return Promise.resolve();
-    // Record the COMMITTED map BEFORE the optimistic publish below overwrites it —
-    // once the write has landed the store can no longer say which of its numbers the
-    // database holds. See `committedReorder`.
-    committedSessionsOrder(get().sessionOrder);
-    reorderEpoch.sessions += 1;
-    const epoch = reorderEpoch.sessions;
-    // Optimistic, and the write is the MAP. Slice index = the new number, which is
-    // exactly what `Db::reorder_sessions` will store, so the two agree without a
-    // round trip. Ids outside the slice keep their entries — the command updates
-    // only the ids it is given, and a wholesale map would sink every other
-    // Space's rows to the bottom.
-    let published: Record<string, number> = {};
-    set((state) => {
-      published = appliedSessionOrder(state.sessionOrder, ids);
-      return { sessionOrder: published };
-    });
-    // THIS map is the outstanding, not-yet-agreed-to order — the one value the next
-    // drag must not mistake for the database.
-    uncommittedReorder.sessions = published;
-    const link = () =>
-      reorderChain.sessions
-        .catch(() => {})
-        .then(() => reorderSessionsCommand(ids))
-        .then(() => {
-          // The command committed exactly THIS slice, so the baseline advances by
-          // exactly this slice. APPLIED, not copied out of the store: the store may
-          // be holding a newer drag's uncommitted numbers for the ids this command
-          // never named, and those are not truth whoever published them.
-          committedReorder.sessions = appliedSessionOrder(
-            committedReorder.sessions,
-            ids,
-          );
-          if (uncommittedReorder.sessions === published) {
-            uncommittedReorder.sessions = null;
-          }
-        })
-        .catch((err) => {
-          console.error("Failed to reorder sessions:", err);
-          if (reorderEpoch.sessions !== epoch) return; // a newer drag owns the store
-          // Restore, do NOT refetch: `setSessionRecency` replaces the recency map
-          // too, so a refetch would be a WIDER mutation than the one being undone —
-          // and the command is one transaction, so the committed order IS the state
-          // to go back to. Resolved NOW, not captured at publish, so a DB-backed
-          // write that landed while this command was in flight is part of what comes
-          // back instead of being erased by it. Read BEFORE the marker moves, which
-          // is what tells the resolver the store is not committed truth yet.
-          const restore = committedSessionsOrder(get().sessionOrder);
-          if (uncommittedReorder.sessions === published) {
-            uncommittedReorder.sessions = null;
-          }
-          set({ sessionOrder: restore });
-        });
-    const done = link();
-    reorderChain.sessions = done;
-    return done;
-  },
 
-  reorderSpaces: (paths) => {
-    if (paths.length === 0) return Promise.resolve();
-    // Record the COMMITTED strip BEFORE the publish destroys the evidence — see
-    // `committedReorder`, and the sessions half above for the whole argument.
-    committedSpacesArray(get().spaces);
-    reorderEpoch.spaces += 1;
-    const epoch = reorderEpoch.spaces;
-    // Optimistic, and the write is the ARRAY — for Spaces that IS the order (ADR
-    // 0075; `views = spaces.map(spaceViewFor)` inherits it, so the tab strip and
-    // the sidebar's group order cannot disagree). A path the store has no row for
-    // is skipped (it cannot be rendered, so inserting it would put `undefined` in
-    // the strip); a row the slice does not name goes to the BOTTOM (the approved
-    // new-row rule, and the reason a tab opened mid-drag survives the write rather
-    // than vanishing with it).
-    let published: SpaceRow[] = [];
-    set((state) => {
-      published = appliedSpaceOrder(state.spaces, paths);
-      return { spaces: published };
-    });
-    uncommittedReorder.spaces = published;
-    const link = () =>
-      reorderChain.spaces
-        .catch(() => {})
-        .then(() => reorderSpacesCommand(paths))
-        .then(() => {
-          // The sessions half's rule: the baseline advances by this slice, applied
-          // to the committed strip rather than copied from a store that may be
-          // showing a newer drag's uncommitted order.
-          committedReorder.spaces = appliedSpaceOrder(
-            committedReorder.spaces,
-            paths,
-          );
-          if (uncommittedReorder.spaces === published) {
-            uncommittedReorder.spaces = null;
-          }
-        })
-        .catch((err) => {
-          console.error("Failed to reorder spaces:", err);
-          if (reorderEpoch.spaces !== epoch) return; // a newer drag owns the store
-          // Restore, do NOT refetch: `setSpaces` is a BOOT action — it re-seeds
-          // `committedTrusted` and, with nothing selected, runs `autoSelectActive`
-          // and `openSession`, so a mid-error refetch could move the selected tab
-          // and fire a transcript load. And the command is one transaction, so the
-          // committed strip IS the state to go back to — resolved at commit, for the
-          // sessions half's reason, and read before the marker moves.
-          const restore = committedSpacesArray(get().spaces);
-          if (uncommittedReorder.spaces === published) {
-            uncommittedReorder.spaces = null;
-          }
-          set({ spaces: restore });
-        });
-    const done = link();
-    reorderChain.spaces = done;
-    return done;
-  },
   mergeRefreshedSessionRows: (rows) =>
     set((state) => {
       // Live ids are SKIPPED: the store's map wins over the row, and a live
@@ -1963,47 +920,14 @@ export const useSessions = create<SessionsState>((set, get) => ({
       rows.map((r) => [r.sessionId, r.lastActiveAt]),
     );
     // `sortOrder` is the `sessions.sort_order` column straight off `list_sessions`
-    // (`ORDER BY sort_order`), so this map IS the database's manual order — the
-    // baseline a later drag rolls back to (`committedReorder`), and the boot seed
-    // every test's boot path runs.
+    // (`ORDER BY sort_order`), so this map IS the database's manual order.
     const sessionOrder = Object.fromEntries(
       rows.map((r) => [r.sessionId, r.sortOrder]),
     );
-    committedReorder.sessions = sessionOrder;
     set({ sessionRecency, sessionOrder });
   },
 
-  setTaskNumbers: (rows) => {
-    // WHOLESALE replace, the same shape as `setSessionRecency` (see the field
-    // doc): the read is a snapshot of every Session that has a live link NOW, so
-    // a badge must not outlive the link that produced it. The row's TWO fields
-    // are paired into one `TaskBadge` here — the only place the wire shape and the
-    // view shape meet — so no call site can hold a number without its lane.
-    const taskNumbers = Object.fromEntries(
-      rows.map((r) => [r.sessionId, { number: r.taskNumber, stageSlug: r.stageSlug }]),
-    );
-    set({ taskNumbers });
-  },
 
-  refreshTaskNumbers: async () => {
-    // The ticket is taken BEFORE the await: it records dispatch order, and
-    // dispatch order is the only order that means anything here (see
-    // `taskNumbersEpoch`).
-    taskNumbersEpoch += 1;
-    const ticket = taskNumbersEpoch;
-    try {
-      const rows = await taskNumbersCommand();
-      // A newer refresh has been dispatched since: its snapshot describes a world
-      // at least as new as this one, so THIS reply is the stale half and it is
-      // dropped rather than allowed to replace the map.
-      if (ticket !== taskNumbersEpoch) return;
-      get().setTaskNumbers(rows);
-    } catch (err) {
-      // Logged, never rethrown — the caller's own work (boot, or a launch that has
-      // genuinely succeeded) must not fail because a cosmetic map would not refresh.
-      console.error("the task badge map did not refresh", err);
-    }
-  },
 
   archiveSession: async (sessionId) => {
     // No-op when the id is in NONE of the lists — a Session this app run has
@@ -2175,22 +1099,8 @@ export const useSessions = create<SessionsState>((set, get) => ({
     }),
 
   openSession: (sessionId) => {
-    // The opened session's space (matched by `cwd` — live, stored, OR
-    // archived membership) becomes the selected one (the tab bar follows
-    // the session); a session whose cwd is no Space (a legacy row) leaves
-    // the selection alone.
     const state = get();
-    const owner = state.spaces.find((s) => {
-      const live = state.sessions.find((x) => x.sessionId === sessionId);
-      const stored =
-        state.historySessions.find((x) => x.sessionId === sessionId) ??
-        state.archivedSessions.find((x) => x.sessionId === sessionId);
-      return (live?.cwd ?? stored?.cwd) === s.path;
-    });
-    set({
-      activeSessionId: sessionId,
-      ...(owner ? { activeSpacePath: owner.path } : {}),
-    });
+    set({ activeSessionId: sessionId });
     // ADR 0073's amendment (issue #155): this is a NAVIGATION, so it owns
     // releasing the transcripts of the sessions it left behind. It runs BEFORE
     // the loaded guard below on purpose — the sweep keeps `sessionId`, so the

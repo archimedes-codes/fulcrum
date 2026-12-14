@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import App from "./App";
 import { useAppMode } from "./store/appMode";
-import { useSessions } from "./store/sessions";
 import { useSettings } from "./store/settings";
 import { makeSettings } from "./test/fixtures/settings";
-import { resetStores, resetModuleFlags } from "./test/resetStores";
+import { resetStores } from "./test/resetStores";
 import { setAttentionFocusRequest } from "./lib/attentionFocusSignal";
 
 vi.mock("./lib/tauri", async () => {
@@ -17,7 +16,6 @@ vi.mock("./lib/tauri", async () => {
     listSessions: ok([]),
     listSpaces: ok([]),
     sessionRecency: ok([]),
-    taskNumbers: ok([]),
     listSkills: ok([]),
     listAgentDefinitionsForSpace: ok([]),
     listAgentDefinitionReports: ok([]),
@@ -123,7 +121,6 @@ const mailUnlistens = {
 beforeEach(() => {
   vi.clearAllMocks();
   resetStores();
-  resetModuleFlags();
   setAttentionFocusRequest(null);
   // `vi.clearAllMocks()` clears CALLS, not implementations, so a
   // `mockResolvedValue` a case sets would otherwise leak into the next case in
@@ -167,89 +164,14 @@ async function bootWithSettings(
   await renderBootedApp();
 }
 
-describe("App — Client Mode switching (Spaces | Mail | Settings)", () => {
-  // Every case here switches INTO Mail, so each seeds `mailModeEnabled: true`.
-  // They used to get the Mail segment for free from `App`'s loading fallback,
-  // which read `?? true`; that fallback is now `?? false` (see the boot-window
-  // cases at the foot of this file), so the dependency is spelled out instead of
-  // inherited from a fallback.
+describe("App — the mail client (the only mode)", () => {
+  // THE MODE SWITCHER IS GONE. `AppMode` has one member and `App` opens in Mail,
+  // so the two cases this file used to lead with — "click Mail to enter it" and
+  // "click Spaces to leave it" — have no control to click any more. What SURVIVES
+  // is the half they were really about: the four `mail:*` listeners live in
+  // `MailEventBridge`, mounted at `App`'s root OUTSIDE the view ternary, so a trip
+  // to Settings must not unlist them.
   const bootWithMail = () => bootWithSettings({ mailModeEnabled: true });
-
-  it("switches between Spaces and Mail via the pill dock at the top of the sidebar while keeping the Spaces state intact", async () => {
-    await bootWithMail();
-
-    act(() => {
-      useSessions.setState({
-        spaces: [{ path: "/tmp/alpha", createdAt: 1, lastOpenedAt: 1, trusted: false }],
-        sessions: [
-          {
-            sessionId: "s-1",
-            cwd: "/tmp/alpha",
-            capabilities: {},
-            archived: false,
-            title: "Coding task",
-          },
-        ],
-        activeSpacePath: "/tmp/alpha",
-        activeSessionId: "s-1",
-      });
-    });
-
-    // Starts in Spaces mode. The DATA fetch stays lazy — nothing mail-shaped
-    // reads the backend until Mail is opened — but the four LISTENERS are now
-    // registered on boot, because `MailEventBridge` is mounted OUTSIDE the
-    // mode/view ternary. That is the fix: they used to belong to `MailWorkspace`,
-    // which unmounts on a trip to Spaces or Settings, and the missed
-    // `mail:draft-ready` push is never replayed.
-    expect(screen.getByTestId("space-tabs")).toBeTruthy();
-    expect(screen.getByText("Sessions")).toBeTruthy();
-    expect(screen.queryByTestId("mail-sidebar")).toBeNull();
-    expect(screen.queryByTestId("mail-workspace")).toBeNull();
-    expect(mailListAccounts).not.toHaveBeenCalled();
-    expect(listenMailSyncUpdated).toHaveBeenCalledTimes(1);
-    expect(listenMailAccountStatus).toHaveBeenCalledTimes(1);
-    expect(listenMailOutboxUpdated).toHaveBeenCalledTimes(1);
-    expect(listenMailDraftReady).toHaveBeenCalledTimes(1);
-
-    // Switch to Mail mode — real MailSidebar & MailWorkspace mount lazily.
-    fireEvent.click(screen.getByRole("button", { name: "Mail" }));
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(useAppMode.getState().mode).toBe("mail");
-    expect(screen.getByTestId("mail-sidebar")).toBeTruthy();
-    expect(screen.getByTestId("mail-workspace")).toBeTruthy();
-    expect(screen.getByTestId("mail-chrome-header")).toBeTruthy();
-    expect(mailListAccounts).toHaveBeenCalledTimes(1);
-    // The workspace mounting does NOT add a second set of listeners — the bridge
-    // owns them, and a doubled registration would apply every event twice.
-    expect(listenMailSyncUpdated).toHaveBeenCalledTimes(1);
-    expect(listenMailAccountStatus).toHaveBeenCalledTimes(1);
-    expect(listenMailOutboxUpdated).toHaveBeenCalledTimes(1);
-    expect(listenMailDraftReady).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId("space-tabs")).toBeNull();
-    expect(screen.queryByText("Sessions")).toBeNull();
-    // Chrome bar stays a single element and shows the Mail header strip.
-    expect(screen.getAllByTestId("chrome-bar")).toHaveLength(1);
-
-    // Switch back to Spaces mode — session state is preserved, and the mail
-    // listeners SURVIVE the switch (this is the half that used to break).
-    fireEvent.click(
-      within(screen.getByTestId("mode-switcher")).getByRole("button", {
-        name: "Spaces",
-      }),
-    );
-    expect(useAppMode.getState().mode).toBe("spaces");
-    expect(screen.getByTestId("space-tabs")).toBeTruthy();
-    expect(screen.getByText("Sessions")).toBeTruthy();
-    expect(useSessions.getState().activeSessionId).toBe("s-1");
-    expect(useSessions.getState().activeSpacePath).toBe("/tmp/alpha");
-    expect(mailUnlistens.sync).not.toHaveBeenCalled();
-    expect(mailUnlistens.accountStatus).not.toHaveBeenCalled();
-    expect(mailUnlistens.outbox).not.toHaveBeenCalled();
-    expect(mailUnlistens.draftReady).not.toHaveBeenCalled();
-    expect(listenMailSyncUpdated).toHaveBeenCalledTimes(1);
-  });
 
   it("delivers a mail:sync-updated that arrives while Mail is UNMOUNTED, and the thread list shows it after the round trip", async () => {
     // THE ROUND TRIP THE FINDING DESCRIBES. The four listeners used to be owned by
@@ -292,19 +214,12 @@ describe("App — Client Mode switching (Spaces | Mail | Settings)", () => {
     ]);
 
     await bootWithMail();
-
-    fireEvent.click(screen.getByRole("button", { name: "Mail" }));
-    await act(async () => {
-      await Promise.resolve();
-    });
+    // Mail is the mode `App` opens in — there is no segment to click.
+    expect(screen.getByTestId("mail-workspace")).toBeTruthy();
     expect(screen.getByText("Quarterly roadmap")).toBeTruthy();
 
-    // Leave Mail. The workspace unmounts; the bridge does not.
-    fireEvent.click(
-      within(screen.getByTestId("mode-switcher")).getByRole("button", {
-        name: "Spaces",
-      }),
-    );
+    // Leave Mail for Settings. The workspace unmounts; the bridge does not.
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -336,7 +251,7 @@ describe("App — Client Mode switching (Spaces | Mail | Settings)", () => {
     });
 
     // Back to Mail: the thread that arrived while Mail was away is on screen.
-    fireEvent.click(screen.getByRole("button", { name: "Mail" }));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -346,18 +261,12 @@ describe("App — Client Mode switching (Spaces | Mail | Settings)", () => {
     expect(listenMailSyncUpdated).toHaveBeenCalledTimes(1);
   });
 
-  it("opens SettingsPage when Settings is clicked from Mail mode (view === 'settings' takes precedence over mode === 'mail') and returns to Mail when toggled off", async () => {
+  it("Settings replaces the mail panes and toggling it back restores them", async () => {
     await bootWithMail();
-
-    // Enter Mail mode first.
-    fireEvent.click(screen.getByRole("button", { name: "Mail" }));
-    await act(async () => {
-      await Promise.resolve();
-    });
     expect(screen.getByTestId("mail-workspace")).toBeTruthy();
     expect(screen.getByTestId("mail-sidebar")).toBeTruthy();
 
-    // Open Settings from Mail mode: SettingsSidebar replaces MailSidebar inside
+    // Open Settings: SettingsSidebar replaces MailSidebar inside
     // LeftSidebarShell (no double sidebar) and SettingsPage replaces MailWorkspace.
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(
@@ -365,20 +274,23 @@ describe("App — Client Mode switching (Spaces | Mail | Settings)", () => {
     ).toBeTruthy();
     expect(screen.queryByTestId("mail-workspace")).toBeNull();
     expect(screen.queryByTestId("mail-sidebar")).toBeNull();
-    expect(screen.getByRole("button", { name: "Settings" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: "Mail" }).getAttribute("aria-pressed")).toBe("false");
+    expect(
+      screen.getByRole("button", { name: "Settings" }).getAttribute("aria-pressed"),
+    ).toBe("true");
 
-    // Toggle Settings off: returns to Mail mode and restores MailSidebar.
+    // Toggle Settings off: the mail panes come back.
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(
       screen.queryByRole("navigation", { name: "Settings sections" }),
     ).toBeNull();
     expect(screen.getByTestId("mail-workspace")).toBeTruthy();
     expect(screen.getByTestId("mail-sidebar")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Mail" }).getAttribute("aria-pressed")).toBe("true");
+    expect(
+      screen.getByRole("button", { name: "Settings" }).getAttribute("aria-pressed"),
+    ).toBe("false");
   });
 
-  it("opens Settings when pendingSettingsSection is set and returns to workspace when returnToWorkspaceNonce increments", async () => {
+  it("opens Settings when pendingSettingsSection is set and returns to the mail pane when returnToWorkspaceNonce increments", async () => {
     await bootWithMail();
 
     act(() => {
@@ -388,149 +300,16 @@ describe("App — Client Mode switching (Spaces | Mail | Settings)", () => {
       screen.getByRole("navigation", { name: "Settings sections" }),
     ).toBeTruthy();
 
+    // `returnToWorkspace` is the OLDER of the two store signals and its name is a
+    // fossil — the coding workspace it named is gone, so it now means "back to the
+    // mail pane". The assertion is the same shape it always was: the overlay leaves.
     act(() => {
       useAppMode.getState().requestReturnToWorkspace();
     });
     expect(
       screen.queryByRole("navigation", { name: "Settings sections" }),
     ).toBeNull();
+    expect(screen.getByTestId("mail-workspace")).toBeTruthy();
   });
 
-  it("clicking Spaces from Settings opened in Mail mode switches back to Spaces workspace", async () => {
-    await bootWithMail();
-
-    fireEvent.click(screen.getByRole("button", { name: "Mail" }));
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    expect(
-      screen.getByRole("navigation", { name: "Settings sections" }),
-    ).toBeTruthy();
-
-    fireEvent.click(
-      within(screen.getByTestId("mode-switcher")).getByRole("button", {
-        name: "Spaces",
-      }),
-    );
-    expect(useAppMode.getState().mode).toBe("spaces");
-    expect(
-      screen.queryByRole("navigation", { name: "Settings sections" }),
-    ).toBeNull();
-    expect(screen.getByText("Sessions")).toBeTruthy();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// THE LAUNCH MODE. `appMode` does not persist `mode`, so before the Primary mode
-// setting every launch landed on Spaces; these are the only tests that observe
-// `App` APPLYING the stored preference. (The decision itself is unit-tested in
-// `store/appMode.test.ts`, and the segment ORDER in `ModeSwitcher.test.tsx`.)
-//
-// THIS FILE, not `App.test.tsx`: the subject is Client Mode switching, this file
-// already mocks the boot surface correctly, and its `beforeEach` calls
-// `resetStores()` — so the mode and the settings document are isolated per case
-// without the hand-written key lists `App.test.tsx` relies on.
-//
-// THE SETTINGS STORE IS SEEDED, NOT THE IPC MOCK. `App` never fetches the
-// document itself: `useSettingsDocument` (the only fetcher) is mounted by
-// `SettingsPage` and `OnboardingFlow`, and the boot seed is `main.tsx`'s
-// `loadAndApplySettings()`, which a `render(<App />)` test never runs. Writing
-// `getSettings` here therefore leaves the store `null` and the launch effect
-// correctly declines to act — measured, that is what the first version did.
-// ---------------------------------------------------------------------------
-
-describe("App — the primary mode applied at launch", () => {
-  it("opens in Mail when Mail is the primary mode", async () => {
-    await bootWithSettings({ primaryMode: "mail", mailModeEnabled: true });
-    expect(useAppMode.getState().mode).toBe("mail");
-    // And the rail agrees: Mail is both first and pressed.
-    const buttons = screen
-      .getByTestId("mode-switcher")
-      .querySelectorAll("button");
-    expect(buttons[0].getAttribute("aria-label")).toBe("Mail");
-    expect(buttons[0].getAttribute("aria-pressed")).toBe("true");
-  });
-
-  it("stays in Spaces when Mail is disabled even though Mail is primary", async () => {
-    // The reachable bad combination, end to end: the app must not open into a
-    // mode whose button the rail does not render.
-    await bootWithSettings({ primaryMode: "mail", mailModeEnabled: false });
-    expect(useAppMode.getState().mode).toBe("spaces");
-    expect(screen.queryByRole("button", { name: "Mail" })).toBeNull();
-  });
-
-  it("lands on Spaces for the default document (the pre-existing behaviour)", async () => {
-    await bootWithSettings({});
-    expect(useAppMode.getState().mode).toBe("spaces");
-  });
-
-  it("does NOT undo an explicit Spaces click made while settings are still loading", async () => {
-    // THE HOLE Greptile found. A Mail-primary person who clicks Spaces during the
-    // settings round trip has made an explicit choice, but `mode` is ALREADY
-    // `"spaces"` (the initial value), so a guard that reads "mode !== spaces means
-    // they chose" cannot see that click at all — and the effect then switches them
-    // to Mail, undoing the thing they just did. Hence `modeChosen`: the ACT of
-    // choosing is tracked separately from the value it produced.
-    //
-    // Sequence reproduced exactly: render with NO settings document, click Spaces,
-    // THEN let the Mail-primary document arrive.
-    // AWAITED: an un-awaited `renderBootedApp()` leaves a post-await `act` update
-    // in flight past the end of the case — the async-leak family `App.test.tsx`
-    // names explicitly — and it leaked into the next case here.
-    await renderBootedApp();
-
-    fireEvent.click(
-      within(screen.getByTestId("mode-switcher")).getByRole("button", {
-        name: "Spaces",
-      }),
-    );
-    expect(useAppMode.getState().mode).toBe("spaces");
-
-    // The Mail-primary document lands AFTER the click, as a slow read would.
-    await act(async () => {
-      useSettings
-        .getState()
-        .setSettings(makeSettings({ primaryMode: "mail", mailModeEnabled: true }));
-      await Promise.resolve();
-    });
-
-    expect(useAppMode.getState().mode).toBe("spaces");
-  });
-
-  it("still applies a Mail-primary launch when NO click happened (the guard is not too wide)", async () => {
-    // The other side of the same guard: tracking "chosen" must not accidentally
-    // disable the feature. No click → the stored preference still applies.
-    await bootWithSettings({ primaryMode: "mail", mailModeEnabled: true });
-    expect(useAppMode.getState().mode).toBe("mail");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// THE BOOT WINDOW. `App` reads `settings?.mailModeEnabled ?? <fallback>` because
-// `settings === null` while the document loads, and that fallback is a DECISION:
-// it picks which state a person sees for the first frame. It used to be `true`,
-// consistent while the backend default was `default_true`; the default is now
-// `false`, so a `true` fallback offers a Mail segment to an install that has
-// none. Measured, the consequence is real but NOT a dead end -- Spaces stays
-// rendered and enabled, and the disable-resets-mode effect moves the person out
-// as soon as settings land -- so what these cases pin is that a mode is never
-// offered and then withdrawn under the user.
-// ---------------------------------------------------------------------------
-
-describe("App — the boot window before settings land", () => {
-  it("does NOT offer the Mail segment while settings are still loading", async () => {
-    // No settings document at all: the exact first frame after launch.
-    await renderBootedApp();
-    expect(screen.queryByRole("button", { name: "Mail" })).toBeNull();
-  });
-
-  it("cannot be walked into Mail mode during the boot window", async () => {
-    // The hazard, not the cosmetics: a segment that exists for one frame and is
-    // then removed is a mode the person was allowed INTO and then lost the control
-    // for. They can still leave (Spaces is rendered and enabled, and the
-    // disable-resets-mode effect fires when settings land), so this asserts the
-    // mode never becomes `mail` rather than asserting an escape route exists.
-    await renderBootedApp();
-    const mail = screen.queryByRole("button", { name: "Mail" });
-    if (mail !== null) fireEvent.click(mail);
-    expect(useAppMode.getState().mode).not.toBe("mail");
-  });
 });

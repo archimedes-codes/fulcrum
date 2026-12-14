@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import BootErrorBanner from "./BootErrorBanner";
-import { listSessions, listSpaces, sessionRecency } from "../lib/tauri";
+import { listSessions, sessionRecency } from "../lib/tauri";
 import { useAppBoot } from "../store/appBoot";
 import { resetStores } from "../test/resetStores";
 
@@ -22,7 +22,6 @@ vi.mock("../lib/tauri", async () => {
   return {
     ...actual,
     listSessions: vi.fn().mockResolvedValue([]),
-    listSpaces: vi.fn().mockResolvedValue([]),
     sessionRecency: vi.fn().mockResolvedValue([]),
   };
 });
@@ -30,7 +29,6 @@ vi.mock("../lib/tauri", async () => {
 beforeEach(() => {
   resetStores();
   vi.mocked(listSessions).mockReset().mockResolvedValue([]);
-  vi.mocked(listSpaces).mockReset().mockResolvedValue([]);
   vi.mocked(sessionRecency).mockReset().mockResolvedValue([]);
 });
 
@@ -71,7 +69,6 @@ describe("BootErrorBanner (the labelled reason boot failed)", () => {
     expect(retry.getAttribute("aria-label")).toMatch(/retry/i);
     fireEvent.click(retry);
     expect(listSessions).toHaveBeenCalledTimes(1);
-    expect(listSpaces).toHaveBeenCalledTimes(1);
     expect(sessionRecency).toHaveBeenCalledTimes(1);
   });
 
@@ -104,7 +101,7 @@ describe("BootErrorBanner (the labelled reason boot failed)", () => {
     // and a different one must replace it. TWO `act` flushes, because the run's
     // observable shape is clear-then-fail: the first settles the `error: null` set
     // (the banner goes away) and the second lands the rejection's `set`.
-    vi.mocked(listSpaces).mockRejectedValue("disk on fire");
+    vi.mocked(sessionRecency).mockRejectedValue("disk on fire");
     useAppBoot.setState({ error: "an earlier reason" });
     render(<BootErrorBanner />);
     act(() => {

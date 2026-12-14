@@ -5,7 +5,6 @@ import {
   FileEdit,
   Folder,
   Inbox,
-  Link2,
   Mail,
   Newspaper,
   PenSquare,
@@ -201,18 +200,6 @@ export default function MailSidebar() {
             </button>
           );
         })}
-        <button
-          type="button"
-          aria-pressed={smartFilter === "linked"}
-          onClick={() => void setSmartFilter("linked")}
-          className={cn(
-            ROW_BASE,
-            smartFilter === "linked" ? ROW_ACTIVE : ROW_IDLE,
-          )}
-        >
-          <Link2 className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">Linked to Spaces</span>
-        </button>
       </nav>
 
       <nav aria-label="Mailboxes" className="flex flex-col gap-0.5">

@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { resetStores } from "@/test/resetStores";
 import { useOnboarding } from "@/store/onboarding";
 import { useSettings } from "@/store/settings";
-import { useWorkflows } from "@/store/workflows";
 import OnboardingFlow from "./OnboardingFlow";
 import GeneralSection from "@/components/settings/GeneralSection";
 import type { AppSettings } from "@/lib/tauri";
@@ -42,11 +41,6 @@ vi.mock("@/lib/tauri", async () => {
     listCompletionEntries: vi
       .fn()
       .mockResolvedValue({ entries: [], truncated: false }),
-    ensureAgentsDir: vi.fn().mockResolvedValue("/home/tester/.agents"),
-    spaceForPath: vi.fn().mockImplementation(async (p: string) => ({
-      canonicalPath: p,
-      isSpace: false,
-    })),
     startSession: vi.fn().mockImplementation(async (cwd: string) => ({
       sessionId: `sess-${cwd}`,
       cwd,
@@ -99,12 +93,8 @@ vi.mock("@/lib/tauri", async () => {
 });
 
 import {
-  ensureAgentsDir,
   getSettings,
   saveSettings,
-  sendPrompt,
-  spaceForPath,
-  startSession,
 } from "@/lib/tauri";
 
 const baseSettings: AppSettings = {
@@ -191,117 +181,6 @@ describe("OnboardingFlow", () => {
     expect(saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({ palette: "dracula" }),
     );
-  });
-
-  it("Step 3 explains Tasks & Workflows, previews the Default workflow, and saves it to the library", () => {
-    useOnboarding.getState().start(2);
-    render(<OnboardingFlow onFinish={vi.fn()} />);
-
-    expect(
-      screen.getByText("How Tasks and Workflows fit together"),
-    ).toBeTruthy();
-    expect(
-      screen.getByTestId("default-workflow-stage-detail").textContent,
-    ).toContain("create a worktree $trees-and-branches");
-
-    fireEvent.click(screen.getByRole("option", { name: /Specify/i }));
-    expect(
-      screen.getByTestId("default-workflow-stage-detail").textContent,
-    ).toContain("$specify");
-
-    fireEvent.click(screen.getByRole("button", { name: /Save to library/i }));
-    expect(
-      useWorkflows.getState().presets.some((p) => p.name === "Default"),
-    ).toBe(true);
-  });
-
-  it("Step 4 starts a skills walkthrough chat in ~/.agents with $archimedes-skills-setup", async () => {
-    const withProvider: AppSettings = {
-      ...baseSettings,
-      providers: [
-        {
-          id: "anthropic",
-          name: "Anthropic",
-          baseUrl: "https://api.anthropic.com",
-          apiKey: "sk-test",
-          api: "anthropic-messages",
-          keyUrl: null,
-        },
-      ],
-    };
-    vi.mocked(getSettings).mockResolvedValue(withProvider);
-    useSettings.setState({ settings: withProvider, loaded: true });
-    useOnboarding.getState().start(3);
-
-    render(<OnboardingFlow onFinish={vi.fn()} />);
-
-    fireEvent.click(
-      screen.getByRole("button", { name: /Start skills & agents walkthrough/i }),
-    );
-
-    await waitFor(() => {
-      expect(ensureAgentsDir).toHaveBeenCalledTimes(1);
-      expect(startSession).toHaveBeenCalledWith("/home/tester/.agents");
-      expect(sendPrompt).toHaveBeenCalledWith(
-        "sess-/home/tester/.agents",
-        expect.stringContaining("$archimedes-skills-setup"),
-      );
-    });
-    expect(screen.getByTestId("onboarding-skills-chat")).toBeTruthy();
-  });
-
-  it("Step 5 opens the chosen Space, runs $space-onboarding once, and skips it on repeat open", async () => {
-    const onFinish = vi.fn();
-    useOnboarding.getState().start(4);
-    render(<OnboardingFlow onFinish={onFinish} />);
-
-    const input = screen.getByLabelText("Space folder path");
-    fireEvent.change(input, { target: { value: "/projects/alpha" } });
-    await waitFor(() =>
-      expect(spaceForPath).toHaveBeenCalledWith("/projects/alpha"),
-    );
-
-    fireEvent.click(
-      screen.getByRole("button", { name: /Open Space & get started/i }),
-    );
-
-    await waitFor(() => {
-      expect(startSession).toHaveBeenCalledWith("/projects/alpha");
-      expect(sendPrompt).toHaveBeenCalledWith(
-        "sess-/projects/alpha",
-        expect.stringContaining("$space-onboarding"),
-      );
-      expect(onFinish).toHaveBeenCalledTimes(1);
-    });
-    expect(useOnboarding.getState().open).toBe(false);
-    expect(useOnboarding.getState().completed).toBe(true);
-    expect(useOnboarding.getState().hasIntroducedSpace("/projects/alpha")).toBe(
-      true,
-    );
-
-    // Re-trigger onboarding and open the SAME space again — the one-time intro
-    // skill must NOT fire a second time.
-    vi.mocked(sendPrompt).mockClear();
-    useOnboarding.getState().start(4);
-    const { rerender } = render(<OnboardingFlow onFinish={onFinish} />);
-    rerender(<OnboardingFlow onFinish={onFinish} />);
-
-    const inputs = screen.getAllByLabelText("Space folder path");
-    fireEvent.change(inputs[inputs.length - 1]!, {
-      target: { value: "/projects/alpha" },
-    });
-    await waitFor(() =>
-      expect(
-        screen.getAllByText(/already ran in this folder/i).length,
-      ).toBeGreaterThan(0),
-    );
-    const openBtns = screen.getAllByRole("button", {
-      name: /Open Space & get started/i,
-    });
-    fireEvent.click(openBtns[openBtns.length - 1]!);
-
-    await waitFor(() => expect(onFinish).toHaveBeenCalledTimes(2));
-    expect(sendPrompt).not.toHaveBeenCalled();
   });
 
   it("GeneralSection renders the Run onboarding button and calls onRunOnboarding", () => {

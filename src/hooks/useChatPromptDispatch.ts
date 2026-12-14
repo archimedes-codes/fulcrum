@@ -3,7 +3,7 @@ import type { RefObject } from "react";
 import { sendPrompt, compactSession, type StopReason } from "../lib/tauri";
 import { describeIpcError } from "../lib/ipcError";
 import { parseComposerCommand } from "../lib/composerCommands";
-import { expandMentions, taskMentionsNeedCatalog } from "../lib/skills";
+import { expandMentions } from "../lib/skills";
 import { splitTaskBlock } from "../lib/taskPrompt";
 import {
   attachTaskBlock,
@@ -26,7 +26,6 @@ import type { MarkerSpan } from "../lib/draftMarkerLedger";
 import type {
   AgentDefinitionDto,
   SkillInfo,
-  TaskMentionEntry,
 } from "../lib/tauri";
 
 /**
@@ -118,37 +117,15 @@ export interface UseChatPromptDispatchArgs {
   // catalog of THAT moment; ADR 0069 stores the RAW draft for exactly this).
   skills: SkillInfo[];
   agents: AgentDefinitionDto[];
-  /** The Space's CARDS, for the `#` Task Mention (Task 4) — the same
-   *  `useMentionCatalogs` catalog the picker renders, passed through so the send
-   *  path expands against the catalog of THAT moment (ADR 0069 stores the RAW
-   *  draft for exactly this reason). */
-  tasks: TaskMentionEntry[];
-  /**
-   * Resolve the Space's CARDS on demand, for a send whose outgoing text names a
-   * card the CURRENT catalog does not know. Returns the fresh rows, or `null` when
-   * nothing could be read (the send then proceeds with the catalog it had — the
-   * existing degradation, not a new failure mode).
-   *
-   * THE CALLER OWNS THIS, not the hook, because the hook holds no `spacePath`: the
-   * caller reads it from the same active-Space source the catalogs came from, so a
-   * load can never name a different Space than the picker did.
-   *
-   * WHY NOT FETCH THE CATALOG ON MOUNT INSTEAD: measured, and worse. `get_board`
-   * WRITES, `readBoard` has an epoch guard but no in-flight dedupe, and every board
-   * surface already calls `load()` — so a mount-time catalog fired a SECOND read per
-   * Space (26 pins across 7 files reddened). This is called only when
-   * `taskMentionsNeedCatalog` says the send would otherwise lose a mention.
-   */
-  /**
-   * Synchronous: is the Space's board slice already in the store? `false` means
-   * there is nothing to read, so `sendText` does not enter its async arm at all.
-   *
-   * It exists because `await` yields EVEN WHEN IT RESOLVES TO `null` — a loader
-   * that short-circuits internally still opens the stale-draft window. Only a gate
-   * OUTSIDE the `await` closes it, and that gate has to be synchronous to be one.
-   */
-  catalogIsCold: () => boolean;
-  ensureTaskCatalog: () => Promise<TaskMentionEntry[] | null>;
+  // THREE arguments went with the Task board: `tasks` (the card catalog the
+  // `#` prefix expands against), `catalogIsCold` and `ensureTaskCatalog` — the
+  // synchronous cold-slice gate and the on-demand board read that only existed so
+  // a send whose text named a card the CURRENT catalog did not know could still
+  // expand it. `#` now falls through to the skills arm (see `lib/skills`'s
+  // `#`-arm comment), so a send needs no catalog the composer did not already
+  // hold, and with no await in the path the stale-draft window those two closed
+  // cannot open. ADR 0069's raw-draft rule is untouched by this: it is about
+  // WHEN the draft is read, and that timing has not moved.
   // The `useChatAttachments` boundary — RECEIVED, never re-owned.
   moveOutForSend: (targetSessionId: string, sentIds: Set<string>) => void;
   restoreHeldForSend: (
@@ -219,9 +196,6 @@ export function useChatPromptDispatch(
     attachmentsRef,
     skills,
     agents,
-    tasks,
-    catalogIsCold,
-    ensureTaskCatalog,
     moveOutForSend,
     restoreHeldForSend,
     releaseHeldForSend,
@@ -377,42 +351,7 @@ export function useChatPromptDispatch(
       // THE ON-DEMAND TASK CATALOG. The task catalog is fetched lazily (a `#`
       // token open at the CARET), so a `#` token the user did not type into the
       // composer — a paste, a queued prompt — arrives with an EMPTY or stale task
-      // catalog and would send VERBATIM.
-      //
-      // ⚠️ THE AWAIT IS CONDITIONAL, AND THAT IS NOT COSMETIC. `sendText` used to
-      // run synchronously from its arguments to `sendPrompt`, so every
-      // stale-draft / session-switch guard in `send()` — which compare the LIVE
-      // `draftRef` and `activeSessionIdRef` — were already past when it ran. An
-      // UNCONDITIONAL `await` here would have opened a window none of them covers:
-      // the user types or switches sessions during the board read, the read lands,
-      // the OLD text is sent, and `onCommitted`'s `setDraft("")` wipes whatever they
-      // are typing now. (Greptile found this on the first version of this block; it
-      // was a real regression, not a theoretical one.)
-      //
-      // So the read happens ONLY when the catalog is genuinely cold — a warm store
-      // slice expands with no await at all, which is the common case, since opening
-      // a Space's board already fills `boardsBySpace`. When it IS cold we accept the
-      // await rather than silently losing the mention, and the send still degrades
-      // the way ADR 0033 says it must: an unresolvable token expands to nothing and
-      // the text goes out byte-faithful.
-      let tasksForSend = tasks;
-      if (taskMentionsNeedCatalog(masked, tasks)) {
-        // THE ASK IS SEPARATE FROM THE AWAIT, and the split is load-bearing:
-        // `await somePromiseThatResolvesToNull` still yields a microtask, so a
-        // loader that short-circuits internally would NOT keep `sendText`
-        // synchronous. Only a gate OUTSIDE the `await` does. `needsCatalogLoad` is
-        // synchronous (a store read), so the common path never enters the async arm
-        // at all — and with it, never opens the stale-draft window.
-        if (catalogIsCold()) {
-          const loaded = await ensureTaskCatalog();
-          if (loaded !== null) tasksForSend = loaded;
-        }
-      }
-      const expanded = expandMentions(masked, {
-        skills,
-        agents,
-        tasks: tasksForSend,
-      });
+      const expanded = expandMentions(masked, { skills, agents });
       let markIndex = 0;
       // BOUNDED on purpose, and it is not defensive noise: an unbounded
       // `marks[markIndex++]` returns `undefined` once the stashes run out, and

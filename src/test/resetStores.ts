@@ -5,22 +5,15 @@ import { useInteractive } from "../store/interactive";
 import { useSubagentSelection } from "../store/subagentSelection";
 import { useQueuedPrompts } from "../store/queuedPrompts";
 import { usePermissions } from "../store/permissions";
-import { useTasks } from "../store/tasks";
-import { useWorkflows } from "../store/workflows";
 import { useOnboarding } from "../store/onboarding";
 import { useAppMode } from "../store/appMode";
 import { useAppBoot } from "../store/appBoot";
 import { useMail } from "../store/mail";
 import { useMailAi } from "../store/mailAi";
-import { useMailLinks } from "../store/mailLinks";
-import { useTaskAssistant } from "../store/taskAssistant";
-import { useChat } from "../store/chat";
-import { useScratchpad } from "../store/scratchpad";
 import { useDrafts } from "../store/drafts";
 import { useSidePane } from "../store/sidePane";
 import { useUnseenFinished } from "../store/unseenFinished";
 import { resetMailOptimisticState } from "../store/mailOptimistic";
-import { setNewSpaceDialogOpen } from "../lib/newSpaceDialogState";
 import type { StoreApi } from "zustand";
 
 /**
@@ -49,9 +42,7 @@ import type { StoreApi } from "zustand";
  *
  *  2. It does not touch MODULE-SCOPE state, because it cannot: a module `let`
  *     is not store state. `src/store/sessions.ts` holds five of them —
- *     `inFlightToggles`, `committedTrusted`, `newSessionInFlight`,
- *     `clientMessageSeq` and `taskNumbersEpoch` (the Task badge map's publish
- *     epoch) — and none is exported, so nothing outside that file can reach
+ *     `newSessionInFlight` and `clientMessageSeq` — and neither is exported, so nothing outside that file can reach
  *     them. The name is
  *     therefore deliberately `resetStores`, not `resetGlobalState`: a test that
  *     needs one of those cleared needs a named reset exported from
@@ -59,11 +50,13 @@ import type { StoreApi } from "zustand";
  *     `src/test/fixtures.test.ts` pins the limitation with a live check on
  *     `clientMessageSeq`, so the name cannot quietly promise more than it does.
  *
- *  3. It does not reset the Open-Space dialog flag — that is the module-scope
- *     state that IS reachable, and it gets its own named function,
- *     `resetModuleFlags()` below. They stay separate on purpose: a store has an
- *     `getInitialState()` to go back to, a module `let` does not, so the two
- *     resets read different places even when a test calls both.
+ *  3. It does not reset MODULE-SCOPE flags. It used to ship a second entry
+ *     point, `resetModuleFlags()`, whose only occupant was the Open Space
+ *     dialog's flag; that dialog is gone with the Space tabs, so there is
+ *     nothing left for the seam to hold and the function is deleted rather than
+ *     left as an empty export. A module `let` has no `getInitialState()` to go
+ *     back to, so any future one needs a named reset exported from ITS OWN
+ *     module — a change to that module, not to this file.
  */
 
 /** The stores this helper owns, listed once.
@@ -90,17 +83,11 @@ const ALL_STORES: readonly StoreApi<unknown>[] = [
   useSubagentSelection,
   useQueuedPrompts,
   usePermissions,
-  useTasks,
-  useWorkflows,
   useOnboarding,
   useAppMode,
   useAppBoot,
   useMail,
   useMailAi,
-  useMailLinks,
-  useTaskAssistant,
-  useChat,
-  useScratchpad,
   useDrafts,
   useSidePane,
   useUnseenFinished,
@@ -120,41 +107,4 @@ export function resetStores(): void {
   for (const store of ALL_STORES) {
     store.setState(store.getInitialState(), true);
   }
-}
-
-/**
- * Put the one shared module-scope UI flag back the way it was at import.
- *
- * Measured at this HEAD: `grep -rln 'resetModuleFlags' src/` reports 7 files —
- * 5 test files call it in a `beforeEach` (`NewSpaceDialog`, `SpacesList`,
- * `SpacesList.agents`, `SpaceTabs`, `SpaceTabs.pill`),
- * `fixtures.test.ts` pins it, and this file defines it. Four more test files
- * reset the SAME flag by hand with `setNewSpaceDialogOpen(false)` instead —
- * `App.test.tsx`, `useAppShortcuts.test.ts`, `newSpaceDialogState.test.ts` and
- * `sessions.test.ts` — so the seam covers the flag in both shapes, not one
- * file's habit. (The old claim here was "~48 test files reset by hand today";
- * that counted the hand-written PANE resets, which go with the panes.) The
- * retired eighth caller was `ChromeControls.test.tsx`; that component and its
- * test file were deleted when the Settings door moved into the Session list (ADR
- * 0095), which is when this count went 8 → 7.
- *
- * The dialog is the flag that bites: `newSpaceDialogState`'s flag is
- * module-scoped, so a leaked `true` auto-mounts a real Radix modal in every
- * later `render()` in the file, which `aria-hidden`s the document and sets
- * `document.body.style.pointerEvents = "none"` — and the next `getByRole`
- * throws for a reason that looks nothing like a leaked dialog.
- *
- * The pane collapse flags used to live beside it. Both panes are permanent now,
- * so those modules are deleted and this seam holds one flag; unlike them, the
- * dialog persists NOTHING, so `false` is unambiguously its initial value and
- * there is nothing to capture at import time.
- *
- * NOT covered: the `listeners` sets these modules hold. Nothing outside
- * the modules can enumerate them, so a component that subscribes and never
- * unsubscribes leaves a listener here — it is a leak this helper cannot see.
- */
-export function resetModuleFlags(): void {
-  // The dialog flag persists NOTHING (a dialog restored open on launch blocks
-  // the window), so `false` is unambiguously its initial value.
-  setNewSpaceDialogOpen(false);
 }

@@ -5,7 +5,6 @@ import type {
   AppSettings,
   ModelDto,
 } from "@/lib/tauri";
-import { useSessions } from "@/store/sessions";
 import AgentsSection from "./AgentsSection";
 
 const mockUseAgentCatalog = vi.fn<() => AgentDefinitionReportDto[]>(() => []);
@@ -83,7 +82,10 @@ const MODELS: ModelDto[] = [
 beforeEach(() => {
   mockUseAgentCatalog.mockReset();
   mockPatchAgentOverrides.mockReset();
-  useSessions.setState({ activeSpacePath: "/repo" });
+  // The section takes NO Space: with the Space tabs gone it reads the
+  // USER-LEVEL catalog (`listAgentDefinitionsForSpace(null)`), and there is no
+  // `activeSpacePath` in the store to seed. `useAgentCatalog` is mocked whole
+  // below, so this line existed only to give the mock a Space to be asked for.
 });
 
 afterEach(() => {

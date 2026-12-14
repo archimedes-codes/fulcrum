@@ -4,12 +4,10 @@ import {
   listAgentDefinitionsForSpace,
   listSpaceListing,
   listCompletionEntries,
-  getBoard,
   type AgentDefinitionDto,
   type CompletionDirDto,
   type CompletionEntryDto,
   type ListingDto,
-  type StageWithTasks,
 } from "../lib/tauri";
 import {
   clearMentionCatalogsCache,
@@ -17,7 +15,6 @@ import {
   useMentionCatalogs,
 } from "./useMentionCatalogs";
 import { clearSkillCatalogCache } from "./useSkillCatalog";
-import { useTasks } from "../store/tasks";
 
 vi.mock("../lib/tauri", async () => {
   const actual = await vi.importActual<Record<string, unknown>>("../lib/tauri");
@@ -54,21 +51,17 @@ vi.mock("../lib/tauri", async () => {
       entries: [],
       truncated: false,
     }),
-    // Mocked for the SAME reason as the two above, with one addition: the `#`
-    // Task Mention catalog (Task 4) reads the board store first and only fetches
-    // when the cache is ABSENT, which is the state every test in this file is in
-    // — so without this the real `get_board` would `invoke` under jsdom, reject,
-    // and add a `console.error` to the failed-fetch tests' exact-count
-    // assertions. Default: an EMPTY board, which is also the honest answer for a
-    // Space with no cards.
-    getBoard: vi.fn().mockResolvedValue([] as StageWithTasks[]),
+    // A FOURTH mocker went with the `#` Task Mention catalog (Task 4): `getBoard`
+    // is the only catalog whose source WRITES, so it was mocked to keep the real
+    // `get_board` from `invoke`ing under jsdom and adding a `console.error` to the
+    // failed-fetch tests' exact-count assertions. `getBoard` is gone from the
+    // barrel, so there is nothing left to mock and nothing left to count.
   };
 });
 
 const mockListAgentDefinitionsForSpace = vi.mocked(listAgentDefinitionsForSpace);
 const mockListSpaceListing = vi.mocked(listSpaceListing);
 const mockListCompletionEntries = vi.mocked(listCompletionEntries);
-const mockGetBoard = vi.mocked(getBoard);
 
 /** The empty payload the files row degrades to. */
 const EMPTY_FILES: ListingDto = { entries: [], truncated: false };
@@ -92,11 +85,10 @@ beforeEach(() => {
   // file-listing default every test.
   mockListSpaceListing.mockResolvedValue({ entries: [], truncated: false });
   mockListCompletionEntries.mockResolvedValue({ entries: [], truncated: false });
-  mockGetBoard.mockResolvedValue([]);
-  // The board store is module-level state and outlives a test: a slice painted by
-  // one test would be the CACHE HIT for the next one, silently turning a fetch
-  // test into a no-fetch test.
-  useTasks.setState({ boardsBySpace: {} });
+  // THE BOARD STORE RESET WENT WITH IT. `useTasks.boardsBySpace` was module-level
+  // state that outlived a test — a slice painted by one test was the CACHE HIT for
+  // the next, silently turning a fetch test into a no-fetch test. The store is
+  // gone, and with it the one catalog that read it.
   clearSkillCatalogCache();
   clearMentionCatalogsCache();
 });

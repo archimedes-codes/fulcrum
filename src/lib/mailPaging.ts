@@ -20,7 +20,7 @@ import {
  * lives at the layer that consumes it and `store/mail.ts` re-exports the name to
  * keep its public surface unchanged.
  */
-export type MailSmartFilter = SmartCategory | "all" | "linked";
+export type MailSmartFilter = SmartCategory | "all";
 
 function smartFilterQuery(filter: MailSmartFilter): {
   smartCategory: SmartCategory | null;
@@ -28,9 +28,6 @@ function smartFilterQuery(filter: MailSmartFilter): {
 } {
   if (filter === "all") {
     return { smartCategory: null, linkedOnly: false };
-  }
-  if (filter === "linked") {
-    return { smartCategory: null, linkedOnly: true };
   }
   return { smartCategory: filter, linkedOnly: false };
 }

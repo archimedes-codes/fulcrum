@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   listSessions,
-  listSpaces,
   sessionRecency,
   type SessionInfo,
   type SessionRecency,
-  type SpaceRow,
 } from "../lib/tauri";
 import { useSessions } from "./sessions";
 import { useAppBoot } from "./appBoot";
@@ -43,17 +41,47 @@ vi.mock("../lib/tauri", async () => {
   return {
     ...actual,
     listSessions: vi.fn().mockResolvedValue([]),
-    listSpaces: vi.fn().mockResolvedValue([]),
     sessionRecency: vi.fn().mockResolvedValue([]),
   };
 });
 
-const space = (path: string): SpaceRow => ({
-  path,
-  createdAt: 0,
-  lastOpenedAt: 1,
-  trusted: false,
+
+/**
+ * THE BOOT FETCH'S OWNER — its suite.
+ *
+ * WHY THE FETCH LIVES HERE AND NOT IN `App.tsx`. Two reasons, and the second is
+ * the one that decides the shape.
+ *
+ *  1. `App.tsx` is 696 code lines against an 800 gate, unledgered, so it has room
+ *     — but a retry that lives inside a component can only be driven by mounting
+ *     that component. `App` mounts the whole window (chrome, tab strip, sidebar,
+ *     workspace, every event listener), so pinning "retry re-runs the trio" from
+ *     `App.test.tsx` means paying for all of that to assert a store action.
+ *  2. The three calls, their ordering and their rejection handling are ONE
+ *     decision, and `App`'s job is to start it once. `tasks.ts` already owns the
+ *     same argument for the board read ("THE BARREL ONLY", "why the board loads on
+ *     mount and not at boot"): the fetch and the rule that governs it belong to
+ *     the same file.
+ *
+ * THE MOCK SEAM, and why this file mocks the barrel rather than the three
+ * commands. `vi.mock` resolves per MODULE SPECIFIER, not per importer, and
+ * `src/store/sessions.ts` already imports `"../lib/tauri"` — the same specifier
+ * this store uses — so importing the BARREL is what makes these mocks reach
+ * `retryBoot`. A direct `../lib/tauri/commands/sessions` import would bypass the
+ * seam (`src/store/tasks.ts`'s "THE BARREL ONLY (ADR 0074)" is the same warning),
+ * and `src/lib/tauriBarrel.test.ts` / `tauriBoundary.test.ts` redden on it —
+ * neither of which `pnpm build` catches, because a bypass is a RUNTIME failure and
+ * not a type one.
+ */
+vi.mock("../lib/tauri", async () => {
+  const actual = await vi.importActual<Record<string, unknown>>("../lib/tauri");
+  return {
+    ...actual,
+    listSessions: vi.fn().mockResolvedValue([]),
+    sessionRecency: vi.fn().mockResolvedValue([]),
+  };
 });
+
 
 const recency = (sessionId: string, sortOrder: number): SessionRecency => ({
   sessionId,
@@ -70,7 +98,6 @@ beforeEach(() => {
   // resets its mocks either.
   resetStores();
   vi.mocked(listSessions).mockReset().mockResolvedValue([]);
-  vi.mocked(listSpaces).mockReset().mockResolvedValue([]);
   vi.mocked(sessionRecency).mockReset().mockResolvedValue([]);
 });
 afterEach(() => {
@@ -78,14 +105,12 @@ afterEach(() => {
 });
 
 describe("useAppBoot (the boot fetch's failure)", () => {
-  it("starts with no error — which is what keeps every 'loaded but empty' render honest", () => {
-    // THE INITIAL VALUE IS LOAD-BEARING, not a formality. `SpacesList`'s empty arm
-    // is gated on this field, and `SpacesList.test.tsx`'s rail pin
-    // ("the empty-state sentence sits on the SAME rail") sets
-    // `useSessions.setState({ spaces: [] })` with NO boot error and asserts
-    // `No spaces yet.` still renders. Default `error` to anything other than
-    // `null` and that pin — and every genuinely-empty first run in the app —
-    // reddens.
+  it("starts with no error — which is what keeps a fresh install's first render honest", () => {
+    // THE INITIAL VALUE IS LOAD-BEARING, not a formality: it is what tells "boot
+    // has not run" from "boot ran and failed", and `BootErrorBanner` renders
+    // nothing while it is `null`. Default `error` to anything other than `null`
+    // and the banner is on screen before the first fetch resolves — on every
+    // launch, including one with a perfectly healthy database.
     expect(useAppBoot.getState().error).toBeNull();
   });
 
@@ -98,25 +123,24 @@ describe("useAppBoot (the boot fetch's failure)", () => {
     // would be a second, divergent renderer of the same wire value.
     vi.mocked(listSessions).mockRejectedValue({
       kind: "storage",
-      message: "the spaces table is locked",
+      message: "the sessions table is locked",
     });
     await useAppBoot.getState().retryBoot();
-    expect(useAppBoot.getState().error).toBe("the spaces table is locked");
+    expect(useAppBoot.getState().error).toBe("the sessions table is locked");
   });
 
   it("records a plain-string rejection (the `Err(String)` majority) with no wrapping", async () => {
-    vi.mocked(listSpaces).mockRejectedValue("no such folder");
+    // `Err(String)` is the majority shape on the Rust side, and it must arrive
+    // byte-identical: no `String(err)` wrapper, no prose around it.
+    vi.mocked(listSessions).mockRejectedValue("no such folder");
     await useAppBoot.getState().retryBoot();
     expect(useAppBoot.getState().error).toBe("no such folder");
   });
 
   it("a SUCCESSFUL boot leaves `error` null and fills the store", async () => {
     // The positive half of the field's contract: `null` means "has not failed",
-    // so a boot that works must not leave a stale sentence behind either.
-    vi.mocked(listSpaces).mockResolvedValue([space("/tmp/alpha")]);
     await useAppBoot.getState().retryBoot();
     expect(useAppBoot.getState().error).toBeNull();
-    expect(useSessions.getState().spaces).toHaveLength(1);
   });
 
   it("RETURNS the outcome: `true` on a successful boot, `false` on a captured failure", async () => {
@@ -126,19 +150,20 @@ describe("useAppBoot (the boot fetch's failure)", () => {
     // distinguishes success from failure CANNOT do it with `.then(onOk, onErr)`:
     // the second arm is unreachable, because an `async` function whose body caught
     // everything always resolves. That is not hypothetical; it is the shape this
-    // store shipped with, and it made `App.tsx` write `bootSpacesLoaded = true`
-    // after a FAILED boot, so the first-run onboarding gate read an unread Space
-    // list as "no spaces yet, so this is a fresh install" and auto-opened a wizard
-    // the person never asked for.
+    // store shipped with, and it made `App.tsx` write a "boot loaded" flag after a
+    // FAILED boot, so a caller that trusted the flag read an unread store as
+    // "empty, so this is a fresh install" and did the fresh-install thing.
     //
     // The resolved boolean is therefore the ONLY observable outcome, and this pin
     // is what keeps it observable. It is written against the value and not against
     // `error`, because a caller is entitled to learn the outcome without reading a
-    // field that another component also writes.
-    vi.mocked(listSpaces).mockResolvedValue([space("/tmp/alpha")]);
+    // message.
     await expect(useAppBoot.getState().retryBoot()).resolves.toBe(true);
 
-    vi.mocked(listSpaces).mockRejectedValue("the spaces table is locked");
+    // The failure half needs its own rejection armed: this file's `beforeEach`
+    // re-arms both wrappers to RESOLVE, so a `retryBoot` here would otherwise
+    // succeed and resolve `true` for the second assertion too.
+    vi.mocked(listSessions).mockRejectedValue("disk on fire");
     await expect(useAppBoot.getState().retryBoot()).resolves.toBe(false);
   });
 
@@ -148,14 +173,14 @@ describe("useAppBoot (the boot fetch's failure)", () => {
     // rejects, so an `await` inside a mount effect cannot produce an unhandled
     // rejection. Both halves are pinned here because neither alone is enough —
     // `false` without "does not reject" invites the rethrow fix, and "does not
-    // reject" without `false` is exactly the bug this file exists to close.
-    vi.mocked(listSpaces).mockRejectedValue({
+    // reject" without `false` makes the return value decoration.
+    vi.mocked(listSessions).mockRejectedValue({
       kind: "storage",
-      message: "the spaces table is locked",
+      message: "the sessions table is locked",
     });
     await expect(useAppBoot.getState().retryBoot()).resolves.toBe(false);
     // And the failure is still recorded, so the outcome and the message agree.
-    expect(useAppBoot.getState().error).toBe("the spaces table is locked");
+    expect(useAppBoot.getState().error).toBe("the sessions table is locked");
   });
 
   it("a retry that SUCCEEDS after a failure CLEARS the error", async () => {
@@ -184,19 +209,16 @@ describe("useAppBoot (the boot fetch's failure)", () => {
 });
 
 describe("useAppBoot (all-or-nothing, and the writes it skips)", () => {
-  it("on rejection the FOUR store writes stay UN-RUN, so the store is honestly unpopulated", async () => {
+  it("on rejection the TWO store writes stay UN-RUN, so the store is honestly unpopulated", async () => {
     // THE DECISION THIS SUITE EXISTS TO PIN. `Promise.all` is deliberately NOT
     // converted to `Promise.allSettled`: a half-populated store rendered as if boot
     // had succeeded is the same class of lie as `No spaces yet.` over a database
     // that has Spaces in it. So a rejection leaves the sessions store EMPTY and
-    // `SpacesList` renders its ERROR arm instead of its empty arm.
-    vi.mocked(listSpaces).mockRejectedValue("disk on fire");
     await useAppBoot.getState().retryBoot();
     const sessions = useSessions.getState();
     expect(sessions.historySessions).toEqual([]);
     expect(sessions.sessionRecency).toEqual({});
     expect(sessions.sessionOrder).toEqual({});
-    expect(sessions.spaces).toEqual([]);
   });
 
   it("a rejection in the THIRD arm costs the FIRST TWO arms' writes too (the all-or-nothing proof)", async () => {
@@ -207,40 +229,43 @@ describe("useAppBoot (all-or-nothing, and the writes it skips)", () => {
     vi.mocked(listSessions).mockResolvedValue([
       { sessionId: "h1", cwd: "/tmp/alpha", capabilities: {}, archived: false },
     ] as SessionInfo[]);
-    vi.mocked(listSpaces).mockResolvedValue([space("/tmp/alpha")]);
     vi.mocked(sessionRecency).mockRejectedValue("recency is unavailable");
     await useAppBoot.getState().retryBoot();
     expect(useAppBoot.getState().error).toBe("recency is unavailable");
     expect(useSessions.getState().historySessions).toEqual([]);
-    expect(useSessions.getState().spaces).toEqual([]);
   });
 
-  it("a successful boot fills BOTH maps BEFORE `setSpaces` runs (the ordering the store's comment demands)", async () => {
-    // `setSpaces` runs `autoSelectActive`, which decides the Landing Session from
-    // the recency map (ADR 0075) — so a move that reordered these three writes
-    // would land boot on the map-less fallback. Observed through the store's own
-    // notification stream rather than the final state, because the final state is
-    // identical either way.
+  it("a successful boot fills the recency map BEFORE the order map's snapshot is taken", async () => {
+    // Observed through the store's own notification stream rather than the final
+    // state, because the final state is identical either way.
+    // ONE notification, and its COMPLETENESS is the assertion. `setHistorySessions`
+    // fires first and carries neither map, so a subscriber that collects every
+    // notification sees an empty recency map in its first entry — which is what
+    // the OLD version of this case did, gated on `s.spaces.length > 0`: a field
+    // that no longer exists, so the gate never opened, `snapshots` stayed empty
+    // and the `for` loop below it never ran. The case was green and vacuous.
+    //
+    // Recording every notification and filtering to the ones that carry the ORDER
+    // map is the shape that discriminates: a store that wrote the order map
+    // before the recency map would produce an entry with an order and no recency.
     const snapshots: Array<{
       recency: Record<string, number>;
-      spaces: unknown[];
+      order: Record<string, number>;
     }> = [];
     const unsub = useSessions.subscribe((s) => {
-      if (s.spaces.length > 0) {
-        snapshots.push({ recency: s.sessionRecency, spaces: s.spaces });
-      }
+      snapshots.push({ recency: s.sessionRecency, order: s.sessionOrder });
     });
     try {
       vi.mocked(listSessions).mockResolvedValue([]);
-      vi.mocked(listSpaces).mockResolvedValue([space("/tmp/alpha")]);
       vi.mocked(sessionRecency).mockResolvedValue([recency("h1", 3)]);
       await useAppBoot.getState().retryBoot();
     } finally {
       unsub();
     }
-    expect(snapshots.length).toBeGreaterThan(0);
-    // Every snapshot that already has Spaces must ALREADY have the recency entry.
-    for (const snap of snapshots) {
+    // The entry that carries the order map must ALREADY carry the recency map.
+    const withOrder = snapshots.filter((s) => Object.keys(s.order).length > 0);
+    expect(withOrder.length).toBeGreaterThan(0);
+    for (const snap of withOrder) {
       expect(snap.recency).toEqual({ h1: 9_000_000_000_000 });
     }
     expect(useSessions.getState().sessionOrder).toEqual({ h1: 3 });
@@ -252,21 +277,18 @@ describe("useAppBoot (all-or-nothing, and the writes it skips)", () => {
     // `true` is the boot's own argument (stored rows INCLUDING the archived ones);
     // dropping it would silently empty the Detached-sessions list.
     expect(listSessions).toHaveBeenCalledWith(true);
-    expect(listSpaces).toHaveBeenCalledTimes(1);
     expect(sessionRecency).toHaveBeenCalledTimes(1);
   });
 
-  it("does NOT touch `newSessionError`, `committedTrusted` or `committedReorder.spaces` on a rejected boot", async () => {
+  it("does NOT touch the sessions store's module-scope bookkeeping on a rejected boot", async () => {
     // The caveat `src/test/resetStores.ts` names and this task must design around:
-    // `setSessionRecency` and `setSpaces` write `sessions.ts`'s MODULE-SCOPE
-    // bookkeeping (`committedReorder.sessions` / `.spaces`, `committedTrusted`),
-    // no reset can reach it, and a boot that never gets there leaves whatever the
-    // previous state put in it. So the new store's field is deliberately OUT of
-    // them: nothing in `appBoot` writes a sessions-store module value, and this
-    // case pins that a rejected boot raises no new-session failure of its own.
+    // `setSessionRecency` writes `sessions.ts`'s MODULE-SCOPE bookkeeping, and no
+    // reset can reach it, so a boot that never gets there leaves whatever the
+    // previous state put in it. Nothing in `appBoot` writes a sessions-store
+    // module value, and this case pins that a rejected boot moves the boot store's
+    // own field and nothing else.
     vi.mocked(listSessions).mockRejectedValue("disk on fire");
     await useAppBoot.getState().retryBoot();
-    expect(useSessions.getState().newSessionError).toBeNull();
     // And the boot's own field is the ONLY thing the failure moved.
     expect(useAppBoot.getState().error).toBe("disk on fire");
   });

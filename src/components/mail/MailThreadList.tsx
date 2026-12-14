@@ -10,7 +10,6 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { basenameOfPath } from "../../lib/paths";
 import { replyThreadHeaders } from "../../lib/replyThreadHeaders";
 import type {
   EmailAddress,
@@ -34,9 +33,7 @@ const SMART_FILTER_LABELS: Record<Exclude<MailSmartFilter, "all">, string> = {
   notifications: "Notifications",
   newsletters: "Newsletters",
   invitations: "Invitations",
-  linked: "Linked to Spaces",
 };
-import { useMailLinks } from "../../store/mailLinks";
 import { cn } from "../lib/utils";
 import { MenuPanel } from "../MenuPanel";
 import { MutedCaption } from "../MutedCaption";
@@ -96,7 +93,6 @@ export default function MailThreadList() {
   const setSmartFilter = useMail((s) => s.setSmartFilter);
   const configuredPreviewActions = useMail((s) => s.settings?.previewActions);
   const previewActions = configuredPreviewActions ?? DEFAULT_PREVIEW_ACTIONS;
-  const linksByThread = useMailLinks((s) => s.linksByThread);
 
   const [inputValue, setInputValue] = useState(searchQuery);
   const [remoteSearch, setRemoteSearch] = useState(false);
@@ -417,29 +413,6 @@ export default function MailThreadList() {
                       {thread.snippet}
                     </MutedCaption>
 
-                    {/* Space Link pill slot (Task 16) */}
-                    <div
-                      data-testid={`thread-space-links-slot-${thread.id}`}
-                      className="flex flex-wrap gap-1"
-                    >
-                      {(linksByThread[thread.id] ?? thread.spaceLinks)
-                        .filter((link) => link.state !== "dismissed")
-                        .map((link) => (
-                          <span
-                            key={link.id}
-                            title={link.reason}
-                            data-link-state={link.state}
-                            className={cn(
-                              "inline-flex items-center rounded px-1.5 py-0.5 text-ui-xs",
-                              link.state === "confirmed"
-                                ? "bg-selected font-medium text-foreground"
-                                : "bg-surface text-foreground-subtle",
-                            )}
-                          >
-                            {basenameOfPath(link.spacePath) || link.spacePath}
-                          </span>
-                        ))}
-                    </div>
                   </div>
 
                   {(() => {

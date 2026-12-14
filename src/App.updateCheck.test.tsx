@@ -38,7 +38,6 @@ vi.mock("./lib/tauri", async () => {
     listSessions: ok([]),
     listSpaces: ok([]),
     sessionRecency: ok([]),
-    taskNumbers: ok([]),
     listSkills: ok([]),
     listAgentDefinitionsForSpace: ok([]),
     listAgentDefinitionReports: ok([]),

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -31,9 +31,6 @@ import { FulcrumLogo } from "@/components/FulcrumLogo";
 import { cn } from "@/components/lib/utils";
 import OnboardingProviderStep from "./OnboardingProviderStep";
 import OnboardingThemeStep from "./OnboardingThemeStep";
-import OnboardingWorkflowsStep from "./OnboardingWorkflowsStep";
-import OnboardingSkillsStep from "./OnboardingSkillsStep";
-import OnboardingSpaceStep from "./OnboardingSpaceStep";
 
 interface OnboardingFlowProps {
   onFinish: () => void;
@@ -119,20 +116,7 @@ export default function OnboardingFlow({
       .catch(() => {});
   };
 
-  const cleanupSkillsSpace = useCallback(async () => {
-    const { skillsSessionCwd, skillsSpaceExistedBefore } =
-      useOnboarding.getState();
-    if (skillsSessionCwd !== null && !skillsSpaceExistedBefore) {
-      try {
-        await useSessions.getState().removeSpace(skillsSessionCwd);
-      } catch {
-        // Best-effort cleanup of the temporary ~/.agents tab.
-      }
-    }
-  }, []);
-
   const handleClose = async () => {
-    await cleanupSkillsSpace();
     dismiss();
     onFinish();
   };
@@ -140,8 +124,6 @@ export default function OnboardingFlow({
   const currentStep = ONBOARDING_STEPS[step] ?? ONBOARDING_STEPS[0]!;
   const isFirst = step === 0;
   const isLast = step === ONBOARDING_STEPS.length - 1;
-  const isSkillsStep = currentStep.id === "skills";
-  const hasProvider = (settings?.providers.length ?? 0) > 0;
 
   return (
     <div
@@ -213,18 +195,8 @@ export default function OnboardingFlow({
       </header>
 
       {/* Main step body */}
-      <main
-        className={cn(
-          "flex min-h-0 flex-1 flex-col",
-          isSkillsStep ? "overflow-hidden" : "overflow-y-auto",
-        )}
-      >
-        <div
-          className={cn(
-            "mx-auto flex w-full flex-1 flex-col px-6 py-6",
-            isSkillsStep ? "min-h-0 max-w-5xl" : "max-w-3xl",
-          )}
-        >
+      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div className="mx-auto flex w-full flex-1 flex-col px-6 py-6 max-w-3xl">
           {currentStep.id === "providers" && (
             <OnboardingProviderStep
               settings={settings}
@@ -242,19 +214,6 @@ export default function OnboardingFlow({
           )}
           {currentStep.id === "theme" && (
             <OnboardingThemeStep settings={settings} onSave={update} />
-          )}
-          {currentStep.id === "workflows" && <OnboardingWorkflowsStep />}
-          {currentStep.id === "skills" && (
-            <OnboardingSkillsStep
-              hasProvider={hasProvider}
-              onGoToProviders={() => setStep(0)}
-            />
-          )}
-          {currentStep.id === "space" && (
-            <OnboardingSpaceStep
-              onCleanupSkillsSpace={cleanupSkillsSpace}
-              onComplete={onFinish}
-            />
           )}
         </div>
       </main>

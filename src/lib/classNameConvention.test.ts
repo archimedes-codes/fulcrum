@@ -252,14 +252,31 @@ const sites = findSites();
 describe("the scanner actually reads the tree", () => {
   it("walks every production source file and finds className sites in it", () => {
     expect(SOURCES.length).toBeGreaterThan(80);
-    expect(SOURCES).toContain("src/components/SpacesList.tsx");
+    // A FILE THAT EXISTS AND CARRIES `className` SITES — the pin is that the walk
+    // reaches a real component, not that one particular component still exists. It
+    // used to name `src/components/SpacesList.tsx`, which the mail-only cut deleted;
+    // `LeftSidebarShell.tsx` is the same kind of file (a plain component with several
+    // `className` attributes) and takes the vacuity guard's place.
+    expect(SOURCES).toContain("src/components/LeftSidebarShell.tsx");
     expect(SOURCES.some((f) => f.includes("/components/ui/"))).toBe(true);
     // Tests are excluded, and the exclusion is real.
     expect(SOURCES.filter((f) => f.endsWith(".test.tsx")).length).toBe(0);
     // The scanner sees `className` attributes at all (measured: well over 100).
     expect(sites.length).toBeGreaterThan(100);
-    // …including the `…className` PROP shape the suffix match exists for.
-    expect(sites.some((s) => s.prop === "triggerClassName")).toBe(true);
+    // The `…ClassName` PROP shape the suffix match exists for has NO site left in
+    // the tree. The scanner's regex matches an ATTRIBUTE (`prop={…}`), not a prop
+    // DECLARATION, and every JSX attribute whose name ends in `ClassName` belonged
+    // to a deleted file: `ModelPicker.tsx`'s `triggerClassName={…}`, and
+    // `TranscriptUnitList.tsx`'s `rowClassName={…}` — the latter is still an
+    // INTERFACE member (line 150) that no caller passes, so the shape is declared
+    // and unused rather than gone.
+    //
+    // The pin is therefore the VACUOUS HALF of the rule, and it is kept rather
+    // than deleted because that is the honest reading: a future `…ClassName`
+    // attribute must be composed through `cn()` like any other dynamic string, and
+    // the two allowlist tests below still grade it. Asserting `toBe(true)` here
+    // would be asserting that a deleted component still exists.
+    expect(sites.filter((s) => s.prop !== "className")).toEqual([]);
   });
 
   it("classifies the shapes the rule cares about (a silent regex change is a silent green)", () => {
@@ -304,8 +321,6 @@ const HAND_ROLLED_COMPOSITION = [
  *  A set, so a NEW ternary-shaped `className` must be added here on purpose. */
 const STATIC_TERNARY_SECTIONS = [
   "src/components/ChangesGroupCard.tsx className= isVisible ? \"inline-flex min-w-0 shrink-0\" : \"pointer-events",
-  "src/components/ChecklistPanel.tsx className= item.status === \"completed\" ? \"min-w-0 flex-1 text-ui-base l",
-  "src/components/chat/MessageList.tsx className= isEmpty ? \"px-4 pb-4\" : \"px-4 pb-4 pt-3 flex flex-col gap-3\"",
   "src/components/settings/UpdateSection.tsx className= percent === null ? \"h-full w-full animate-pulse bg-primary o",
 ];
 
@@ -431,8 +446,8 @@ describe("dynamic className strings go through cn() (finding 15)", () => {
     expect(ternaries).toEqual([...STATIC_TERNARY_SECTIONS].sort());
     // One site per distinct shape (AskQuestionCard's four duplicate ternaries
     // were migrated to `cn()`).
-    expect(found.length).toBe(4);
-    expect(ternaries.length).toBe(4);
+    expect(found.length).toBe(2);
+    expect(ternaries.length).toBe(2);
   });
 
   it("every allowlisted hand-rolled site carries a comment saying why (no silent exceptions)", () => {

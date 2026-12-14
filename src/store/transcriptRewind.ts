@@ -9,9 +9,7 @@ import {
   type UserMessage,
 } from "../lib/transcriptRewind";
 import { useSessions } from "./sessions";
-import { useChat } from "./chat";
 import { useMailAi } from "./mailAi";
-import { useTaskAssistant } from "./taskAssistant";
 
 export interface RewindResult {
   rawText: string;
@@ -57,17 +55,14 @@ export async function rewindTranscriptToUserMessage(
     return { ...map, [sessionId]: existing.slice(0, idx) };
   };
 
-  const nextChatResumed = trimResumedMap(useChat.getState().resumedHistory);
-  if (nextChatResumed) {
-    useChat.setState({ resumedHistory: nextChatResumed });
-  }
+  // THREE tenants used to be trimmed here — the Spaces workspace (`store/chat`'s
+  // Chat-mode tenant and `store/taskAssistant`'s Task Assistant) and Mail. The
+  // first two went with the modes they served; Mail is the tenant left, and a
+  // rewind that leaves a stale entry in its `resumedHistory` would resurrect the
+  // messages the rewind just removed.
   const nextMailResumed = trimResumedMap(useMailAi.getState().resumedHistory);
   if (nextMailResumed) {
     useMailAi.setState({ resumedHistory: nextMailResumed });
-  }
-  const nextTaskResumed = trimResumedMap(useTaskAssistant.getState().resumedHistory);
-  if (nextTaskResumed) {
-    useTaskAssistant.setState({ resumedHistory: nextTaskResumed });
   }
 
   useSessions.setState((s) => {

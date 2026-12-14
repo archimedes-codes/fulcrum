@@ -48,15 +48,24 @@ const { readFileSync } = (await import(NODE_FS)) as {
 };
 
 /**
- * The files that own this geometry: the module, its two consumers, the test that
- * pins their class lists, and THIS file — because the prose rule below is worth
- * nothing if the file that states it is allowed to break it.
+ * The files that own this geometry: the module, its consumer, the test that pins
+ * their class lists, and THIS file — because the prose rule below is worth nothing
+ * if the file that states it is allowed to break it.
+ *
+ * `src/components/SubagentDetailHost.tsx` WAS the second consumer and is GONE with
+ * the Chat tenant: the subagent transcript sheet rendered in the workspace column,
+ * and the workspace column is what `App`'s `view` ternary no longer has. The
+ * geometry rule is unchanged and still graded — `SubagentModals.tsx` imports
+ * `SHEET_WIDTH_CLASS` from the same module — so the walk loses one file and keeps
+ * the invariant.
  */
 const SOURCES = [
   "src/lib/subagentSheetLayout.ts",
-  "src/components/SubagentDetailHost.tsx",
   "src/components/SubagentModals.tsx",
-  "src/components/SubagentModals.test.tsx",
+  // THE PROSE FILES. `SubagentModals.test.tsx` used to be graded here too and is
+  // gone; what is left is the two files whose COMMENTS can still ship a class the
+  // app never uses, plus this one.
+  "src/components/SubagentModals.renderSite.test.tsx",
   "src/lib/subagentSheetLayout.test.ts",
 ];
 
@@ -152,14 +161,6 @@ describe("the Subagent sheet geometry has one home", () => {
     );
     expect(sheet, `${SOURCES[1]} writes the dodge offset as a literal`).not.toMatch(bareOffset);
 
-    const panel = readFileSync(SOURCES[2], "utf8");
-    expect(panel, `${SOURCES[2]} no longer interpolates the panel width`).toContain(
-      "SHEET_WIDTH_CLASS",
-    );
-    expect(panel, `${SOURCES[2]} writes the sheet's width as a literal`).not.toContain(
-      SHEET_WIDTH_CLASS,
-    );
-    expect(panel, `${SOURCES[2]} writes the dodge offset as a literal`).not.toMatch(bareOffset);
   });
 
   it("no comment in these files quotes a bracketed arbitrary-value utility (Tailwind scans comments)", () => {

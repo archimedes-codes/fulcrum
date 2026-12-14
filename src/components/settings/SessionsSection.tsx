@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
-import { FolderOpenIcon, Trash2Icon } from "lucide-react";
+import { Trash2Icon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { SessionInfo } from "@/lib/tauri";
@@ -8,18 +8,15 @@ import { basenameOfPath } from "@/lib/paths";
 import { titleFor } from "@/lib/sessionTitle";
 import { sessionFieldOf } from "@/lib/sessionLookup";
 import { relativeTimeFor } from "@/lib/sessionTime";
-import { taskBadgeOf } from "@/lib/taskNumber";
 import { detachedSessions, useSessions } from "@/store/sessions";
 import DeleteSessionDialog from "../DeleteSessionDialog";
-import { TaskNumberBadge } from "../TaskNumberBadge";
 import ClearDetachedSessionsDialog from "./ClearDetachedSessionsDialog";
 import { SettingsBadge, SettingsDataRow, SettingsGroupCard } from "./primitives";
 
 /**
  * One **Detached** row: the title (the one rule, `titleFor`), the FULL `cwd`,
  * an `archived` badge on the rows that carry the flag, the relative time (or an
- * empty slot), and the two actions — Reopen Space (non-destructive) then
- * Delete (the existing per-row confirm).
+ * empty slot), and the one action — Delete (the existing per-row confirm).
  *
  * The markup follows `McpSection`'s `McpRow` (a `SettingsDataRow` shell — the
  * `border-t` divider row — with a `min-w-0 flex-1` text column and ghost icon
@@ -31,12 +28,10 @@ import { SettingsBadge, SettingsDataRow, SettingsGroupCard } from "./primitives"
  */
 function DetachedSessionRow({
   row,
-  onReopen,
   onDelete,
   recencyMap,
 }: {
   row: SessionInfo;
-  onReopen: () => void;
   onDelete: () => void;
   /** The boot recency map, selected ONCE at the section level and passed down.
    *  Required: for a row whose transcript was never opened this boot it is the
@@ -45,16 +40,6 @@ function DetachedSessionRow({
   recencyMap: Record<string, number>;
 }): ReactElement {
   const messages = useSessions((s) => s.messages[row.sessionId]);
-  // The **Task badge** map, read through the ONE reader. This is a per-ROW
-  // subscription and that is deliberate, unlike `recencyMap` above: the selector
-  // returns the map itself, whose identity changes only when `setTaskNumbers`
-  // replaces it whole (a boot snapshot, never a per-token slice), so it is the
-  // stable-value selector zustand v5 requires and it cannot re-render this row off
-  // an unrelated store write. Threading it as a prop instead would buy nothing a
-  // prop can buy here — the badge has no cross-row derivation to share, and the
-  // section already passes `recencyMap` for the one value rows DO share.
-  const badgeMap = useSessions((s) => s.taskNumbers);
-  const badge = taskBadgeOf(badgeMap, row.sessionId);
   const title = titleFor(messages, basenameOfPath(row.cwd), row.title);
   const time = relativeTimeFor(row.sessionId, messages, recencyMap);
   return (
@@ -62,16 +47,6 @@ function DetachedSessionRow({
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
         <div className="min-w-0 flex-1">
           <div className="truncate text-ui-base font-medium text-foreground">
-            {/* THE TASK BADGE (D7): the FIRST child inside the existing title div,
-                before `{title}` — the same nesting every other surface uses. This is
-                the surface no per-Space read could serve (these are the Sessions
-                whose **Space** has no tab), which is what D3's app-wide read is
-                for. NOT a `SettingsBadge`: that is the settings-section chip recipe
-                and this is the Task recipe (different fill rule, and it carries the
-                frozen Stage as its tooltip). No new level either — `primitives`
-                pins that `SettingsDataRow` adds none, and a wrapper div here would
-                move the flex row's children. */}
-            <TaskNumberBadge badge={badge} />
             {title}
           </div>
           <div className="truncate text-ui-sm text-foreground-subtle">
@@ -87,16 +62,6 @@ function DetachedSessionRow({
           // shape a Session that closed this boot is left in).
           <span className="size-4" />
         )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Reopen space for ${title}`}
-          title="Reopen this Space and open the session"
-          onClick={onReopen}
-        >
-          <FolderOpenIcon className="size-3.5" />
-        </Button>
         <Button
           type="button"
           variant="ghost"
@@ -119,24 +84,19 @@ function DetachedSessionRow({
  * and unarchived rows both qualify: an unarchived Session of a closed Space has
  * always been equally invisible.
  *
- * Three actions and nothing else — **Reopen Space** (the non-destructive
- * answer: `addSpace` puts the tab back, `openSession` loads the transcript, and
- * the section closes so the user lands on the tab they just re-opened),
- * **Delete** (per row, behind `DeleteSessionDialog`), and **Clear all** (the
- * widest blast radius in the app, behind the counted confirm).
+ * TWO actions and nothing else — **Delete** (per row, behind
+ * `DeleteSessionDialog`) and **Clear all** (the widest blast radius in the app,
+ * behind the counted confirm). The third, **Reopen Space**, went with the Space
+ * tabs: it called `addSpace(row.cwd)` to put a tab back, and there is no tab
+ * strip to put one into.
  *
  * It reads the sessions store DIRECTLY — no new Rust command, no new fetch,
  * nothing to invalidate: `App.tsx` loads `listSessions(true)` at boot and
  * `deleteSession` removes the id from all three lists.
  */
-export default function SessionsSection({
-  onReturnToWorkspace,
-}: {
-  onReturnToWorkspace: () => void;
-}): ReactElement {
+export default function SessionsSection(): ReactElement {
   // Individual selectors (the `SpacesList` pattern) — one subscription per
   // slice, so an unrelated store write does not re-render this list.
-  const spaces = useSessions((s) => s.spaces);
   const sessions = useSessions((s) => s.sessions);
   const historySessions = useSessions((s) => s.historySessions);
   const archivedSessions = useSessions((s) => s.archivedSessions);
@@ -150,8 +110,6 @@ export default function SessionsSection({
   // not re-render this list off it.
   const sessionRecency = useSessions((s) => s.sessionRecency);
   const deleteSession = useSessions((s) => s.deleteSession);
-  const addSpace = useSessions((s) => s.addSpace);
-  const openSession = useSessions((s) => s.openSession);
 
   /**
    * The fourth argument is the LIVE list (`sessions`, not `historySessions`):
@@ -159,9 +117,16 @@ export default function SessionsSection({
    * leave a live Session with no Space row, and passing the stored list there
    * would exclude nothing and let live rows leak into this section.
    */
+  // THE FIRST ARGUMENT IS AN EMPTY LIST, and that is the whole of the Spaces
+  // cut reaching this section. `detachedSessions`'s predicate is "this row's
+  // `cwd` matches no Space row", and there is no `spaces` slice to match against
+  // any more — so every stored or archived Session is detached, which is the
+  // honest answer: the Space sidebar that used to file rows away is gone, and
+  // this is the app's only list of stored Sessions. See `detachedSessions`'s own
+  // docblock for why the parameter survives rather than being removed.
   const detached = useMemo(
-    () => detachedSessions(spaces, historySessions, archivedSessions, sessions),
-    [spaces, historySessions, archivedSessions, sessions],
+    () => detachedSessions([], historySessions, archivedSessions, sessions),
+    [historySessions, archivedSessions, sessions],
   );
 
   /**
@@ -223,16 +188,6 @@ export default function SessionsSection({
               key={row.sessionId}
               row={row}
               recencyMap={sessionRecency}
-              onReopen={() => {
-                // `addSpace` inserts (or re-touches) the Space row and selects
-                // it; `openSession` then finds its owner and loads the
-                // transcript; `onReturnToWorkspace` leaves Settings so the user
-                // lands on the tab they just re-opened. THIS ORDER is the whole
-                // effect.
-                addSpace(row.cwd);
-                openSession(row.sessionId);
-                onReturnToWorkspace();
-              }}
               onDelete={() => setDeleteTarget(row)}
             />
           ))

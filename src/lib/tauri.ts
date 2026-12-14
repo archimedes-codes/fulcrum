@@ -341,129 +341,6 @@ export {
 } from "./tauri/commands/searchProviders";
 
 export {
-  listSpaces,
-  deleteSpace,
-  setSpaceTrusted,
-  spaceForPath,
-  reorderSpaces,
-  ensureAgentsDir,
-} from "./tauri/commands/spaces";
-
-export {
-  getBoard,
-  createTask,
-  getTask,
-  editTask,
-  // The card's TAGS write, and it is a SEPARATE wrapper rather than a fourth
-  // argument on `editTask` for the two reasons the Rust command's own header
-  // states: a tag set is replaceable as a unit where a title is not (so `""` is a
-  // write of the empty set and there is no KEEP/CLEAR/WRITE three-state for
-  // `tauri::ipc::Request` to disambiguate), and `src-tauri/src/commands/tasks.rs`
-  // sits at its 735-code-line size baseline. It answers the already-pinned
-  // `TaskRow`, so no new TYPE name enters with it. The literal
-  // `invoke("set_task_tags")` inside the wrapper is what `check-commands.sh`
-  // counts as that command's consumer.
-  setTaskTags,
-  moveTask,
-  reorderTasks,
-  linkSession,
-  // (A4, spec §3) Starts a Session for a card through the SAME path
-  // `startSession` uses (no `system_prompt` seed — see the wrapper's doc) and
-  // records the `task_sessions` link. It enters `TAURI_RUNTIME_API` and
-  // `TAURI_PUBLIC_API` in this commit; it returns the already-pinned
-  // `SessionInfo`, so no new TYPE name enters with it.
-  startTaskSession,
-  // (issue #179, spec §4, ADRs 0098 + 0099) The six Stage verbs and the
-  // Strict-workflow pair. All EIGHT enter `TAURI_RUNTIME_API` and
-  // `TAURI_PUBLIC_API` in this commit; none adds a TYPE name, because the six
-  // Stage verbs return the already-pinned `StageDto` and the other four return
-  // `void`/`boolean` primitives. `StageDto` itself gains `onEnterSkill` and
-  // `nextSlugs` in the same commit — widening an existing interface does not move
-  // either list, but leaving it narrow would make the wired type a lie.
-  createStage,
-  renameStage,
-  setStageSkill,
-  setStageNext,
-  reorderStages,
-  deleteStage,
-  setBoardStrict,
-  getBoardStrict,
-  // (the workflow graph) The two per-COLUMN auto-advance fields. Both enter
-  // `TAURI_RUNTIME_API` and `TAURI_PUBLIC_API` in this commit, and neither adds a
-  // TYPE name: both answer the already-pinned `StageDto`, which GAINS `auto` and
-  // `promptPrefix` in the same commit — widening an existing interface moves neither
-  // list (the `onEnterSkill`/`nextSlugs` precedent one block above), but leaving it
-  // narrow would make the wired type a lie about a column the database already
-  // answers for.
-  setStageAuto,
-  setStagePromptPrefix,
-  // (the Workflows canvas) The third per-COLUMN field and the third wrapper of the
-  // same shape: the node's hand-arranged position. It enters `TAURI_RUNTIME_API`
-  // AND `TAURI_PUBLIC_API` in this commit and adds no TYPE name — it answers the
-  // already-pinned `StageDto`, which GAINS `positionX`/`positionY` here (the
-  // `auto`/`promptPrefix` precedent immediately above). It takes BOTH coordinates
-  // in one call and refuses a half pair, so the wrapper has no "move one axis" arm
-  // and the canvas cannot paint half a node.
-  setStagePosition,
-  // (the workflow graph) The two per-SPACE auto-chain guards — the `Strict
-  // workflow` pair's twin (a `void` write, and a read that seeds the editor).
-  // `setAutoGuards` adds no TYPE name and `getAutoGuards` adds exactly ONE,
-  // `AutoGuards` below: a `Serialize` row type like `Artifact`, so it enters
-  // `TAURI_PUBLIC_API` and, being a TYPE, NOT `TAURI_RUNTIME_API`.
-  setAutoGuards,
-  getAutoGuards,
-  // The auto-advance chain's RUN RECORD — the three the runtime counts its steps
-  // and its spend against. All THREE enter `TAURI_RUNTIME_API` and
-  // `TAURI_PUBLIC_API` in this commit, and exactly ONE TYPE name enters with them:
-  // `WorkflowRunRow`, which is a `Serialize` row type and therefore lands in
-  // `TAURI_PUBLIC_API` alone (the `AutoGuards` / `Artifact` precedent directly
-  // above). They are registered because the runtime is TypeScript and reaches the
-  // table over IPC: the verbs shipped with no command layer on the theory that an
-  // in-process caller would use them, and the caller turned out to be on the other
-  // side of the wire. NO store action accompanies either, and the wrapper
-  // module's section header gives the reason (run bookkeeping is not board-slice
-  // state) — an unexplained absence reads as an oversight, so it is stated there.
-  // A THIRD wrapper, `workflowRunOpen`, was deleted as dead IPC along with its
-  // command and its `Db` verb: nothing called it, and the consumer gate could not
-  // see that because the wrapper's own `invoke("workflow_run_open")` literal
-  // counted as its consumer.
-  workflowRunStep,
-  workflowRunClose,
-  workflowAdvanceAdvice,
-  // (issue #180 D1, spec §1) The two artifact commands — a HUMAN surface today,
-  // and the verbs the crate seam's D2 step will build on. Both enter
-  // `TAURI_RUNTIME_API` and `TAURI_PUBLIC_API` in this commit. Neither is a model
-  // tool: D1 advertises nothing to a model, and
-  // `commands::tasks::tests::artifacts::d1_ships_no_model_facing_artifact_verb`
-  // pins that from the source text.
-  writeArtifact,
-  getArtifact,
-  // (spec D3/D9/D12) The app-wide **Task badge** read — a RUNTIME wrapper, and it
-  // is this `invoke("task_numbers")` literal that `scripts/check-commands.sh`
-  // counts as the command's consumer. It enters `TAURI_RUNTIME_API` AND
-  // `TAURI_PUBLIC_API`; the two TYPE names it traffics in stay in
-  // `TAURI_PUBLIC_API` only (the `Artifact`/`ArtifactMeta` precedent).
-  taskNumbers,
-} from "./tauri/commands/tasks";
-
-export {
-  taskAssistantStartSession,
-  taskAssistantResumeSession,
-  taskAssistantListSessions,
-} from "./tauri/commands/taskAssistant";
-
-// (ADR 0135) The Chat Client Mode's three session commands. Each one is registered in
-// `src-tauri/src/lib.rs`'s `generate_handler!` in THIS commit, and the literal
-// `invoke("chat_…")` inside each wrapper is that registration's only consumer —
-// `scripts/check-commands.sh` reddens either half alone.
-export {
-  chatStartSession,
-  chatResumeSession,
-  chatListSessions,
-  chatEnsureScratchpadSession,
-  chatPromoteScratchpadSession,
-} from "./tauri/commands/chat";
-export {
   scratchpadEnsureSession,
   scratchpadClearSession,
   scratchpadPromoteSession,
@@ -507,6 +384,7 @@ export {
   raiseAttentionWindow,
 } from "./tauri/commands/window";
 
+
 export {
   mailListAccounts,
   mailListIdentities,
@@ -522,8 +400,8 @@ export {
   mailSearch,
   mailMutateMessages,
   mailSaveDraft,
-  mailDeleteDraft,
   mailGetDraft,
+  mailDeleteDraft,
   mailQueueSend,
   mailCancelSend,
   mailListOutbox,
@@ -536,16 +414,6 @@ export {
   mailTranslateMessage,
   mailCheckPhishing,
   mailQuickDraftReply,
-  mailListSpaceLinks,
-  mailLinkThreadToSpace,
-  mailSetSpaceLinkState,
-  mailListSpaceRules,
-  mailSaveSpaceRule,
-  mailDeleteSpaceRule,
-  mailLinksForSpace,
-  mailLinksForTask,
-  mailOpenSpaceSession,
-  mailCreateTaskInSpace,
 } from "./tauri/commands/mail";
 
 export { getGitSummary } from "./tauri/commands/git";

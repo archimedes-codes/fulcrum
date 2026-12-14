@@ -47,7 +47,6 @@ import {
 } from "./EmailLinkSafetyBar";
 import MailAiBar from "./MailAiBar";
 import SafeEmailHtml from "./SafeEmailHtml";
-import SpaceLinkBar, { SpaceLinkActions } from "./SpaceLinkBar";
 
 function formatAddress(addr: EmailAddress): string {
   return addr.name?.trim() ? `${addr.name.trim()} <${addr.email}>` : addr.email;
@@ -637,13 +636,8 @@ export default function MailReadingPane() {
           Forward
         </Button>
 
-        <SpaceLinkActions />
       </div>
 
-      {/* SpaceLinkBar slot (Task 16) — only renders when Spaces are linked/suggested */}
-      <div data-testid="mail-space-link-bar-slot">
-        <SpaceLinkBar hideInlineActions />
-      </div>
 
       {/* MailAiBar slot (Task 13) */}
       <div data-testid="mail-ai-bar-slot">

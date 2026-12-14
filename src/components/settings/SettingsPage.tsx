@@ -38,9 +38,6 @@ import McpSection, { type McpDraft } from "./McpSection";
 import PermissionsSection, { type RuleDraft } from "./PermissionsSection";
 import WebSearchSection from "./WebSearchSection";
 import SessionsSection from "./SessionsSection";
-import EmailSection from "./EmailSection";
-import ChatSection from "./ChatSection";
-import ModesSection from "./ModesSection";
 import SettingsSidebar, {
   isSettingsSection,
   type SettingsSection,
@@ -89,11 +86,19 @@ export default function SettingsPage({
   const clearPendingSettingsSection = useAppMode(
     (s) => s.clearPendingSettingsSection,
   );
+  // THE GUARD IS `pendingSettingsSection &&`, NOT `isSettingsSection(…)` ALONE.
+  // A request naming a section that no longer exists must still be CONSUMED:
+  // leaving it in the store re-fires this effect on every later render, so the
+  // door would stay half-open forever. `"email"` is exactly such a name today —
+  // `EmailSection` was the mail↔Space link-rules editor and the link surface is
+  // cut — so this is a live path, not a defensive one. A valid name still selects
+  // its section; an unknown one is dropped and the page stays where it was.
   useEffect(() => {
-    if (pendingSettingsSection && isSettingsSection(pendingSettingsSection)) {
+    if (!pendingSettingsSection) return;
+    if (isSettingsSection(pendingSettingsSection)) {
       selectSection(pendingSettingsSection);
-      clearPendingSettingsSection();
     }
+    clearPendingSettingsSection();
   }, [pendingSettingsSection, clearPendingSettingsSection, selectSection]);
   const [models, setModels] = useState<ModelDto[]>([]);
   // The known-providers catalog (ADR 0024 — the Models section's quick-add
@@ -382,29 +387,12 @@ export default function SettingsPage({
     <WebSearchSection settings={settings} onSave={update} />
   );
 
-  const emailSection = <EmailSection />;
-
-  const modesSection = <ModesSection settings={settings} onSave={update} />;
-
-  const chatSection = (
-    <ChatSection
-      settings={settings}
-      models={models}
-      thinkingLevelUnion={thinkingLevelUnion}
-      shellSandboxAvailable={platform === "linux"}
-      shellSandboxSupported={sandboxSupported === true}
-      onSave={update}
-    />
-  );
-
-  // The Detached sessions section takes only `onReturnToWorkspace`: it reads the
-  // sessions store directly (no new command, no new fetch — `App` loads the stored
-  // rows at boot and `deleteSession` removes ids from all three lists). Reopen
-  // Space leaves this page, and the page cannot leave itself — its PARENT owns the
-  // view — so the exit is handed down rather than held here.
-  const sessionsSection = (
-    <SessionsSection onReturnToWorkspace={onReturnToWorkspace} />
-  );
+  // The Detached sessions section takes NO props: it reads the sessions store
+  // directly (no new command, no new fetch — `App` loads the stored rows at boot
+  // and `deleteSession` removes ids from all three lists). Its `Reopen Space`
+  // exit went with the Space tabs, so it no longer needs the page's exit
+  // callback handed down.
+  const sessionsSection = <SessionsSection />;
 
   // The Updates section takes no props: its version row reads `getAppInfo`
   // itself and its state machine is entirely local (no settings document is
@@ -441,19 +429,13 @@ export default function SettingsPage({
                       ? skillsSection
                       : section === "mcp"
                         ? mcpSection
-                        : section === "modes"
-                          ? modesSection
-                          : section === "permissions"
-                            ? permissionsSection
-                            : section === "sessions"
-                              ? sessionsSection
-                              : section === "web-search"
-                                ? webSearchSection
-                                : section === "email"
-                                  ? emailSection
-                                  : section === "chat"
-                                    ? chatSection
-                                    : updatesSection}
+                        : section === "permissions"
+                          ? permissionsSection
+                          : section === "sessions"
+                            ? sessionsSection
+                            : section === "web-search"
+                              ? webSearchSection
+                              : updatesSection}
           </div>
         </div>
       </section>

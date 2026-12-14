@@ -69,12 +69,19 @@ const stage = (slug: string, over: Partial<StageDto> = {}): StageDto => ({
   ...over,
 });
 
-const column = (slug: string, over: Partial<StageDto> = {}): StageWithTasks => ({
+const column = (
+  slug: string,
+  over: Partial<StageDto> = {},
+): StageWithTasks => ({
+  // `tasks: []` — a column with no cards is enough for a pure edge derivation,
+  // and it is the same shape `workflowGraph.test.ts`'s `column()` builds. The
+  // list has no reader any more (`StageWithTasks.tasks` is the one field of that
+  // type nothing consumes since the board went), but the type still requires it.
+  tasks: [],
   stage: stage(slug, {
     sortOrder: ["backlog", "todo", "doing", "done"].indexOf(slug),
     ...over,
   }),
-  tasks: [],
 });
 
 const board = (...columns: StageWithTasks[]): StageWithTasks[] => columns;

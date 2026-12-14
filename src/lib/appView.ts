@@ -1,39 +1,32 @@
 /**
  * `App`'s content-area **view union** — the ONE declaration of it.
  *
+ * It used to be `"workspace" | "settings" | "board" | "workflows" |
+ * "scratchpad"`: five arms, of which four were the Spaces/Chat surfaces (the
+ * Task board, the Workflows canvas and the Chat tenant's scratchpad) and one
+ * was the coding workspace's transcript. All four of those are gone with their
+ * modes, so the union is what is left of the app's navigation.
+ *
  * ## Why this module exists and what it deliberately is not
  *
- * The union used to be spelled in three production places (`App.tsx`'s `view`
- * `useState`, `hooks/useAttentionAlertClick.ts`'s local `AppView`, and
- * `SpacesList.tsx`'s `currentView` prop) plus one deliberate fixture
- * (`hooks/useAttentionAlertClick.test.ts`, which keeps its own copy on purpose —
- * see that file). The hook's comment justified the duplication by saying a shared
- * type "would have to live in a third module that only these two read", because
- * "`App` imports this hook". That is not how type edges work: `App.tsx` already
- * imports the hook, so `import type { AppView }` from a module the hook also
- * imports adds no edge to `App`'s graph at all — and with
- * `verbatimModuleSyntax` a type-only import compiles to nothing, so it cannot add
- * a runtime edge to anyone's graph.
- *
- * So this file is that third module, and it is the smallest thing that can hold
- * the union: a pure type, no store, no components, no runtime import of any kind.
+ * A pure type, no store, no components, no runtime import of any kind —
  * `src/lib/layerBoundary.test.ts` forbids a `lib/` module RUNTIME-importing
  * `store/` or `components/`, and a file with zero imports satisfies it by
- * construction — the direction that matters here is the one that cannot be
- * violated, since a `store/` module (`taskLaunch`) and a `components/` module
- * (`SpacesList`) both read this union and neither may be read BY a `lib` module.
+ * construction.
  *
- * ## What sharing it does NOT buy, and why the pins stay
+ * ## WHY A ONE-MEMBER UNION IS STILL A UNION
  *
- * A shared union makes the three spellings one spelling; it does not make a
- * widening safe. `App`'s ternary keeps the workspace as its implicit `else`, so a
- * new arm added to the union and not to the ternary paints the chat column and the
- * Side pane with a green build — `App.test.tsx`'s per-arm cases are what catch
- * that, and they are per-arm for the reason `App.tsx` records. And
- * `SpacesList`'s `currentView` is a prop whose call sites all pass a literal, so
- * widening the union WITHOUT adding the door is not a `tsc` error at all:
- * `SpacesList.workflows.test.tsx`'s `aria-pressed` case is the only thing that
- * catches a view the pane can be TOLD about but cannot name. Both pins still earn
- * their place; only the restatements are gone.
+ * Because the alternative is worse in a way that is not visible from here. The
+ * tempting move with one member left is to delete the type and let `App`'s
+ * `view` be inferred as the string literal `"settings"` — which is exactly the
+ * inference that makes a SECOND view a silent widening: the `view === "settings"`
+ * test would keep compiling because a comparison against a literal narrows
+ * nothing. Naming the union keeps the value set in ONE place and makes every
+ * consumer's comparison checkable against it.
+ *
+ * `App` keeps the mail pane as its implicit `else` (`null` in its state, not a
+ * member here), so a widening without a matching arm is NOT a `tsc` error — it
+ * paints the mail pane with a green build. The pins on `App`'s arms are what
+ * catch that, not this declaration.
  */
-export type AppView = "workspace" | "settings" | "board" | "workflows" | "scratchpad";
+export type AppView = "settings";
