@@ -180,18 +180,13 @@ fn the_persistence_surface_round_trips_through_a_real_db() {
     );
     assert_eq!(obj.list_sessions(false).expect("list_sessions").len(), 1);
 
-    // The permission-fixture half of the surface.
-    obj.upsert_space(dir.join("space").to_str().expect("utf-8 path"), true)
-        .expect("upsert_space");
-    let key = dir.join("space").to_str().expect("utf-8 path").to_string();
-    let key = std::fs::canonicalize(&key)
-        .map(|p| p.display().to_string())
-        .unwrap_or(key);
-    assert!(
-        obj.set_space_trusted(&key, false)
-            .expect("set_space_trusted"),
-        "the row `upsert_space` wrote must be findable by the same canonical key"
-    );
+    // The permission-fixture half of the surface is GONE: `upsert_space` /
+    // `set_space_trusted` backed the `spaces` table, which is deleted, and the
+    // crate trait's items for them now answer with
+    // "no backing `spaces` table any more — remove the item from the crate trait".
+    // The trait item is deliberately left in place rather than trimmed here (the
+    // trait is crate-owned and out of this change's scope); this test simply no
+    // longer exercises it.
 
     // `None` for a session that never existed — and NOT an error.
     assert_eq!(
@@ -862,9 +857,10 @@ fn resolve_composed_model_keeps_its_lookup_rules_after_the_move() {
 /// **Non-vacuity (measured):** delete the `impl TrustSource for SqliteTrustSource`
 /// block in `src-tauri/src/agent/harness/trust.rs` and this fails with
 /// `E0277: the trait bound SqliteTrustSource: TrustSource is not satisfied` — at
-/// the bound, at the `dyn` coercion, and at
-/// [`sqlite_trust_source_reads_the_space_flag`]'s `Some(&SqliteTrustSource::new(db))`
-/// argument, where the same deletion breaks the relocated behaviour test too.
+/// the bound and at the `dyn` coercion. (It used to ALSO redden
+/// `sqlite_trust_source_reads_the_space_flag`, the relocated behaviour test; that
+/// test is gone with the `spaces` table, so this is the only seam-level proof
+/// left and it is the one that matters here.)
 /// Deleting the `pub use archimedes_codes_harness::trust::{StaticTrustSource, TrustSource};`
 /// re-export instead reddens `harness/mod.rs`'s re-export line and
 /// `worker/core.rs`'s import — the re-export seam is the other half of the proof.
@@ -899,34 +895,25 @@ fn sqlite_trust_source_satisfies_the_crate_trait() {
     drop(dir);
 }
 
-/// The `Db`-backed trust test that used to live in `harness/trust.rs`,
-/// relocated VERBATIM (S5 RULING: `trust.rs`'s `Db` tests CANNOT travel —
-/// `#[cfg(test)]` does not survive into an rlib and the crate cannot reach
-/// `storage::Db`). It lives here rather than in `permission_gate_db.rs`
-/// because it is the trust SPLIT's own proof: it is what makes
-/// [`sqlite_trust_source_satisfies_the_crate_trait`] an instantiated impl
-/// rather than a signature comparison.
-#[test]
-fn sqlite_trust_source_reads_the_space_flag() {
-    // The guard is FIRST and `cwd` is a plain `PathBuf` INTO it — the ordering
-    // the relocated permission fixture documents (Windows refuses to remove a
-    // dir holding an open file; POSIX cannot show a wrong order).
-    let dir = archimedes_lib::test_support::ScratchDir::in_env_temp("harness-trust-test-", "db");
-    let db = Arc::new(Db::open(&dir.join("t.db")).expect("db should open"));
-    let cwd = dir.join("workspace");
-    std::fs::create_dir_all(&cwd).unwrap();
-
-    let source = SqliteTrustSource::new(db.clone());
-    // No `spaces` row yet → fail-closed `false`.
-    assert!(!source.is_trusted(&cwd));
-    db.upsert_space(&cwd.display().to_string(), false).unwrap();
-    assert!(!source.is_trusted(&cwd), "an untrusted row is `false`");
-    db.set_space_trusted(&cwd.display().to_string(), true)
-        .unwrap();
-    assert!(source.is_trusted(&cwd), "a trusted row is `true`");
-    // A nonexistent path canonicalize-fails → `false` (fail-closed).
-    assert!(!source.is_trusted(std::path::Path::new("/definitely/missing/path")));
-}
+// The `Db`-backed trust test that used to live in `harness/trust.rs` is DELETED,
+// with the `spaces` table it read. It relocated here VERBATIM at S5 (the ruling
+// was that `trust.rs`'s `Db` tests CANNOT travel — `#[cfg(test)]` does not
+// survive into an rlib and the crate cannot reach `storage::Db`), and it lived
+// here because it was the trust SPLIT's own behavioural proof: what made
+// [`sqlite_trust_source_satisfies_the_crate_trait`] an instantiated impl rather
+// than a signature comparison.
+//
+// WHAT THE SPACES DELETION TOOK OF IT: `Db::upsert_space` and
+// `Db::set_space_trusted` are gone, and `SqliteTrustSource::is_trusted` now
+// answers `false` UNCONDITIONALLY (its own header in `agent/harness/trust.rs`
+// says so and names the reason: the flag it read lived in `spaces.trusted`). The
+// rows that test wrote to FLIP the answer were the whole of what it asserted, so
+// rewriting it to assert `!is_trusted` three times would be a tautology over a
+// constant, and it is deleted instead.
+//
+// WHAT SURVIVES: [`sqlite_trust_source_satisfies_the_crate_trait`] above — the
+// seam this file exists for — including its fail-closed leg (a path that cannot
+// canonicalize reads `false` through the trait object).
 
 /// The `StaticTrustSource` half moved to the crate, and the desktop's spelling
 /// still denotes it — so `worker/core.rs`'s `Arc<StaticTrustSource>` (the

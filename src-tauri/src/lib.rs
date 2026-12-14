@@ -218,11 +218,6 @@ fn init_dir_deps_with_mail<R: tauri::Runtime>(
             // half-logs). A separate field from `crash_log_dir` on purpose — the
             // two share a VALUE, not a MEANING.
             .with_diagnostics_dir(app_data_dir.clone())
-            // The Chat tenant's workspace parent (ADR 0135): the SAME
-            // `app_data_dir` again — `chat-workspace/` is joined onto it by
-            // `agent/session/chat_workspace.rs`. This is a third USE of the one
-            // value `setup()` resolved, never a second `dirs::data_dir()` call.
-            .with_chat_workspace(app_data_dir.clone())
             .with_subagent_manager(Arc::new(SubagentSessionManager::new()))
             .with_mail_service(mail_service.clone())
             .with_dead_bound_secs(
@@ -780,16 +775,6 @@ pub fn run() {
             commands::mail::ai::mail_translate_message,
             commands::mail::ai::mail_check_phishing,
             commands::mail::ai::mail_quick_draft_reply,
-            commands::mail::links::mail_list_space_links,
-            commands::mail::links::mail_link_thread_to_space,
-            commands::mail::links::mail_set_space_link_state,
-            commands::mail::links::mail_list_space_rules,
-            commands::mail::links::mail_save_space_rule,
-            commands::mail::links::mail_delete_space_rule,
-            commands::mail::links::mail_links_for_space,
-            commands::mail::links::mail_links_for_task,
-            commands::mail::links::mail_open_space_session,
-            commands::mail::links::mail_create_task_in_space,
         ])
         .setup(|app| {
             // The on-disk dirs are named `archimedes` (NOT the bundle

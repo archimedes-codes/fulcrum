@@ -27,7 +27,6 @@ pub(crate) fn mail_list_threads_inner(
     account_id: &str,
     mailbox_id: Option<&str>,
     smart_category: Option<SmartCategory>,
-    linked_only: Option<bool>,
     limit: Option<u32>,
     offset: Option<u32>,
 ) -> Result<Vec<MailThreadSummary>, MailError> {
@@ -38,7 +37,6 @@ pub(crate) fn mail_list_threads_inner(
         account_id,
         mailbox_id,
         smart_category,
-        linked_only.unwrap_or(false),
         clamped_limit,
         offset.unwrap_or(0),
     )
@@ -185,7 +183,6 @@ pub async fn mail_list_threads(
     account_id: String,
     mailbox_id: Option<String>,
     smart_category: Option<SmartCategory>,
-    linked_only: Option<bool>,
     limit: Option<u32>,
     offset: Option<u32>,
 ) -> Result<Vec<MailThreadSummary>, MailError> {
@@ -196,7 +193,6 @@ pub async fn mail_list_threads(
             &account_id,
             mailbox_id.as_deref(),
             smart_category,
-            linked_only,
             limit,
             offset,
         )

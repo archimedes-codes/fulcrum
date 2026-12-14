@@ -53,15 +53,13 @@ use crate::agent::worker::client::WorkerInboundEvent;
 use crate::agent::worker::manager::WorkerManager;
 use crate::agent::worker::protocol::{StartEnv, StartMode};
 use crate::config::{load_settings, write_settings};
-use crate::storage::{apply_tenant_exclusions_by_cwd, Db, TenantFilter};
+use crate::storage::Db;
 use crate::types::{ContextUsage, SessionInfo};
 
 // The session-naming pass (the `agent_end` hook): the primitives AND the
 // wiring live in the child module, which sees this module's private items
 // (`driver.db`, `sink`, the `sessions` per-session map) with no widening.
 mod builder;
-mod chat_session;
-mod chat_workspace;
 mod config_options;
 mod external;
 mod host_dispatch;
@@ -79,7 +77,6 @@ mod rewind;
 mod router;
 mod scratchpad;
 mod single_turn;
-mod task_assistant;
 
 pub use builder::SessionManagerBuilder;
 use config_options::{
@@ -786,23 +783,6 @@ pub struct SessionManager {
     app_handle: Arc<OnceLock<tauri::AppHandle>>,
     /// The desktop's `MailService` facade for Supervisor-side mail host tools.
     pub(super) mail_service: Arc<OnceLock<Arc<crate::mail::MailService>>>,
-    /// The app data dir the Chat tenant's `chat-workspace/` is joined onto —
-    /// THE SAME `app_data_dir` the two fields above are handed, because the Chat
-    /// workspace lives beside the crash logs and the one diagnostics log, and the
-    /// design's point is that the app resolves `dirs::data_dir()` exactly ONCE
-    /// (`lib.rs`'s `setup()`); a second resolution in a tenant is a defect, not a
-    /// convenience.
-    ///
-    /// Late-wired by `SessionManagerBuilder::with_chat_workspace` for the same
-    /// two reasons the other two directories are late-wired: a tenant that
-    /// resolved a data dir itself could neither be tested over a temp dir nor be
-    /// kept out of the data-dir-resolving business. `None` (never set — every
-    /// fixture that does not set it) means the Chat surface is unavailable, and
-    /// `start_chat_session` refuses with `FolderMissing` rather than guessing a
-    /// path. The reader is [`SessionManager::chat_app_data_dir`], declared in
-    /// `chat_session.rs` (the tenant that owns it), so this file carries the
-    /// field and nothing else.
-    chat_app_data_dir: Arc<OnceLock<PathBuf>>,
     /// Supervisor-side manager for live external ACP harness sessions.
     pub(super) acp_manager: Arc<crate::agent::acp::manager::AcpSessionManager>,
     /// Sessions that switched harnesses mid-session and need a transcript
@@ -895,7 +875,6 @@ impl SessionManager {
             sessions: Arc::new(StdMutex::new(HashMap::new())),
             app_handle: Arc::new(OnceLock::new()),
             mail_service: Arc::new(OnceLock::new()),
-            chat_app_data_dir: Arc::new(OnceLock::new()),
             acp_manager: Arc::new(crate::agent::acp::manager::AcpSessionManager::new()),
             pending_handoffs: Arc::new(StdMutex::new(HashSet::new())),
         }
@@ -909,20 +888,6 @@ impl SessionManager {
     /// Late-wire the desktop's [`crate::mail::MailService`] onto this manager.
     pub fn attach_mail_service(&self, mail: Arc<crate::mail::MailService>) {
         let _ = self.mail_service.set(mail);
-    }
-
-    /// Late-wire the app data dir the Chat tenant joins `chat-workspace/` onto
-    /// (ADR 0135).
-    ///
-    /// The `&self` mirror of `SessionManagerBuilder::with_chat_workspace`, and it
-    /// exists for the same reason [`Self::attach_mail_service`] does: the builder
-    /// cannot set a catalog, so a fixture that needs a model catalog builds the
-    /// manager through [`Self::new`] and late-wires everything else — and
-    /// `chat_app_data_dir` is a private field those fixtures cannot reach.
-    /// Production goes through the builder (`lib.rs`); this is the second door, not
-    /// a second owner.
-    pub fn attach_chat_workspace(&self, app_data_dir: PathBuf) {
-        let _ = self.chat_app_data_dir.set(app_data_dir);
     }
 
     // ── The per-session state accessors (finding 13's lock discipline) ─────
@@ -1353,22 +1318,15 @@ impl SessionManager {
     }
 
     /// Record a session in the persistence layer (no-op without a database).
-    fn record_session(&self, info: &SessionInfo, skip_upsert_space: bool) {
+    ///
+    /// ONE write, and it used to be two: a start/resume also upserted the cwd's
+    /// `spaces` row (born `trusted` per `default_trust_new_spaces`). The Spaces
+    /// subject is gone, so there is no row to upsert and no flag to inherit —
+    /// `sessions` is the whole record now, and `skip_upsert_space` had no second
+    /// half left to switch off.
+    fn record_session(&self, info: &SessionInfo) {
         if let Some(db) = &self.driver.db {
             let _ = db.record_session(info);
-            // (settings) A start/resume updates or creates the space row
-            // (and `resume` re-touches `last_opened_at`): a space is
-            // born/touched when a conversation starts or resumes in it.
-            // A NEW row is born `trusted` per the settings'
-            // `default_trust_new_spaces` (the sync `load_settings` —
-            // `record_session` is sync); the CONFLICT branch never touches
-            // an existing row's flag (no retroactive trust).
-            if !skip_upsert_space {
-                let _ = db.upsert_space(
-                    &info.cwd.display().to_string(),
-                    load_settings(&self.config_dir).default_trust_new_spaces,
-                );
-            }
         }
     }
 
@@ -1599,7 +1557,12 @@ impl SessionManager {
                 Some(settings.enabled_tools.clone())
             }
         });
-        let space_trusted = !overrides.skip_upsert_space && db.space_trusted(&cwd).unwrap_or(false);
+        // ADR 0010's per-Space trust flag is GONE with the Spaces subject: there is
+        // no `spaces` row to read a trusted bit from. `false` is the same answer the
+        // lookup gave for every path it could not resolve, so a Session that wants
+        // the auto-confirm behaviour is untrusted and the gate PROMPTS — the
+        // fail-closed direction, which is the one this flag has always failed to.
+        let space_trusted = false;
         let env = StartEnv::from_parts(
             session_id.clone(),
             cwd.display().to_string(),
@@ -1780,7 +1743,7 @@ impl SessionManager {
         // upserts — the `TranscriptPersister`'s `ensure_session_row` is a no-op
         // for a main session; this records it up front) + the `persister`'s
         // `cwd` map (the `ensure_session_row` source).
-        self.record_session(&info, overrides.skip_upsert_space);
+        self.record_session(&info);
         if let Some(p) = self.persister.get() {
             p.set_cwd(&session_id, &cwd.display().to_string());
         }
@@ -1859,73 +1822,71 @@ impl SessionManager {
         // two commands sit in different files and speak different wires, and the
         // error type is chosen by the WIRE, not by the file (ADR 0063).
         let mail_service = self.mail_service.get().cloned();
-        let chat_app_data = self.chat_app_data_dir();
         let rows = tauri::async_runtime::spawn_blocking(move || {
             let mut rows = db.list_sessions(include_archived)?;
-            // ONE filter per narrowed tenant, and each tenant's filter carries TWO
-            // independent markers. The id list is the primary one — it is what
-            // `record_mail_session` / `record_chat_session` writes. The `cwd` test is
-            // the backstop for the window in which that record does not exist: a
+            // THE TWO EXCLUSIONS, and they are now hand-written retains rather than
+            // one generic mechanism. `storage/db/tenant_filter.rs` (the generic
+            // `TenantFilter` + `apply_tenant_exclusions_by_cwd`) is deleted with the
+            // two tenants that made it worth abstracting — Task Assistant and Chat —
+            // so what is left is one Space-scoped marker read and one mail workspace.
+            //
+            // THE ID LIST IS THE PRIMARY MARKER AND THE `cwd` TEST IS ITS BACKSTOP. A
             // crash between `establish_worker_session` (which has already written the
             // `sessions` row) and the marker write leaves a narrowed Session with NO
             // marker row, and a narrowed Session visible in the sidebar is one that
             // can be resumed with the full coding toolset. The `cwd` is set by the
-            // start path itself, so it is present in exactly that window. BOTH run,
-            // and that is why `TenantFilter` has two fields rather than one.
+            // start path itself, so it is present in exactly that window.
             //
-            // The Task Assistant filter has `cwd_keys: None` because the tenant has
-            // no private directory — it runs IN a real Space, so excluding by `cwd`
-            // there would hide the user's own work.
-            let mut filters = vec![TenantFilter {
-                // THE MARKER READ PROPAGATES (#155 Task 4). `?` here costs NO
-                // signature change: the closure's error type is already fixed by
-                // the `Ok::<_, crate::storage::DbError>(rows)` at the end of it,
-                // and `hidden_space_session_ids` returns `DbError`. What it does
-                // change is the DIRECTION of a failure — an empty set read as "this
-                // Space hides nobody", so every Scratchpad / Task Assistant Session
-                // rendered in the sidebar.
-                session_ids: db.hidden_space_session_ids()?,
-                cwd_keys: None,
-            }];
-            if let Some(mail) = mail_service {
-                // Both spellings of the mail workspace, from the module that OWNS
-                // them (`mail::workspace`), in the `Vec<String>` form the filter
-                // takes. A `None` — the workspace does not resolve on disk — means "no
-                // Mail Session was ever started here", and the filter excludes nobody.
-                filters.push(TenantFilter {
+            // BOTH MARKER READS PROPAGATE (#155 Task 4). `?` costs no signature
+            // change: the closure's error type is fixed by the
+            // `Ok::<_, crate::storage::DbError>(rows)` at the end of it. What it does
+            // change is the DIRECTION of a failure — an empty set read as "this
+            // surface hides nobody", so every Scratchpad / Mail Session rendered in
+            // the sidebar (ADR 0139: a refused marker read fails CLOSED and loud, it
+            // never empties the hidden set).
+            let hidden = db.hidden_space_session_ids()?;
+            let mail_ids = match &mail_service {
+                Some(mail) => {
                     // `MailError` has NO conversion to or from `DbError` in either
                     // direction, so the mapping is spelled here rather than left to
-                    // `?`: `DbError::Io` is `#[from] std::io::Error`
-                    // (`storage/db/errors.rs:12`), `std::io::Error::other(String)` is
-                    // the constructor `errors.rs:21` already uses, and a fourth
-                    // `DbError` variant is ruled out by `storage/db/advise.rs:490` —
-                    // "`DbError` STAYS three-variant, so no `From<DbError>` may be
-                    // added to it". The message names the read that failed, because
-                    // after the flatten at the end of this call the variant is all a
-                    // caller ever sees.
-                    session_ids: mail.mail_sidecar_session_ids().map_err(|e| {
+                    // `?`: `DbError::Io` is `#[from] std::io::Error` and
+                    // `std::io::Error::other(String)` is the constructor the sibling
+                    // sites already use. The message names the read that failed,
+                    // because after the flatten at the end of this call the variant
+                    // is all a caller ever sees.
+                    Some(mail.mail_sidecar_session_ids().map_err(|e| {
                         crate::storage::DbError::Io(std::io::Error::other(format!(
                             "read mail sidecar session ids: {e}"
                         )))
-                    })?,
-                    cwd_keys: mail.mail_workspace_cwd_key_list(),
-                });
-            }
-            if let Some(app_data) = chat_app_data.as_deref() {
-                filters.push(TenantFilter {
-                    // The same rule as the two reads above: a refused Chat marker
-                    // read fails the list read instead of contributing an empty set
-                    // that would put every Chat Session in the sidebar.
-                    session_ids: db.chat_session_ids()?,
-                    cwd_keys: chat_workspace::chat_workspace_cwd_keys(app_data),
-                });
-            }
-            apply_tenant_exclusions_by_cwd(
-                &mut rows,
-                &filters,
-                |row| row.id.as_str(),
-                |row| row.cwd.as_str(),
-            );
+                    })?)
+                }
+                // UNWIRED mail service: "no Mail Session was ever started here",
+                // never "hide everyone".
+                None => None,
+            };
+            let mail_cwd_keys = mail_service
+                .as_ref()
+                .and_then(|mail| mail.mail_workspace_cwd_key_list());
+            rows.retain(|row| {
+                if hidden.contains(row.id.as_str()) {
+                    return false;
+                }
+                if mail_ids
+                    .as_ref()
+                    .is_some_and(|ids| ids.contains(row.id.as_str()))
+                {
+                    return false;
+                }
+                // PATH EQUALITY, never a prefix test: a private directory
+                // `/app/mail` must not hide a Space at `/app/mailroom`.
+                match mail_cwd_keys.as_deref() {
+                    Some(keys) if !keys.is_empty() => {
+                        let cwd = std::path::Path::new(row.cwd.as_str());
+                        !keys.iter().any(|k| std::path::Path::new(k) == cwd)
+                    }
+                    _ => true,
+                }
+            });
             Ok::<_, crate::storage::DbError>(rows)
         })
         .await
@@ -2046,7 +2007,7 @@ impl SessionManager {
     /// missing (the UI shows the history-only banner instead).
     ///
     /// **A Mail Session is refused here** — see [`Self::assert_not_mail_session`],
-    /// and its siblings for the Task Assistant, Chat and Scratchpad tenants.
+    /// and its sibling for the Scratchpad tenant.
     pub async fn resume_session(
         &self,
         session_id: &str,
@@ -2060,8 +2021,6 @@ impl SessionManager {
             path: cwd.display().to_string(),
         })?;
         self.assert_not_mail_session(session_id).await?;
-        self.assert_not_task_assistant_session(session_id).await?;
-        self.assert_not_chat_session(session_id).await?;
         self.assert_not_scratchpad_session(session_id).await?;
         if let Some(info) = self
             .try_resume_external_session(session_id, &cwd, sink)
@@ -2970,12 +2929,10 @@ impl SessionManager {
     /// `SessionManager` ownership is gone — ADR 0025): this relays the `outcome`
     /// to the session's Worker (`send_permission_response` — the Worker's
     /// `PermissionResponse` handler resolves its `pending_permissions` oneshot,
-    /// or no-ops if the id is unknown). ADDED (Task 1 moved the `trust-space`
-    /// write out of the gate): when the outcome is `Selected { option_id:
-    /// "trust-space" }`, the Supervisor applies the `spaces` write (it owns the
-    /// `spaces` table — the persistence half; the Worker's `StaticTrustSource`
-    /// flip is the live-lookup half). Marks the request id as ANSWERED (the
-    /// pending-modal cleanup — the `interactive-request-close` diff).
+    /// or no-ops if the id is unknown. The `trust-space` outcome's persistence
+    /// half is GONE with the `spaces` table: only the Worker's
+    /// `StaticTrustSource` flip remains for it. Marks the request id as ANSWERED
+    /// (the pending-modal cleanup — the `interactive-request-close` diff).
     pub async fn respond_permission(
         &self,
         session_id: &str,
@@ -2988,11 +2945,6 @@ impl SessionManager {
         let wm = self.worker_manager.get().cloned().ok_or_else(|| {
             SessionError::Io("the session's WorkerManager is not attached".to_string())
         })?;
-        // The `cwd` (the `trust-space` write) + the "answered" mark (the
-        // pending-modal cleanup — the `interactive-request-close` diff).
-        let cwd = self
-            .with_session(session_id, |s| s.live.as_ref().map(|live| live.cwd.clone()))
-            .flatten();
         let Some(handle) = wm.handle_for(session_id) else {
             // No live Worker for this session (a main session that was never
             // started, or already closed) — the caller routes a miss to the
@@ -3014,11 +2966,12 @@ impl SessionManager {
                 // the `..`).
                 if let permission::PermissionOutcome::Selected { option_id, value } = &outcome {
                     match option_id.as_str() {
-                        PERMISSION_OPTION_TRUST_SPACE => {
-                            if let (Some(db), Some(cwd)) = (&self.driver.db, cwd) {
-                                let _ = db.set_space_trusted(&cwd.display().to_string(), true);
-                            }
-                        }
+                        // The persistence half is GONE with the `spaces` table: this
+                        // arm used to write `spaces.trusted = 1` through the same
+                        // `Db` it holds. What is left is the relay — the Worker's
+                        // `StaticTrustSource` flip above is the live half, and it is
+                        // the whole of what a `trust-space` outcome can still do.
+                        PERMISSION_OPTION_TRUST_SPACE => {}
                         // (Task 4) The `allow-directory` outcome persists ONE `allow`
                         // rule to `settings.json` — the rules store (ADR 0025's
                         // ownership split: the gate asks, the relay persists, because

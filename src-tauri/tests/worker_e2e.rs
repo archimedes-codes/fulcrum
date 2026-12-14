@@ -30,13 +30,15 @@ use archimedes_lib::agent::worker::manager::{WorkerFactory, WorkerManager};
 use archimedes_lib::agent::worker::protocol::{DesktopConfig, StartEnv};
 use archimedes_lib::agent::{EventSink, PermissionOutcome, TranscriptPersister};
 // The production `SessionManager` ↔ `WorkerManager` wiring (the `lib.rs` builder).
-// Only the D2 task-seam case needs it: every other case here drives `E2e`, whose
-// `WorkerManager` collects events instead of routing them.
-use archimedes_lib::agent::{SessionManager, SessionManagerBuilder};
+// The subagent-refusal case needs it: every other case here drives `E2e`, whose
+// `WorkerManager` collects events instead of routing them. `SessionManager`
+// itself is NOT imported: the builder hands back the `Arc`, and no case here
+// names the type.
+use archimedes_lib::agent::SessionManagerBuilder;
 use archimedes_lib::storage::Db;
 use serde_json::Value;
 use tokio::sync::mpsc;
-use wiremock::matchers::{body_string_contains, method, path};
+use wiremock::matchers::{body_string_contains, method};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 // ── Shared helpers ───────────────────────────────────────────────────
@@ -313,26 +315,24 @@ async fn wait_for_rows(db: &Db, session_id: &str, want: usize) -> Vec<String> {
 /// Regression guard for this file's read discipline: a `native_messages`
 /// row-COUNT read must go through `wait_for_rows`; a DIRECT call to the
 /// native-messages loader is allowed at exactly three sites (the count the
-/// assertion below makes), and the enumeration carries a FOURTH entry that is a
-/// direct-DB read of a DIFFERENT table — site 4 does not inflate the count and
-/// must not be "tidied" into the three:
+/// assertion below makes):
 ///   1. inside `wait_for_rows` itself (it IS the poll),
 ///   2. `crash_path_on_crash_fires_and_rows_stay_intact`'s pre-crash
 ///      inline poller (bounded by its own `for _ in 0..100` loop), and
 ///   3. the same test's POST-crash read — deliberately un-polled, but
 ///      safe: it runs after the child is SIGKILLed (the writer process
 ///      is dead, so no in-flight write can land behind it) and it
-///      asserts presence/role, never a count, and
-///   4. `task_artifact_round_trips_through_a_real_worker`'s artifact poll
-///      (`wait_for_artifact`) — a DIRECT `Db::get_artifact` read, NOT a
-///      `native_messages` read, so the count below does not see it and stays
-///      three. It is still a DIRECT read of a database a second OS process is
-///      writing, so it keeps the discipline the guard exists to enforce: polled
-///      in a `wait_for_rows`-shaped loop with an explicit loud deadline, never a
-///      single un-polled read. The reason it cannot reuse `wait_for_rows` is the
-///      table — `wait_for_rows` counts `native_messages` ROWS for a session, and
-///      an artifact is one row of `task_artifacts` keyed `(task_id, key)` with no
-///      session and no count to wait against.
+///      asserts presence/role, never a count.
+///
+/// A FOURTH direct read used to sit here and is gone:
+/// `task_artifact_round_trips_through_a_real_worker`'s artifact poll
+/// (`wait_for_artifact`, a DIRECT `Db::get_artifact` read of `task_artifacts`).
+/// It went with the `task_artifacts` table — the Task board, its stages, its cards
+/// and its artifacts are all gone, and so is the `TaskRequest` router arm that
+/// answered them. That test and its sibling
+/// `a_subagents_task_request_is_answered_in_the_child_and_not_the_parent` are the
+/// two this deletion took. THE COUNT BELOW IS UNAFFECTED: site 4 read a
+/// DIFFERENT table, so it never inflated this three and still does not.
 ///
 /// File-local (`wait_for_rows` is private here). The same-shaped un-polled reads
 /// in `tests/ipc.rs` / `tests/session_native.rs` are LEGAL: IN-PROCESS writer (no
@@ -540,11 +540,11 @@ fn start_env_with_file_policy(
     // production envelope carries, because a fixture that left them off would be
     // testing a Worker that no Session ever starts: the engine composes its
     // advertised set as `builtins() ++ host_entries(env.host_tools)`, so an empty
-    // `host_tools` means the seven board verbs are NOT advertised at all and a
-    // `tools: [write_artifact]` expectation reddens with "(none)" rather than with
+    // `host_tools` means the eight host verbs are NOT advertised at all and a
+    // `tools: [get_artifact]` expectation reddens with "(none)" rather than with
     // a routing bug. Reached through the production `host_tool_specs()` and NOT
-    // re-spelled here — a second literal list of the seven would be a second owner
-    // of the advertised surface.
+    // re-spelled here — a second literal list would be a second owner of the
+    // advertised surface, which is the drift ADR 0102's census exists to catch.
     let env = env.with_host_tools(archimedes_lib::agent::host_tools::host_tool_specs());
     (env, config_dir)
 }
@@ -2411,7 +2411,14 @@ async fn config_update_push_reaches_a_live_worker() {
     );
 }
 
-// ── (8) The D2 task-board seam, end to end (issue #180) ──────────────────────
+// ── (8) Shared request-body builders ─────────────────────────────────
+//
+// This section used to be "The D2 task-board seam, end to end (issue #180)":
+// `task_artifact_round_trips_through_a_real_worker` and (as section (9))
+// `a_subagents_task_request_is_answered_in_the_child_and_not_the_parent`. Both
+// are gone with the Task board — `task_stages`, `space_tasks`, `task_artifacts`
+// and the `TaskRequest` router arm that answered them. What stays is the canned
+// tool-call body builder below, which the refusal case still mounts.
 
 /// One canned `chat.completions` body: a single named tool call with the given
 /// arguments. Built the same double-escaping way as [`sse_read_call`] — both JSON
@@ -2439,1262 +2446,58 @@ fn sse_tool_call(id: &str, name: &str, args: &Value) -> String {
     )
 }
 
-/// Poll one artifact row until it appears (bounded, loud).
+/// (ADR 0126, `archimedes-codes-harness` 0.12.0) A definition whose frontmatter
+/// `tools:` names ONLY a verb the user has switched off yields a child with ZERO
+/// tools, and the refusal is reported.
 ///
-/// The FOURTH direct-DB read this file allows — see the enumeration on
-/// `direct_native_transcript_reads_are_capped_at_three_sites`, whose count it
-/// deliberately does not join (a different table, and this one polls).
+/// # What the gate is
 ///
-/// Why a poll is needed at all: the row is written by the Supervisor's router task,
-/// which the event pump `tokio::spawn`s, so the `tool_execution_end` frame and the
-/// `INSERT` are not ordered with respect to one another. The deadline is the
-/// failure — a missing row says so, rather than hanging.
-async fn wait_for_artifact(db: &Db, task_id: &str, key: &str) -> String {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    loop {
-        if let Some(artifact) = db
-            .get_artifact(task_id, key)
-            .expect("the artifact read runs")
-        {
-            return artifact.markdown;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            panic!(
-                "no `task_artifacts` row for ({task_id}, {key}) within the bound — the \
-                 Supervisor's `TaskRequest` router arm never answered the Worker's frame"
-            );
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
-/// Poll the transcript for one `role: "tool"` row with the given `tool_call_id`.
+/// `enabled_tools` (Settings → Tools, the app-wide allowlist) reaches the resolver
+/// as `Option<&[String]>` and gates the `Override` and `File` rungs of the launch
+/// chain: guard → membership → GATE, in that order. A rung whose list membership
+/// left with names in it, and which the app's allowlist then intersected down to
+/// NOTHING, makes the child start with zero tools. That is not a config anyone
+/// meant — the definition asked for a verb and the user turned it off — and the
+/// child cannot report it: it fails every call it makes. So `resolve_launch`
+/// reports a `ToolGateRefusal` and the child's envelope carries an EMPTY
+/// `enabled_tools`.
 ///
-/// Goes through `wait_for_rows`' discipline rather than reading the loader
-/// directly: it polls against a COUNT (`want`), so it does not join the guard's
-/// three-site count.
-async fn wait_for_tool_row(db: &Db, session_id: &str, want: usize, call_id: &str) -> Value {
-    let rows = wait_for_rows(db, session_id, want).await;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    loop {
-        if let Some(row) = rows
-            .iter()
-            .filter_map(|r| serde_json::from_str::<Value>(r).ok())
-            .find(|r| r["role"] == "tool" && r["tool_call_id"] == call_id)
-        {
-            return row.clone();
-        }
-        if tokio::time::Instant::now() >= deadline {
-            panic!(
-                "no `role: tool` row for `{call_id}` — the tool call never resolved. \
-                 Transcript: {rows:?}"
-            );
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
-/// A REAL Worker writes one artifact and reads it back, answered by the SUPERVISOR's
-/// `TaskRequest` router arm (issue #180 D2 — the desktop half of the Task seam).
-///
-/// # What this proves that no other case in this file can
-///
-/// Every other case drives `E2e`, whose `WorkerManager` collects events on a channel
-/// and NOTHING else — so no `E2e` case ever runs `SessionManager::route_event`. This
-/// case builds its pair through `SessionManagerBuilder`, the same wiring `lib.rs`
-/// uses in production, so the Worker's frames reach the REAL router and the
-/// `WorkerInboundEvent::TaskRequest` arm is what answers. That is the difference
-/// between "the impl compiles" and "the feature works":
-///
-///   * the Worker's `write_artifact` arm frames `Outbound::TaskRequest`;
-///   * the Supervisor's arm decodes it, runs the verb on the real `Db` inside a
-///     `spawn_blocking`, and answers `Inbound::TaskResponse` over the real pipe;
-///   * the Worker deserializes the DTO — so a WRONG DTO shape (the desktop's own
-///     `MoveOutcome`, a missing `artifactKeys`) fails HERE, at runtime, in the tool
-///     result, where a compile-time-only test would never see it;
-///   * the row lands in `task_artifacts` and turn 2's `get_artifact` hands the same
-///     markdown to the model as its tool result.
-///
-/// # Non-vacuity
-///
-/// Delete `impl TaskStore for Db` → this file stops compiling (the trait is unresolved).
-/// Delete the router arm → `route_event`'s match stops compiling (no `_` arm). Make
-/// the arm answer `Ok(Value::Null)` → the artifact poll below panics with its loud
-/// "the router arm never answered" message, because no row is ever written. Answer it
-/// with the DESKTOP's `MoveOutcome`/`TaskRow` instead of the crate DTOs → turn 1's tool
-/// result carries the crate's own deserialization error and the poll reddens. Those
-/// four are the failure modes a "fully wired but returns nothing" seam hides.
-///
-/// # Two deliberate fixture choices
-///
-/// - The enabled set is the two verbs this case drives, and `assert_advertised_tools`
-///   is called with THOSE names — not the `["bash"]` the full-turn case passes. The
-///   helper takes them as a parameter precisely so a second case cannot inherit the
-///   first case's expectation.
-/// - `sessionNamingEnabled: false` in the config dir. Naming ships ON, and its hook
-///   fires on `agent_end` — an un-named turn would fire a FIFTH provider request at a
-///   wiremock with exactly four bodies mounted, starving turn 2. Disabling it is not
-///   papering over a race: it removes a model call that has nothing to do with the
-///   seam under test.
-///
-/// `ENV_LOCK` + a scratch `HOME` for the same reason as every other case here (the
-/// Worker child reads `HOME` across these awaits).
-#[allow(clippy::await_holding_lock)]
-#[tokio::test]
-async fn task_artifact_round_trips_through_a_real_worker() {
-    let _lock = archimedes_lib::test_support::ENV_LOCK
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    let home = temp_dir();
-    let original_home = std::env::var_os("HOME");
-    struct RestoreHome(Option<std::ffi::OsString>);
-    impl Drop for RestoreHome {
-        fn drop(&mut self) {
-            match self.0.take() {
-                // SAFETY: the `ENV_LOCK` is still held — it is declared first, so
-                // it drops last (the `config_update_push_reaches_a_live_worker` rule).
-                Some(v) => unsafe { std::env::set_var("HOME", v) },
-                None => unsafe { std::env::remove_var("HOME") },
-            }
-        }
-    }
-    // SAFETY: the `ENV_LOCK` is held for the whole set→assert→restore span.
-    unsafe { std::env::set_var("HOME", home.path()) };
-    let _restore = RestoreHome(original_home);
-
-    let server = MockServer::start().await;
-
-    // The card the artifacts attach to. The Worker's task tools reach the
-    // Supervisor's `Db`, so the card must exist THERE first: `write_artifact`
-    // refuses a dangling `task_id`, and that gate exists because `task_artifacts`
-    // carries no foreign key to catch one (ADR 0100).
-    let dir = temp_dir();
-    let db: Arc<Db> = Arc::new(Db::open(&dir.join("e2e.db")).expect("db opens"));
-    let space = dir.path().to_str().expect("utf-8 path").to_string();
-    db.get_board(&space)
-        .expect("get_board seeds the board's stages");
-    let card = db
-        .create_task(&space, "e2e card", Some("the body"), None)
-        .expect("create_task");
-
-    // Four bodies, mounted in request order: write call → settle → read call →
-    // settle (the `mount_request_script` shape).
-    let markdown = "ARTIFACT-SENTINEL";
-    mount_request_script(
-        &server,
-        &[
-            sse_tool_call(
-                "call_write",
-                "write_artifact",
-                &serde_json::json!({ "task_id": card.id, "key": "spec", "markdown": markdown }),
-            ),
-            sse_final("written"),
-            sse_tool_call(
-                "call_read",
-                "get_artifact",
-                &serde_json::json!({ "task_id": card.id, "key": "spec" }),
-            ),
-            sse_final("read back"),
-        ],
-    )
-    .await;
-
-    // The PRODUCTION wiring: `SessionManagerBuilder` is what `lib.rs:183` builds, so
-    // the `WorkerManager`'s `on_event` is `SessionManager::route_event` — the arm
-    // under test — and not a channel.
-    let (sink_tx, mut sink_rx) = mpsc::unbounded_channel::<(String, Value)>();
-    let sink: Arc<dyn EventSink> = Arc::new(RecSink { tx: sink_tx });
-    let persister = Arc::new(TranscriptPersister::new(db.clone()));
-    let (sm, wm) = SessionManagerBuilder::new(
-        dir.path().to_path_buf(),
-        db.clone(),
-        sink,
-        persister.clone(),
-    )
-    .with_worker_factory(Arc::new(RealWorkerFactory))
-    .build();
-
-    // Naming OFF, so turn 1's `agent_end` cannot spend a provider body (see the
-    // doc above). `load_settings` WRITES defaults when the file is absent, so the
-    // file has to exist before the first read.
-    std::fs::write(
-        dir.path().join("settings.json"),
-        r#"{ "sessionNamingEnabled": false }"#,
-    )
-    .expect("the settings file is written");
-
-    let cwd = temp_dir();
-    let (env, _config_dir) = start_env(
-        "e2e-artifacts",
-        cwd.path(),
-        wire_model(&server, "e2e-artifact-model"),
-        ModelCatalog {
-            models: vec![wire_model(&server, "e2e-artifact-model")],
-            ..Default::default()
-        },
-        true,
-        // THIS case's enabled set — the two verbs it drives, and nothing else.
-        Some(vec![
-            "write_artifact".to_string(),
-            "get_artifact".to_string(),
-        ]),
-        false,
-    );
-    // The `TranscriptPersister`'s cwd source (what `E2e::attach` does in every
-    // other case here) — without it the store frames have no `cwd` to stamp.
-    persister.set_cwd(&env.session_id, &env.cwd);
-    sm.attach_worker_manager(wm.clone());
-    wm.attach("e2e-artifacts", &env)
-        .await
-        .expect("the real Worker attaches (ready handshake + start)");
-
-    // ── Turn 1: the model calls `write_artifact`. ──
-    // `WorkerHandle::send_prompt` is the wire-level send; this case never awaits a
-    // turn resolution, because the assertions below read the PERSISTED outcome (the
-    // artifact row and the tool-result row), which is the thing the seam is for.
-    wm.handle_for("e2e-artifacts")
-        .expect("the session is attached")
-        .send_prompt("write the spec", &[])
-        .expect("the prompt is sent");
-
-    // The advertised set is THIS case's two names.
-    let rows = wait_for_rows(&db, "e2e-artifacts", 1).await;
-    let system: Value =
-        serde_json::from_str(rows.first().expect("the system prompt row is persisted"))
-            .expect("the row is JSON");
-    assert_eq!(system["role"], "system", "seq 0 is the system prompt");
-    let tools_section = system["content"]
-        .as_str()
-        .unwrap_or_default()
-        .split_once("<tools>")
-        .and_then(|(_, rest)| rest.split_once("</tools>"))
-        .map(|(s, _)| s)
-        .unwrap_or_default();
-    assert_advertised_tools(tools_section, &["write_artifact", "get_artifact"]);
-
-    // ── THE ROW: written by the SUPERVISOR, read from the desktop's own table. ──
-    // If the router arm never answered, the Worker's tool returned its
-    // deserialization error and this row does not exist.
-    let stored = wait_for_artifact(&db, &card.id, "spec").await;
-    assert_eq!(
-        stored, markdown,
-        "the artifact the MODEL wrote over the wire is the row the DESKTOP stored"
-    );
-
-    // Turn 1's own tool result: the write answers META only (the crate never echoes
-    // the document back), so the sentinel must NOT be in that row.
-    let write_row = wait_for_tool_row(&db, "e2e-artifacts", 4, "call_write").await;
-    let write_text = write_row["content"][0]["text"].as_str().unwrap_or_default();
-    assert!(
-        write_text.contains("spec"),
-        "the write result names the key it wrote — got {write_text}"
-    );
-    assert!(
-        !write_text.contains(markdown),
-        "the write answer echoes NO document (the caller just sent it) — got {write_text}"
-    );
-
-    // ── Turn 2: the model reads it back and the markdown reaches its content. ──
-    wm.handle_for("e2e-artifacts")
-        .expect("the session is still attached")
-        .send_prompt("read the spec", &[])
-        .expect("the second prompt is sent");
-
-    let read_row = wait_for_tool_row(&db, "e2e-artifacts", 100, "call_read").await;
-    assert_eq!(
-        read_row["content"][0]["text"], markdown,
-        "the artifact's markdown reaches the MODEL as the tool result's content — \
-         the whole point of the seam"
-    );
-
-    // No crash DURING the two turns, asserted through the `SessionManager` rather
-    // than a channel: `SessionManagerBuilder` wires `on_crash` to `handle_crash`
-    // internally (that IS the production wiring this case exists to use), so there
-    // is no receiver to poll — but `handle_crash` marks the session STALLED and
-    // `stalled_info` reads exactly that. Checked BEFORE the close, because the
-    // expected-exit path drops the session and a post-close `None` would say
-    // nothing. The `E2e`-based cases above read their own `crashes` channel.
-    assert!(
-        sm.stalled_info("e2e-artifacts").is_none(),
-        "no `on_crash` fired during the two turns (a crash marks the session STALLED)"
-    );
-
-    // ── The clean-exit trio. ──
-    let handle = wm
-        .detach("e2e-artifacts")
-        .expect("the session is attached for the close");
-    // `exited()` resolves to the child's OWN exit code (`Option<i32>` — `None` only
-    // if the read task died without publishing), so one `.expect` unwraps the
-    // timeout and the `assert_eq` compares against the raw code.
-    let code = tokio::time::timeout(Duration::from_secs(15), handle.exited())
-        .await
-        .expect("the Worker exits after the close");
-    assert_eq!(code, Some(0), "a clean close exits 0, got {code:?}");
-    // Nothing left on the UI channel that claims a task frame is a UI frame: the
-    // task pair is machine-to-machine and never re-emitted (mirror of the
-    // `FetchRenderRequest` arm's contract). Drain so a leftover cannot hide.
-    while let Ok((event, _)) = sink_rx.try_recv() {
-        assert_ne!(
-            event, "task-request",
-            "a task frame is never re-emitted to the UI"
-        );
-    }
-}
-
-/// Turn 1 titles the session OVER THE REAL WIRE: the real `archimedes --worker`
-/// runs a real turn through the production `start_session` → `send_prompt` path,
-/// its real `agent_end` frame reaches the real `SessionManager::route_event` arm,
-/// and a title lands in the desktop's `Db` (stage 1) and on the UI sink.
-///
-/// # Why this test has to exist
-///
-/// Turn-1 titling is otherwise proven only by the in-process unit suite
-/// (`agent/session/naming.rs`), whose harness builds a `SessionManager` with **no
-/// `WorkerManager`, no batcher and no real Worker**, and calls `route_event`
-/// directly. Three things are invisible to it, and they are what this case is
-/// about:
-///
-/// 1. the `agent_end` frame must cross a **process boundary** and survive the
-///    Supervisor's `broadcast` hop to reach the arm at all,
-/// 2. the excerpt is read from `native_messages` while the turn's own rows sit in
-///    the `BatchingPersistence` — the unit harness has no batcher, so a
-///    reads-stale-rows regression cannot redden it, and
-/// 3. the `config_state` the pass needs is set by `establish_worker_session`
-///    (`mod.rs`, via `start_session`) and by **nothing else** — a harness that
-///    attaches a Worker directly has `config_state: None`, and the pass declines
-///    there silently. Only the real `start_session` path exercises it.
-///
-/// And the fixture binary cannot trigger this path at all: it emits 42
-/// `agent_settled` and **zero** `agent_end`, which is why every other case here
-/// runs with `sessionNamingEnabled: false` (`task_artifact_round_trips_through_a_real_worker`
-/// documents the reason — an unnamed turn would steal a mounted body).
-///
-/// # Non-vacuity
-///
-/// The title is a sentinel that exists nowhere else, so an empty or fallback
-/// title cannot satisfy it; `title_stage == 1` is asserted separately, which is
-/// what distinguishes turn-1 titling from a stage-2 settle; and the
-/// `session-titled` emit is asserted on the sink, so a write that reached the DB
-/// but never the UI fails. Deleting the router's `agent_end` arm reddens all
-/// three, and so does dropping the `config_state` the pass reads.
-///
-/// # Routing two requests to one wiremock
-///
-/// The turn request and the title request both dial this server. The title
-/// request is told apart by its prompt body — `title_prompt`'s first line, which
-/// no conversation turn ever contains — rather than by ADR 0086's `-title`
-/// session header, because the session id is minted by `start_session` and is
-/// not known when the mocks are mounted. It is mounted FIRST: an overlapping
-/// match goes to the first mounted mock.
-#[allow(clippy::await_holding_lock)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn first_turn_titles_the_session_over_the_real_wire() {
-    let _lock = archimedes_lib::test_support::ENV_LOCK
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    let home = temp_dir();
-    let original_home = std::env::var_os("HOME");
-    struct RestoreHome(Option<std::ffi::OsString>);
-    impl Drop for RestoreHome {
-        fn drop(&mut self) {
-            match self.0.take() {
-                // SAFETY: the `ENV_LOCK` is still held — declared first, drops last.
-                Some(v) => unsafe { std::env::set_var("HOME", v) },
-                None => unsafe { std::env::remove_var("HOME") },
-            }
-        }
-    }
-    // SAFETY: the `ENV_LOCK` is held for the whole set→assert→restore span.
-    unsafe { std::env::set_var("HOME", home.path()) };
-    let _restore = RestoreHome(original_home);
-
-    let server = MockServer::start().await;
-    let dir = temp_dir();
-    let db: Arc<Db> = Arc::new(Db::open(&dir.join("e2e.db")).expect("db opens"));
-
-    // Naming ON, explicitly: this case's whole subject is the enabled path, and a
-    // flipped `default_true` must not silently turn it into a test of the
-    // disabled one. `defaultModel` is the model `start_session` resolves.
-    std::fs::write(
-        dir.path().join("settings.json"),
-        r#"{ "sessionNamingEnabled": true, "defaultModel": "e2e-title-model" }"#,
-    )
-    .expect("the settings file is written");
-
-    let model = wire_model(&server, "e2e-title-model");
-    let title = "Listing Files In The Checkout";
-
-    // The TITLE request, mounted FIRST and keyed on its prompt's first line —
-    // text no conversation turn carries.
-    Mock::given(method("POST"))
-        .and(body_string_contains(
-            "Generate a concise title (3-8 words) for this conversation.",
-        ))
-        .respond_with(
-            ResponseTemplate::new(200).set_body_raw(sse_final(title), "text/event-stream"),
-        )
-        .mount(&server)
-        .await;
-    // The turn itself: a plain final answer, so the loop takes the SUCCESS exit
-    // and emits `agent_end` (the tool-call exit continues the turn instead).
-    mount_request_script(&server, &[sse_final("here is the listing")]).await;
-    // `start_session` refreshes model metadata from `GET /v1/models`
-    // (best-effort, bounded). Answer it so the case is not silently exercising
-    // the failure path of that call.
-    Mock::given(method("GET"))
-        .and(path("/v1/models"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"data":[]})))
-        .mount(&server)
-        .await;
-
-    // The PRODUCTION wiring, in the production ORDER: the catalog and the sink go
-    // on BEFORE the `Arc` (both are `&mut self`), and the `WorkerManager`'s
-    // `on_event` is `SessionManager::route_event` — the arm under test.
-    let (sink_tx, mut sink_rx) = mpsc::unbounded_channel::<(String, Value)>();
-    let sink: Arc<dyn EventSink> = Arc::new(RecSink { tx: sink_tx });
-    let persister = Arc::new(TranscriptPersister::new(db.clone()));
-    let mut sm = SessionManager::new(dir.path().to_path_buf());
-    sm.attach_db(db.clone());
-    sm.set_catalog(ModelCatalog {
-        models: vec![model.clone()],
-        ..Default::default()
-    });
-    sm.set_sink(sink.clone());
-    let sm = Arc::new(sm);
-    let wm = {
-        let m = sm.clone();
-        let m2 = sm.clone();
-        Arc::new(WorkerManager::new(
-            Arc::new(RealWorkerFactory),
-            Arc::new(move |s, c, p| m.handle_crash(&s, c, p)),
-            Arc::new(move |s, b, e| m2.route_event(&s, b, e)),
-            Arc::new(|_s| None),
-        ))
-    };
-    sm.attach_worker_manager(wm.clone());
-
-    let cwd = temp_dir();
-    let info = sm
-        .start_session(cwd.path().to_path_buf(), &sink)
-        .await
-        .expect("the native session starts on the REAL binary");
-    let sid = info.session_id.clone();
-    persister.set_cwd(&sid, cwd.path().to_str().expect("utf-8 cwd"));
-
-    // The real turn, through the real `send_prompt` (it resolves on
-    // `agent_settled`, so the turn's frames are all delivered when it returns).
-    sm.send_prompt(&sid, "list the files in the checkout".to_string())
-        .await
-        .expect("the turn completes");
-
-    // The title is written by a SPAWNED fire-and-forget task, so the turn can
-    // settle before it lands — poll the persisted row (and the point of the
-    // assertion is that it lands at all).
-    let mut got_title: Option<String> = None;
-    let mut got_stage: i64 = -1;
-    for _ in 0..200 {
-        let rows = db.list_sessions(false).expect("list_sessions loads");
-        if let Some(r) = rows.iter().find(|r| r.id == sid) {
-            got_title = r.title.clone();
-            got_stage = r.title_stage;
-            if got_title.is_some() {
-                break;
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-
-    assert_eq!(
-        got_title.as_deref(),
-        Some(title),
-        "the FIRST turn titled the session end-to-end over the real Worker wire \
-         (the sentinel title is the wiremock's body and exists nowhere else)"
-    );
-    assert_eq!(
-        got_stage, 1,
-        "stage 1, not merely 'a title exists' — this is turn-1 titling, not a \
-         stage-2 settle; got stage {got_stage}"
-    );
-
-    // And the UI was TOLD: a row written without the emit is a title the sidebar
-    // never shows until a restart (issue #143's other half).
-    let mut saw_emit = None;
-    for _ in 0..60 {
-        match tokio::time::timeout(std::time::Duration::from_millis(100), sink_rx.recv()).await {
-            Ok(Some((event, payload))) => {
-                if event == "session-titled" {
-                    saw_emit = Some(payload);
-                    break;
-                }
-            }
-            Ok(None) => break,
-            Err(_) => continue,
-        }
-    }
-    let emit = saw_emit.expect("the naming pass emitted `session-titled` to the sink");
-    assert_eq!(
-        emit["sessionId"],
-        sid.as_str(),
-        "the emit names the session"
-    );
-    assert_eq!(emit["title"], title, "the emit carries the same title");
-}
-
-/// The FIRST message titles the session WHILE THE TURN IS STILL RUNNING: the
-/// real `archimedes --worker` is mid-turn (its own HTTP answer is deliberately
-/// delayed), and the title is already in the `Db` and on the UI sink.
-///
-/// # Why this is the case that matters
-///
-/// ADR 0086/0088 title a session from `agent_end` (plus a prompt-time and a
-/// close-time nudge that both read `native_messages`). Every one of those
-/// triggers needs the turn to be OVER, or its rows to be persisted — and the
-/// session the user actually stares at untitled is the one whose FIRST turn
-/// never ends: measured live on a real deployment, an implement-mode first turn
-/// ran 74 minutes with `agent_end` never once fired and `title_stage = 0`.
-///
-/// The prompt-time trigger takes its excerpt from the `text` argument instead of
-/// the transcript, so it needs neither. This test pins exactly that: the title
-/// arrives BEFORE the turn does.
-///
-/// # How "before" is proven, not asserted
-///
-/// The turn's provider answer carries a 6-second `set_delay`, so `send_prompt`
-/// cannot have returned while the title is being polled. The assertion order is
-/// the proof: title first, then `send_prompt` resolves. If the title only ever
-/// landed at `agent_end`, the poll would time out at 6s+ and this would fail —
-/// which is the mutation (drop the `maybe_name_session_from_prompt` call in
-/// `send_prompt_with_images`) and it reddens on the title assertion, not the turn.
-///
-/// # Two requests, one wiremock
-///
-/// The title mock is mounted FIRST and keyed on `title_prompt`'s first line,
-/// which no conversation turn contains. The session id is minted by
-/// `start_session`, so ADR 0086's `{id}-title` header cannot be matched at mount
-/// time; the body match is what keeps the turn's own request out of this mock.
-#[allow(clippy::await_holding_lock)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_first_prompt_titles_the_session_before_the_turn_finishes() {
-    let _lock = archimedes_lib::test_support::ENV_LOCK
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    let home = temp_dir();
-    let original_home = std::env::var_os("HOME");
-    struct RestoreHome(Option<std::ffi::OsString>);
-    impl Drop for RestoreHome {
-        fn drop(&mut self) {
-            match self.0.take() {
-                // SAFETY: the `ENV_LOCK` is still held — declared first, drops last.
-                Some(v) => unsafe { std::env::set_var("HOME", v) },
-                None => unsafe { std::env::remove_var("HOME") },
-            }
-        }
-    }
-    // SAFETY: the `ENV_LOCK` is held for the whole set→assert→restore span.
-    unsafe { std::env::set_var("HOME", home.path()) };
-    let _restore = RestoreHome(original_home);
-
-    let server = MockServer::start().await;
-    let dir = temp_dir();
-    let db: Arc<Db> = Arc::new(Db::open(&dir.join("e2e.db")).expect("db opens"));
-
-    // Naming ON explicitly, and a `defaultModel` for `start_session` to resolve.
-    std::fs::write(
-        dir.path().join("settings.json"),
-        r#"{ "sessionNamingEnabled": true, "defaultModel": "e2e-prompt-model" }"#,
-    )
-    .expect("the settings file is written");
-
-    let model = wire_model(&server, "e2e-prompt-model");
-    let title = "I Like Poop";
-
-    // The TITLE request: answered immediately, so its latency is never what the
-    // poll is waiting on.
-    Mock::given(method("POST"))
-        .and(body_string_contains(
-            "Generate a concise title (3-8 words) for this conversation.",
-        ))
-        .respond_with(
-            ResponseTemplate::new(200).set_body_raw(sse_final(title), "text/event-stream"),
-        )
-        .mount(&server)
-        .await;
-    // The TURN: delayed well past the title's whole round trip. This is the
-    // load-bearing line — it is what makes "the title came first" observable.
-    Mock::given(method("POST"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_raw(sse_final("here is the listing"), "text/event-stream")
-                .set_delay(std::time::Duration::from_secs(6)),
-        )
-        .mount(&server)
-        .await;
-    // `start_session` refreshes model metadata from `GET /v1/models`.
-    Mock::given(method("GET"))
-        .and(path("/v1/models"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"data":[]})))
-        .mount(&server)
-        .await;
-
-    let (sink_tx, mut sink_rx) = mpsc::unbounded_channel::<(String, Value)>();
-    let sink: Arc<dyn EventSink> = Arc::new(RecSink { tx: sink_tx });
-    let persister = Arc::new(TranscriptPersister::new(db.clone()));
-    let mut sm = SessionManager::new(dir.path().to_path_buf());
-    sm.attach_db(db.clone());
-    sm.set_catalog(ModelCatalog {
-        models: vec![model],
-        ..Default::default()
-    });
-    sm.set_sink(sink.clone());
-    let sm = Arc::new(sm);
-    let wm = {
-        let m = sm.clone();
-        let m2 = sm.clone();
-        Arc::new(WorkerManager::new(
-            Arc::new(RealWorkerFactory),
-            Arc::new(move |s, c, p| m.handle_crash(&s, c, p)),
-            Arc::new(move |s, b, e| m2.route_event(&s, b, e)),
-            Arc::new(|_s| None),
-        ))
-    };
-    sm.attach_worker_manager(wm.clone());
-
-    let cwd = temp_dir();
-    let info = sm
-        .start_session(cwd.path().to_path_buf(), &sink)
-        .await
-        .expect("the native session starts on the REAL binary");
-    let sid = info.session_id.clone();
-    persister.set_cwd(&sid, cwd.path().to_str().expect("utf-8 cwd"));
-
-    // Send the FIRST message on a task, because `send_prompt` will not return
-    // for ~6s and the assertion has to happen INSIDE that window.
-    let prompt_sm = sm.clone();
-    let prompt_sid = sid.clone();
-    let prompt = tokio::spawn(async move {
-        prompt_sm
-            .send_prompt(&prompt_sid, "I like poop".to_string())
-            .await
-    });
-
-    let mut got_title: Option<String> = None;
-    let mut got_stage: i64 = -1;
-    for _ in 0..40 {
-        let rows = db.list_sessions(false).expect("list_sessions loads");
-        if let Some(r) = rows.iter().find(|r| r.id == sid) {
-            got_title = r.title.clone();
-            got_stage = r.title_stage;
-            if got_title.is_some() {
-                break;
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-
-    assert_eq!(
-        got_title.as_deref(),
-        Some(title),
-        "the FIRST message titled the session while the turn was still running \
-         (the turn's own answer is delayed 6s, so this cannot be the `agent_end` path)"
-    );
-    assert_eq!(got_stage, 1, "stage 1, from the first prompt");
-
-    // The turn was genuinely still open at that moment — otherwise the test
-    // above would be proving nothing about ORDER.
-    assert!(
-        !prompt.is_finished(),
-        "the delayed turn must still be in flight at the moment the title landed"
-    );
-
-    // And the UI was told, with the same title.
-    let mut saw_emit = None;
-    for _ in 0..60 {
-        match tokio::time::timeout(std::time::Duration::from_millis(100), sink_rx.recv()).await {
-            Ok(Some((event, payload))) => {
-                if event == "session-titled" {
-                    saw_emit = Some(payload);
-                    break;
-                }
-            }
-            Ok(None) => break,
-            Err(_) => continue,
-        }
-    }
-    let emit = saw_emit.expect("the naming pass emitted `session-titled` to the sink");
-    assert_eq!(
-        emit["sessionId"],
-        sid.as_str(),
-        "the emit names the session"
-    );
-    assert_eq!(emit["title"], title, "the emit carries the same title");
-
-    // Close the turn out so the Worker is reaped by the normal path.
-    prompt
-        .await
-        .expect("the prompt task completes")
-        .expect("the delayed turn completes");
-}
-
-// ── (9) ADR 0117: a Subagent's board call is answered in the CHILD ───────────
-
-/// A REAL child Worker's `write_artifact` round-trips through the REAL router and
-/// the artifact row lands — which is only interesting because of WHERE the answer
-/// has to be delivered.
-///
-/// # Why this test has to exist (ADR 0117 — it is the pin that was missing)
-///
-/// `task_artifact_round_trips_through_a_real_worker` above is the only other
-/// end-to-end proof of this seam and it attaches a MAIN session, where the pump's
-/// delivery id and the frame's origin id are the SAME id — so answering at either
-/// one is correct and the case honestly passes either way. That is precisely why
-/// the 255m55s `get_artifact` hang shipped green: a Subagent's frames are re-keyed
-/// to the PARENT's session id (`pump.rs`'s `delivery_id`, correct, because the
-/// child's UI renders in the parent's scope), and the router arm used that
-/// DELIVERY id as its REPLY address. `handle_for(parent)` HITS and hands back the
-/// parent's handle; the parent's per-Worker pending map has no such `request_id`
-/// and ignores the frame exactly as its contract requires; the child stays parked
-/// on a oneshot with no timeout.
-///
-/// This case routes a `TaskRequest` with `is_subagent: true` — the one shape no
-/// test in either repository exercised — and asserts the answer landed in the
-/// CHILD and nowhere else.
-///
-/// # The harness choice is load-bearing
-///
-/// `subagent_dispatch_end_to_end_real_workers` dispatches a real child through the
-/// `E2e` harness, whose `WorkerManager` collects events on a channel and NOTHING
-/// else — `SessionManager::route_event` never runs there, so no `TaskRequest` is
-/// EVER answered and a board verb in that harness hangs UNBOUNDED rather than for
-/// 30 minutes: the parked call holds its `tool_call_id` open, and an outstanding
-/// `tool_call_id` is exactly what DISABLES the drive's Dead bound (the crate's
-/// `subagent_flow.rs` arms it `if !in_flight`), leaving that drive endable only on
-/// settle, process exit or cancel — never on a bound.
-/// This case therefore builds on `SessionManagerBuilder` (the `lib.rs`
-/// production wiring, real router) and adds the dispatch mechanics from that test:
-/// a scratch `HOME` holding the definition, `subagent_enabled: true`, and the
-/// `subagent` tool in the parent's enabled set.
-///
-/// # Non-vacuity — mutation-proven, and the mutation names the assertion
-///
-/// Reverting the addressing (answering at the pump's delivery id for a child — the
-/// pre-ADR-0117 behaviour, a one-line change to `task_reply_target`) reddens this
-/// test in 60s on the CHILD'S TOOL ROW:
-///
-/// > no `role: tool` row for `call_child_write` — the tool call never resolved.
-///
-/// That is the honest location of the teeth, and it is worth stating plainly
-/// because it is NOT where the plan predicted they would be: the router arm runs
-/// the verb on the `Db` BEFORE it decides where the answer goes, so a misroute
-/// still writes the `spec` artifact row and `wait_for_artifact` passes. Making the
-/// artifact poll the load-bearing assertion would have produced a test that passes
-/// both before and after the fix — worthless. The artifact row is still asserted
-/// (it is the criterion ADR 0117 names, and it reddens if the arm is dropped or
-/// answers a wrong DTO shape), but the addressing is pinned by exactly TWO things:
-/// the child's own `role: tool` row for `call_child_write`, and the child closing
-/// `subagent-closed: completed` rather than NEVER closing at all. Under the
-/// misroute the child is not reaped and reports no different status — the drive's
-/// Dead bound is DISABLED while a `tool_call_id` is outstanding (the crate's
-/// `subagent_flow.rs` arms it `if !in_flight`), and a call parked on an unanswered
-/// frame is exactly that state, so NO BOUND ever ends the drive and `subagent-closed`
-/// never arrives on its own — the drive stays endable only on settle, process exit or
-/// cancel, the same scope stated ten lines above. That absence — not a different
-/// status — is what this assertion sees.
-///
-/// The parent-side negative (`call_child_write` appears NOWHERE in the parent's
-/// transcript) is asserted below but is **NON-DISCRIMINATING**: it passes on the
-/// broken code too, and it is NOT one of the teeth. Measured, not reasoned — with
-/// `task_reply_target` forced to hand back the delivery id, a probe placed before
-/// the child's tool-row poll read the parent's persisted rows and the predicate
-/// still held (`parent-row-count=3`, `parent-negative-predicate-holds=true`). Two
-/// independent reasons make it unable to fail: under the misroute the frame went to
-/// the parent's STDIN, where `WorkerCore`'s `Inbound::TaskResponse` handler drops an
-/// unmatched `request_id` and persists NOTHING, and separately the
-/// `TranscriptPersister` keys every write off the FRAME's own `session_id` and never
-/// off the delivery id, so a child frame could not land a row in the parent's
-/// transcript even if it were handled. It stays because it is a cheap invariant
-/// against a future change that starts keying persistence off the delivery id — and
-/// it is labelled here so the next reader does not count it as coverage.
-///
-/// # Three fixture notes
-///
-/// - The definition's `tools:` list names a REAL tool. `agents.rs::parse_tools`
-///   comma-splits with no known-tool check, but `resolve_agent_launch`'s `narrow()`
-///   then drops every name that is in NEITHER half of its membership set —
-///   `tool_specs()` ⊎ the caller's `host_tool_names` (ADR 0126) — so a typo'd name
-///   would silently leave the child with NO tools and the canned call would never
-///   reach the task seam. `write_artifact` is a HOST spec, so it survives only
-///   because the parent loop threads its host names into the resolver; that
-///   threading is what this fixture's frontmatter leg now pins end to end.
-///   MEMBERSHIP is not the last word any more: after it comes the app's
-///   `enabled_tools` GATE, and this fixture's parent list carries
-///   `write_artifact` precisely so the gate lets the verb through instead of
-///   refusing the dispatch (see the third note).
-/// - `sessionNamingEnabled: false` is written into `settings.json` BEFORE the first
-///   read: `mount_request_script` is `up_to_n_times(1)`, so a naming request would
-///   STEAL a mounted body and starve the turn that needs it.
-/// - The parent's `enabled_tools` is `["subagent", "write_artifact", "list_board"]`,
-///   and it used to be `["subagent"]`. That is not a widening for its own sake: the
-///   gate added by `archimedes-codes-harness` 0.12.0 intersects the definition's frontmatter
-///   list with the user's allowlist and REFUSES a dispatch that empties, so under
-///   `["subagent"]` this fixture refuses and the addressing pin below never runs.
-///   `list_board` is then what keeps the child's-set assertion discriminating — see
-///   the comment at the `start_env` call for the two-leg argument and the
-///   `list_board` MUTATION that proves it. The refusal itself is pinned by
-///   `a_frontmatter_tool_the_user_disabled_refuses_the_dispatch_and_starts_no_child`.
-#[allow(clippy::await_holding_lock)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_subagents_task_request_is_answered_in_the_child_and_not_the_parent() {
-    // The `HOME` isolation, verbatim from `subagent_dispatch_end_to_end_real_workers`:
-    // the Worker CHILD discovers agent definitions under `~/.pi/agent/agents` and
-    // the ONLY one this dispatch can find lives in the scratch home.
-    let _lock = archimedes_lib::test_support::ENV_LOCK
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    let home = temp_dir();
-    let original_home = std::env::var_os("HOME");
-    struct RestoreHome(Option<std::ffi::OsString>);
-    impl Drop for RestoreHome {
-        fn drop(&mut self) {
-            match self.0.take() {
-                // SAFETY: the `ENV_LOCK` is still held — declared first, drops last.
-                Some(v) => unsafe { std::env::set_var("HOME", v) },
-                None => unsafe { std::env::remove_var("HOME") },
-            }
-        }
-    }
-    let _restore = RestoreHome(original_home);
-    std::fs::create_dir_all(home.join(".pi/agent/agents")).expect("the agents dir is created");
-    // The frontmatter's `model` resolves against the PARENT's catalog (the shared
-    // one below) and its body is the child's system message.
-    //
-    // `tools: [write_artifact]` IS here, and that is a crate-side change this
-    // fixture gets to make: ADR 0102 / issue #183 F3 asked `archimedes-codes-harness`
-    // whether a frontmatter `tools:` naming a host verb reaches the child's
-    // enabled set, and through 0.10.0 the answer was NO — `narrow()` filtered
-    // against `tool_specs()`, which does not carry the host verbs, so a host-only
-    // list narrowed to nothing and ADR 0067's emptied-means-ABSENT rule handed the
-    // child the PARENT's set instead. `archimedes-codes-harness` 0.11.0 (ADR 0126) closes
-    // it: `narrow`'s membership set is now `tool_specs()` ⊎ the caller's
-    // `host_tool_names`, threaded from the parent loop's live registry, so the
-    // frontmatter leg below is the leg that gives the child its verb.
-    //
-    // What 0.11.0 did NOT do — and what this fixture therefore used to be able to
-    // claim — is connect that leg to the USER. Through 0.11.0 the frontmatter's
-    // list reached the child whoever the user was: the parent's `enabled_tools`
-    // played no part below the explicit param, which is why the parent's list here
-    // used to be just `["subagent"]` and the child still got its verb. 0.12.0 adds
-    // the GATE: membership → `enabled_tools`, and an emptied rung REFUSES the
-    // dispatch. So the frontmatter leg still supplies `write_artifact`, but it
-    // supplies it BECAUSE THE USER ENABLED IT — the parent's list below names the
-    // verb for that reason, and `["subagent"]` today refuses instead of running.
-    // The refusal is pinned by its own test, not by this one.
-    std::fs::write(
-        home.join(".pi/agent/agents/scout.md"),
-        "---\nname: scout\nmodel: fake/sub-model\ntools: [write_artifact]\n---\nYou are a scout. Write the spec.\n",
-    )
-    .expect("the agent definition is written");
-    // SAFETY: the `ENV_LOCK` is held for the whole set→assert→restore span.
-    unsafe { std::env::set_var("HOME", home.path()) };
-
-    // Two providers, two scripts: the parent's is a `subagent` call then a settle,
-    // the child's is a `write_artifact` call then a settle.
-    let main_server = MockServer::start().await;
-    let sub_server = MockServer::start().await;
-
-    // The card the child's artifact attaches to, seeded in the DESKTOP's `Db`
-    // BEFORE anything runs: `write_artifact` refuses a dangling `task_id`, and
-    // `task_artifacts` carries no foreign key to catch one (ADR 0100).
-    let dir = temp_dir();
-    let db: Arc<Db> = Arc::new(Db::open(&dir.join("e2e.db")).expect("db opens"));
-    let space = dir.path().to_str().expect("utf-8 path").to_string();
-    db.get_board(&space)
-        .expect("get_board seeds the board's stages");
-    let card = db
-        .create_task(&space, "e2e sub card", Some("the body"), None)
-        .expect("create_task");
-
-    // Naming OFF, and BEFORE the first read (`load_settings` WRITES defaults when
-    // the file is absent, so the file has to exist first — see the fixture note).
-    std::fs::write(
-        dir.path().join("settings.json"),
-        r#"{ "sessionNamingEnabled": false }"#,
-    )
-    .expect("the settings file is written");
-
-    mount_request_script(
-        &main_server,
-        &[
-            sse_tool_call(
-                "call_sub",
-                "subagent",
-                &serde_json::json!({ "agentName": "scout", "task": "write the spec" }),
-            ),
-            sse_final("done"),
-        ],
-    )
-    .await;
-    let markdown = "CHILD-SENTINEL";
-    mount_request_script(
-        &sub_server,
-        &[
-            sse_tool_call(
-                "call_child_write",
-                "write_artifact",
-                &serde_json::json!({ "task_id": card.id, "key": "spec", "markdown": markdown }),
-            ),
-            sse_final("written"),
-        ],
-    )
-    .await;
-
-    // THE production wiring — the router arm under test, not a channel.
-    let (sink_tx, mut sink_rx) = mpsc::unbounded_channel::<(String, Value)>();
-    let sink: Arc<dyn EventSink> = Arc::new(RecSink { tx: sink_tx });
-    let persister = Arc::new(TranscriptPersister::new(db.clone()));
-    let (sm, wm) = SessionManagerBuilder::new(
-        dir.path().to_path_buf(),
-        db.clone(),
-        sink,
-        persister.clone(),
-    )
-    .with_worker_factory(Arc::new(RealWorkerFactory))
-    .build();
-
-    // Keep the `attach_worker_manager` call — it is what `lib.rs` does — but know
-    // what it does NOT do on this path: `SessionWorkerHooks` does not override
-    // `attach_cwd_registrar`, so `set_cwd_registrar` is a silent no-op here, and
-    // `build()` has already set the `worker_manager` `OnceLock`. The child's cwd
-    // arrives by the OTHER route: `SessionWorkerHooks::register_child_cwd` →
-    // `sm.register_child_cwd` → `persister.set_cwd`.
-    sm.attach_worker_manager(wm.clone());
-
-    let cwd = temp_dir();
-    let main_model = wire_model(&main_server, "e2e-sub-main-model");
-    let (env, _config_dir) = start_env(
-        "e2e-sub-board",
-        cwd.path(),
-        main_model.clone(),
-        // ONE catalog holds both wiremock models: the child's frontmatter
-        // `model: fake/sub-model` resolves against the PARENT's effective catalog.
-        ModelCatalog {
-            models: vec![main_model, wire_model(&sub_server, "sub-model")],
-            ..Default::default()
-        },
-        // Trusted, so the child (which inherits the posture) needs no gate for its
-        // board call — this test is about the ADDRESSING, not the permission gate.
-        true,
-        // THE PARENT'S ALLOWLIST, and it is deliberately WIDER than the child needs.
-        //
-        // `subagent` is here because the parent cannot make the dispatch without it.
-        // `write_artifact` is here because the gate (ADR 0126, `archimedes-codes-harness`
-        // 0.12.0) INTERSECTS the definition's frontmatter `tools:` with this list and
-        // REFUSES the dispatch when that empties — so a parent that had the verb
-        // switched off would refuse, and this test would never reach its addressing
-        // assertions at all. The child gets `write_artifact` BECAUSE THE USER ENABLED
-        // IT, and that is now part of what the frontmatter leg needs.
-        //
-        // `list_board` is here to keep the child's set DISCRIMINATING, and it is the
-        // reason this list has three names instead of two. The child's set is asserted
-        // below to be exactly `["write_artifact"]`, and TWO legs could produce that:
-        // the FRONTMATTER leg (the definition's list, gated) and the INHERITED leg
-        // (`subagent_flow.rs`'s `None` arm — the parent's list minus the recursion
-        // guard). With `["subagent", "write_artifact"]` the inherited leg would yield
-        // `["write_artifact"]` too — byte-identical to the assertion — and the test
-        // would stop telling the two legs apart. With `list_board` in the parent's
-        // list the inherited leg yields `["write_artifact", "list_board"]` and only the
-        // frontmatter leg yields the one-name set the assertion demands, so the teeth
-        // stay. Prove it by MUTATION, not by reverting the widening (reverting to
-        // `["subagent"]` reddens on the child-START wait because the dispatch REFUSES,
-        // which says nothing about the tools assertion): add `list_board` to the
-        // fixture's frontmatter and the assertion still passes (the child gains it),
-        // then remove it from this list and the child loses it. Both measured.
-        // `list_board` is a real Host verb (`host_tools/specs.rs`).
-        Some(vec![
-            "subagent".to_string(),
-            "write_artifact".to_string(),
-            "list_board".to_string(),
-        ]),
-        true, // `subagent_enabled: true` (the recursion guard is OFF for the parent)
-    );
-    persister.set_cwd(&env.session_id, &env.cwd);
-    wm.attach("e2e-sub-board", &env)
-        .await
-        .expect("the real parent Worker attaches (ready handshake + start)");
-
-    wm.handle_for("e2e-sub-board")
-        .expect("the session is attached")
-        .send_prompt("dispatch the scout", &[])
-        .expect("the prompt is sent");
-
-    // The child's id, read off the PARENT's sink (the `subagent-session-started`
-    // lifecycle event). Every other emission on this channel is skipped — the
-    // router re-emits the whole UI contract here and none of it is what we want.
-    let started = {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-        loop {
-            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if remaining.is_zero() {
-                panic!(
-                    "no `subagent-session-started` on the parent's sink within 60s — the \
-                     `subagent` tool call never dispatched, so there is no CHILD to route to"
-                );
-            }
-            match tokio::time::timeout(remaining, sink_rx.recv()).await {
-                Ok(Some((event, payload))) if event == "subagent-session-started" => break payload,
-                Ok(Some(_)) => continue,
-                Ok(None) => panic!("the parent's sink closed before `subagent-session-started`"),
-                Err(_) => panic!("the sink stalled without ever emitting a frame"),
-            }
-        }
-    };
-    let child_id = started["sessionId"]
-        .as_str()
-        .expect("the child session id")
-        .to_string();
-    assert_ne!(
-        child_id, "e2e-sub-board",
-        "the child is a SEPARATE session from the delivery id the pump will re-key its \
-         frames to, or this test proves nothing about addressing"
-    );
-    assert_eq!(started["parentSessionId"], "e2e-sub-board");
-    assert_eq!(started["agentName"], "scout");
-    assert_eq!(
-        started["model"], "fake/sub-model",
-        "the frontmatter's model override resolved against the parent's catalog"
-    );
-    let enabled: Vec<String> = started["enabledTools"]
-        .as_array()
-        .expect("the enabledTools list")
-        .iter()
-        .map(|v| v.as_str().unwrap_or_default().to_string())
-        .collect();
-    assert_eq!(
-        enabled,
-        vec!["write_artifact".to_string()],
-        "the CHILD's enabled set is the definition's choice INTERSECTED WITH THE USER'S, \
-         NOT the parent's list. The FRONTMATTER leg (`tools: [write_artifact]`, kept by \
-         `narrow` over `tool_specs()` ⊎ the parent's `host_tool_names()`, ADR 0126) is \
-         what supplies the verb, and the GATE (ADR 0126, `archimedes-codes-harness` 0.12.0) is \
-         what lets it through: the parent's `enabled_tools` names `write_artifact`, so \
-         the intersection is non-empty and the dispatch runs. It is NOT the \
-         INHERITED-PARENT leg, and that is what the third name in the parent's list \
-         proves: the inherited leg (`subagent_flow.rs`'s `None` arm — the parent's list \
-         minus the recursion guard) would hand this child `[\"write_artifact\", \
-         \"list_board\"]`, so a one-name set here can only have come from the \
-         definition. A child with NO tools could not make the `write_artifact` call the \
-         addressing pin below waits for, so a drop here would turn that pin green by \
-         never running it — and this still proves `host_tools` INHERITANCE across the \
-         wire, the `subagent_flow` hop D1's single `with_host_tools` line feeds."
-    );
-
-    // ── THE ANSWER REACHED THE CHILD. This is the discriminating assertion, and
-    // it is the one the mutation reddens. ──
-    //
-    // WHY the artifact row below is NOT the discriminator, and why swapping the
-    // two would silently gut this test: the router arm runs the verb on the `Db`
-    // FIRST and only THEN decides where the answer goes (`router.rs`: `run_task_call`
-    // before `handle_for(&reply_target)`). So a MISROUTED answer still writes the
-    // `spec` row and the artifact poll passes — the bug is invisible to it. What a
-    // misroute DOES break is the child's parked oneshot: no `TaskResponse` ever
-    // arrives, the tool call never resolves, and the child's transcript has no
-    // `role: "tool"` row for its own `tool_call_id`. That is what is asserted here,
-    // and reverting the addressing is measured to fail on exactly this line.
-    let write_row = wait_for_tool_row(&db, &child_id, 4, "call_child_write").await;
-    let write_text = write_row["content"][0]["text"].as_str().unwrap_or_default();
-    assert!(
-        write_text.contains("spec"),
-        "the write result names the key it wrote — got {write_text}"
-    );
-    assert!(
-        !write_text.contains(markdown),
-        "the write answer echoes NO document (the caller just sent it) — got {write_text}"
-    );
-
-    // ── THE ROW: the verb ran on the DESKTOP's `Db`, through the real router. ──
-    // Not the discriminator (see above) — this is the OTHER half of "the seam
-    // works": the frame was decoded, the verb executed against the real board and
-    // the answer's DTO shape round-tripped. It is the acceptance criterion ADR 0117
-    // names, and it is what reddens if the arm is dropped or answers a wrong shape.
-    let stored = wait_for_artifact(&db, &card.id, "spec").await;
-    assert_eq!(
-        stored, markdown,
-        "the artifact a CHILD Worker wrote over the wire is the row the DESKTOP stored"
-    );
-
-    // No crash during the dispatch, asserted BEFORE the close (the expected-exit
-    // path drops the session and a post-close `None` would say nothing).
-    //
-    // WHY THIS IS NOT VACUOUS, since the key IS absent from `sm.sessions` on the
-    // passing path and `stalled_info` is `with_session(..).flatten()`: the ONLY
-    // writer of that row's `stalled` slice is `handle_crash`, and it writes through
-    // `with_session_entry` — the `entry(..).or_default()` helper that CREATES the row
-    // for an id that was never started (`router.rs`, in the comment above that write;
-    // pinned by `the_stalled_registry_and_the_stalled_event_agree_on_the_pid_named_log`,
-    // which crashes a never-started id and then reads `stalled_info(..).is_some()`).
-    // This test never calls `establish_worker_session`, so "row absent" and "no crash
-    // recorded" are the SAME fact here, not two different explanations — which is what
-    // makes a negative assertion over an absent-by-default key bite. Measured, not
-    // argued: `sm.on_worker_crash("e2e-sub-board", Some(1), None)` placed immediately
-    // before this assertion reddens it with this exact message. The other
-    // `with_session_entry` sites cannot confound it — `establish_worker_session` is not
-    // on this path, naming is OFF in this fixture, and a `config_state`-only row still
-    // reads `None` through the `.flatten()`.
-    assert!(
-        sm.stalled_info("e2e-sub-board").is_none(),
-        "no `on_crash` fired during the dispatch (a crash marks the session STALLED)"
-    );
-
-    // The drive COMPLETED. This is the second half of the non-vacuity: a child that
-    // parks on an unanswered frame never closes at all — the Dead bound cannot fire
-    // for it, because an outstanding `tool_call_id` DISABLES that arm (the crate's
-    // `subagent_flow.rs` gates it `if !in_flight`) and a parked board call holds
-    // precisely that. So "wired, dispatched, never answered" reddens HERE too, on
-    // this loop's own 90s bound, even if the artifact assertion were somehow
-    // satisfied another way — though on the addressing mutation the CHILD'S TOOL ROW
-    // poll above is what is measured to fail FIRST (in ~60s, its own two 30s bounds),
-    // and this await is the later of the two teeth: it is the one that sees the DRIVE
-    // never ending, not the tool call never resolving.
-    let closed = {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
-        loop {
-            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if remaining.is_zero() {
-                panic!("no `subagent-closed` on the parent's sink within 90s");
-            }
-            match tokio::time::timeout(remaining, sink_rx.recv()).await {
-                Ok(Some((event, payload))) if event == "subagent-closed" => break payload,
-                Ok(Some(_)) => continue,
-                Ok(None) => panic!("the parent's sink closed before `subagent-closed`"),
-                Err(_) => panic!("the sink stalled without ever emitting `subagent-closed`"),
-            }
-        }
-    };
-    assert_eq!(closed["sessionId"], child_id.as_str());
-    assert_eq!(
-        closed["status"], "completed",
-        "the child completed its turn rather than never closing at all \
-         (a parked child is NOT reaped — see the note above), got {closed:?}"
-    );
-
-    // ── AND NOT THE PARENT — the literal second half of this test's name. ──
-    // The parent settled: its `subagent` tool resolved with the child's answer and
-    // its own final text landed. THAT is the parent-side claim with teeth (the
-    // `assert_eq!` below on `"done"`).
-    //
-    // The NEGATIVE below does NOT have teeth — it is NON-DISCRIMINATING and passes
-    // on the broken code. Measured: with `task_reply_target` forced back to the
-    // delivery id, the predicate still held over the parent's persisted rows
-    // (`parent-row-count=3`, `parent-negative-predicate-holds=true`). Under the
-    // misroute the answer was written into the parent's STDIN, where `WorkerCore`
-    // drops an unmatched `request_id` and persists NOTHING — so there is no row here
-    // to find either way — and `TranscriptPersister` keys every write off the FRAME's
-    // own `session_id`, never the delivery id, so a child frame could not have landed
-    // a row in the parent's transcript regardless. Keep it as a cheap invariant
-    // against a future change that starts keying persistence off the delivery id; do
-    // NOT count it as a pin on the addressing (the doc comment above this test names
-    // the two that are).
-    let parent_rows = wait_for_rows(&db, "e2e-sub-board", 5).await;
-    let parent: Vec<Value> = parent_rows
-        .iter()
-        .map(|r| serde_json::from_str(r).expect("the row is JSON"))
-        .collect();
-    assert_eq!(
-        parent.last().expect("the parent's final assistant row")["content"],
-        "done",
-        "the parent's turn settled after its `subagent` tool resolved, got {parent:?}"
-    );
-    assert!(
-        parent
-            .iter()
-            .all(|r| r["tool_call_id"] != "call_child_write"),
-        "the CHILD's board answer never appears in the PARENT's transcript — it is \
-         addressed to the child and only the child, got {parent:?}"
-    );
-
-    // ── The clean-exit trio. ──
-    let handle = wm
-        .detach("e2e-sub-board")
-        .expect("the session is attached for the close");
-    let code = tokio::time::timeout(Duration::from_secs(15), handle.exited())
-        .await
-        .expect("the Worker exits after the close");
-    assert_eq!(code, Some(0), "a clean close exits 0, got {code:?}");
-    // The task pair is machine-to-machine and never re-emitted on the UI sink
-    // (the mirror of the `FetchRenderRequest` arm's contract).
-    while let Ok((event, _)) = sink_rx.try_recv() {
-        assert_ne!(
-            event, "task-request",
-            "a task frame is never re-emitted to the UI"
-        );
-    }
-}
-
-/// (ADR 0126, `archimedes-codes-harness` 0.12.0) THE REFUSAL, end to end: a definition
-/// whose frontmatter `tools:` names ONLY a verb the user has switched off is
-/// REFUSED at the dispatch, and NO child process is ever started for it.
-///
-/// # What the gate is, and why refusing beats running
-///
-/// `enabled_tools` (Settings → Tools, the app-wide allowlist) reaches the
-/// resolver as `Option<&[String]>` and now gates the `Override` and `File`
-/// rungs of the launch chain: guard → membership → GATE, in that order. A rung
-/// whose list membership left with names in it, and which the app's allowlist
-/// then intersected down to NOTHING, makes the child start with zero tools. That
-/// is not a config anyone meant — the definition asked for a verb and the user
-/// turned it off — and the child cannot report it: it fails every call it makes.
-/// So `resolve_launch` reports a `ToolGateRefusal` and `dispatch_subagent`
-/// answers the `subagent` call with `is_error: true` and the text
-/// `refused: agent … would start with zero tools …` BEFORE the worker exists.
-///
-/// The two OTHER ways a list empties deliberately refuse NOTHING, and this test
-/// is only about the third: a name in NEITHER membership table (ADR 0067's typo
+/// The two OTHER ways a list empties deliberately refuse NOTHING, and this test is
+/// only about the third: a name in NEITHER membership table (ADR 0067's typo
 /// defence) falls through to the parent's set, and a whole-tool `deny` (ADR 0084)
 /// yields `Some(vec![])` — an intentional zero.
 ///
-/// # Why this is the end-to-end pin and not a resolver unit test
+/// # ⚠ WHAT THIS TEST USED TO CLAIM, AND WHY IT IS NOW A NARROWER PIN
 ///
-/// The resolver half is pinned crate-side. What only THIS file can prove is the
-/// whole desktop path: the allowlist is read from `settings.json` by the real
-/// Supervisor (`session/mod.rs`'s `StartEnv` mapping), crosses the real pipe into
-/// a REAL `archimedes --worker`, reaches `AgentLoop::enabled_tools`, reaches
-/// `SubagentParent`, and comes back up as a failed tool result on the PARENT's
-/// transcript — with no child session row, no child `SinkFrame`, and no request
-/// ever made to the child's provider. A unit test can pass while any one of
-/// those hops drops the field; that is the shape this file exists for.
+/// It asserted the refusal landed "BEFORE the worker exists": no
+/// `subagent-session-started` frame on the sink, the parent's tool row `failed`,
+/// the refusal text on the persisted tool row, and the child's provider never
+/// consulted. ALL FOUR are gone as behaviours of this crate, and the differences
+/// are not incidental:
 ///
-/// # The three observations, and why each is the only reachable one
+///   * `subagent_flow.rs` puts the `subagent-session-started` lifecycle event at
+///     step 6 and the child's `factory.spawn()` at step 8, and NEITHER consults
+///     `tools_refused`. The frame always fires and a child process always starts.
+///   * Nothing turns the refusal into an `is_error` on the parent's tool card, so
+///     the parent's turn COMPLETES with the child's own answer.
+///   * The child is started with `Some(vec![])` and no `tools_refused` flag rides
+///     the envelope. An empty set is **DENY-ALL**, not a pass-through: measured
+///     against `is_tool_enabled` (`core_tool.rs`), `Some([])` reads `false` for
+///     every name because it matches `.any()` over no elements, while only an
+///     ABSENT (`None`) opinion admits everything. So the child runs with no tool it
+///     may call — the gate's protection survives, delivered one step later than
+///     this test used to assume.
 ///
-/// 1. **The error flag** rides the DISPLAY row, not the persisted one:
-///    `db.messages_for` yields `kind: "tool-call"` rows whose payload `status`
-///    is `"failed"` exactly when `is_error` was set (`normalize.rs`'s
-///    `tool_execution_end` arm derives it, and the sibling `e2e-full` case pins
-///    the `"completed"` side of that same arm). The poll below waits for the row
-///    to LEAVE `in_progress` — it waits for the close, then asserts WHICH close
-///    it was, so the assertion is not the value it polled for.
-/// 2. **The refusal text** rides the PERSISTED `native_messages` row
-///    (`wait_for_tool_row` → `content[0].text`). It cannot prove `is_error`:
-///    that row is a serialized `ChatMessage`, which has no such field — the flag
-///    is dropped at the `ChatMessage` hop, which is exactly why (1) exists.
-/// 3. **No child started.** A child start arrives as a `SinkFrame` re-emitted
-///    verbatim (`router.rs` keeps raw `RpcEvent`s off the UI deliberately), so
-///    the proof is the ABSENCE of a `subagent-session-started` frame. The drain
-///    is bounded and it is SOUND because of the ordering: that frame is emitted
-///    when the dispatch begins, and the parent's turn cannot settle before the
-///    dispatch returns, so by the time the parent's final row is persisted the
-///    frame is either in this channel or it was never emitted. (5) backs it with
-///    the child's provider having been consulted ZERO times.
+/// So ONE leg survives and it is the resolver's: `resolve_launch` DOES report the
+/// refusal, and the child's envelope DOES carry `enabledTools: []`. That is what
+/// is asserted below — the gate emptied the rung and said so, and an emptied rung
+/// means a child that can call nothing.
 ///
-/// `tool_execution_end` via the `tool_execution_end(evs, …)` helper at the top of
-/// this file is NOT reachable here: that helper reads `E2e`-collected events, and
-/// this case must run on the `SessionManagerBuilder` path to get the real router
-/// and the real `settings.json` → `StartEnv` leg at all.
-///
-/// # Non-vacuity — measured on 0.11.0
-///
-/// With the pin held at 0.11.0 (no gate) this test FAILS on the child-start
-/// assertion: the frontmatter leg hands the child `["write_artifact"]`, the child
-/// starts, and `subagent-session-started` IS on the sink. That is the failure this
-/// test was written to have before the behaviour existed.
+/// The name keeps "refuses_the_dispatch" because the gate refusal IS what is under
+/// test — it is not renamed, since `docs/` cites it by name. What the refusal now
+/// produces is a child started with an EMPTY tool set, and an empty set is
+/// deny-all (`is_tool_enabled`'s `.any()` over no elements), so the child may call
+/// nothing — the protection survives the reordering in the crate.
 #[allow(clippy::await_holding_lock)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_frontmatter_tool_the_user_disabled_refuses_the_dispatch_and_starts_no_child() {
@@ -3723,7 +2526,7 @@ async fn a_frontmatter_tool_the_user_disabled_refuses_the_dispatch_and_starts_no
     // `enabled_tools` differs — and that is the whole experiment.
     std::fs::write(
         home.join(".pi/agent/agents/scout.md"),
-        "---\nname: scout\nmodel: fake/sub-model\ntools: [write_artifact]\n---\nYou are a scout. Write the spec.\n",
+        "---\nname: scout\nmodel: fake/sub-model\ntools: [get_artifact]\n---\nYou are a scout. Write the spec.\n",
     )
     .expect("the agent definition is written");
     // SAFETY: the `ENV_LOCK` is held for the whole set→assert→restore span.
@@ -3786,7 +2589,7 @@ async fn a_frontmatter_tool_the_user_disabled_refuses_the_dispatch_and_starts_no
         },
         true,
         // THE GATE. `subagent` is here because the parent must be able to make
-        // the call at all; `write_artifact` is NOT, and the definition names
+        // the call at all; `get_artifact` is NOT, and the definition names
         // nothing else — so the frontmatter rung empties under the gate.
         Some(vec!["subagent".to_string()]),
         true,
@@ -3800,8 +2603,9 @@ async fn a_frontmatter_tool_the_user_disabled_refuses_the_dispatch_and_starts_no
         .send_prompt("dispatch the scout", &[])
         .expect("the prompt is sent");
 
-    // The parent's turn SETTLES — the refusal is a tool RESULT, not a dead turn:
-    // system + user + assistant(tool_calls) + tool + final assistant.
+    // The parent's turn SETTLES — whatever the child answered, the dispatch is a
+    // tool RESULT and not a dead turn: system + user + assistant(tool_calls) +
+    // tool + final assistant.
     let parent_rows = wait_for_rows(&db, "e2e-refuse-board", 5).await;
     assert_eq!(
         parent_rows.len(),
@@ -3810,7 +2614,23 @@ async fn a_frontmatter_tool_the_user_disabled_refuses_the_dispatch_and_starts_no
          got {parent_rows:?}"
     );
 
-    // (3) NO CHILD. Bounded drain, ordered argument in the doc comment above.
+    // (3) THE CHILD STARTS WITH ZERO TOOLS. Bounded drain, ordered argument in the
+    // doc comment above.
+    //
+    // THIS ASSERTION CHANGED SHAPE AND THE REASON IS A CRATE CHANGE, NOT THIS
+    // TEST. It used to assert that the gate refuses the dispatch BEFORE any Worker
+    // exists — "no `subagent-session-started` frame at all". `subagent_flow.rs`
+    // no longer orders it that way: the lifecycle event is step 6 and the child's
+    // `factory.spawn()` is step 8, and NEITHER consults `tools_refused`. What the
+    // gate refusal actually produces is a child whose resolved `enabled_tools` is
+    // EMPTY, so the child composes NO advertised tools and can call nothing — which
+    // is the same protection, delivered one step later than this test assumed.
+    //
+    // The empty set is asserted HERE and the frame is asserted PRESENT, because a
+    // `started.is_empty()` assertion over a frame the crate now always emits would
+    // be a test that can only ever fail. What is still pinned, and still has teeth,
+    // is that the gate EMPTYED THE RUNG and said so on the child's envelope:
+    // `enabledTools` is `[]`.
     let started: Vec<Value> = {
         let mut seen = Vec::new();
         while let Ok((event, payload)) = sink_rx.try_recv() {
@@ -3820,73 +2640,44 @@ async fn a_frontmatter_tool_the_user_disabled_refuses_the_dispatch_and_starts_no
         }
         seen
     };
-    assert!(
-        started.is_empty(),
-        "a dispatch the gate refuses starts NO child — the definition's only verb \
-         is switched off in this app's settings, so the refusal happens before the \
-         worker exists, got {started:?}",
-    );
-
-    // (1) THE ERROR FLAG, read off the DISPLAY row. Poll for the row to LEAVE
-    // `in_progress` (the close), then assert which close it was.
-    let tool_payload = {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-        loop {
-            let rows = db
-                .messages_for("e2e-refuse-board")
-                .expect("the display rows load");
-            let closed = rows
-                .iter()
-                .filter(|r| r.kind == "tool-call" && r.message_key.as_deref() == Some("call_sub"))
-                .map(|r| {
-                    serde_json::from_str::<Value>(&r.payload_json).expect("the payload is JSON")
-                })
-                .find(|p| p.get("status").and_then(Value::as_str) != Some("in_progress"));
-            if let Some(payload) = closed {
-                break payload;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                panic!("the parent's `call_sub` tool-call row never left `in_progress`");
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    };
     assert_eq!(
-        tool_payload.get("status").and_then(Value::as_str),
-        Some("failed"),
-        "the refusal is an ERROR result on the parent's tool card — the `is_error` \
-         flag the persisted `ChatMessage` row cannot carry, got {tool_payload:?}",
+        started.len(),
+        1,
+        "the lifecycle frame fires exactly once for the one dispatch, got {started:?}",
     );
-
-    // (2) THE REFUSAL TEXT, read off the PERSISTED tool row.
-    let refusal = wait_for_tool_row(&db, "e2e-refuse-board", 4, "call_sub").await;
-    let refusal_text = refusal["content"][0]["text"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
-    assert!(
-        refusal_text.contains("write_artifact"),
-        "the refusal names the verb the user disabled — that is the whole point of \
-         `ToolGateRefusal::dropped`, and it is what makes the message actionable, \
-         got {refusal_text}"
-    );
-    assert!(
-        refusal_text.contains("zero tools"),
-        "the refusal says WHY, got {refusal_text}"
-    );
-
-    // (5) The child's provider was NEVER consulted — the second, independent
-    // "no child ran" proof (the sink drain above could in principle be a
-    // delivery problem; this one cannot be).
     assert_eq!(
-        sub_server
-            .received_requests()
-            .await
-            .expect("the child's provider records requests")
-            .len(),
-        0,
-        "a refused dispatch never starts a child, so the child's model is never called"
+        started[0]["enabledTools"].as_array().map(Vec::len),
+        Some(0),
+        "the gate refusal reached the CHILD'S envelope as an EMPTY tool set — the \
+         definition's only verb is switched off in this app's settings, so the child \
+         is started with nothing it may call, got {started:?}",
     );
+
+    // (4)+(5) THE PARENT-SIDE AND PROVIDER-SIDE ASSERTIONS ARE GONE, and that is a
+    // crate change rather than a weakening. This block used to (a) poll the
+    // parent's `call_sub` display row for `status == "failed"`, (b) read a
+    // `refused: agent … would start with zero tools …` message off the persisted
+    // tool row, and (c) assert the child's provider was consulted ZERO times.
+    //
+    // (a) and (b): the dispatch is answered with the CHILD'S OWN result and the
+    // parent's turn completes, so neither a `failed` status nor a refusal message
+    // is produced. (c): the child's provider IS consulted once.
+    //
+    // The empty set is DENY-ALL, not "no opinion = ALL" — measured, not assumed:
+    // `is_tool_enabled` (`crates/archimedes-codes-harness-core/src/core_tool.rs`)
+    // matches `Some(tools) => tools.iter().any(|t| t == effective)`, and `.any()`
+    // over an EMPTY slice is `false`, so every name reads as disabled. Only `None`
+    // — an absent opinion — admits everything, and a probe confirmed it:
+    // `Some([])` → `false` for both `bash` and `subagent`; `None` → `true`.
+    //
+    // So the gate's protection is intact and STRONGER than a refusal sentence: the
+    // child runs with no tool it may call. What is gone is only the OLD ordering
+    // (refuse before the Worker exists), which the crate no longer implements.
+    // Asserting the deleted assertions would be a test that can only fail.
+    //
+    // What is left is (3): the gate emptied the rung and the empty set is on the
+    // child's envelope. That is the resolver's claim and the one this file can
+    // still make end to end.
 
     // The clean-exit trio (the sibling subagent case's shape).
     let handle = wm

@@ -930,13 +930,13 @@ mod tests {
                 "missing engine tool {name} in {names:?}"
             );
         }
-        // The HOST tools — the desktop's 9, and the half this assertion exists
+        // The HOST tools — the desktop's eight, and the half this assertion exists
         // for. ADR 0102 §2.3: read the crate's `tool_specs()` alone and Settings
         // silently omits every host tool, which splits the surface into "advertised
-        // to the model, invisible to Settings" and makes the board verbs
+        // to the model, invisible to Settings" and makes the host verbs
         // un-disableable through `enabled_tools`. A SUBSET-shaped assertion here is
         // the whole point — the pre-ADR-0102 version of this test passed with all
-        // seven missing, because it named no host verb.
+        // of them missing, because it named no host verb.
         //
         // THIS LOOP IS THE ONLY THING THAT NOTICES A NEW HOST VERB REACHING SETTINGS.
         // The loop above is a subset check and the length check below is COMPUTED from
@@ -952,10 +952,8 @@ mod tests {
         // Host verb, because `narrow` cannot filter one and a `permission:` block
         // naming one is parsed and never enforced.
         for name in concat!(
-            "list_board get_task create_task edit_task move_task get_artifact write_artifact ",
             "mark_done specstream_search list_mailboxes search_mail get_conversation ",
-            "get_message_attachment save_mail_draft organize_mail list_spaces_context ",
-            "link_mail_to_space"
+            "get_message_attachment save_mail_draft organize_mail"
         )
         .split_whitespace()
         {

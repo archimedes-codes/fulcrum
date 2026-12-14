@@ -207,14 +207,6 @@ impl MailService {
             self.db().set_sync_state(&new_sync_state)?;
         }
 
-        if !ingested.is_empty() {
-            self.run_tier1_matching_for_threads(
-                account_id,
-                &thread_list_ids,
-                settings.auto_suggest_spaces,
-            )?;
-        }
-
         if !full_resync && settings.notify_new_mail && !ingested.is_empty() {
             self.notify_new_inbox_messages(account_id, &ingested, &existing_ids);
         }
@@ -559,46 +551,6 @@ impl MailService {
             sound: "pop".to_string(),
         };
         deliver(&alert);
-    }
-
-    fn run_tier1_matching_for_threads(
-        &self,
-        account_id: &str,
-        thread_list_ids: &HashMap<String, Vec<String>>,
-        auto_suggest_spaces: bool,
-    ) -> Result<(), MailError> {
-        let Some(index) = self.space_index() else {
-            return Ok(());
-        };
-        if thread_list_ids.is_empty() {
-            return Ok(());
-        }
-        let rules = self.db().list_space_rules(None)?;
-        if !auto_suggest_spaces {
-            if rules.is_empty() {
-                return Ok(());
-            }
-            for thread_id in thread_list_ids.keys() {
-                if let Some(detail) = self.db().get_thread(account_id, thread_id)? {
-                    let _ = index.match_thread_rules_only_with_rules(self.db(), &detail, &rules)?;
-                }
-            }
-            return Ok(());
-        }
-        let entries = index.snapshot(false)?;
-        for (thread_id, list_ids) in thread_list_ids {
-            if let Some(detail) = self.db().get_thread(account_id, thread_id)? {
-                let refs: Vec<&str> = list_ids.iter().map(String::as_str).collect();
-                let _ = index.match_thread_tier1_with_snapshot(
-                    self.db(),
-                    &detail,
-                    &refs,
-                    &rules,
-                    &entries,
-                )?;
-            }
-        }
-        Ok(())
     }
 }
 

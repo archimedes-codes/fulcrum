@@ -25,23 +25,25 @@ use std::collections::HashSet;
 use crate::agent::harness::tool_specs;
 use crate::agent::host_tools::host_tool_specs;
 
-/// The eighteen host verbs: the seven that sat in 0.7.0's `tool_specs()`, then the
-/// two this repo wrote before Mail Mode (`mark_done`, `specstream_search`), then the
-/// eight Mail Mode verbs — six draft-only Mail verbs (ADR 0131) and two Tier-2 Space
-/// context/link verbs (ADR 0132) — then `tag_task`.
+/// The host verbs that survive the coding-workspace deletion: `mark_done` and
+/// `specstream_search` (the two this repo wrote before Mail Mode), then the six
+/// draft-only Mail verbs (ADR 0131).
+///
+/// The seven board/artifact verbs (`list_board`, `get_task`, `create_task`,
+/// `edit_task`, `move_task`, `get_artifact`, `write_artifact`), `tag_task`,
+/// `list_spaces_context` and `link_mail_to_space` are GONE: their executors
+/// (`exec/board.rs`, the artifacts arm of `exec/session.rs`) and the `Db` methods
+/// behind them are deleted, so a spec naming them would advertise a tool no
+/// executor answers. `mail_session.rs`'s `MAIL_SESSION_TOOLS` still names the last
+/// two, and the narrowing drops a name that is not in the composed surface, so the
+/// Mail Session simply runs without them — see
+/// `every_mail_session_tool_exists_in_composed_surface_and_excludes_forbidden_verbs`.
 ///
 /// Spelled as a literal ON PURPOSE. Deriving the expected set from
 /// `host_tool_specs()` would make the assertion tautological — it could only fail by
 /// the two sides agreeing on the same wrong thing. A drop here is what ADR 0102's
-/// 26-name census catches crate-side, and this is the desktop-side half of that.
-const HOST_TOOL_NAMES: [&str; 18] = [
-    "list_board",
-    "get_task",
-    "create_task",
-    "edit_task",
-    "move_task",
-    "get_artifact",
-    "write_artifact",
+/// census catches crate-side, and this is the desktop-side half of that.
+const HOST_TOOL_NAMES: [&str; 8] = [
     "mark_done",
     "specstream_search",
     "list_mailboxes",
@@ -50,9 +52,6 @@ const HOST_TOOL_NAMES: [&str; 18] = [
     "get_message_attachment",
     "save_mail_draft",
     "organize_mail",
-    "list_spaces_context",
-    "link_mail_to_space",
-    "tag_task",
 ];
 
 #[test]
@@ -64,14 +63,15 @@ fn host_tool_specs_are_exactly_the_nine_host_verbs_in_order() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "the desktop contributes EXACTLY these eighteen specs — the seven of ADR 0102 \
-         in 0.7.0's order, then the two this repo wrote (`mark_done`, then \
-         `specstream_search`), then the eight Mail Mode verbs of ADR 0131 / ADR 0132, \
-         then `tag_task` — \
+        "the desktop contributes EXACTLY these eight specs — the two of ADR 0102 that \
+         predate Mail Mode (`mark_done`, then `specstream_search`), then the six \
+         draft-only Mail verbs of ADR 0131 — \
          because a drop here is a tool advertised to no one, an addition is a host \
-         tool beyond the eighteen this repo has grounds for, and a \
-         REORDER of the first seven moves the `<tools>` section a 0.7.0 Session was \
-         advertised. The eleven this repo wrote APPEND: none moves a 0.7.0 name."
+         tool beyond the eight this repo has grounds for, and a \
+         REORDER moves the `<tools>` section a Session was advertised. \
+         The coding-workspace verbs (the seven board/artifact specs, `tag_task`) and \
+         the two Tier-2 Space verbs (`list_spaces_context`, `link_mail_to_space`) are \
+         gone, and their absence is the point of this list."
     );
 }
 
@@ -98,8 +98,10 @@ fn the_nine_host_specs_are_disjoint_from_the_engine_advertised_set() {
         19,
         "the engine advertises 19 built-ins since F3 (26 minus the seven board verbs) \
          — a different number means the crate's half of the surface moved again, and \
-         this commit's claim that the MODEL sees the same 26 names it saw at 0.7.0 \
-         needs re-verifying"
+         the claim that the MODEL sees the same names it saw at 0.7.0 needs \
+         re-verifying. THE DESKTOP'S HALF DID move: the ten host verbs that went with \
+         the coding workspace are gone, so the COMPOSED set is no longer 37 — the \
+         composed assertion below carries the current number."
     );
 }
 
@@ -131,28 +133,20 @@ fn the_composed_advertised_set_is_the_twenty_six_names_plus_the_two_this_repo_wr
             "ask",
             "bash",
             "codemode",
-            "create_task",
             "edit",
-            "edit_task",
             "fetch_content",
             "find",
-            "get_artifact",
             "get_conversation",
             "get_message_attachment",
             "get_search_content",
-            "get_task",
             "grep",
-            "link_mail_to_space",
             "list_agents",
-            "list_board",
             "list_mailboxes",
             "list_skills",
-            "list_spaces_context",
             "ls",
             "manage_todo_list",
             "mark_done",
             "mcp",
-            "move_task",
             "organize_mail",
             "read",
             "read_skill",
@@ -161,33 +155,33 @@ fn the_composed_advertised_set_is_the_twenty_six_names_plus_the_two_this_repo_wr
             "specstream_search",
             "subagent",
             "sudo_exec",
-            "tag_task",
             "web_search",
             "write",
-            "write_artifact",
         ]
         .iter()
         .map(|s| s.to_string())
         .collect::<Vec<_>>(),
-        "the composed set must be EXACTLY the 26 names a Session was advertised at \
-         0.7.0 PLUS the eleven verbs this repo wrote (`mark_done`, `specstream_search`, \
-         the six draft-only Mail host tools, the two Tier-2 Space context/link \
-         verbs, and `tag_task`). \
-         Those 26 were MEASURED off `archimedes-codes-harness` 0.7.0's `tool_specs()` (26 \
-         names), not copied from the parent doc — which enumerates a \
-         `dispatch_subagent` that is not a production spec there and omits `ls`, which \
-         is. `sorted` is deduped, so a name in BOTH halves collapses and shows up as a \
-         MISSING name rather than a duplicate — the count and the contents together pin \
-         both. `web_search` is one of the 26 and stays the CRATE's: the desktop's Search \
-         verb is named `specstream_search` BECAUSE `host_entries` drops a host spec \
-         whose name `tool_specs()` already carries."
+        "the composed set must be EXACTLY the 19 names the crate still advertises \
+         PLUS the eight host verbs this repo wrote (`mark_done`, `specstream_search`, \
+         and the six draft-only Mail host tools). \
+         The 19 engine names were MEASURED off `archimedes-codes-harness` 0.7.0's \
+         `tool_specs()` (26 names) minus the seven board verbs F3 moved to the \
+         desktop — which is why `create_task`, `edit_task`, `get_artifact`, `get_task`, \
+         `list_board`, `move_task` and `write_artifact` are absent from BOTH halves \
+         now: the desktop's copies are gone with the Task board, and the crate's went \
+         in F3. `sorted` is deduped, so a name in BOTH halves collapses and shows up \
+         as a MISSING name rather than a duplicate — the count and the contents \
+         together pin both. `web_search` is one of the engine's and stays the \
+         CRATE's: the desktop's Search verb is named `specstream_search` BECAUSE \
+         `host_entries` drops a host spec whose name `tool_specs()` already carries."
     );
     assert_eq!(
         names.len(),
-        37,
-        "and 37 WITHOUT dedup — the 26 unchanged names plus the eleven this repo wrote \
-         (`mark_done`, `specstream_search`, the six draft-only Mail verbs, the two \
-         Tier-2 Space context/link verbs, and `tag_task`), and no name in both halves"
+        27,
+        "and 27 WITHOUT dedup — the 19 unchanged engine names plus the eight this \
+         repo wrote (`mark_done`, `specstream_search`, and the six draft-only Mail \
+         verbs), and no name in both halves. It was 37 before the coding-workspace \
+         deletion took ten host verbs."
     );
 }
 
@@ -222,33 +216,11 @@ fn no_host_tool_spec_names_read_or_subagent() {
 fn every_host_tool_spec_advertises_the_keys_its_executor_reads() {
     // A spec that advertises a key the executor never reads (or omits one it
     // requires) is a tool whose documented interface and behaviour disagree. The key
-    // sets below are the ones `exec/board.rs` and `exec/session.rs` actually call
-    // `req_str`/`opt_str` on, plus the two `exec/search.rs` reaches its own readers
-    // for; the `required` arrays are what the model is told it must send.
+    // sets below are the ones `exec/session.rs` and `exec/search.rs` actually call
+    // `req_str`/`opt_str` on; the `required` arrays are what the model is told it
+    // must send. The eight board/artifact verbs and `tag_task` are gone from the
+    // table with their executors.
     let cases: &[(&str, &[&str], &[&str])] = &[
-        ("list_board", &["space_path"], &["space_path"]),
-        ("get_task", &["task_id"], &["task_id"]),
-        (
-            "create_task",
-            &["space_path", "title", "body", "stage_slug"],
-            &["space_path", "title"],
-        ),
-        (
-            "edit_task",
-            &["task_id", "title", "body", "spec_path"],
-            &["task_id"],
-        ),
-        (
-            "move_task",
-            &["space_path", "task_id", "to_stage"],
-            &["space_path", "task_id", "to_stage"],
-        ),
-        ("get_artifact", &["task_id", "key"], &["task_id", "key"]),
-        (
-            "write_artifact",
-            &["task_id", "key", "markdown"],
-            &["task_id", "key", "markdown"],
-        ),
         // The one verb whose SUBJECT is the frame's origin id rather than a value in
         // `params`, which is why it advertises exactly ONE key and why that key is not
         // an id. `exec/session.rs` calls `opt_str` on `outcome` and on NOTHING else —
@@ -309,24 +281,6 @@ fn every_host_tool_spec_advertises_the_keys_its_executor_reads() {
             &["account_id", "message_ids", "action", "mailbox_id"],
             &["account_id", "message_ids", "action"],
         ),
-        ("list_spaces_context", &["space_path"], &[] as &[&str]),
-        (
-            "link_mail_to_space",
-            &[
-                "account_id",
-                "conversation_id",
-                "space_path",
-                "reason",
-                "task_id",
-            ],
-            &["account_id", "conversation_id", "space_path", "reason"],
-        ),
-        // The board verb with a parameter that is not an id and not a card field:
-        // `tags` is the raw comma-separated text `exec/board.rs` forwards WHOLE to
-        // `Db::set_task_tags`, which owns the split-and-trim. `tags` is REQUIRED even
-        // though an empty string is meaningful, because the clear has to be SENT —
-        // an omitted `tags` is the model saying nothing, which `req_str` refuses.
-        ("tag_task", &["task_id", "tags"], &["task_id", "tags"]),
     ];
     let specs = host_tool_specs();
     for (name, advertised, required) in cases {

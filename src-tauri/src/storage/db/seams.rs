@@ -132,13 +132,36 @@ impl FulcrumPersistence for Db {
         Ok(Db::list_sessions(self, include_archived)?)
     }
 
-    fn set_space_trusted(&self, path: &str, trusted: bool) -> Result<bool, StoreError> {
-        Ok(Db::set_space_trusted(self, path, trusted)?)
+    // THE TWO SPACE ITEMS, and they are honest stubs rather than delegations.
+    //
+    // Their bodies used to be `Db::set_space_trusted(self, …)` /
+    // `Db::upsert_space(self, …)`, and BOTH inherent methods went with the `spaces`
+    // subject — so each delegation compiled to an INFINITE RECURSION (the qualified
+    // `Db::method(self, …)` resolved back to the trait method, because no inherent
+    // one was left to prefer), which is what the two `unconditional_recursion`
+    // warnings on this file were reporting.
+    //
+    // The right answer is to delete the two items from `FulcrumPersistence`
+    // (`crates/archimedes-codes-harness-core/src/seams.rs`), and that is NOT this
+    // change to make: the trait is the crate's public surface, `BatchingPersistence`
+    // implements it too, and the Worker's `set_space_trusted` relay is the only
+    // caller. Until that happens the honest body is the one that says so at runtime
+    // instead of looping — an ADR 0010 flag that no longer exists has no row to
+    // write, and a panic in a code path nobody can reach is a better answer than a
+    // stack overflow in one somebody might.
+
+    fn set_space_trusted(&self, _path: &str, _trusted: bool) -> Result<bool, StoreError> {
+        Err(StoreError::Io(std::io::Error::other(
+            "FulcrumPersistence::set_space_trusted has no backing `spaces` table any more — \
+             remove the item from the crate trait",
+        )))
     }
 
-    fn upsert_space(&self, path: &str, default_trusted: bool) -> Result<(), StoreError> {
-        Db::upsert_space(self, path, default_trusted)?;
-        Ok(())
+    fn upsert_space(&self, _path: &str, _default_trusted: bool) -> Result<(), StoreError> {
+        Err(StoreError::Io(std::io::Error::other(
+            "FulcrumPersistence::upsert_space has no backing `spaces` table any more — \
+             remove the item from the crate trait",
+        )))
     }
 
     fn record_message(

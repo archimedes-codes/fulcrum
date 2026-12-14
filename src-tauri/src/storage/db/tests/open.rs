@@ -869,32 +869,53 @@ fn both_position_gates_arrive_null_on_a_preexisting_board() {
                  and must not arrive by migration"
             );
 
-            let stages = db.list_stages(&space).expect("list_stages");
-            assert_eq!(stages.len(), 2, "the two pre-existing rows survived");
+            // Read RAW rather than through `Db::list_stages`: the stage row type and
+            // its read went with the board subject, and what this pin asserts is a
+            // MIGRATION fact about the columns, which is SQL's business and not a
+            // desktop getter's.
+            let rows: Vec<(String, Option<i64>, Option<i64>)> = {
+                let conn = db.conn.lock().expect("db mutex poisoned");
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT slug, position_x, position_y FROM stages \
+                         WHERE space_path = ?1 ORDER BY sort_order",
+                    )
+                    .expect("prepare");
+                stmt.query_map(rusqlite::params![space], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<i64>>(1)?,
+                        row.get::<_, Option<i64>>(2)?,
+                    ))
+                })
+                .expect("query")
+                .collect::<Result<Vec<_>, _>>()
+                .expect("map")
+            };
+            assert_eq!(rows.len(), 2, "the two pre-existing rows survived");
             assert!(
-                stages
-                    .iter()
-                    .all(|s| s.position_x.is_none() && s.position_y.is_none()),
+                rows.iter().all(|(_, x, y)| x.is_none() && y.is_none()),
                 "every migrated column reads BOTH coordinates as None — an \
                  upgraded board has nothing hand-arranged, so dagre still owns it; \
-                 got {:?}",
-                stages
-                    .iter()
-                    .map(|s| (s.slug.clone(), s.position_x, s.position_y))
-                    .collect::<Vec<_>>()
+                 got {rows:?}"
             );
         }
 
         // A SECOND open of the already-migrated file is a clean no-op (the
         // `pragma_table_info` probe skips the `ALTER`) and nothing flipped.
         let db = Db::open(&path).expect("a re-open of the migrated db must succeed");
-        assert!(
-            db.list_stages(&space)
-                .expect("list_stages")
-                .iter()
-                .all(|s| s.position_x.is_none() && s.position_y.is_none()),
-            "the gate ran once, not twice"
-        );
+        let flipped: i64 = db
+            .conn
+            .lock()
+            .expect("db mutex poisoned")
+            .query_row(
+                "SELECT COUNT(*) FROM stages WHERE space_path = ?1 \
+                 AND (position_x IS NOT NULL OR position_y IS NOT NULL)",
+                rusqlite::params![space],
+                |row| row.get(0),
+            )
+            .expect("count");
+        assert_eq!(flipped, 0, "the gate ran once, not twice");
     }
 }
 

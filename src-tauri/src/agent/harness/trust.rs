@@ -44,22 +44,38 @@ use crate::storage::Db;
 // `harness/loop.rs:45` imports `TrustSource` from it.
 pub use archimedes_codes_harness::trust::{StaticTrustSource, TrustSource};
 
-/// The SQLite trust source (the current `db.space_trusted` lookup, moved
-/// verbatim — a canonicalize failure or a missing row is `false` —
-/// untrusted, fail-closed).
-pub struct SqliteTrustSource(Arc<Db>);
+/// The desktop's `Db`-holding trust source, and it now always answers `false`.
+///
+/// WHAT CHANGED AND WHY THE TYPE IS NOT DELETED. ADR 0010's per-Space trust flag
+/// lived in `spaces.trusted`, read through `Db::space_trusted`. The Spaces subject
+/// is gone, so there is no flag to read and this returns the fail-closed answer
+/// unconditionally: the crate's permission gate prompts instead of auto-confirming,
+/// which is what the lookup returned for every path it could not resolve.
+///
+/// The TYPE stays rather than going with its lookup because it is the desktop half
+/// of the crate's `TrustSource` seam and the seam is still exercised: the Worker's
+/// loop holds `trust: Option<Arc<dyn TrustSource>>` and `None` is the same
+/// fail-closed answer, so nothing in this repo needs an implementation today. What
+/// an implementation would be FOR, if the flag ever comes back, is spelled here: a
+/// `Db`-backed lookup cannot live in the crate (no `rusqlite` in its graph, and
+/// reaching `crate::storage` from there is the package cycle T5 severs).
+pub struct SqliteTrustSource;
 
 impl SqliteTrustSource {
-    pub fn new(db: Arc<Db>) -> Self {
-        Self(db)
+    /// The argument is accepted and ignored: there is no `spaces` row to read a
+    /// trust bit from any more. It stays on the signature so every caller keeps
+    /// compiling unchanged — and so the day a real lookup returns, the seam does
+    /// not have to be re-threaded through every construction site.
+    pub fn new(_db: Arc<Db>) -> Self {
+        Self
     }
 }
 
 /// The desktop's implementation of the crate's TRUST seam — the half the
 /// crate cannot hold, because it holds a `Db`.
 impl TrustSource for SqliteTrustSource {
-    fn is_trusted(&self, cwd: &std::path::Path) -> bool {
-        self.0.space_trusted(cwd).unwrap_or(false)
+    fn is_trusted(&self, _cwd: &std::path::Path) -> bool {
+        false
     }
 }
 

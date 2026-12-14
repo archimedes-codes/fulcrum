@@ -12,7 +12,6 @@ pub mod jmap;
 pub mod provider;
 pub mod sanitize;
 pub mod service;
-pub mod space_index;
 pub mod sync;
 #[cfg(test)]
 mod tests;

@@ -56,7 +56,6 @@ async fn a_tenant_file_policy_replaces_the_settings_one_on_the_start_envelope() 
         system_prompt: None,
         enabled_tools: None,
         subagent_enabled: true,
-        skip_upsert_space: false,
         file_policy: Some(FilePolicy {
             reads: AccessPolicy::Sandboxed,
             writes: AccessPolicy::Allow,

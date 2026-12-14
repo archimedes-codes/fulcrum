@@ -4,7 +4,6 @@ use std::collections::{BTreeSet, HashSet};
 
 use rusqlite::{params, OptionalExtension, Transaction};
 
-use crate::mail::db::links::list_links_for_thread_conn;
 use crate::mail::db::rows::{load_message_attachments, read_message_row, read_thread_row};
 use crate::mail::db::{db_err, smart_category_from_str, smart_category_to_str, MailDb};
 use crate::mail::error::MailError;
@@ -16,7 +15,6 @@ impl MailDb {
         account_id: &str,
         mailbox_id: Option<&str>,
         smart_category: Option<SmartCategory>,
-        linked_only: bool,
         limit: u32,
         offset: u32,
     ) -> Result<Vec<MailThreadSummary>, MailError> {
@@ -33,14 +31,8 @@ impl MailDb {
                        SELECT 1 FROM json_each(t.mailbox_ids_json) WHERE value = ?2
                    ))
                    AND (?3 IS NULL OR t.smart_category = ?3)
-                   AND (?4 = 0 OR EXISTS (
-                       SELECT 1 FROM mail_space_links l
-                       WHERE l.account_id = t.account_id
-                         AND l.thread_id = t.id
-                         AND l.state != 'dismissed'
-                   ))
                  ORDER BY t.last_received_at DESC, t.id ASC
-                 LIMIT ?5 OFFSET ?6",
+                 LIMIT ?4 OFFSET ?5",
             )
             .map_err(db_err)?;
 
@@ -50,7 +42,6 @@ impl MailDb {
                     account_id,
                     mailbox_id,
                     category_str,
-                    i64::from(linked_only),
                     i64::from(limit),
                     i64::from(offset),
                 ],
@@ -62,10 +53,7 @@ impl MailDb {
 
         let mut threads = Vec::with_capacity(raw_rows.len());
         for parsed in raw_rows {
-            let mut summary = parsed?;
-            summary.space_links =
-                list_links_for_thread_conn(&conn, &summary.account_id, &summary.id)?;
-            threads.push(summary);
+            threads.push(parsed?);
         }
         Ok(threads)
     }
@@ -114,8 +102,7 @@ impl MailDb {
         let Some(summary_res) = summary_row else {
             return Ok(None);
         };
-        let mut summary = summary_res?;
-        summary.space_links = list_links_for_thread_conn(&conn, account_id, thread_id)?;
+        let summary = summary_res?;
 
         let mut msg_stmt = conn
             .prepare(
@@ -206,10 +193,7 @@ impl MailDb {
 
         let mut threads = Vec::with_capacity(raw_rows.len());
         for parsed in raw_rows {
-            let mut summary = parsed?;
-            summary.space_links =
-                list_links_for_thread_conn(&conn, &summary.account_id, &summary.id)?;
-            threads.push(summary);
+            threads.push(parsed?);
         }
         Ok(threads)
     }

@@ -44,19 +44,12 @@
 //! a fourth test-side naming would redden it. Driving `SessionManager::list_sessions`
 //! answers the same question without spending that budget.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
-// THE FULLY-QUALIFIED PATH, not `super::{…}`: `open_db` is declared in
-// `agent/session/tests/mod.rs`, and `tests::open_db` is NOT re-exported at
-// `session::open_db`, so a sibling's `super::open_db` fails to compile (the
-// in-repo idiom for reaching it is `agent/session/naming.rs`'s import). It is
-// imported here to be NAMED rather than used, because this fixture needs the
-// db's PATH — which `open_db` does not return — and Pins 4 and 5 break the read
-// through that path.
-use crate::agent::errors::SessionError;
-#[allow(unused_imports)]
-use crate::agent::session::tests::open_db;
+// `open_db` used to be imported here, fully qualified, to be NAMED rather than
+// used. The pin that needed the db's PATH was Pin 5 (the Chat id snapshot), and it
+// is gone with the Chat tenant, so this fixture's remaining pins reach the database
+// through `FailClosedEnv`'s own path field instead.
 use crate::agent::SessionManager;
 use crate::storage::{Db, DbError};
 use crate::test_support::ScratchDir;
@@ -223,64 +216,5 @@ async fn a_failing_hidden_space_read_is_an_error_and_not_an_empty_exclusion() {
                 .map(|row| row.session_id.clone())
                 .collect::<Vec<_>>())
             .unwrap_or_default()
-    );
-}
-
-/// PIN 5 — the Chat id snapshot (`live_chat_session_ids`, ADR 0135's push-path
-/// read) is FALLIBLE, so a failed Chat marker read is a known failure rather than
-/// an empty set.
-///
-/// THIS IS THE HOLE `docs/decisions/0135` CLOSES. That ADR declares the
-/// `push_config_update` window CLOSED and names
-/// `saving_settings_pushes_chat_file_policy_not_global_policy_to_live_chat_session`
-/// as its replacement pin. That pin drives the WIRED path and is a real pin, but
-/// nothing anywhere injected an error into `chat_session_ids`, so the error path
-/// was unobserved: on a read error `chat_ids` came back empty, `file_policy_for_push`'s
-/// `contains` branch never fired, and every live Chat Worker was pushed the user's
-/// GLOBAL `file_policy` instead of its narrowed one — the security direction.
-///
-/// THERE IS NO INJECTION SEAM, so the drop is the injection. `Db::chat_session_ids`
-/// is an INHERENT method (`storage/db/chat_sessions.rs`), the only trait `impl` on
-/// `Db` (`impl FulcrumPersistence for Db`, `storage/db/seams.rs`) does not carry
-/// it, the manager holds the CONCRETE type (`SessionDriver { db: Option<Arc<Db>> }`),
-/// and neither `mockall` nor `mockable` is in the tree or in `Cargo.toml`. The
-/// repo's only error-injection idiom is a second raw connection over a `DROP TABLE`.
-///
-/// TWO HONEST LIMITS, recorded rather than pretended away:
-///
-/// 1. `live_chat_session_ids` returns `Err` when EITHER `db.chat_session_ids()`
-///    fails OR the `spawn_blocking` `JoinError` arm fires. This pin covers the
-///    `DbError` half. The `JoinError` half is untestable for the reason
-///    `agent/session/mod.rs`'s own comment states — the closure is pure against an
-///    `Arc<Db>` and a `bool`, so it dies only on a genuine mutex poison.
-/// 2. The method is `pub(super)`, so an integration test CANNOT name it; this pin
-///    lives beside Pin 4 for that reason as well as for the `Db` ownership, and
-///    the WIRED consequence of the same hole is pinned in
-///    `agent/session/tests/chat_settings.rs` (same crate, so the method is
-///    reachable) through `push_config_update`.
-#[tokio::test]
-async fn a_failing_chat_marker_read_makes_the_push_snapshot_an_error() {
-    let env = env();
-    {
-        let conn = raw_conn(&env);
-        conn.execute("DROP TABLE chat_sessions", [])
-            .expect("drop the table the Chat marker read selects from");
-    }
-    assert!(
-        matches!(env.db.chat_session_ids(), Err(DbError::Sqlite(_))),
-        "the premise: dropping the marker table makes the Chat read itself refuse"
-    );
-
-    // THE SIGNATURE ASSERTION, spelled as a type rather than left to inference:
-    // against the base this child does not COMPILE (`HashSet` has no `is_err`),
-    // which is this pin's RED — and after the change a return type that stops
-    // carrying the error reddens HERE instead of silently re-degrading the caller.
-    let outcome: Result<HashSet<String>, SessionError> = env.manager.live_chat_session_ids().await;
-    assert!(
-        outcome.is_err(),
-        "a refused Chat marker read must be an ERROR the caller can see, not an empty \
-         id set — an empty set routes every live Chat Worker to the GLOBAL file policy; \
-         got Ok with {} id(s)",
-        outcome.as_ref().map(|ids| ids.len()).unwrap_or_default()
     );
 }

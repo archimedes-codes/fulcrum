@@ -4,7 +4,6 @@
 //! the private `LiveWorkerSession` / `CloseKind`) with no visibility widening.
 
 use serde_json::json;
-use std::collections::HashSet;
 
 use crate::agent::crashlog::find_crash_log_for_pid;
 use crate::agent::events::RpcEvent;
@@ -781,44 +780,12 @@ impl SessionManager {
             let sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
             sessions.keys().cloned().collect()
         };
-        // THE ONE SITE WHERE THIS ERROR CANNOT REACH A USER, so it is logged
-        // rather than propagated (#155 Task 4). Propagating it here would mean
-        // changing `push_config_update`'s `usize` return, and the chain above it
-        // forbids that twice over: `save_settings_and_push` returns
-        // `Result<usize, SettingsError>` and `save_settings` (`commands/settings.rs`)
-        // docblocks the push as BEST-EFFORT and deliberately unchecked — the file is
-        // already written by the time the push runs, so a session whose Worker is
-        // mid-teardown must not turn a SAVE that SUCCEEDED into an error the
-        // Settings UI reports — while `src/lib/tauri/commands/settings.ts` records
-        // that `saveSettings`' rejection is contractually unobserved, so surfacing
-        // one would make every `patch` call an unhandled rejection in the webview.
-        //
-        // WHAT THE DEGRADATION IS, stated rather than left to the empty set: an
-        // empty `chat_ids` does NOT hide anything — it makes `file_policy_for_push`'s
-        // `contains` branch never fire, so every live Chat Worker is pushed the
-        // user's GLOBAL `file_policy` instead of its narrowed `settings.chat` one.
-        // That is the SECURITY direction (ADR 0135's closed window), not the privacy
-        // one, and it is why the read is now logged with the failing read named:
-        // silent fail-open is the defect, and a logged, attributable fail-open is
-        // the most this call site can do.
-        let chat_ids = match self.live_chat_session_ids().await {
-            Ok(ids) => ids,
-            Err(e) => {
-                eprintln!(
-                    "push_config_update: the Chat session id snapshot failed ({e}); \
-                     degrading to the GLOBAL file policy for every live Chat Worker \
-                     instead of its narrowed `settings.chat.file_policy`"
-                );
-                HashSet::new()
-            }
-        };
         // (ADR 0142) The tool allowlist + rendered prompt per live session,
         // derived ONCE for the whole push. The two tenant values are
         // loop-invariant and the main-session prompt is memoised per cwd, so
         // an unrelated Settings save does not re-walk the filesystem per
         // session — see the module's cost rule.
-        let push_values =
-            super::push_values::push_values_for(self, settings, &chat_ids, &ids).await;
+        let push_values = super::push_values::push_values_for(self, settings, &ids).await;
         let (web, overrides) = (&settings.web, &settings.agent_overrides);
         let mut delivered = 0;
         for id in ids {
@@ -828,24 +795,16 @@ impl SessionManager {
             };
             // (ADR 0142) The allowlist + prompt for THIS session. A session
             // with no recorded cwd has no values; it gets the policy and no
-            // prompt rather than an empty one. The POLICY is derived from the
-            // allowlist being PUSHED, not from the row's start-time snapshot
-            // (Greptile #281 P1): `effective_file_policy_for_tools` substitutes
-            // `Allow` for a capability the list lacks so a disabled verb cannot
-            // hang on a prompt — reading the stale start-time list while sending
-            // a new one would relax the policy for a tool the frame is about to
-            // enable. A session with NO values pushed (`None` — no cwd) keeps
-            // the start-time derivation, which is what its frame carries.
+            // prompt rather than an empty one.
+            //
+            // ONE POLICY, and it is the user's GLOBAL one. The per-session branch
+            // this used to take had exactly one case in it — a Chat session gets
+            // `settings.chat`'s narrowed policy instead — and Chat is gone, so
+            // every live Worker is pushed `settings.file_policy` verbatim. The
+            // `settings.chat.effective_file_policy_for_tools` derivation that made
+            // the branch non-trivial went with it.
             let values = push_values.get(&id);
-            let policy = match values {
-                Some(v) => self.file_policy_for_push_tools(
-                    &id,
-                    &chat_ids,
-                    settings,
-                    v.enabled_tools.as_deref(),
-                ),
-                None => self.file_policy_for_push(&id, &chat_ids, settings),
-            };
+            let policy = settings.file_policy.clone();
             if handle
                 .send_config_update(
                     Some(policy.clone()),

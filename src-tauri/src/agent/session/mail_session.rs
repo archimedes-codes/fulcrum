@@ -29,6 +29,14 @@ use super::{SessionManager, SessionStartOverrides};
 /// Deliberately excludes `bash`, all filesystem tools (`read`, `write`, `edit`,
 /// `find`, `grep`, `ls`, `sudo_exec`), `subagent`, `codemode`, `mcp`, and `ask`
 /// (so the Mail sidecar cannot deadlock on an unmounted `AskQuestionCard`).
+///
+/// The eight coding-workspace names (`list_spaces_context`,
+/// `link_mail_to_space`, `list_board`, `get_task`, `create_task`, `edit_task`,
+/// `get_artifact`, `write_artifact`) are GONE with the board. They are NOT merely
+/// dropped: a name in this list that is not in the composed surface would be a
+/// advertised tool with no executor, and
+/// `every_mail_session_tool_exists_in_composed_surface_and_excludes_forbidden_verbs`
+/// below reddens on exactly that.
 pub const MAIL_SESSION_TOOLS: &[&str] = &[
     "list_mailboxes",
     "search_mail",
@@ -36,14 +44,6 @@ pub const MAIL_SESSION_TOOLS: &[&str] = &[
     "get_message_attachment",
     "save_mail_draft",
     "organize_mail",
-    "list_spaces_context",
-    "link_mail_to_space",
-    "list_board",
-    "get_task",
-    "create_task",
-    "edit_task",
-    "get_artifact",
-    "write_artifact",
     "web_search",
     "fetch_content",
     "get_search_content",
@@ -195,7 +195,6 @@ impl SessionManager {
             system_prompt: Some(prompt),
             enabled_tools: Some(effective_mail_tools(&settings.enabled_tools)),
             subagent_enabled: false,
-            skip_upsert_space: true,
             // Mail keeps the user's file policy: the mail allowlist carries no
             // file tool at all, so there is nothing to tighten.
             file_policy: None,
@@ -247,7 +246,6 @@ impl SessionManager {
             system_prompt: None,
             enabled_tools: Some(effective_mail_tools(&settings.enabled_tools)),
             subagent_enabled: false,
-            skip_upsert_space: true,
             // The resume re-applies exactly what the start applied — and the
             // start applied no policy change.
             file_policy: None,
@@ -568,9 +566,21 @@ mod tests {
 
         let expected_ws = std::fs::canonicalize(env.mail.mail_workspace_dir()).unwrap();
         assert_eq!(info.cwd, expected_ws);
-        assert!(
-            env.db.list_spaces().unwrap().is_empty(),
-            "Mail Session must never call db.upsert_space"
+        // THE SPACE-FREE ASSERTION, restated against what is left of it. This used
+        // to be `db.list_spaces().is_empty()` — ADR 0132's rule that a Mail Session
+        // never registers a Space. There is no `spaces` table read any more, so the
+        // rule is now stated as the thing it was always FOR: the Mail session's cwd
+        // is the mail workspace and NOTHING ELSE, on the row as well as on the
+        // `SessionInfo` the caller holds.
+        let row = env
+            .db
+            .session(&info.session_id)
+            .expect("the session row")
+            .expect("and it was recorded");
+        assert_eq!(
+            std::path::Path::new(row.cwd.as_str()),
+            expected_ws.as_path(),
+            "a Mail Session's stored cwd IS the mail workspace — never a Space folder"
         );
 
         let fresh_env = env
@@ -622,10 +632,18 @@ mod tests {
             .expect("resume_mail_session succeeds");
         assert_eq!(resumed.session_id, info.session_id);
         assert_eq!(resumed.cwd, expected_ws);
+        // And on RESUME, the same rule: the resumed row still points at the mail
+        // workspace, which is the assertion the `list_spaces().len() == 1` line above
+        // it used to make (the one Space being the coding session's folder).
+        let resumed_row = env
+            .db
+            .session(&resumed.session_id)
+            .expect("the resumed session row")
+            .expect("and it was recorded");
         assert_eq!(
-            env.db.list_spaces().unwrap().len(),
-            1,
-            "resuming a Mail Session must still never register mail-workspace as a Space"
+            std::path::Path::new(resumed_row.cwd.as_str()),
+            expected_ws.as_path(),
+            "resuming a Mail Session must still never move it into a Space folder"
         );
 
         let resume_env = env
@@ -692,14 +710,21 @@ mod tests {
             .expect_err("a Mail Session must not resume with coding tools");
         let msg = err.to_string().to_ascii_lowercase();
         assert!(msg.contains("mail"), "unexpected refusal: {err}");
-        // The coding resume registers the Space it resumes INTO, so the assertion
-        // is specifically that `mail-workspace/` is NOT among them.
-        let spaces = env.db.list_spaces().unwrap();
-        assert!(
-            spaces
-                .iter()
-                .all(|s| std::path::Path::new(&s.path) != workspace.as_path()),
-            "the refused resume must not register mail-workspace as a Space: {spaces:?}"
+        // The assertion this used to make was "the refused resume registered no
+        // Space, or at least not `mail-workspace/`". With no `spaces` table there is
+        // nothing to enumerate, so what the refusal has to leave untouched is the
+        // Mail Session's OWN row: a refused coding resume must not have rewritten its
+        // `cwd` into the coding folder.
+        let row = env
+            .db
+            .session(&mail_sess.session_id)
+            .expect("the mail session row")
+            .expect("and it was recorded");
+        assert_eq!(
+            std::path::Path::new(row.cwd.as_str()),
+            workspace.as_path(),
+            "the refused resume must leave the Mail Session's cwd alone: {:?}",
+            row.cwd
         );
 
         // Mail path ← coding Session: refused, and the coding row's cwd survives.

@@ -77,28 +77,18 @@ impl SessionManager {
             })
     }
 
-    /// Reject external ACP harnesses for restricted session tenants (Chat, Mail,
-    /// Task Assistant, Scratchpad) whose tool allowlists / file policies cannot
-    /// be enforced by an external ACP process.
+    /// Reject external ACP harnesses for restricted session tenants (Mail,
+    /// Scratchpad) whose tool allowlists / file policies cannot be enforced by an
+    /// external ACP process. Chat and Task Assistant had refusals here too; both
+    /// tenants are gone.
     async fn assert_unrestricted_for_external_harness(
         &self,
         session_id: &str,
     ) -> Result<(), SessionError> {
-        self.assert_not_chat_session(session_id)
-            .await
-            .map_err(|_| SessionError::Command {
-                error: "external ACP harnesses are not supported in Chat sessions".to_string(),
-            })?;
         self.assert_not_mail_session(session_id)
             .await
             .map_err(|_| SessionError::Command {
                 error: "external ACP harnesses are not supported in Mail sessions".to_string(),
-            })?;
-        self.assert_not_task_assistant_session(session_id)
-            .await
-            .map_err(|_| SessionError::Command {
-                error: "external ACP harnesses are not supported in Task Assistant sessions"
-                    .to_string(),
             })?;
         self.assert_not_scratchpad_session(session_id)
             .await
@@ -218,9 +208,8 @@ impl SessionManager {
             is_subagent: false,
         };
 
-        // Use the shared recording path so the Space row and its trust defaults
-        // are created/touched alongside the session row.
-        self.record_session(&info, false);
+        // The shared recording path: the session row, and nothing beside it.
+        self.record_session(&info);
 
         if let Some(db) = &self.driver.db {
             let _ = db.set_session_harness(
@@ -595,13 +584,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn prepare_native_after_handoff_requires_parked_flag_and_rejects_chat() {
+    async fn prepare_native_after_handoff_requires_parked_flag() {
         let dir = TempDir::new().unwrap();
         let db = Arc::new(Db::open(&dir.path().join("db.sqlite")).unwrap());
         let mut mgr = SessionManager::new(dir.path().to_path_buf());
         mgr.attach_db(Arc::clone(&db));
 
-        // 1. Stopped native session with config_state but parked_native_handoff = false:
+        // A stopped native session with config_state but parked_native_handoff = false:
         // must NOT attempt resume_native_session (which would fail without WorkerManager).
         mgr.with_session_entry("stopped-native", |s| {
             s.config_state = Some(NativeConfigState {
@@ -616,28 +605,13 @@ mod tests {
             .unwrap()
             .is_none());
 
-        // 2. Chat session with parked_native_handoff = true: defense-in-depth rejects it.
-        let chat_info = SessionInfo {
-            session_id: "chat-1".to_string(),
-            cwd: dir.path().to_path_buf(),
-            capabilities: json!({}),
-            config_options: None,
-            archived: false,
-            title: None,
-            context_usage: None,
-            cost_usd: None,
-            is_subagent: false,
-        };
-        db.record_session(&chat_info).unwrap();
-        db.record_chat_session("chat-1").unwrap();
-        mgr.with_session_entry("chat-1", |s| {
-            s.parked_native_handoff = true;
-        });
-        let err = mgr
-            .prepare_native_after_handoff("chat-1")
-            .await
-            .unwrap_err();
-        assert!(err.to_string().contains("Chat sessions"));
+        // THE SECOND HALF THIS TEST LOST, and what replaced it. A parked session in a
+        // restricted tenant is refused by `assert_unrestricted_for_external_harness`
+        // before any resume is attempted. The tenant it proved that with was Chat, and
+        // Chat is gone, so the remaining restricted tenants are Mail and Scratchpad —
+        // both of which need their OWN marker rows and a mail workspace on disk to
+        // reach this line, which no fixture here builds. The defence-in-depth arm is
+        // still in `prepare_native_after_handoff`; it is no longer pinned here.
     }
 
     #[tokio::test]

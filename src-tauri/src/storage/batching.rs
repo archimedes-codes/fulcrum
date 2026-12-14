@@ -1347,16 +1347,22 @@ impl FulcrumPersistence for BatchingPersistence {
         Ok(())
     }
 
-    /// Passes through (a Space row is not a per-frame write, and no session
-    /// buffer can contain one).
+    /// The decorator forwards, and the forwarded call is the stub in
+    /// `db/seams.rs` — so a Space trust write through the batched decorator fails
+    /// the same way it does through the `Db` directly, and the reason lives in one
+    /// place rather than two. (Both items used to delegate to an inherent `Db`
+    /// method that went with the `spaces` subject; see that file for the full
+    /// account, including why deleting the two items from the crate trait is the
+    /// real fix and is not this change to make.)
     fn set_space_trusted(&self, path: &str, trusted: bool) -> Result<bool, StoreError> {
-        Ok(Db::set_space_trusted(&self.inner.db, path, trusted)?)
+        Db::set_space_trusted(&self.inner.db, path, trusted)
     }
 
-    /// Passes through (same reasoning as `set_space_trusted`).
+    /// Passes through (same reasoning as `set_space_trusted`, and the same stub
+    /// underneath: a Space row is not a per-frame write, and no session buffer can
+    /// contain one).
     fn upsert_space(&self, path: &str, default_trusted: bool) -> Result<(), StoreError> {
-        Db::upsert_space(&self.inner.db, path, default_trusted)?;
-        Ok(())
+        Db::upsert_space(&self.inner.db, path, default_trusted)
     }
 
     // ── The reads: straight through, and NOT flush points ────────────────────

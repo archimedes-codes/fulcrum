@@ -237,12 +237,17 @@ impl Db {
         Ok(ids)
     }
 
-    /// Union of Space-scoped hidden tenant session ids (Task Assistant +
-    /// Scratchpad) for `TenantFilter` exclusions.
+    /// The Space-scoped hidden tenant session ids for a sidebar exclusion — the
+    /// Scratchpad marker set.
+    ///
+    /// This used to UNION the Task Assistant's ids in as well (`task_assistant_sessions`
+    /// beside `scratchpad_sessions`); that tenant is gone, so what is left is one
+    /// read. It stays a named method rather than being inlined at its two call
+    /// sites because the two surfaces that need it (`SessionManager::list_sessions`
+    /// and `commands/history.rs`'s recency read) must agree on the set, and that
+    /// agreement is what a name pins.
     pub fn hidden_space_session_ids(&self) -> Result<HashSet<String>, DbError> {
-        let mut ids = self.task_assistant_session_ids()?;
-        ids.extend(self.scratchpad_session_ids()?);
-        Ok(ids)
+        self.scratchpad_session_ids()
     }
 
     /// Promote a Scratchpad session into a normal persistent coding session by

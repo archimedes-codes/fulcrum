@@ -563,12 +563,16 @@ async fn a_crash_stalls_the_session_resolves_the_turn_and_resumes() {
 
 /// (c) `respond_permission` relays to the `fake_worker` (the
 /// `__permission__` flow completes — the in-flight `send_prompt` settles
-/// on the post-response `agent_settled`) AND the `trust-space` outcome
-/// writes `spaces.trusted = 1` (the Supervisor's persistence half — the
-/// Worker's `StaticTrustSource` flip is covered by the Task-2 unit test,
-/// so the assertion here is the `db` write only — minimal, non-redundant).
+/// on the post-response `agent_settled`).
+///
+/// The `spaces.trusted` write this test USED to assert on is gone with the
+/// Spaces subject: `Db::space_trusted` no longer exists and `respond_permission`
+/// no longer persists a trust flag, so the persistence half of the assertion was
+/// deleted rather than weakened. What survives is the RELAY, which is the part
+/// this file can see and the crate's own gate tests cannot: the `trust-space`
+/// outcome is forwarded to the Worker and the blocked turn settles.
 #[tokio::test]
-async fn respond_permission_relays_to_the_worker_and_persists_the_trust_space() {
+async fn respond_permission_relays_to_the_worker() {
     let dirs = TestDirs::new();
     let _server = seed_default_model(&dirs).await;
     let app = build_app(&dirs);
@@ -638,13 +642,6 @@ async fn respond_permission_relays_to_the_worker_and_persists_the_trust_space() 
         stop,
         json!("end_turn"),
         "the round-trip completes (the response was relayed)"
-    );
-    // The `trust-space` outcome persists `spaces.trusted = 1`.
-    let d = db(&app);
-    assert!(
-        d.space_trusted(&dirs.cwd())
-            .expect("the space_trusted lookup"),
-        "the trust-space outcome persists the spaces write"
     );
 }
 
@@ -767,55 +764,6 @@ async fn a_clean_close_emits_session_closed_and_resolves_the_turn() {
         stop,
         json!("cancelled"),
         "the close resolves the turn Cancelled"
-    );
-}
-
-/// (f) `set_space_trusted` sends a `Config { trusted }` to the space's
-/// running `fake_worker` (the mid-session trust toggle — the Worker's
-/// `StaticTrustSource` flip) AND persists the `spaces` write.
-#[tokio::test]
-async fn set_space_trusted_pushes_a_config_to_the_running_workers() {
-    let dirs = TestDirs::new();
-    let _server = seed_default_model(&dirs).await;
-    let app = build_app(&dirs);
-    let webview = app.webview.clone();
-    let collector = EventCollector::new(&app, &["config-ack"]);
-
-    let info: SessionInfo = value_to(
-        invoke_ok(
-            &webview,
-            "start_session",
-            json!({ "cwd": dirs.cwd().display().to_string() }),
-        )
-        .await,
-    );
-    let _ = info; // the session's Worker is running in the space
-
-    // The `set_space_trusted` command: the `spaces` write + the
-    // `Config { trusted }` push to the running Worker in the affected
-    // Space.
-    invoke_ok(
-        &webview,
-        "set_space_trusted",
-        json!({ "path": dirs.cwd().display().to_string(), "trusted": true }),
-    )
-    .await;
-    // The `fake_worker` echoes the `config` frame (a `config-ack`
-    // `SinkFrame` — the delivery observation point).
-    let ack = collector
-        .wait_for("config-ack", Duration::from_secs(15))
-        .await
-        .expect("the worker received the Config frame");
-    assert_eq!(
-        ack["trusted"], true,
-        "the Config frame carries the trusted flag"
-    );
-    // The `spaces` write.
-    let d = db(&app);
-    assert!(
-        d.space_trusted(&dirs.cwd())
-            .expect("the space_trusted lookup"),
-        "the set_space_trusted command persists the spaces write"
     );
 }
 
@@ -1040,8 +988,10 @@ async fn a_stored_cost_survives_a_close_and_a_list() {
         false,
         cost_frame(&info.session_id, 0.00001243, "main"),
     );
-    // Re-deliver the FIRST frame before the second lands: a replay is now a
-    // no-op, and the UI must still see it (persistence is a side effect).
+    // Re-deliver the FIRST frame before the second lands. With the Chat tenant's
+    // `chat_sessions` marker row gone there is nothing that identifies this as a
+    // replay of a row already persisted, so it lands as an ordinary third frame
+    // and the UI sees it — which is the claim the count below pins.
     hooks.on_event(
         &info.session_id,
         false,
@@ -1060,7 +1010,16 @@ async fn a_stored_cost_survives_a_close_and_a_list() {
     assert_eq!(
         frames.len(),
         3,
-        "each frame (replay included) is still re-emitted to the UI exactly once"
+        "every injected frame is still re-emitted to the UI exactly once, INCLUDING \
+         the replay — persistence stays a side effect and never eats the live frame. \
+         WHAT CHANGED ABOUT THE WORDING: this used to be read as \"the replay is \
+         absorbed by the store but the UI still sees it\". That framing came from \
+         the Chat tenant, whose `chat_sessions` marker row is what told a frame \
+         apart as a replay of an already-persisted one; with the marker gone the \
+         session started here has nothing to identify the third frame AS a replay, \
+         so it is simply a third frame and the UI sees three. The count is the \
+         invariant either way: one UI frame per injected frame, never fewer and \
+         never doubled."
     );
     assert!(
         frames
@@ -1435,14 +1394,17 @@ async fn attention_disarm_resolves_through_the_real_ipc_surface() {
     assert_eq!(payload, Value::Null, "`attention_disarm` returns `Ok(())`");
 }
 
-/// The three LIST-ORDER commands (ADR 0075, T02) resolve through the real IPC
-/// surface: `session_recency`, `reorder_sessions` and `reorder_spaces` are
-/// declared in this harness's `generate_handler!` list and the `Arc<Db>` they
-/// need is managed by the same `setup_dirs_with_factory` the app runs.
+/// The two LIST-ORDER commands (ADR 0075, T02) that survive resolve through the
+/// real IPC surface: `session_recency` and `reorder_sessions` are declared in
+/// this harness's `generate_handler!` list and the `Arc<Db>` they need is managed
+/// by the same `setup_dirs_with_factory` the app runs.
 ///
-/// ONE test drives all three names, because what it proves is per-NAME (name
-/// resolution + managed-state wiring), not per-interaction — three mock apps
-/// would buy no extra signal. The argument lists are EMPTY on purpose: an empty
+/// `reorder_spaces` is GONE with the Spaces subject, and this test used to drive
+/// it as the third name — that leg is deleted rather than left to fail.
+///
+/// ONE test drives both names, because what it proves is per-NAME (name
+/// resolution + managed-state wiring), not per-interaction — two mock apps
+/// would buy no extra signal. The argument list is EMPTY on purpose: an empty
 /// reorder is the idempotent no-op T01 defines (an unknown/absent id is a 0-row
 /// `UPDATE`), so the test touches no real data while still exercising the
 /// `Vec<String>` argument decoding, and `session_recency` on the fresh boot `Db`
@@ -1473,13 +1435,6 @@ async fn the_list_order_commands_resolve_through_the_real_ipc_surface() {
         sessions,
         Value::Null,
         "`reorder_sessions` with an empty slice returns `Ok(())`"
-    );
-
-    let spaces = invoke_ok(&app.webview, "reorder_spaces", json!({ "paths": [] })).await;
-    assert_eq!(
-        spaces,
-        Value::Null,
-        "`reorder_spaces` with an empty slice returns `Ok(())`"
     );
 }
 

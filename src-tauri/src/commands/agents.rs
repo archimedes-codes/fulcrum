@@ -978,21 +978,22 @@ mod tests {
             ),
             // (ADR 0126) A frontmatter `tools:` list that names ONLY a HOST verb
             // narrows to that verb — the verb SURVIVES on both legs. Before
-            // 0.11.0 `narrow` matched against `tool_specs()` alone, so
-            // `get_artifact` was dropped, the list emptied, ADR 0067's
+            // 0.11.0 `narrow` matched against `tool_specs()` alone, so the host
+            // verb was dropped, the list emptied, ADR 0067's
             // emptied-means-ABSENT rule handed the child the PARENT's set, and
             // this row would have read `effective.tools: None` / `source: parent`.
-            // `get_artifact` is a host spec (`host_tools/specs.rs`), so a drop of
+            // `search_mail` is a host spec (`host_tools/specs.rs`), so a drop of
             // `host_tool_names` from EITHER leg reddens the `tools` comparison
             // below — that is what makes this row the ADR 0126 pin rather than a
-            // fifth layer case.
+            // fifth layer case. The verb this row used to name, `get_artifact`,
+            // went with the Task board and is no longer in `host_tool_specs()`.
             (
                 r#"{ "agentOverrides": {} }"#,
-                "---\nname: scout\ndescription: Fast recon.\ntools: [get_artifact]\n---\nBody.\n",
+                "---\nname: scout\ndescription: Fast recon.\ntools: [search_mail]\n---\nBody.\n",
                 OverrideFields {
                     model: None,
                     thinking: None,
-                    tools: Some(vec!["get_artifact".into()]),
+                    tools: Some(vec!["search_mail".into()]),
                     permission: None,
                 },
                 SourceFields {

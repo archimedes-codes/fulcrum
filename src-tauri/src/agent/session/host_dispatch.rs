@@ -198,17 +198,10 @@ mod tests {
             mail: manager.mail_service(),
         };
         assert!(ctx.mail.as_ref().is_some_and(|m| Arc::ptr_eq(m, &mail)));
-        let res = run_with_ctx(
-            &ctx,
-            None,
-            false,
-            "list_board",
-            json!({ "space_path": "/test-space" }),
-        )
-        .await;
+        let res = run_with_ctx(&ctx, None, false, "list_mailboxes", json!({})).await;
         assert!(
             res.is_ok(),
-            "list_board via run_with_ctx should succeed: {res:?}"
+            "list_mailboxes via run_with_ctx should succeed: {res:?}"
         );
 
         let (unwired_manager, _wm2) =
@@ -313,8 +306,11 @@ mod tests {
                 // routes to its delivery id — an identity, not a fallback — and so
                 // reaches the `wm`-missing path this test pins.
                 session_id: None,
-                tool: "get_task".to_string(),
-                params: serde_json::json!({ "task_id": "tsk_absent" }),
+                // ANY name the Supervisor does not implement is fine here: the arm's
+                // non-answering paths run BEFORE dispatch, so this row pins the
+                // reply address and the diagnostics record, not the verb.
+                tool: "list_board".to_string(),
+                params: serde_json::json!({ "space_path": "/gone" }),
             },
         );
 
@@ -407,8 +403,11 @@ mod tests {
             WorkerInboundEvent::HostToolCall {
                 request_id: "task-req-77".to_string(),
                 session_id: None,
-                tool: "get_task".to_string(),
-                params: serde_json::json!({ "task_id": "tsk_absent" }),
+                // ANY name the Supervisor does not implement is fine here: the arm's
+                // non-answering paths run BEFORE dispatch, so this row pins the
+                // reply address and the diagnostics record, not the verb.
+                tool: "list_board".to_string(),
+                params: serde_json::json!({ "space_path": "/gone" }),
             },
         );
 

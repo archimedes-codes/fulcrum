@@ -20,7 +20,6 @@ pub(super) struct SessionStartOverrides {
     pub(super) system_prompt: Option<String>,
     pub(super) enabled_tools: Option<Vec<String>>,
     pub(super) subagent_enabled: bool,
-    pub(super) skip_upsert_space: bool,
     /// A tenant's file-policy override. `None` ⇒ `settings.file_policy` verbatim.
     pub(super) file_policy: Option<FilePolicy>,
     /// Optional per-tenant model default (`"provider/id"`), tried ahead of
@@ -43,7 +42,6 @@ impl SessionStartOverrides {
             system_prompt: None,
             enabled_tools: None,
             subagent_enabled: true,
-            skip_upsert_space: false,
             file_policy: None,
             default_model: None,
             default_thinking_level: None,

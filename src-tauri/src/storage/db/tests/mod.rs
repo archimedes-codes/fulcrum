@@ -7,103 +7,44 @@
 //! child has a production sibling of the same name. `support` holds the fixtures
 //! several subjects share — the raw-SQL probes and the legacy-schema fixtures.
 //!
-//! TWO PRODUCTION SIBLINGS HAVE NO SAME-NAMED TEST CHILD, and MEASURED AT THIS
-//! HEAD the diff is bigger than either paragraph below claims.
+//! THE MIRROR IS NOW SMALLER THAN IT WAS, and the diff is the deletion rather than
+//! a gap: the children for the board subjects (`board`, `tasks`, `stages`,
+//! `stages`' two subject-split replacements `stage_lifecycle` / `stage_setters`,
+//! `artifacts`, `edges`, `archive`, `tags`, `workflow_runs`, `auto_guards`,
+//! `advise` and its two subject-split companions `advise_cost` / `advise_outcome`)
+//! are gone because their production siblings are, and with them the three tenants
+//! (`chat_sessions`, `task_assistant`, `tenant_filter`) and the session→card read
+//! (`session_card`, `parent_link`'s board half, `spaces`). What is left mirrors
+//! exactly: `messages`, `migrations`, `open`, `retention`, `rows`, `seams`,
+//! `search_providers`, `sessions`, `scratchpad`.
 //!
-//! ONE of them is ADR 0113's own named case rather than a gap: `db/stages.rs` is
-//! mirrored by a PAIR, [`stage_lifecycle`] and [`stage_setters`].
+//! ONE PRODUCTION SIBLING HAS NO SAME-NAMED TEST CHILD, and it is
+//! [`errors`](super::errors): the `DbError` / `HostToolError` / `FieldPatch`
+//! declarations with no child of the same name, their coverage arriving through the
+//! children that exercise the verbs they describe. The count of unmatched
+//! production names was never stable, so the arithmetic here is a MEASUREMENT with
+//! a commit on it, not a rule: re-diff the two directories rather than trusting the
+//! number.
 //!
-//! THE OTHER, `db/errors.rs`, is the shape of this file's own header before
-//! `4cce1441` (#262): the `DbError`/`BoardError`/`HostToolError` declarations with
-//! no test child of the same name, their coverage arriving through the children
-//! that exercise the verbs they describe. The count of unmatched production names
-//! was therefore never stable — it was `1` (`stages`) until a production sibling
-//! shipped with no child, and #262 moving `db/scratchpad.rs`'s tests OUT of an
-//! inline `#[cfg(test)]` module into [`scratchpad`] is what closed that particular
-//! gap. So the arithmetic here is a MEASUREMENT with a commit on it, not a rule:
-//! re-diff the two directories rather than trusting the number.
-//!
-//! The unmatched TEST names are `open` (mirrors the `mod.rs` parent — the
-//! documented shape above, not a deviation) and [`support`] (the fixture child,
-//! which mirrors nothing by design), plus the subject-split children named below.
-//!
-//! A SECOND PRODUCTION SIBLING IS NOW MIRRORED BY A TRIO, on the same subject-split
-//! rule and for the same reason `stages` was: `db/advise.rs` is ONE file, its test child
-//! passed ADR 0112's 1,000-code-line gate at 1,042, and the sanctioned answer to that red
-//! is a subject split. [`advise`] keeps the arms and their order, [`advise_cost`] the
-//! settled-cost bank, [`advise_outcome`] the edge the model chose. So the name-set
-//! diff now shows FOUR unmatched test names beyond `open` — [`stage_lifecycle`],
-//! [`stage_setters`], [`advise_cost`], [`advise_outcome`] — against the
-//! unmatched production names counted above, and the nine fixtures the advise
-//! trio shares live in [`support`] because more than one child reads them.
-//!
-//! `db/stages.rs` is ONE production file, and ADR 0113 governs exactly that case —
-//! "Where production is **one** file, the test children are named by subject and
-//! there is nothing to mirror file-for-file", with `commands/tasks/tests/` (one
-//! production file, four subject-named children) as the precedent. The split was
-//! forced by ADR 0112's 1,000-code-line test gate: `db/tests/stages.rs` measured
-//! 985 with 24 tests, so a 25th test anywhere in it reddened CI. The subject
-//! boundary is the column's EXISTENCE and POSITION (the seed, the migration,
-//! `create`/`rename`/`reorder`/`delete`) against the per-column VALUES (the five
-//! `set_stage_*` verbs); both children's headers state it, name the two tests that
-//! straddle it and where they landed, and carry the poisoned-mutex rationale for
-//! the sites they hold or do not hold.
-
-// ONE TEST CHILD CARRIES A TEST NAMED FOR ANOTHER SUBJECT'S PAYLOAD, and it is a
-// placement correction rather than a new exception to the mirror rule:
-// `the_task_card_view_wire_keys_are_frozen` used to live in [`board`]. It never read
-// a board — it hand-builds a `TaskCardView` and asks `serde_json` what keys come out,
-// which is a shape question about three types declared in `db/rows.rs`, the exact
-// subject of [`rows`]. It moved when `board.rs` passed its size ratchet, because the
-// sanctioned answer to that red is a subject split and not a threshold bump.
-//
-// `support` is declared FIRST, and the `#[macro_use]` attribute is what makes the
-// order matter. It is NOT needed by anything inside `support.rs`: the
-// `SCHEMA_WITHOUT_*` / `SCHEMA_PRE_TASK_BOARD_CONFIG` fixtures are built by
-// `legacy_batch!` INSIDE that file, below the macro, and a `macro_rules!` is already
-// visible to the rest of the module that declares it without any attribute. What the
-// attribute is load-bearing for is the CHILDREN: it puts `support`'s macros into the
-// textual macro scope of the `mod` list that follows, so a child may spell
-// `legacy_batch!` / `legacy_*!` in its own fixture. Measured: moving the declaration
-// below the `mod` list breaks a child that uses a macro — the compiler prints
-// `error: cannot find macro `legacy_sessions_complete` in this scope`, with NO error
-// code attached (an earlier version of this comment quoted `E0658`, which this
-// toolchain never emits for it — the message is bare `error:`), and every failure lands
-// in the CHILD (`tests/stage_lifecycle.rs`, which spells
-// `SCHEMA_PRE_TASK_BOARD_CONFIG` from these macros; it was `tests/stages.rs` until the
-// subject split named in the header above), never in `support.rs` itself. Keep it first.
+//! `support` is declared FIRST, and the `#[macro_use]` attribute is what makes the
+//! order matter. It is NOT needed by anything inside `support.rs`: the
+//! `SCHEMA_WITHOUT_*` fixtures are built by `legacy_batch!` INSIDE that file, below
+//! the macro, and a `macro_rules!` is already visible to the rest of the module that
+//! declares it without any attribute. What the attribute is load-bearing for is the
+//! CHILDREN: it puts `support`'s macros into the textual macro scope of the `mod`
+//! list that follows, so a child may spell `legacy_batch!` / `legacy_*!` in its own
+//! fixture. Measured: moving the declaration below the `mod` list breaks a child
+//! that uses a macro — the compiler prints `error: cannot find macro
+//! `legacy_sessions_complete` in this scope`, with NO error code attached (an earlier
+//! version of this comment quoted `E0658`, which this toolchain never emits for it —
+//! the message is bare `error:`), and every failure lands in the CHILD, never in
+//! `support.rs` itself. Keep it first.
 #[macro_use]
 mod support;
 
-mod artifacts;
-// The single decider's arm order is this file's central subject, so it mirrors its
-// own production sibling. TWO siblings join it by SUBJECT, not by file: ADR 0112's
-// 1,000-code-line test gate reddened `advise.rs` at 1,042, and `advise.rs` split the
-// way `stages.rs` once did into `stage_lifecycle` + `stage_setters` — `advise_cost`
-// owns the settled-cost bank and the ceiling's accumulation, `advise_outcome` owns the
-// edge the model chose and the two doors' agreement on it. Each header states its own
-// boundary and which tests straddle it.
-mod advise;
-mod advise_cost;
-mod advise_outcome;
-// The Archive is its own production sibling (`db/archive.rs`), so it gets its own same-named
-// child — the mirror rule names the file, not the verb. Its subject is the ONE slug a slug may
-// name (ADR 0124): the fixture column the seed inserts on every board read, the derived `archived`
-// read, and the two storage-side refusals that keep the fixture standing.
-mod archive;
-mod auto_guards;
-mod board;
-// The Chat tenant's marker table is its own production sibling
-// (`db/chat_sessions.rs`), so it gets its own same-named child (ADR 0113's mirror
-// rule names the file, not the verb).
-mod chat_sessions;
-// The forward-reachability BFS (D8/D15) has its own child because its production
-// sibling is its own file — the mirror rule names the file, not the verb.
-mod edges;
 mod messages;
 mod migrations;
 mod open;
-mod parent_link;
 mod retention;
 mod rows;
 mod seams;
@@ -111,29 +52,9 @@ mod seams;
 // (`db/search_providers.rs`), so it gets its own same-named child (ADR 0113's
 // mirror rule names the file, not the verb).
 mod search_providers;
-// The session→card read (D16) is its own child because its production sibling is
-// its own file — the mirror rule names the file, not the verb.
-mod session_card;
 mod sessions;
 // The Scratchpad tenant's marker table is its own production sibling
 // (`db/scratchpad.rs`), so it gets its own same-named child (ADR 0113's mirror
 // rule names the file, not the verb). Its subject is the TWO reads the re-attach
 // and the cap need — the per-Session Space lookup and the per-Space id list.
 mod scratchpad;
-mod spaces;
-// The two SUBJECT children that replaced `stages.rs` — see the header above for
-// why they carry subject names and not the production file's name.
-mod stage_lifecycle;
-mod stage_setters;
-// The card-tag subject (the `tags` column's predicate + setter) is its own
-// production sibling (`db/tags.rs`), so it gets its own same-named child — the
-// mirror rule names the file, not the verb.
-mod tags;
-mod task_assistant;
-mod tasks;
-// The generic narrowed-tenant exclusion is its own production sibling
-// (`db/tenant_filter.rs`), so it gets its own same-named child. Its filters are
-// hand-built in the child — the mechanism names no tenant, so it needs no engine
-// to test.
-mod tenant_filter;
-mod workflow_runs;

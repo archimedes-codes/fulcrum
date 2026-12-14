@@ -76,11 +76,6 @@ pub struct SessionManagerBuilder {
     batched: Option<Arc<crate::storage::BatchingPersistence>>,
     /// The desktop's `MailService` facade for Supervisor-side mail host tools.
     mail_service: Option<Arc<MailService>>,
-    /// The app data dir the Chat tenant joins `chat-workspace/` onto (ADR 0135).
-    /// `lib.rs` passes the SAME `app_data_dir` it passes to `with_crash_log_dir`
-    /// and `with_diagnostics_dir` — one `dirs::data_dir()` resolution per process,
-    /// and this line is the third USE of it, never a second resolution.
-    chat_app_data_dir: Option<PathBuf>,
 }
 
 impl SessionManagerBuilder {
@@ -104,7 +99,6 @@ impl SessionManagerBuilder {
             persister,
             batched: None,
             mail_service: None,
-            chat_app_data_dir: None,
         }
     }
 
@@ -132,17 +126,6 @@ impl SessionManagerBuilder {
     /// sameness is what the tests pin.
     pub fn with_diagnostics_dir(mut self, dir: PathBuf) -> Self {
         self.diagnostics_dir = Some(dir);
-        self
-    }
-
-    /// The app data dir the Chat tenant's `chat-workspace/` is joined onto (ADR
-    /// 0133). The SAME `app_data_dir` the two directory setters above receive —
-    /// `lib.rs` resolves `dirs::data_dir()` once in `setup()` and passes that one
-    /// value to all three, so a tenant never resolves a data directory itself.
-    /// Unset leaves the Chat surface unavailable (`start_chat_session` refuses
-    /// with `FolderMissing`), which is the shape every test fixture keeps.
-    pub fn with_chat_workspace(mut self, dir: PathBuf) -> Self {
-        self.chat_app_data_dir = Some(dir);
         self
     }
 
@@ -220,19 +203,6 @@ impl SessionManagerBuilder {
             }
             if let Some(mail) = self.mail_service {
                 let _ = sm.mail_service.set(mail);
-            }
-            // The Chat tenant's workspace parent (ADR 0135). THIS line is what makes
-            // `with_chat_workspace` mean anything: `start_chat_session` resolves
-            // `chat-workspace/` through `SessionManager::chat_app_data_dir`, and an
-            // unset `OnceLock` there is a `FolderMissing` refusal — so a `build()`
-            // that reads every other directory field and skips this one ships an app
-            // where the Chat surface cannot start a session at all. Every unit
-            // fixture escaped that because it goes through `attach_chat_workspace`
-            // (the door that exists precisely because the builder cannot set a
-            // catalog), so no test exercised the production leg until
-            // `build_installs_the_chat_workspace_directory_it_is_given`.
-            if let Some(dir) = self.chat_app_data_dir {
-                sm.attach_chat_workspace(dir);
             }
 
             let _ = sm.worker_manager.set(wm.clone());

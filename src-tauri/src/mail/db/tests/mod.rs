@@ -1,4 +1,4 @@
-//! Unit tests for `mail.db` (WAL, accounts, messages/FTS5, links, LRU) — and the
+//! Unit tests for `mail.db` (WAL, accounts, messages/FTS5, LRU) — and the
 //! `mod` declarations of ADR 0113's mirror children.
 //!
 //! This file used to be `mail/db/tests.rs`. A `tests.rs` SIBLING is classified as
@@ -17,9 +17,8 @@ use tempfile::TempDir;
 use crate::mail::db::{MailDb, MailSyncState};
 use crate::mail::types::{
     AccountSyncStatus, AuthHeaderResult, AuthKind, EmailAddress, MailAccount, MailAttachment,
-    MailIdentity, MailMessage, MailSettings, MailSpaceLink, MailSpaceLinkSource,
-    MailSpaceLinkState, Mailbox, OutboxEntry, OutboxStatus, ProviderKind, SmartCategory,
-    SpaceMailRule,
+    MailIdentity, MailMessage, MailSettings, Mailbox, OutboxEntry, OutboxStatus, ProviderKind,
+    SmartCategory,
 };
 
 mod outbox;
@@ -294,7 +293,7 @@ fn mailbox_crud_and_thread_aggregation_and_fts5_search() {
         .unwrap();
 
     let inbox = db
-        .list_threads("acc_1", Some("mb_inbox"), None, false, 50, 0)
+        .list_threads("acc_1", Some("mb_inbox"), None, 50, 0)
         .unwrap();
     assert_eq!(inbox.len(), 1);
     assert_eq!(inbox[0].message_count, 2);
@@ -304,38 +303,10 @@ fn mailbox_crud_and_thread_aggregation_and_fts5_search() {
     assert_eq!(inbox[0].participants.len(), 2);
 
     let newsletters = db
-        .list_threads(
-            "acc_1",
-            None,
-            Some(SmartCategory::Newsletters),
-            false,
-            50,
-            0,
-        )
+        .list_threads("acc_1", None, Some(SmartCategory::Newsletters), 50, 0)
         .unwrap();
     assert_eq!(newsletters.len(), 1);
     assert_eq!(newsletters[0].id, "t2");
-
-    assert!(db
-        .list_threads("acc_1", None, None, true, 50, 0)
-        .unwrap()
-        .is_empty());
-    db.upsert_confirmed_link(&MailSpaceLink {
-        id: "lnk_1".into(),
-        account_id: "acc_1".into(),
-        thread_id: "t1".into(),
-        space_path: "/repo/app".into(),
-        task_id: None,
-        state: MailSpaceLinkState::Confirmed,
-        source: MailSpaceLinkSource::Manual,
-        reason: "pinned".into(),
-        confidence: 1.0,
-        updated_at_ms: 999,
-    })
-    .unwrap();
-    let linked = db.list_threads("acc_1", None, None, true, 50, 0).unwrap();
-    assert_eq!(linked.len(), 1);
-    assert_eq!(linked[0].space_links.len(), 1);
 
     let detail = db.get_thread("acc_1", "t1").unwrap().expect("thread t1");
     assert_eq!(detail.messages.len(), 2);
@@ -413,74 +384,6 @@ fn outbox_lifecycle_undo_send_and_due_selection() {
     let active = db.list_active_outbox(Some("acc_1")).unwrap();
     assert_eq!(active.len(), 1);
     assert_eq!(active[0].status, OutboxStatus::Failed);
-}
-
-#[test]
-fn suggested_links_never_overwrite_confirmed_or_dismissed_and_rules_crud() {
-    let db = MailDb::open_in_memory().expect("in-memory db");
-    seed_account(&db, "acc_1");
-
-    let mut s1 = MailSpaceLink {
-        id: "l1".into(),
-        account_id: "acc_1".into(),
-        thread_id: "t1".into(),
-        space_path: "/repo/a".into(),
-        task_id: None,
-        state: MailSpaceLinkState::Suggested,
-        source: MailSpaceLinkSource::Heuristic,
-        reason: "repo name in subject".into(),
-        confidence: 0.75,
-        updated_at_ms: 1000,
-    };
-    assert!(db.upsert_suggested_link(&s1).unwrap());
-    s1.reason = "stronger match".into();
-    assert!(db.upsert_suggested_link(&s1).unwrap());
-
-    assert!(db
-        .set_link_state("l1", MailSpaceLinkState::Confirmed, 2000)
-        .unwrap());
-    let overwrite = MailSpaceLink {
-        id: "l1_new".into(),
-        reason: "clobbered".into(),
-        ..s1.clone()
-    };
-    assert!(!db.upsert_suggested_link(&overwrite).unwrap());
-    let rows = db.list_links_for_thread("acc_1", "t1").unwrap();
-    assert_eq!(rows[0].state, MailSpaceLinkState::Confirmed);
-    assert_eq!(rows[0].reason, "stronger match");
-
-    let s2 = MailSpaceLink {
-        id: "l2".into(),
-        thread_id: "t2".into(),
-        ..s1
-    };
-    assert!(db.upsert_suggested_link(&s2).unwrap());
-    assert!(db
-        .set_link_state("l2", MailSpaceLinkState::Dismissed, 2500)
-        .unwrap());
-    assert!(!db.upsert_suggested_link(&s2).unwrap());
-    assert_eq!(db.list_links_for_space("/repo/a", false).unwrap().len(), 1);
-    assert_eq!(db.list_links_for_space("/repo/a", true).unwrap().len(), 2);
-
-    db.upsert_confirmed_link(&MailSpaceLink {
-        task_id: Some("task_99".into()),
-        source: MailSpaceLinkSource::Manual,
-        ..s2
-    })
-    .unwrap();
-    assert_eq!(db.list_links_for_task("task_99").unwrap().len(), 1);
-
-    let rule = SpaceMailRule {
-        id: "r1".into(),
-        space_path: "/repo/a".into(),
-        pattern_type: "domain".into(),
-        pattern: "fastmail.com".into(),
-        created_at_ms: 1000,
-    };
-    db.save_space_rule(&rule).unwrap();
-    assert_eq!(db.list_space_rules(Some("/repo/a")).unwrap(), vec![rule]);
-    assert!(db.delete_space_rule("r1").unwrap());
-    assert!(!db.delete_space_rule("r1").unwrap());
 }
 
 #[test]

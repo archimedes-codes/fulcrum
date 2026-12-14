@@ -348,111 +348,101 @@ fn two_concurrent_hand_overs_for_one_space_leave_exactly_one_marker() {
 
 /// THE PREMISE THE FAIL-CLOSED PINS BELOW ARE ABOUT.
 ///
-/// `hidden_space_session_ids` is a UNION of the two Space-scoped marker tenants
-/// (`task_assistant_sessions`, then `scratchpad_sessions`), so an empty answer
-/// from either half has to be distinguishable from a FAILED read of it: a
-/// sidebar, a recency read or a history page that receives an empty hidden set
-/// shows the user every Session the narrowed tenant owns. This pin makes the
-/// positive shape explicit — BOTH tenants' ids come back — because without it
-/// the two failure pins below could be satisfied by a read that never reached
-/// one of the two tables at all.
+/// `hidden_space_session_ids` answers the Space-scoped hidden marker set, and an
+/// empty answer has to be distinguishable from a FAILED read of it: a sidebar, a
+/// recency read or a history page that receives an empty hidden set shows the user
+/// every Session the narrowed tenant owns. This pin makes the positive shape
+/// explicit — the marked id comes back, the unmarked one does not — because without
+/// it the failure pin below could be satisfied by a read that answers an empty set
+/// for every database at all.
+///
+/// IT WAS A UNION PIN, and the union is gone: `hidden_space_session_ids` used to
+/// extend the Scratchpad ids with the Task Assistant tenant's, so this test seeded
+/// two marked rows (one per tenant) and asserted both came back. With one tenant
+/// left the "BOTH halves" claim has no subject, and what the pin still proves is the
+/// half that mattered — the set is the MARKERS and never the `cwd`.
 #[test]
-fn the_hidden_set_is_the_union_of_both_marker_tenants() {
+fn the_hidden_set_is_the_marker_set_and_not_the_cwd() {
     let dir = crate::test_support::ScratchDir::in_env_temp("db-scratchpad-", "union");
     let db = Db::open(&dir.join("t.db")).expect("open db");
     let space = dir.path().to_str().unwrap().to_string();
-    db.record_session(&make_session("s_union_ta", &space))
-        .expect("record session");
     db.record_session(&make_session("s_union_sp", &space))
         .expect("record session");
-    // A third row in the SAME Space that carries NO marker of either kind: the
-    // union is the MARKERS, so this id must be absent — the same rule the cap
-    // runs on (`hidden_space_session_ids` decides who is hidden by the marker
-    // table, never by the `cwd`).
+    // A second row in the SAME Space that carries NO marker: the set is the MARKERS,
+    // so this id must be absent — the same rule the cap runs on
+    // (`hidden_space_session_ids` decides who is hidden by the marker table, never by
+    // the `cwd`).
     db.record_session(&make_session("s_union_free", &space))
         .expect("record session");
-    db.record_task_assistant_session("s_union_ta", &space)
-        .expect("record task assistant session");
     db.record_scratchpad_session("s_union_sp", &space)
         .expect("record scratchpad session");
 
     let hidden = db
         .hidden_space_session_ids()
-        .expect("both marker tables are readable, so the union read succeeds");
-    assert!(
-        hidden.contains("s_union_ta"),
-        "the Task Assistant tenant's marker is in the hidden set: {hidden:?}"
-    );
+        .expect("the marker table is readable, so the read succeeds");
     assert!(
         hidden.contains("s_union_sp"),
         "the Scratchpad tenant's marker is in the hidden set: {hidden:?}"
     );
     assert!(
         !hidden.contains("s_union_free"),
-        "a marker-less Session in the same Space is NOT hidden by the union: {hidden:?}"
+        "a marker-less Session in the same Space is NOT hidden: {hidden:?}"
     );
 }
 
-/// THE FAIL-CLOSED PIN. A marker-table read error is an ERROR, never an empty
-/// hidden set.
+/// THE FAIL-CLOSED PIN, and the one this file exists for (ADR 0139).
 ///
-/// WHY A `DROP TABLE` AND NOT A HAND-BUILT ERROR: the arm has to be fed by
-/// SQLite, because the mutation that would reopen this is on the propagation
-/// (`?` → `unwrap_or_default()`), not on the error's shape — a hand-built
-/// `Err(DbError::Sqlite(..))` never reaches the function at all. `commands/history/tests/mod.rs`
-/// (its core-join arm test) is the idiom in tree, and all three of its
-/// properties are copied here: the SECOND RAW CONNECTION to the same file
-/// (`Db::conn` is private, so a test cannot take the connection the `Db` holds
-/// and has to make SQLite itself refuse the read), the PREMISE ASSERTED
-/// SEPARATELY (a fixture that silently stopped failing reddens as a premise
-/// failure rather than as a mystery about the union), and the assertion on the
-/// ERROR'S DISCRIMINANT rather than on a message.
+/// A marker-table read error is an ERROR, never an empty hidden set. An empty set
+/// reads as "this Space hides nobody", so every Scratchpad Session would render in
+/// the sidebar, the recency list and the history reads that consume it.
 ///
-/// WHY DROPPING THE MARKER TABLE NEEDS NO FIXTURE JUGGLING: all three marker
-/// tables carry `REFERENCES sessions(id) ON DELETE CASCADE`
-/// (`storage/db/mod.rs`, the `task_assistant_sessions`, `chat_sessions` and
-/// `scratchpad_sessions` DDLs), so the FK enforcement `Db::open` turns on is no
-/// obstacle to dropping the CHILD table — nothing cascades the other way. The
-/// marker rows are dropped too, and that is the point: the read is refused
-/// while the very ids it exists to hide are on disk, which is the shape a
+/// WHY A `DROP TABLE` AND NOT A HAND-BUILT ERROR: the mutation that would reopen this
+/// is on the propagation (`?` → `unwrap_or_default()`), not on the error's shape — a
+/// hand-built `Err(DbError::Sqlite(..))` never reaches the function at all. The
+/// idiom is `commands/history/tests/mod.rs`'s, and its three properties are copied
+/// here: a SECOND RAW CONNECTION to the same file (`Db::conn` is `pub(crate)`, and
+/// the raw connection is what makes SQLite itself refuse the read), the PREMISE
+/// ASSERTED SEPARATELY (a fixture that silently stopped failing reddens as a premise
+/// failure rather than as a mystery), and the assertion on the ERROR'S DISCRIMINANT
+/// rather than on a message.
+///
+/// WHY DROPPING THE MARKER TABLE NEEDS NO FIXTURE JUGGLING: `scratchpad_sessions`
+/// carries `REFERENCES sessions(id) ON DELETE CASCADE`, so the FK enforcement
+/// `Db::open` turns on is no obstacle to dropping the CHILD table — nothing cascades
+/// the other way. The marker row is dropped too, and that is the point: the read is
+/// refused while the very id it exists to hide is on disk, which is the shape a
 /// half-migrated or hand-edited `archimedes.db` produces.
 ///
-/// `task_assistant_sessions` in THIS test: the union means EITHER table's
-/// failure is a real failure, and a pin that asserted only one of them would
-/// leave the other unguarded. The second table is the next test.
+/// THE PAIR THIS REPLACED. There were TWO fail-closed pins here, one per table of
+/// the deleted union, and the second measured the union's SHAPE: the first half's
+/// ids were discarded when the second table's `?` propagated, so one tenant's failure
+/// took the whole set with it. With one table left there is no second half to lose,
+/// and the measurement that had no subject any more is the one that went.
 #[test]
-fn a_task_assistant_marker_table_read_error_is_an_error_not_an_empty_hidden_set() {
-    let dir = crate::test_support::ScratchDir::in_env_temp("db-scratchpad-", "failclosed-ta");
+fn a_scratchpad_marker_table_read_error_is_an_error_not_an_empty_hidden_set() {
+    let dir = crate::test_support::ScratchDir::in_env_temp("db-scratchpad-", "failclosed-sp");
     let path = dir.join("t.db");
     let db = Db::open(&path).expect("db should open");
     let space = dir.path().to_str().unwrap().to_string();
-    db.record_session(&make_session("s_failclosed_ta", &space))
+    db.record_session(&make_session("s_widening_sp", &space))
         .expect("record session");
-    db.record_session(&make_session("s_failclosed_sp", &space))
-        .expect("record session");
-    db.record_task_assistant_session("s_failclosed_ta", &space)
-        .expect("record task assistant session");
-    db.record_scratchpad_session("s_failclosed_sp", &space)
+    db.record_scratchpad_session("s_widening_sp", &space)
         .expect("record scratchpad session");
 
     {
-        // A SECOND RAW CONNECTION to the same file, because `Db::conn` is
-        // private: a test cannot reach the connection the `Db` holds, so the
-        // read has to be refused by SQLite itself and not by a hand-built
-        // error. Opening the SAME `path` is the whole trick — the drop lands on
-        // the file both connections share, and the `Db`'s next `prepare` is the
-        // one that refuses.
+        // The second raw connection to the same file, for the reason above: the read
+        // has to be refused by SQLite and not by a hand-built error.
         let conn = rusqlite::Connection::open(&path).expect("raw open of the fixture db");
-        conn.execute("DROP TABLE task_assistant_sessions", [])
-            .expect("drop the marker table the union reads first");
+        conn.execute("DROP TABLE scratchpad_sessions", [])
+            .expect("drop the marker table the hidden read selects from");
     }
 
-    // THE PREMISE, ON ITS OWN LINE: the fixture really does make the storage
-    // read refuse. If this ever stops holding, the assertion below would pass
-    // vacuously and this line is what says so.
+    // THE PREMISE, ON ITS OWN LINE: the drop really does make the storage read
+    // refuse. If this ever stops holding, the assertion below would pass vacuously
+    // and this line is what says so.
     let premise = db
-        .task_assistant_session_ids()
-        .expect_err("the dropped table must make the half-read refuse");
+        .scratchpad_session_ids()
+        .expect_err("the dropped table must make the read refuse");
     assert!(
         matches!(premise, DbError::Sqlite(_)),
         "the premise: SQLite refuses the dropped table, got {premise:?}"
@@ -462,75 +452,7 @@ fn a_task_assistant_marker_table_read_error_is_an_error_not_an_empty_hidden_set(
     assert!(
         matches!(hidden, Err(DbError::Sqlite(_))),
         "a failed marker-table read is an ERROR: an empty hidden set would \
-         un-hide every narrowed tenant's Sessions in the sidebar, recency and \
-         history reads that consume it, got {hidden:?}"
-    );
-}
-
-/// THE UNION'S SHAPE — the widening `6bfc6595` made visible, and the property
-/// the fail-open call sites are dangerous BECAUSE of.
-///
-/// The union reads the two tables in order and the second `extend` never runs
-/// once the first one's `?` propagates, so ONE tenant's read error drops BOTH
-/// tenants' exclusions: the Task Assistant ids the first half had already
-/// collected are discarded with the error. That is not a defect to fix here —
-/// propagating is correct, and swallowing it is the fail-open bug the card is
-/// about — it is the measurement the ADR needs: the blast radius of a single
-/// marker-table failure is the whole hidden set, not one tenant's slice of it.
-///
-/// `scratchpad_sessions` in THIS test (the OTHER table): dropping the second
-/// one proves the failure still surfaces after the first half succeeded, which
-/// a `task_assistant_sessions`-only pin cannot.
-#[test]
-fn a_scratchpad_marker_table_read_error_takes_the_task_assistant_half_with_it() {
-    let dir = crate::test_support::ScratchDir::in_env_temp("db-scratchpad-", "failclosed-sp");
-    let path = dir.join("t.db");
-    let db = Db::open(&path).expect("db should open");
-    let space = dir.path().to_str().unwrap().to_string();
-    db.record_session(&make_session("s_widening_ta", &space))
-        .expect("record session");
-    db.record_session(&make_session("s_widening_sp", &space))
-        .expect("record session");
-    db.record_task_assistant_session("s_widening_ta", &space)
-        .expect("record task assistant session");
-    db.record_scratchpad_session("s_widening_sp", &space)
-        .expect("record scratchpad session");
-
-    {
-        // The second raw connection to the same file, for the same reason the
-        // test above needs one: `Db::conn` is private, so the read has to be
-        // refused by SQLite and not by a hand-built error.
-        let conn = rusqlite::Connection::open(&path).expect("raw open of the fixture db");
-        conn.execute("DROP TABLE scratchpad_sessions", [])
-            .expect("drop the marker table the union reads second");
-    }
-
-    // THE PREMISE, ON ITS OWN LINE — and it pins the two halves of the shape,
-    // because the widening is only observable when the FIRST half still works:
-    // the Task Assistant read succeeds on its own, and the Scratchpad read is
-    // the one that refuses.
-    let first_half = db
-        .task_assistant_session_ids()
-        .expect("the first half's table is untouched");
-    assert!(
-        first_half.contains("s_widening_ta"),
-        "the premise needs the first tenant to read fine on its own, so the loss \
-         the union reports below is the union's and not a second failure: {first_half:?}"
-    );
-    let premise = db
-        .scratchpad_session_ids()
-        .expect_err("the dropped table must make the second half-read refuse");
-    assert!(
-        matches!(premise, DbError::Sqlite(_)),
-        "the premise: SQLite refuses the dropped table, got {premise:?}"
-    );
-
-    let hidden = db.hidden_space_session_ids();
-    assert!(
-        matches!(hidden, Err(DbError::Sqlite(_))),
-        "the union fails as ONE set: the second tenant's dropped table takes \
-         the first tenant's already-collected ids with it, and the caller gets \
-         an ERROR rather than a half-populated set that would un-hide the other \
-         tenant's Sessions, got {hidden:?}"
+         un-hide every Scratchpad Session in the sidebar, recency and history reads \
+         that consume it, got {hidden:?}"
     );
 }

@@ -29,8 +29,6 @@ use crate::storage::db::*;
 
 use archimedes_codes_harness::seams::{FulcrumPersistence, StoreError};
 
-use super::support::board_space;
-
 /// (S4's gate, unit half) `Db` IS a `FulcrumPersistence`.
 ///
 /// The generic bound IS the assertion: the function cannot be monomorphised without
@@ -69,110 +67,15 @@ fn the_persistence_seam_answers_in_the_crate_error_family() {
     );
 }
 
-/// The board verbs still answer in the DESKTOP's error family — and the host tools
-/// fold that into their own sentence type through ONE `From` impl.
+/// A `DbError` folds into the HOST TOOL family with its `sqlite error: ` prefix
+/// PRESERVED, so which layer failed survives inside the sentence the model reads.
 ///
-/// The sibling of the pin above, and the half that INVERTED with the deletion: the
-/// board verbs were reached through a trait whose error type the crate owned, and they
-/// are now reached through `agent/host_tools/exec/` (the dispatch in `exec/mod.rs`,
-/// the verb bodies in `exec/board.rs`), which folds `BoardError` into
-/// `HostToolError` (`storage/db/mod.rs`) exactly as the seam used to fold it into the
-/// crate's family. The ascribed types below are the assertion — change the `From`
-/// impl's target and this stops compiling.
-///
-/// The three sentences asserted are the ones the MODEL reads verbatim (the frame
-/// carries a bare `String`), which is what makes this a wording pin and not only a
-/// type pin: `docs/features/task-board-known-gaps.md` §2 cites them.
+/// This pin outlived the board verbs it was written beside: they folded
+/// `BoardError` through the same `From` impl, and that family is gone with them,
+/// but the `DbError → HostToolError` arm is still the fold every remaining host
+/// tool answers through.
 #[test]
-fn the_board_verbs_fold_into_the_host_tool_error_with_their_sentences_intact() {
-    let dir = crate::test_support::ScratchDir::in_env_temp("db-host-tool-errors-", "scratch");
-    let db = Db::open(&dir.join("t.db")).expect("db should open");
-    let space = board_space("host-tool-errors");
-
-    // A dangling card id is the `NotFound` arm, and its sentence is `BoardError`'s
-    // own `Display` rendered ONCE — never re-spelled per mapping arm, which is how a
-    // `#[error(...)]` edit and a mapping table drift apart.
-    let absent: Result<MoveOutcome, HostToolError> =
-        Db::move_task(&db, &space, "tsk_absent", "doing", MoveAuthor::Person).map_err(Into::into);
-    let err = match absent {
-        Ok(_) => panic!("a move of a card that does not exist must refuse"),
-        Err(e) => e,
-    };
-    assert!(
-        matches!(&err, HostToolError::NotFound { message } if message.contains("tsk_absent")),
-        "`NotFound` naming the id — the model cannot act on a refusal that does not \
-         say what it rejected. Got {err:?}"
-    );
-    assert_eq!(
-        err.to_string(),
-        "no task with id tsk_absent",
-        "the sentence is `BoardError`'s own, byte for byte — this is the string the \
-         Worker shows the model, and the one docs/features/task-board-known-gaps.md \
-         §2 cites"
-    );
-
-    // An artifact key outside the grammar is `Invalid`, and keeps the GRAMMAR in the
-    // sentence so the model self-corrects without a second call.
-    let created = Db::create_task(&db, &space, "a card", None, None).expect("create_task");
-    let bad_key: Result<ArtifactMeta, HostToolError> =
-        Db::write_artifact(&db, &created.id, "My Spec", "x").map_err(Into::into);
-    let err = match bad_key {
-        Ok(_) => panic!("a key outside the grammar must refuse"),
-        Err(e) => e,
-    };
-    assert!(
-        matches!(&err, HostToolError::Invalid { message }
-            if message.contains("My Spec") && message.contains("[a-z0-9][a-z0-9-]{0,39}")),
-        "`Invalid`, naming the key AND the grammar — got {err:?}"
-    );
-
-    // D7's forward gate folds the SAME way: `Invalid`, and the model's teaching
-    // sentence survives the fold whole.
-    //
-    // ONE HONEST LIMIT on what this can prove. The explicit
-    // `BoardError::ForwardMoveRefused` arm in the `From` impl and the catch-all that
-    // follows it BOTH answer `Invalid`, so no runtime assertion can tell "named in
-    // the table" from "fell through" — the observable claim is the VARIANT and the
-    // SENTENCE, and the arm's explicitness is a fact a reviewer reads in the match
-    // list. What this pin does catch is the two failures that ARE observable: a fold
-    // to `NotFound` (which would tell the model a column is missing when nothing is)
-    // or to `Io` (which would tell it to retry), and a sentence that lost
-    // `mark_done` on the way through.
-    let forward: Result<MoveOutcome, HostToolError> =
-        Db::move_task(&db, &space, &created.id, "done", MoveAuthor::Model).map_err(Into::into);
-    let err = match forward {
-        Ok(_) => panic!(
-            "a forward move on a SEEDED board (every `next_slugs` NULL) must refuse — \
-             a silent `Ok` here means the D15 fallback is inert and the gate is decoration"
-        ),
-        Err(e) => e,
-    };
-    assert!(
-        matches!(&err, HostToolError::Invalid { message } if message.contains("mark_done")),
-        "`Invalid`, carrying `mark_done` — got {err:?}"
-    );
-    // The card's id is a uuid, so it is the ONE part of the sentence that cannot be
-    // a literal; the sentence around it is spelled out whole, which is the half that
-    // must not drift.
-    assert_eq!(
-        err.to_string(),
-        format!(
-            "cannot move {} forward from backlog to done: forward moves go through \
-             `mark_done`, which flags the Session and advances the card. Call \
-             `mark_done` when the work is finished and a person should look at it; \
-             move backward or sideways with this verb.",
-            created.id
-        ),
-        "the sentence is `BoardError`'s own, spelled as a LITERAL here exactly as the \
-         `no task with id tsk_absent` pin above spells its own — so rewording \
-         `ForwardMoveRefused` reddens this AND the `agent/board_error_map.rs` copy \
-         that `commands/tasks/tests/board.rs` pins against the same wording. A model \
-         reading a silent paraphrase is a model whose sentence drifted"
-    );
-
-    // And a `DbError` (the board read's enrichment path is the only one a host tool
-    // can hit it on) folds to `Io` with its `sqlite error: ` prefix PRESERVED, so
-    // which layer failed survives inside the sentence.
+fn a_db_error_folds_into_the_host_tool_error_with_its_prefix_intact() {
     let db_err: DbError = rusqlite::Error::QueryReturnedNoRows.into();
     let folded: HostToolError = db_err.into();
     assert_eq!(

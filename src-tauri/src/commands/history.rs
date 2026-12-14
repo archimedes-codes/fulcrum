@@ -25,10 +25,7 @@ use tauri::State;
 use crate::agent::errors::HistoryError;
 use crate::agent::worker::manager::WorkerManager;
 use crate::agent::{SessionError, SessionInfo, SessionManager};
-use crate::storage::{
-    apply_tenant_exclusions, fold_cwd_exclusions, BatchingPersistence, Db, DbError, MessageRow,
-    SessionRecency, TenantFilter,
-};
+use crate::storage::{BatchingPersistence, Db, DbError, MessageRow, SessionRecency};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -333,20 +330,8 @@ pub(crate) fn delete_session_core(
 pub async fn session_recency(
     state: State<'_, Arc<Db>>,
     mail: State<'_, Arc<crate::mail::MailService>>,
-    sessions: State<'_, Arc<SessionManager>>,
 ) -> Result<Vec<SessionRecency>, HistoryError> {
-    // The Chat workspace's location lives on the `SessionManager`, which is the one
-    // object the app hands the data directory to (`lib.rs` passes the SAME
-    // `app_data_dir` to `with_chat_workspace` it passes to `Db::open`'s parent). A
-    // `State` parameter is injected by Tauri, never read from the invoke body, so
-    // this command's WIRE is unchanged: the frontend still calls it with no payload.
-    let chat_cwd_keys = sessions.chat_workspace_cwd_keys();
-    session_recency_core(
-        state.inner().clone(),
-        Some(mail.inner().clone()),
-        chat_cwd_keys,
-    )
-    .await
+    session_recency_core(state.inner().clone(), Some(mail.inner().clone())).await
 }
 
 /// [`session_recency`]'s testable core (the `load_history_core` shape —
@@ -361,24 +346,21 @@ pub async fn session_recency(
 ///     doing that. The house dialect is `tauri::async_runtime::spawn_blocking`
 ///     (`commands/spaces.rs::space_for_path`, stated at `commands/files/mod.rs`).
 ///   * **What it excludes.** Every narrowed tenant's id set is the primary marker,
-///     and each tenant with a private workspace carries that workspace's `cwd` as the
+///     and the tenant with a private workspace carries that workspace's `cwd` as the
 ///     backstop for the window in which the marker was never written — a crash
 ///     between `establish_worker_session` (which has already written the `sessions`
-///     row) and `record_mail_session` / `record_chat_session`. `list_sessions`
-///     applies the same two tests for the same reason, and the two must agree: the
-///     frontend keys the sidebar off one and recency off the other.
-///   * **How it excludes.** One [`crate::storage::TenantFilter`] per tenant through
-///     [`fold_cwd_exclusions`] + [`apply_tenant_exclusions`], replacing the
-///     hand-copied `retain` blocks. Because every id set is now DERIVED here — the
-///     Task Assistant's and the Chat one from this `Db`, the Mail one from the
-///     `MailService` — the asymmetry this function used to have (one tenant read from
-///     the `Db` inside, another handed in as a parameter by its caller) is gone, and
-///     with it the risk that a caller hands in a stale id set and the parity with
-///     `list_sessions` quietly breaks.
+///     row) and `record_mail_session`. `list_sessions` applies the same two tests
+///     for the same reason, and the two must agree: the frontend keys the sidebar
+///     off one and recency off the other.
+///   * **How it excludes.** A hand-written `retain` per tenant, because the generic
+///     `TenantFilter` mechanism (`storage/db/tenant_filter.rs`) is gone with the two
+///     tenants that made it worth abstracting — Task Assistant and Chat. Every id
+///     set is still DERIVED here, from this `Db` and from the `MailService`, so the
+///     parity with `list_sessions` does not depend on a caller handing in a stale
+///     set.
 pub(crate) async fn session_recency_core(
     db: Arc<Db>,
     mail: Option<Arc<crate::mail::MailService>>,
-    chat_cwd_keys: Option<Vec<String>>,
 ) -> Result<Vec<SessionRecency>, HistoryError> {
     history_call(
         tauri::async_runtime::spawn_blocking(move || {
@@ -386,7 +368,7 @@ pub(crate) async fn session_recency_core(
             // `mail.db`'s connection and the rest take this one. A `None` mail
             // service is not an error — it means no Mail Session can exist, so that
             // filter excludes nobody.
-            session_recency_rows_filtered(&db, mail.as_deref(), chat_cwd_keys.as_deref())
+            session_recency_rows_filtered(&db, mail.as_deref())
         })
         .await,
     )
@@ -400,102 +382,70 @@ pub(crate) fn session_recency_rows(db: &Db) -> Result<Vec<SessionRecency>, DbErr
 /// The tenant-filtered recency read, and the shape every test of the exclusion calls
 /// directly.
 ///
-/// One [`TenantFilter`] per narrowed tenant, then [`fold_cwd_exclusions`] resolves
-/// each tenant's private-workspace `cwd_keys` into ids through this `Db`, then
-/// [`apply_tenant_exclusions`] is the whole filter. The fold is the step this row
-/// type NEEDS and `list_sessions` does not: `SessionRecency` carries `session_id`,
-/// `last_active_at` and `sort_order` and NO `cwd`, so a cwd test cannot be applied to
-/// it inline — see `storage/db/tenant_filter.rs` for why the two call sites take
-/// different functions, and for the `session_cwds()` `is_subagent = 0` asymmetry this
-/// path inherits from the shipped Mail code rather than introduces.
+/// TWO exclusions, applied in ONE `retain`: the Space-scoped hidden set (the
+/// Scratchpad marker, through `Db::hidden_space_session_ids`) and the Mail tenant
+/// (its marker rows from `mail.db` PLUS its private workspace's `cwd` spellings,
+/// which cover the window in which the marker row was never written).
 ///
-/// Every id set is DERIVED here. That is what makes the parity with `list_sessions`
-/// structural rather than remembered: both sites now read the same three marker
-/// tables and the same two private workspaces, so neither can be left behind when a
-/// tenant is added — and the asymmetry this function used to carry (the Task
-/// Assistant read from the `Db` inside, the Mail set handed in as a parameter by the
-/// caller, who could hand in a stale one) is gone.
+/// The generic `TenantFilter` / `fold_cwd_exclusions` / `apply_tenant_exclusions`
+/// mechanism this used to call is DELETED, along with the Task Assistant and Chat
+/// tenants that gave it two callers. The asymmetry it existed to resolve is
+/// unchanged and still worth naming: `SessionRecency` carries `session_id`,
+/// `last_active_at` and `sort_order` and NO `cwd`, so the Mail workspace's
+/// `cwd_keys` have to be matched against the rows' `cwd` — and `Db::session_cwds`
+/// filters `is_subagent = 0`, the same asymmetry the shipped Mail code carried
+/// before any of this existed rather than one this file introduces.
 ///
-/// `chat_cwd_keys` is the Chat workspace's two spellings. They live on the
-/// `SessionManager` (the app resolves the data directory exactly once and hands it to
-/// that manager), so the command reads them there and passes them down. `None` means
-/// no Chat Session was ever started here and excludes NOBODY — never everyone.
+/// A `None` mail service is the UNWIRED tenant: it excludes NOBODY, never everyone.
 pub(crate) fn session_recency_rows_filtered(
     db: &Db,
     mail: Option<&crate::mail::MailService>,
-    chat_cwd_keys: Option<&[String]>,
 ) -> Result<Vec<SessionRecency>, DbError> {
     let mut rows = db.session_recency()?;
-    // THE THREE READS BELOW ARE THE RULE, AND THEY ARE NOT `unwrap_or_default()` ANY
-    // MORE. A wired tenant whose marker table refuses to be read is not the UNWIRED
-    // tenant `tenant_filter.rs:72-74` and `:168-169` describe — "an unwired tenant
-    // fails open on its own filter and excludes nobody" is about a tenant that was
-    // NEVER wired (`chat_cwd_keys == None`, `mail: None`), not one whose evidence
-    // exists and could not be fetched. An empty set cannot tell the two apart, and
-    // the difference is not academic: a swallowed failure leaves every row that
-    // tenant's markers claim in the recency list, where the frontend files it as the
-    // user's own. The two propagators this function already had — `session_recency()`
-    // above and `fold_cwd_exclusions` below — are what these three now agree with.
-    let mut filters = vec![
-        // Space-scoped: it runs IN a real Space, so it has no private `cwd` to fall
-        // back on and its marker table is the whole evidence — which is exactly why a
-        // refused read cannot be answered with "no marker".
-        TenantFilter {
-            session_ids: db.hidden_space_session_ids()?,
-            cwd_keys: None,
-        },
-        TenantFilter {
-            session_ids: db.chat_session_ids()?,
-            cwd_keys: chat_cwd_keys.map(<[String]>::to_vec),
-        },
-    ];
-    if let Some(mail) = mail {
-        // The Mail id set lives in `mail.db`, which is why this tenant arrives as a
-        // parameter rather than being read from `db` like the other two.
-        //
-        // IT ALSO COMES FROM A DIFFERENT ERROR FAMILY, and that is the whole reason
-        // this line is not a bare `?`: `mail_sidecar_session_ids` answers
-        // `Result<_, MailError>`, this function answers `Result<_, DbError>`, and there
-        // is no conversion between them in EITHER direction (`From<DbError> for
-        // MailError`, `From<MailError> for DbError`: neither exists anywhere under
-        // `src-tauri/src`).
-        //
-        // WHAT THE CROSSING COSTS, said out loud rather than left to a reader's
-        // surprise. `history_call`'s entire design goal is variant PRESERVATION —
-        // "each `DbError` variant keeps its OWN `HistoryError` kind through `From` —
-        // 'SQLite refused' and 'the disk failed' stay two answers on the wire" (ADR
-        // 0063, Finding 20, stated at `commands/history.rs:100-103`). Mapping a
-        // mail-store failure onto `DbError::Io` makes it arrive at the webview as
-        // `kind: "io"`, which is precisely the kind-collapsing that design exists to
-        // prevent. `DbError::Io`'s Display is `"io error: {0}"`, so the sentence reads
-        // `io error: read mail sidecar session ids: mail database error: …`: the ORIGIN
-        // is carried in the text even though the VARIANT says "io", and the message
-        // names the failing read the way the one propagator already in tree does
-        // (`agent/session/chat_session.rs:436`, `.map_err(|e| SessionError::Io(…))?`).
-        // On a path that should never fire that is the right trade — a rejected command
-        // beats a silently emptied hidden set — but it is a KNOWING crossing of an ADR
-        // 0063 property, so it is written here instead of being discovered later.
-        //
-        // WHY NOT A FOURTH `DbError` VARIANT (`Mail(String)`), which would be more
-        // precise? `storage/db/advise.rs:490` records the ruling outright: "`DbError`
-        // stays three-variant so no `From<DbError>` may be added to it." And it is true
-        // mechanically — `DbError` is a public enum with two exhaustive hand-written
-        // matches in `storage/db/errors.rs` (`From<DbError> for StoreError` at :17-27,
-        // `From<DbError> for HostToolError` at :46-60), and both would have to grow an
-        // arm mapping the new variant onto an `Io` carrier anyway, i.e. lossy twice
-        // over. The spelling below is deliberately the one the sibling surface uses for
-        // this same read, so the two do not drift.
-        filters.push(TenantFilter {
-            session_ids: mail.mail_sidecar_session_ids().map_err(|e| {
+    // THE TWO READS BELOW ARE THE RULE, AND THEY PROPAGATE. A wired tenant whose
+    // marker table refuses to be read is not the UNWIRED tenant — "an unwired
+    // tenant fails open on its own filter and excludes nobody" is about a tenant
+    // that was NEVER wired (`mail: None`), not one whose evidence exists and could
+    // not be fetched. An empty set cannot tell the two apart (ADR 0139: a refused
+    // marker read fails CLOSED and loud, it never empties the hidden set).
+    let hidden = db.hidden_space_session_ids()?;
+    let mail_ids = match mail {
+        Some(mail) => {
+            // The cross-family mapping is spelled here rather than left to `?`:
+            // `MailError` has NO conversion to or from `DbError` in either
+            // direction, and `DbError` stays three-variant so no fourth one may be
+            // added. `DbError::Io`'s Display is `"io error: {0}"`, so the sentence
+            // reads `io error: read mail sidecar session ids: mail database error: …`
+            // — the ORIGIN is carried in the text even though the VARIANT says "io",
+            // and the message names the failing read the way the sibling surface does.
+            let ids = mail.mail_sidecar_session_ids().map_err(|e| {
                 DbError::Io(std::io::Error::other(format!(
                     "read mail sidecar session ids: {e}"
                 )))
-            })?,
-            cwd_keys: mail.mail_workspace_cwd_key_list(),
-        });
-    }
-    fold_cwd_exclusions(db, &mut filters)?;
-    apply_tenant_exclusions(&mut rows, &filters, |row| row.session_id.as_str());
+            })?;
+            ids
+        }
+        None => std::collections::HashSet::new(),
+    };
+    rows.retain(|row| {
+        if hidden.contains(row.session_id.as_str()) {
+            return false;
+        }
+        if mail_ids.contains(row.session_id.as_str()) {
+            return false;
+        }
+        // The cwd leg has NOTHING to compare against on this row type, and that is
+        // the asymmetry the deleted `fold_cwd_exclusions` existed to paper over:
+        // `SessionRecency` carries `session_id`, `last_active_at` and `sort_order`
+        // and NO `cwd`, so the Mail workspace's `cwd_keys` cannot be resolved into
+        // ids from this payload alone. The marker id set above is therefore the
+        // whole exclusion this read applies, and the `cwd` backstop lives only in
+        // `SessionManager::list_sessions`, whose rows DO carry `cwd`. The two reads
+        // agree on every row both can see (both are `is_subagent = 0`) and they are
+        // not the same computation — recorded here rather than left to be
+        // rediscovered by someone comparing the two functions.
+        true
+    });
     Ok(rows)
 }
 

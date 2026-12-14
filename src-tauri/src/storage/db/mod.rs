@@ -181,7 +181,16 @@ fn set_journal_pragmas(conn: &mut Connection) -> Option<String> {
 /// `rusqlite::Connection` is `!Sync`), and the `Db` itself is shared via
 /// `Arc` between Tauri commands and driver tasks.
 pub struct Db {
-    conn: StdMutex<Connection>,
+    /// The ONE shared connection, and it is `pub(crate)` rather than private
+    /// because the crate's TEST tree reads it directly: every raw-SQL probe in
+    /// `storage/db/tests/support.rs` and the host-tool mirror's claim read go
+    /// through it, on the reasoning those probes state — a test that must ask what
+    /// the DATABASE holds cannot go through a `Db` method that chose what to report.
+    ///
+    /// Production code does not reach it: the reads and writes below are the API,
+    /// and a `pub(crate)` field is the narrowest widening that keeps one test child
+    /// outside `storage/db/` compiling.
+    pub(crate) conn: StdMutex<Connection>,
 }
 
 impl Db {
@@ -1358,20 +1367,13 @@ CREATE INDEX IF NOT EXISTS idx_scratchpad_sessions_space
 // occurrences outside a comment) and a launch needs a `SessionManager` this layer
 // cannot name. `MoveOutcome::on_enter` and `MoveToolOutcome::note` are the in-repo
 // template for returning a fact as data for exactly that reason.
-mod advise;
-mod archive;
-mod artifacts;
-mod auto_guards;
-mod board;
 // The Chat Client Mode's marker rows (the third narrowed session tenant) are their
 // own subject: the table, its idempotent record verb, and the id set the tenant
 // filter reads. Shape copied from `task_assistant` — same database, same cascade —
 // and it carries NO `space_path` for the reason that file's header states.
-mod chat_sessions;
 // The edge GRAPH question (forward reachability) is its own subject: it reads the
 // `stages` rows the `stages` sibling writes but answers a traversal question none
 // of those verbs ask, and its only caller is `tasks.rs`'s `move_task`.
-mod edges;
 mod errors;
 mod external_harness;
 mod messages;
@@ -1389,53 +1391,23 @@ mod search_providers;
 // sibling asks (which card does THIS Session own, and what does that card sit on),
 // and its only caller is the decider above — which is why its read lives on
 // `&Connection` and not `&self`.
-mod session_card;
 mod sessions;
-mod spaces;
-mod stages;
 // The card-tag subject (the `tasks.tags` column's grammar predicate, cell
 // encoding and refusing setter) is its own sibling — ADR 0113's split on a
 // subject boundary, the same rule that gave `artifacts` and `stages` their own
 // files.
 mod scratchpad;
-mod tags;
-mod task_assistant;
-mod tasks;
 // The narrowed-tenant session exclusion is its OWN subject, not a third copy in
 // each of the two surfaces that need it: the two shipped tenants hand-copied a
 // `retain` block into `list_sessions` and into `session_recency_rows_filtered`, the
 // two must agree ("the contract", `db/sessions.rs`), and a third tenant copied it a
 // third time. This child is the mechanism both sites call.
-mod tenant_filter;
-mod workflow_runs;
 
-pub use errors::{BoardError, DbError, FieldPatch, HostToolError};
-pub use task_assistant::TaskAssistantSessionRecord;
-
-// The Chat tenant's PUBLIC surface: the record its list read returns. The TWO-HOP
-// widening (`pub use` here, then the name in `storage/mod.rs`'s `pub use db::{…}`)
-// is what makes it nameable at all: `mod db;` is PRIVATE in `storage/mod.rs`, so a
-// `pub` item in a private sibling is unreachable past `storage/` without both lines
-// — and a `pub` item that IS reachable is exported from the lib crate, which is why
-// `dead_code` cannot fire on it and why no `allow(dead_code)` belongs here. Its
-// first non-test caller is Task 5.
-pub use chat_sessions::ChatSessionRecord;
-
-// The narrowed-tenant exclusion mechanism's three verbs, widened for the same
-// mechanical reason as the record above. `Db::chat_session_ids`,
-// `Db::task_assistant_session_ids` and `Db::mail_sidecar_session_ids` are inherent
-// methods on the already-re-exported `Db` and need no line; these three are free
-// functions in a private sibling, so without BOTH hops the two call sites
-// (`agent/session/mod.rs::list_sessions` and
-// `commands/history.rs::session_recency_rows_filtered`) cannot spell them — and
-// until Task 7 wires them they have no non-test caller, which is exactly the case
-// a missing second hop would turn into a `dead_code` error under CI's `-D
-// warnings`. `cwd_matches` stays behind this module: it is `pub(crate)`, it is
-// reached through the two filters that call it, and a `pub use` of a `pub(crate)`
-// item would widen an internal helper into crate API for no consumer.
-pub use tenant_filter::{
-    apply_tenant_exclusions, apply_tenant_exclusions_by_cwd, fold_cwd_exclusions, TenantFilter,
-};
+// `DbError`, `FieldPatch` and `HostToolError` are the three the rest of the crate
+// names. `BoardError` used to ride this line and it is GONE with the board
+// subject: nothing outside `storage/db/` folds its variants any more, so a
+// re-export of it would be an `unused_imports` error under CI's `-D warnings`.
+pub use errors::{DbError, FieldPatch, HostToolError};
 
 // `Db::open`'s gates and one-time backfills run these data steps.
 use migrations::{
@@ -1443,60 +1415,22 @@ use migrations::{
     seed_session_sort_order, seed_space_sort_order,
 };
 
-// The 11 row/view types the split moved to [`rows`]. `storage/mod.rs`'s
+// The row/view types the split moved to [`rows`]. `storage/mod.rs`'s
 // `pub use db::{…}` list names them, so this re-export is the whole integration
 // fix. EXPLICIT names, not `pub use rows::*`: a glob re-export would widen every
 // private mapper and const in `rows` to the crate's public surface, and an unused
 // shim of any one of them is an `unused_imports` error under `-D warnings`.
 // `MessageRow` / `SessionRow` are NOT here — they stay behind the
 // `pub use archimedes_codes_harness::store_rows::{…}` above, which is where they live.
-pub use rows::{
-    AdvanceAdvice, Artifact, ArtifactMeta, BoardRow, MoveOutcome, MoveToolOutcome, SessionRecency,
-    SpaceRow, StageRow, StageWithTasks, TaskCardView, TaskDetail, TaskNumberRow, TaskRow,
-    TaskSessionRow,
-};
-
-// The two types the decider's read layer answers with. `CardOfSession` is the row
-// [`Db::card_of_session`] returns and `AdvanceAdvice` is what
-// [`Db::workflow_advance_advice`] returns, so both have to be spellable outside
-// `storage/db/` for the same mechanical reason every line above exists: `mod db;` is
-// private in `storage/mod.rs`, so a `pub` item in a private sibling is not nameable
-// past `storage/` without this widening — and a public method whose return type is
-// not nameable is a private-interface leak the compiler rejects outright.
-pub use session_card::CardOfSession;
-
-// `MoveAuthor` is the forward gate's discriminator and it is part of `Db::move_task`'s
-// signature, so both of the verb's doors have to be able to NAME it: `commands/tasks.rs`
-// (Person) and `agent/host_tools/exec/board.rs` (Model). It lives in the `tasks` sibling
-// beside `MoveOutcome` because that is the verb it gates, and `mod tasks;` is private in
-// `storage/mod.rs`, so without this line the two callers cannot spell the type at all —
-// the same widening the `rows` re-export above performs for a private sibling's items.
-pub use tasks::MoveAuthor;
-
-// The workflow subject's PUBLIC surface: the run record and the VERDICT a step
-// answers with (`AdvanceVerdict` + the `ChainStop` vocabulary it carries), from
-// `workflow_runs`, and the two guards from `auto_guards`. Same widening the `rows`
-// re-export above performs for a private sibling's items — `mod db;` is private in
-// `storage/mod.rs`, so `crate::storage::db::…` is not a path outside `storage/`, and
-// the command layer's `get_auto_guards` return type has to be nameable.
-// `WorkflowRunRow` rides with it because the auto-advance runtime reads it back from
-// `workflow_run_step` and nothing in `storage/` should have to reach into a private
-// sibling to name what a `Db` verb returns — and `AdvanceVerdict` now rides for the
-// stronger reason: it IS what `workflow_run_step` returns, and the guard decision the
-// runtime obeys is inside it.
-pub use auto_guards::AutoGuards;
-pub use workflow_runs::{AdvanceVerdict, ChainStop, WorkflowRunRow};
-
-// `archive`'s THREE items get NO re-export line, and the reason is the `REASON_ADVANCED` rule two
-// blocks below applied to an eighth const: `mod archive;` is private here, so a `pub use` of its
-// items is a shim nothing in the NON-TEST build reads — `is_archive_slug` is called by siblings
-// through `super::archive::…` and `ARCHIVE_SLUG` is named by nobody outside `storage/db/` at all —
-// and an unused shim is an `unused_imports` error under CI's `-D warnings`. The consumers that DO
-// exist are the test tree, and it reads a private sibling's items by path exactly as
-// `db/tests/board.rs` reads `rows::TASK_SESSION_COLUMNS` and `db/tests/stage_lifecycle.rs` reads
-// `stages::stage_slug_exists`: `db::tests` is a descendant of `db`, so `archive` is nameable from
-// there and no widening is needed to make it so. This is the same reason `seed_archive_stage` is
-// `pub(super)` and not `pub` — the parent-and-sibling API is the whole API this child has.
+//
+// The board vocabulary that used to ride this line (`AdvanceAdvice`, `Artifact`,
+// `ArtifactMeta`, `BoardRow`, `MoveOutcome`, `MoveToolOutcome`, `TaskSessionRow`)
+// is GONE with the board subjects, together with the re-exports of `session_card`,
+// `tasks`, `auto_guards` / `workflow_runs` and the nine `REASON_*` spellings —
+// their modules are deleted, so each of those lines was an unresolved-module error
+// rather than an unused import. What is left is the session/transcript vocabulary
+// the mail client actually answers with.
+pub use rows::SessionRecency;
 
 // `PrunedCounts` and the two bounds are the retention subject's PUBLIC surface, and
 // they need this line to be nameable at all: `mod db;` is private in
@@ -1506,48 +1440,6 @@ pub use workflow_runs::{AdvanceVerdict, ChainStop, WorkflowRunRow};
 // need no line here — they are inherent methods on the already-re-exported `Db`.
 pub use retention::{
     PrunedCounts, MAX_CLOSED_SUBAGENT_TRANSCRIPT_AGE, VACUUM_FREELIST_THRESHOLD_BYTES,
-};
-
-// The two auto-chain fallback constants, re-exported because the TEST tree reads
-// them by path. `pub use` for the SAME mechanical reason the retention bounds above
-// carry one: `mod db;` is private in `storage/mod.rs`, so a `pub` item in a private
-// sibling is not nameable outside `storage/` without this line, and
-// `storage/mod.rs` re-exports them.
-//
-// WHO ACTUALLY CONSUMES THEM, measured rather than assumed: `db/tests/auto_guards.rs`
-// and `commands/tasks/tests/workflows.rs`, which assert the EFFECTIVE bounds on a
-// verdict against the CONSTANTS and not against the literals 20 and 10.0 — the reason
-// `the_fallback_constants_carry_their_approved_values` gives for preferring the
-// constant over the literal (a literal passes under a re-tuned policy the mirror no
-// longer describes). NO PRODUCTION CODE OUTSIDE `storage/db/` names them, and that is
-// deliberate: the auto-advance runtime is TypeScript and ADR 0119 §2 keeps the two
-// fallbacks Rust-only precisely so a policy number is not duplicated across the wire.
-// The earlier sentence here claimed the runtime "must name them by path"; it does
-// not, and it must not.
-pub use auto_guards::{DEFAULT_AUTO_CEILING_USD, DEFAULT_AUTO_MAX_STEPS};
-
-// The `reason` spellings the sentence table in `agent/host_tools/exec/session.rs`
-// matches on, widened to `pub(crate)` for that ONE consumer. The table used to key on
-// literals COPIED from `advise.rs`, so the two tables could drift in total silence —
-// re-spelling a reason in one file and not the other leaves every such Session handed
-// whatever the catch-all rendered. Naming the consts makes the spelling one source of
-// truth instead of two. What it does NOT do is turn an eighth refusal into a compile
-// error — a `_` arm cannot, by definition — so the catch-all was made NEUTRAL in the
-// same change, and a reason nobody has written yet renders a sentence that names itself
-// rather than asserting `unlinked`.
-//
-// EIGHT of the nine ride this line. `REASON_ADVANCED` stays private to `advise.rs`:
-// both `advance: true` arms say the same true thing about a card that moved, so the
-// sentence table has no production arm that needs to name it, and a re-export nothing
-// in the non-test build reads is an `unused_imports` error under CI's `-D warnings`.
-//
-// `pub(crate)` and not `pub`: an internal wire vocabulary, not crate API. The two-hop
-// re-export is the same widening every line above performs — `mod advise;` is private
-// here and `mod db;` is private in `storage/mod.rs`, so `pub(crate)` on the const alone
-// is not a nameable path outside `storage/`.
-pub(crate) use advise::{
-    REASON_ADVANCED_UNNAMED_EDGE, REASON_ALREADY_ADVANCED, REASON_COST_CEILING, REASON_MAX_STEPS,
-    REASON_NOT_AUTOMATIC, REASON_NO_NEXT_STAGE, REASON_UNCLAIMED, REASON_UNLINKED,
 };
 
 #[cfg(test)]

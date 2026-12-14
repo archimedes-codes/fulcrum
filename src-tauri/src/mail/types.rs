@@ -175,7 +175,6 @@ pub struct MailThreadSummary {
     pub has_attachments: bool,
     pub smart_category: SmartCategory,
     pub mailbox_ids: Vec<String>,
-    pub space_links: Vec<MailSpaceLink>,
 }
 
 /// Full thread detail returned when opening a conversation in the reading pane.
@@ -262,52 +261,6 @@ pub enum MailMutation {
         mailbox_id: String,
     },
     Trash,
-}
-
-/// Lifecycle state of a Space Link tying a Mail thread to a Space.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum MailSpaceLinkState {
-    Suggested,
-    Confirmed,
-    Dismissed,
-}
-
-/// Provenance of a Space Link.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum MailSpaceLinkSource {
-    Rule,
-    Heuristic,
-    Agent,
-    Manual,
-}
-
-/// Association between a Mail thread and a coding Space (and optional Task).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MailSpaceLink {
-    pub id: String,
-    pub account_id: String,
-    pub thread_id: String,
-    pub space_path: String,
-    pub task_id: Option<String>,
-    pub state: MailSpaceLinkState,
-    pub source: MailSpaceLinkSource,
-    pub reason: String,
-    pub confidence: f32,
-    pub updated_at_ms: i64,
-}
-
-/// User-defined matching rule that maps incoming mail to a Space.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SpaceMailRule {
-    pub id: String,
-    pub space_path: String,
-    pub pattern_type: String,
-    pub pattern: String,
-    pub created_at_ms: i64,
 }
 
 /// Quick action icons shown on thread preview rows in Mail Mode.

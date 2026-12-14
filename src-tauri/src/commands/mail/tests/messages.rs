@@ -234,7 +234,6 @@ async fn messages_inner_commands_cover_read_search_mutate_draft_outbox_and_attac
         "acc_1",
         Some("mb_inbox"),
         Some(SmartCategory::People),
-        Some(false),
         Some(20),
         Some(0),
     )

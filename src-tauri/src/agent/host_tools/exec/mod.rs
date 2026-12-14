@@ -87,7 +87,7 @@ use serde_json::{json, Value};
 
 use super::HostToolContext;
 use crate::agent::tools::ToolResult;
-use crate::storage::{HostToolError, TaskRow};
+use crate::storage::HostToolError;
 
 /// Run one host-tool call against the Supervisor's [`HostToolContext`].
 ///

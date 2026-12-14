@@ -32,7 +32,6 @@ use tokio::sync::mpsc;
 // `use super::{build_worker_manager, native_test_catalog, temp_config_dir}`
 // actually resolve, and which costs `mod.rs` no code lines because this line is
 // inside the comment block above it.
-mod chat_isolation;
 mod fail_closed;
 mod file_policy;
 mod parent_link;
@@ -3609,18 +3608,6 @@ fn stored_ready(db_path: &Path, id: &str) -> String {
         .unwrap_or_else(|_| "__NO_ROW__".to_string())
 }
 
-/// The board read's per-card `ready` for one card — the ONLY consumer the
-/// column has, and the surface the collapse claim below is about.
-fn card_ready(db: &Db, space: &str, card_id: &str) -> bool {
-    db.get_board(space)
-        .expect("the board reads")
-        .iter()
-        .flat_map(|stage| stage.tasks.iter())
-        .find(|card| card.task.id == card_id)
-        .expect("the card is on the board")
-        .ready
-}
-
 /// A turn start clears the stored claim: `ready = 1` becomes `ready = 0`.
 ///
 /// THE acceptance criterion for the durable half of the rule. The value is read
@@ -3669,19 +3656,17 @@ async fn a_turn_start_clears_the_stored_ready_claim() {
     let _ = manager.close_session(&id).await;
 }
 
-/// The `NULL` arm: a never-written column is readable, and a turn start moves it
-/// to `0` — with the board's answer UNCHANGED across the move.
+/// The `NULL` arm: a never-written column is readable, and a turn start moves it to
+/// `0`.
 ///
-/// This asserts the DOCUMENTED COLLAPSE, not a distinction. `get_board` folds the
-/// tri-state column to a `bool` with `Some(1)` as its only truthy value
-/// (`storage/db/board.rs` ~:174-184), so `NULL` and `0` reach the consumer as the
-/// same `false`. The card is therefore read on BOTH sides of the turn: if the
-/// write had changed the card's answer, the clear would be a visible behaviour
-/// change rather than a durability fix. The row read (`db.session`) is asserted
-/// too — `ready` is not in `SESSION_COLUMNS`, so the write must not disturb the
-/// projection the sidebar and the resume path read.
+/// This test used to grade the board's answer on BOTH sides of the move as well —
+/// `get_board` folds the tri-state column to a `bool`, so `NULL` and `0` reach the
+/// renderer as the same `false`. The board is gone, so the collapse claim has no
+/// consumer left to grade and what remains is the durability half: the column starts
+/// NULL, the row still reads through the projection that does not carry `ready`, and
+/// the turn start writes an explicit `0` over it.
 #[tokio::test]
-async fn a_turn_start_moves_a_never_written_ready_column_to_zero_without_changing_the_board() {
+async fn a_turn_start_moves_a_never_written_ready_column_to_zero() {
     let dir = temp_config_dir();
     let (tx, _rx) = mpsc::unbounded_channel();
     let sink: Arc<dyn EventSink> = Arc::new(TestSink { tx });
@@ -3706,18 +3691,6 @@ async fn a_turn_start_moves_a_never_written_ready_column_to_zero_without_changin
         "the row reads through the projection that does NOT carry `ready`"
     );
 
-    // The card that wears this Session, read BEFORE the turn (`NULL`).
-    let space = "/ready-collapse-space";
-    db.get_board(space).expect("the board seeds");
-    let card = db
-        .create_task(space, "collapse pin", None, None)
-        .expect("create");
-    db.link_session(&card.id, &id, None).expect("link");
-    assert!(
-        !card_ready(&db, space, &card.id),
-        "`NULL` folds to `false` on the card"
-    );
-
     let reason = manager
         .send_prompt_with_images(&id, "and the tests?".to_string(), Vec::new())
         .await
@@ -3730,11 +3703,6 @@ async fn a_turn_start_moves_a_never_written_ready_column_to_zero_without_changin
         "the write is UNCONDITIONAL, so a Session that has never been claimed ends \
          its first turn holding 0 — `NULL` means 'this row has never run a turn', \
          not 'nobody ever claimed it'"
-    );
-    assert!(
-        !card_ready(&db, space, &card.id),
-        "and the card answers the SAME `false` it answered before the turn — no \
-         consumer distinguishes `NULL` from `0`, so the write changes no behaviour"
     );
 
     let _ = manager.close_session(&id).await;
@@ -4044,45 +4012,29 @@ async fn a_missing_worker_routes_the_answer_to_nowhere_and_writes_no_rule() {
     );
 }
 
-/// The `trust-space` persistence arm is UNCHANGED by the `value`
-/// destructure: an answer still flips the `spaces` row (seeded first —
-/// `set_space_trusted` is an UPDATE) and writes NO rule.
+/// The `trust-space` arm's remaining half: the relay answers, and it writes NO
+/// rule. The persistence half it used to assert (a `spaces.trusted` flip) is gone
+/// with the table.
 #[tokio::test]
-async fn the_trust_space_persistence_arm_is_unchanged() {
+async fn the_trust_space_arm_relays_and_writes_no_rule() {
     use crate::config::load_settings;
 
     let dir = temp_config_dir();
     write_settings_json(&dir, serde_json::json!({}));
     let (tx, _rx) = mpsc::unbounded_channel();
     let sink: Arc<dyn EventSink> = Arc::new(TestSink { tx });
-    let (manager, _wm, db) = build_worker_manager(&dir, native_test_catalog(), &sink);
+    let (manager, _wm, _db) = build_worker_manager(&dir, native_test_catalog(), &sink);
     let info = manager
         .start_session(dir.to_path_buf(), &sink)
         .await
         .expect("the native session started");
 
-    let cwd = info.cwd.clone();
-    // `set_space_trusted` is an UPDATE — a missing row is a no-op, so the
-    // row must exist (INSERT) before the arm can flip it.
-    db.upsert_space(&cwd.display().to_string(), false)
-        .expect("the space row is seeded");
-
-    manager
-        .respond_permission(
-            &info.session_id,
-            "req-1",
-            crate::agent::permission::PermissionOutcome::Selected {
-                option_id: PERMISSION_OPTION_TRUST_SPACE.to_string(),
-                value: None,
-            },
-        )
-        .await
-        .expect("the answer relays");
-
-    assert!(
-        db.space_trusted(&cwd).expect("space_trusted should work"),
-        "the trust-space arm still flips the `spaces` row"
-    );
+    // THE PERSISTENCE HALF OF THIS ARM IS GONE, and the assertion that came with it:
+    // `trust-space` used to write `spaces.trusted = 1` through the `Db` the relay
+    // holds, so this fixture seeded a Space row, answered the permission and then
+    // asserted `db.space_trusted(&cwd)`. There is no `spaces` table to write or to
+    // read, so what the arm can still be observed to do is NOT WRITE a rule — which
+    // is the half below, and the half that survives.
     assert!(
         load_settings(dir.path()).file_policy.rules.is_empty(),
         "trust-space writes NO rule"

@@ -946,17 +946,13 @@ async fn the_unbatched_writes_reach_the_db_immediately() {
          very next frame"
     );
 
-    p.upsert_space("/tmp/space", true).expect("upsert_space");
-    assert!(
-        p.set_space_trusted("/tmp/space", false)
-            .expect("set_space_trusted"),
-        "a row matched"
-    );
-    assert!(
-        !db.space_trusted(std::path::Path::new("/tmp/space"))
-            .expect("the trust read"),
-        "and the write landed"
-    );
+    // THE SPACE TRUST PAIR IS GONE FROM THIS PIN. It asserted the decorator's two
+    // pass-through writes (`upsert_space` then `set_space_trusted`, read back through
+    // `db.space_trusted`) landed immediately rather than being buffered — a real
+    // claim about a decorator whose whole job is to defer SOME writes. Both trait
+    // items now answer the honest "no `spaces` table" error from `db/seams.rs`, so
+    // there is nothing to buffer and nothing to read back; the two items belong to
+    // `crates/archimedes-codes-harness-core` and deleting them is that crate's call.
 }
 
 /// `record_session` must NOT be a flush point either — it runs once per frame on

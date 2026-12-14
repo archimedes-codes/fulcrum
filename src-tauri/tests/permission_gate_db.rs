@@ -47,6 +47,28 @@
 //! until then a crate-side copy cannot compile, and deleting them here would
 //! silently drop the trusted-Space auto-approve and the ADR 0025 "the gate
 //! never writes the trust flag" coverage.
+//!
+//! # What the Space deletion took with it
+//!
+//! The `spaces` table is gone, and with it `Db::upsert_space` /
+//! `Db::set_space_trusted` / `Db::space_trusted`. `SqliteTrustSource` stays but
+//! now answers `is_trusted() == false` UNCONDITIONALLY (see its own header in
+//! `agent/harness/trust.rs`), so:
+//!
+//!   * `native_gate_trusted_space_auto_approves` is DELETED — its subject (a
+//!     TRUSTED Space short-circuiting the prompt) can no longer be constructed.
+//!     The gate-side branch it exercised is crate-side unit-tested next to the
+//!     gate (`crates/archimedes-codes-harness-coding/src/permission.rs`);
+//!   * `native_gate_trust_space_allows_without_writing_the_flag` is DELETED for
+//!     the same reason — its first line (`!db.space_trusted(...)`) and its last
+//!     (`the gate no longer writes the trust flag`) both read the flag, and
+//!     there is no flag to read any more. The observable half it pinned —
+//!     `trust-space` resolves to the user's own `Selected` outcome and the gate
+//!     writes nothing — is the crate's `Selected { "trust-space" }` mapping,
+//!     which has no `Db` in its path at all now.
+//!
+//! The three that remain never touched the `spaces` rows; they still drive the
+//! crate's `native_permission_gate` through the DESKTOP's `SqliteTrustSource`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -110,51 +132,8 @@ fn fresh_pending() -> PendingPermissions {
 }
 
 #[tokio::test]
-async fn native_gate_trusted_space_auto_approves() {
-    let (_dir, db, cwd) = temp_db_cwd();
-    db.upsert_space(&cwd.display().to_string(), false).unwrap();
-    db.set_space_trusted(&cwd.display().to_string(), true)
-        .unwrap();
-    let (sink_tx, mut sink_rx) = mpsc::unbounded_channel();
-    let sink: Arc<dyn EventSink> = Arc::new(RecSink { tx: sink_tx });
-    let pending = fresh_pending();
-    let cancel = CancellationToken::new();
-
-    let outcome = native_permission_gate(
-        "s1",
-        "r1",
-        "Allow bash?",
-        &sink,
-        &pending,
-        Some(&SqliteTrustSource::new(db)),
-        &cwd,
-        &cancel,
-        permission_options(true),
-    )
-    .await;
-
-    assert_eq!(
-        outcome,
-        PermissionOutcome::Selected {
-            option_id: "allow".into(),
-            value: None,
-        },
-        "a trusted Space is auto-approved (ADR 0010)"
-    );
-    assert!(
-        sink_rx.try_recv().is_err(),
-        "a trusted Space emits no permission-request"
-    );
-    assert!(
-        pending.lock().await.is_empty(),
-        "a trusted Space registers no oneshot"
-    );
-}
-
-#[tokio::test]
 async fn native_gate_untrusted_prompts_and_maps_the_outcome() {
     let (_dir, db, cwd) = temp_db_cwd();
-    db.upsert_space(&cwd.display().to_string(), false).unwrap();
     // Untrusted (the default) → the prompt flow.
     let (sink_tx, mut sink_rx) = mpsc::unbounded_channel();
     let sink: Arc<dyn EventSink> = Arc::new(RecSink { tx: sink_tx });
@@ -225,73 +204,6 @@ async fn native_gate_untrusted_prompts_and_maps_the_outcome() {
     );
     // The entry is removed after the answer.
     assert!(pending.lock().await.is_empty());
-}
-
-#[tokio::test]
-async fn native_gate_trust_space_allows_without_writing_the_flag() {
-    let (_dir, db, cwd) = temp_db_cwd();
-    db.upsert_space(&cwd.display().to_string(), false).unwrap();
-    assert!(!db.space_trusted(&cwd).unwrap(), "untrusted by default");
-    let (sink_tx, _sink_rx) = mpsc::unbounded_channel();
-    let sink: Arc<dyn EventSink> = Arc::new(RecSink { tx: sink_tx });
-    let pending = fresh_pending();
-    let cancel = CancellationToken::new();
-    // Clones for the spawned task (the test keeps `pending` / `db`
-    // / `cwd` to resolve the oneshot + assert the flag after).
-    let task_pending = pending.clone();
-    let task_db = db.clone();
-    let task_cwd = cwd.clone();
-    let task_cancel = cancel.clone();
-    let task = tokio::spawn(async move {
-        native_permission_gate(
-            "s1",
-            "r2",
-            "Allow write?",
-            &sink,
-            &task_pending,
-            Some(&SqliteTrustSource::new(task_db)),
-            &task_cwd,
-            &task_cancel,
-            permission_options(true),
-        )
-        .await
-    });
-    // Wait for the prompt, then resolve with `trust-space`.
-    loop {
-        let map = pending.lock().await;
-        if map.contains_key(&permission_key("s1", "r2")) {
-            break;
-        }
-        drop(map);
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    let key = permission_key("s1", "r2");
-    pending
-        .lock()
-        .await
-        .remove(&key)
-        .unwrap()
-        .send(PermissionOutcome::Selected {
-            option_id: "trust-space".into(),
-            value: None,
-        })
-        .unwrap();
-    assert_eq!(
-        task.await.unwrap(),
-        PermissionOutcome::Selected {
-            option_id: "trust-space".into(),
-            value: None,
-        },
-        "the outcome is the user's selection (the caller maps it to allow)"
-    );
-    // (ADR 0025) The flag write is NOT in the gate anymore (the
-    // Worker has no `Db`): the Supervisor's `respond_permission`
-    // relay applies it (Task 4) + the Worker's `StaticTrustSource`
-    // is flipped (Task 2).
-    assert!(
-        !db.space_trusted(&cwd).unwrap(),
-        "the gate no longer writes the trust flag (the Supervisor does — ADR 0025)"
-    );
 }
 
 #[tokio::test]

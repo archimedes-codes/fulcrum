@@ -31,12 +31,11 @@ use crate::mail::db::MailDb;
 use crate::mail::error::MailError;
 use crate::mail::jmap::{JmapProvider, FASTMAIL_SESSION_URL};
 use crate::mail::provider::{ChangeSignal, MailProvider};
-use crate::mail::space_index::SpaceIndex;
 use crate::mail::sync::{current_time_ms, ingest_raw_message};
 use crate::mail::types::{
     AccountSyncStatus, AuthKind, DraftInput, MailAccount, MailIdentity, MailMessage, MailMutation,
-    MailSettings, MailSpaceLink, MailSpaceLinkSource, MailSpaceLinkState, MailThreadDetail,
-    MailThreadSummary, Mailbox, ProviderKind, SavedDraft, SmartCategory,
+    MailSettings, MailThreadDetail, MailThreadSummary, Mailbox, ProviderKind, SavedDraft,
+    SmartCategory,
 };
 use crate::storage::Db;
 
@@ -81,12 +80,9 @@ pub struct MailService {
     outbox_notify: Arc<tokio::sync::Notify>,
     http: reqwest::Client,
     pub(crate) last_blob_access_ms: AtomicI64,
-    space_index: OnceLock<Arc<SpaceIndex>>,
-    /// The Archimedes `Db` handle, kept ALONGSIDE the [`SpaceIndex`] that wraps
-    /// it. The index answers Space questions; this answers "delete the Sessions
-    /// this mail account owns", which is not a Space operation and must not be
-    /// routed through one (`SpaceIndex::db` is private and stays private so the
-    /// index cannot become a general write door to `archimedes.db`).
+    /// The desktop `Db` handle. Mail Session cleanup on disconnect asks it which
+    /// Sessions this mail account owns — a session question, not a mail one, so it
+    /// is answered against the app database rather than through the mail one.
     ///
     /// `pub(crate)` for the same reason `last_blob_access_ms` is: the verbs that
     /// use it live in the sibling subject module [`crate::mail::archimedes_sessions`],
@@ -149,7 +145,6 @@ impl MailService {
             outbox_notify: Arc::new(tokio::sync::Notify::new()),
             http,
             last_blob_access_ms: AtomicI64::new(0),
-            space_index: OnceLock::new(),
             archimedes_db: OnceLock::new(),
             notification_delivery: OnceLock::new(),
             #[cfg(test)]
@@ -157,16 +152,10 @@ impl MailService {
         }
     }
 
-    /// Attaches the Archimedes `Db` handle for Space matching, Tier-2 Space
-    /// context host tools, and Mail Session cleanup on disconnect.
+    /// Attaches the desktop `Db` handle for Mail Session cleanup on disconnect.
     pub fn with_archimedes_db(self, db: Arc<Db>) -> Self {
-        let _ = self.archimedes_db.set(db.clone());
-        let _ = self.space_index.set(Arc::new(SpaceIndex::new(db)));
+        let _ = self.archimedes_db.set(db);
         self
-    }
-
-    pub fn space_index(&self) -> Option<&Arc<SpaceIndex>> {
-        self.space_index.get()
     }
 
     /// Registers the desktop notification delivery channel used when delta sync
@@ -177,26 +166,6 @@ impl MailService {
 
     pub(crate) fn notification_delivery(&self) -> Option<&Delivery> {
         self.notification_delivery.get()
-    }
-
-    /// Suppresses unconfirmed heuristic suggestions when `auto_suggest_spaces`
-    /// is disabled, preserving every Confirmed, Manual, Rule, and Agent link.
-    pub(crate) fn filter_visible_links(&self, links: Vec<MailSpaceLink>) -> Vec<MailSpaceLink> {
-        let auto_suggest = self
-            .db
-            .get_settings()
-            .map(|s| s.auto_suggest_spaces)
-            .unwrap_or(false);
-        if auto_suggest {
-            return links;
-        }
-        links
-            .into_iter()
-            .filter(|link| {
-                !(link.state == MailSpaceLinkState::Suggested
-                    && link.source == MailSpaceLinkSource::Heuristic)
-            })
-            .collect()
     }
 
     #[cfg(test)]
@@ -510,21 +479,12 @@ impl MailService {
         account_id: &str,
         mailbox_id: Option<&str>,
         smart_category: Option<SmartCategory>,
-        linked_only: bool,
         limit: u32,
         offset: u32,
     ) -> Result<Vec<MailThreadSummary>, MailError> {
-        let mut threads = self.db.list_threads(
-            account_id,
-            mailbox_id,
-            smart_category,
-            linked_only,
-            limit,
-            offset,
-        )?;
-        for thread in &mut threads {
-            thread.space_links = self.filter_visible_links(std::mem::take(&mut thread.space_links));
-        }
+        let threads =
+            self.db
+                .list_threads(account_id, mailbox_id, smart_category, limit, offset)?;
         Ok(threads)
     }
 
@@ -533,25 +493,9 @@ impl MailService {
         account_id: &str,
         thread_id: &str,
     ) -> Result<Option<MailThreadDetail>, MailError> {
-        let Some(mut detail) = self.db.get_thread(account_id, thread_id)? else {
+        let Some(detail) = self.db.get_thread(account_id, thread_id)? else {
             return Ok(None);
         };
-        if let Some(index) = self.space_index.get() {
-            let auto_suggest = self
-                .db
-                .get_settings()
-                .map(|s| s.auto_suggest_spaces)
-                .unwrap_or(false);
-            let links = if auto_suggest {
-                index.match_thread_tier1(&self.db, &detail)?
-            } else {
-                index.match_thread_rules_only(&self.db, &detail)?
-            };
-            detail.summary.space_links = self.filter_visible_links(links);
-        } else {
-            detail.summary.space_links =
-                self.filter_visible_links(std::mem::take(&mut detail.summary.space_links));
-        }
         Ok(Some(detail))
     }
 
@@ -609,10 +553,6 @@ impl MailService {
                 continue;
             }
             let raw_msgs = provider.fetch_thread(&hit.thread_id).await?;
-            let list_ids: Vec<String> = raw_msgs
-                .iter()
-                .filter_map(|raw| raw.list_id.clone())
-                .collect();
             let ingested: Vec<MailMessage> = raw_msgs
                 .into_iter()
                 .map(|raw| ingest_raw_message(account_id, raw))
@@ -620,26 +560,7 @@ impl MailService {
             if !ingested.is_empty() {
                 self.db
                     .upsert_messages_and_rebuild_threads(account_id, &ingested)?;
-                if let Some(mut detail) = self.db.get_thread(account_id, &hit.thread_id)? {
-                    if let Some(index) = self.space_index.get() {
-                        let auto_suggest = self
-                            .db
-                            .get_settings()
-                            .map(|s| s.auto_suggest_spaces)
-                            .unwrap_or(false);
-                        let links = if auto_suggest {
-                            let list_id_refs: Vec<&str> =
-                                list_ids.iter().map(String::as_str).collect();
-                            index.match_thread_tier1_with_list_ids(
-                                &self.db,
-                                &detail,
-                                &list_id_refs,
-                            )?
-                        } else {
-                            index.match_thread_rules_only(&self.db, &detail)?
-                        };
-                        detail.summary.space_links = self.filter_visible_links(links);
-                    }
+                if let Some(detail) = self.db.get_thread(account_id, &hit.thread_id)? {
                     if !unseen_only || detail.summary.unread_count > 0 {
                         results.push(detail.summary);
                     }

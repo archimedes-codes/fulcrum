@@ -3,13 +3,12 @@
 use rusqlite::{params, Connection, Row};
 
 use crate::mail::db::{
-    auth_kind_from_str, db_err, link_source_from_str, link_state_from_str, outbox_status_from_str,
-    provider_from_str, smart_category_from_str, status_from_str,
+    auth_kind_from_str, db_err, outbox_status_from_str, provider_from_str, smart_category_from_str,
+    status_from_str,
 };
 use crate::mail::error::MailError;
 use crate::mail::types::{
-    AuthHeaderResult, MailAccount, MailAttachment, MailMessage, MailSpaceLink, MailThreadSummary,
-    OutboxEntry,
+    AuthHeaderResult, MailAccount, MailAttachment, MailMessage, MailThreadSummary, OutboxEntry,
 };
 
 pub(super) fn read_account_row(row: &Row<'_>) -> rusqlite::Result<Result<MailAccount, MailError>> {
@@ -81,7 +80,6 @@ pub(super) fn read_thread_row(
             has_attachments: has_attachments != 0,
             smart_category: smart_category_from_str(&smart_category_s)?,
             mailbox_ids: serde_json::from_str(&mailbox_ids_json).map_err(db_err)?,
-            space_links: Vec::new(),
         })
     })())
 }
@@ -212,34 +210,6 @@ pub(super) fn read_outbox_row(row: &Row<'_>) -> rusqlite::Result<Result<OutboxEn
             attempts,
             last_error,
             created_at_ms,
-        })
-    })())
-}
-
-pub(super) fn read_link_row(row: &Row<'_>) -> rusqlite::Result<Result<MailSpaceLink, MailError>> {
-    let id: String = row.get(0)?;
-    let account_id: String = row.get(1)?;
-    let thread_id: String = row.get(2)?;
-    let space_path: String = row.get(3)?;
-    let task_id: Option<String> = row.get(4)?;
-    let state_s: String = row.get(5)?;
-    let source_s: String = row.get(6)?;
-    let reason: String = row.get(7)?;
-    let confidence: f64 = row.get(8)?;
-    let updated_at_ms: i64 = row.get(9)?;
-
-    Ok((|| {
-        Ok(MailSpaceLink {
-            id,
-            account_id,
-            thread_id,
-            space_path,
-            task_id,
-            state: link_state_from_str(&state_s)?,
-            source: link_source_from_str(&source_s)?,
-            reason,
-            confidence: confidence as f32,
-            updated_at_ms,
         })
     })())
 }

@@ -8,7 +8,6 @@
 
 mod accounts;
 mod blobs;
-mod links;
 mod messages;
 mod outbox;
 mod rows;
@@ -26,10 +25,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::Connection;
 
 use crate::mail::error::MailError;
-use crate::mail::types::{
-    AccountSyncStatus, AuthKind, MailSpaceLinkSource, MailSpaceLinkState, OutboxStatus,
-    ProviderKind, SmartCategory,
-};
+use crate::mail::types::{AccountSyncStatus, AuthKind, OutboxStatus, ProviderKind, SmartCategory};
 
 const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS mail_accounts (
@@ -170,29 +166,6 @@ CREATE TABLE IF NOT EXISTS mail_outbox (
     FOREIGN KEY (account_id) REFERENCES mail_accounts(id) ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS mail_space_links (
-    id TEXT PRIMARY KEY,
-    account_id TEXT NOT NULL,
-    thread_id TEXT NOT NULL,
-    space_path TEXT NOT NULL,
-    task_id TEXT,
-    state TEXT NOT NULL,
-    source TEXT NOT NULL,
-    reason TEXT NOT NULL,
-    confidence REAL NOT NULL,
-    updated_at_ms INTEGER NOT NULL,
-    UNIQUE(account_id, thread_id, space_path),
-    FOREIGN KEY (account_id) REFERENCES mail_accounts(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS space_mail_rules (
-    id TEXT PRIMARY KEY,
-    space_path TEXT NOT NULL,
-    pattern_type TEXT NOT NULL,
-    pattern TEXT NOT NULL,
-    created_at_ms INTEGER NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS mail_sessions (
     session_id TEXT PRIMARY KEY,
     account_id TEXT NOT NULL,
@@ -223,10 +196,6 @@ CREATE INDEX IF NOT EXISTS idx_mail_threads_received
     ON mail_threads(account_id, last_received_at DESC);
 CREATE INDEX IF NOT EXISTS idx_mail_outbox_status_send_at
     ON mail_outbox(status, send_at_ms);
-CREATE INDEX IF NOT EXISTS idx_mail_space_links_space
-    ON mail_space_links(space_path, state);
-CREATE INDEX IF NOT EXISTS idx_mail_space_links_task
-    ON mail_space_links(task_id);
 CREATE INDEX IF NOT EXISTS idx_mail_blobs_lru
     ON mail_blobs(last_accessed_ms ASC);
 "#;
@@ -443,41 +412,5 @@ pub(super) fn outbox_status_from_str(s: &str) -> Result<OutboxStatus, MailError>
         "cancelled" => Ok(OutboxStatus::Cancelled),
         "failed" => Ok(OutboxStatus::Failed),
         other => Err(MailError::Db(format!("unknown outbox status `{other}`"))),
-    }
-}
-
-pub(super) fn link_state_to_str(state: MailSpaceLinkState) -> &'static str {
-    match state {
-        MailSpaceLinkState::Suggested => "suggested",
-        MailSpaceLinkState::Confirmed => "confirmed",
-        MailSpaceLinkState::Dismissed => "dismissed",
-    }
-}
-
-pub(super) fn link_state_from_str(s: &str) -> Result<MailSpaceLinkState, MailError> {
-    match s {
-        "suggested" => Ok(MailSpaceLinkState::Suggested),
-        "confirmed" => Ok(MailSpaceLinkState::Confirmed),
-        "dismissed" => Ok(MailSpaceLinkState::Dismissed),
-        other => Err(MailError::Db(format!("unknown link state `{other}`"))),
-    }
-}
-
-pub(super) fn link_source_to_str(source: MailSpaceLinkSource) -> &'static str {
-    match source {
-        MailSpaceLinkSource::Rule => "rule",
-        MailSpaceLinkSource::Heuristic => "heuristic",
-        MailSpaceLinkSource::Agent => "agent",
-        MailSpaceLinkSource::Manual => "manual",
-    }
-}
-
-pub(super) fn link_source_from_str(s: &str) -> Result<MailSpaceLinkSource, MailError> {
-    match s {
-        "rule" => Ok(MailSpaceLinkSource::Rule),
-        "heuristic" => Ok(MailSpaceLinkSource::Heuristic),
-        "agent" => Ok(MailSpaceLinkSource::Agent),
-        "manual" => Ok(MailSpaceLinkSource::Manual),
-        other => Err(MailError::Db(format!("unknown link source `{other}`"))),
     }
 }
