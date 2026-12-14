@@ -35,7 +35,7 @@
 use std::path::Path;
 use std::sync::Mutex as StdMutex;
 
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{Connection, Transaction};
 
 // T5/S4 (plan Step B-bis): the ROW TYPES moved to `fulcrum-core`, because the
 // crate's `FulcrumPersistence` trait returns them and a crate cannot name a type
@@ -45,8 +45,6 @@ use rusqlite::{params, Connection, Transaction};
 // direction) so `crate::storage::SessionRow` and every other existing spelling
 // resolves unchanged.
 pub use archimedes_codes_harness::store_rows::{MessageRow, SessionRow};
-
-use archimedes_codes_harness::clock::now_ms;
 
 /// Run `add` inside ONE transaction iff `table.column` is absent (probed via
 /// `pragma_table_info`).
@@ -265,93 +263,7 @@ impl Db {
                 [],
             )?;
         }
-        // Probe BEFORE `SCHEMA` creates `spaces` so the one-time `sessions.cwd`
-        // backfill below runs ONLY when upgrading a pre-`spaces` database, and
-        // never resurrects a Space the user intentionally closed (`delete_space`
-        // removes the `spaces` row while keeping `sessions` intact).
-        let spaces_existed: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'spaces'",
-            [],
-            |row| row.get(0),
-        )?;
         conn.execute_batch(SCHEMA)?;
-        // (the card tags) `tasks.tags` is a column `CREATE TABLE IF NOT
-        // EXISTS` does NOT re-run on a pre-existing table, so a database
-        // created before the column existed would throw `no such column:
-        // tags` on its first read. The ALTER lives HERE as a probe-guarded
-        // DATA step — the shape `migrations.rs` holds its four gate DATA STEPS
-        // in, which call no gate — and NOT as a `gate(` call, because
-        // `tasks` arrives whole from `SCHEMA` and
-        // `the_three_task_tables_are_in_schema_and_have_no_gate_entry`
-        // forbids a gate naming it (no fixture creates a legacy `tasks` table,
-        // so the `SCHEMA_WITHOUT_*` remedy is structurally unavailable).
-        // Crash-idempotent by construction: a crash between the probe and the
-        // ALTER leaves the column absent and the next open retries; a second
-        // open skips the ALTER entirely. Nullable, no DEFAULT — an absent cell
-        // is the empty tag list, never `""` (`db/tags.rs` owns the encoding).
-        let has_tags: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'tags'",
-            [],
-            |row| row.get(0),
-        )?;
-        if has_tags == 0 {
-            conn.execute_batch("ALTER TABLE tasks ADD COLUMN tags TEXT")?;
-        }
-        // A chain interrupted by a process restart: close every run still open.
-        //
-        // WHY THIS EXISTS. A `workflow_runs` row is OPENED by `Db::workflow_run_step`
-        // and CLOSED by the TypeScript settle handler (`advanceWorkflowChainOnSettle`
-        // → `workflowRunClose`), so the close lives in the JS runtime. A window
-        // reload, a quit or a crash mid-chain leaves `finished_at` NULL and there is
-        // nothing left in the process that can ever stamp it — the settle edge for a
-        // turn that already ended does not fire again. And `workflow_run_step`
-        // UPSERTs onto the OPEN run, so the NEXT chain that card ever starts
-        // inherits the dead chain's `steps` and `cost_usd`: a person who configured
-        // a 20-step / $10 bound silently gets a shorter, partly-spent one. That is
-        // the exact hazard `advanceWorkflowChainOnSettle`'s comment and ADR 0119 §3
-        // describe for the paths the runtime DOES reach; this is the one it cannot
-        // reach, and the sweep has to be on the Rust side because the runtime that
-        // would perform it is the thing that just died.
-        //
-        // WHY IT IS SOUND TO CLOSE UNCONDITIONALLY: nothing can legitimately be
-        // mid-chain across a process launch. The only writer of a step is a settle
-        // handler in the JS runtime, and that runtime has just started — it holds no
-        // in-flight chain to be counting against. So every `finished_at IS NULL` row
-        // this statement sees is by definition an orphan.
-        //
-        // One statement, once per open, beside the one-time migrations below. It
-        // must sit AFTER `execute_batch(SCHEMA)` above, because that batch is what
-        // creates the table — before it, an older database has no `workflow_runs` to
-        // update and the open fails. Unlike the `gate` calls it needs no schema
-        // pre-check for exactly that reason.
-        //
-        // `'interrupted'` is a NEW `stop_reason` spelling and the ONLY one this file
-        // writes. It joins the vocabulary `ChainStop::as_str()` freezes
-        // (`db/workflow_runs.rs`) — see that enum for the rest — and like
-        // `no_next_stage` / `launch_refused` it has no Rust-side producer in the
-        // verdict: **it is emitted by Rust, not TypeScript**, and it is deliberately
-        // NOT a `ChainStop` variant, because it is not a bound and a verdict must
-        // never claim one. `a_run_left_open_by_a_restart_is_closed_when_the_database_reopens`
-        // pins the spelling, and its companion pins that a CLOSED run is untouched —
-        // the `WHERE finished_at IS NULL` arm is what keeps this a repair of orphans
-        // rather than a rewrite of the record's only narrative field on every launch.
-        conn.execute(
-            "UPDATE workflow_runs SET finished_at = ?1, stop_reason = 'interrupted' \
-             WHERE finished_at IS NULL",
-            params![now_ms()],
-        )?;
-        // One-time migration for pre-existing databases: add `trusted`
-        // (fresh databases already have it from SCHEMA). Gated on a schema
-        // pre-check — the ALTER runs only when the column is absent, so a
-        // re-open never issues it and no error string is matched (the
-        // backfill below, by contrast, is idempotent via DO NOTHING).
-        gate(&mut conn, "spaces", "trusted", |tx| {
-            tx.execute(
-                "ALTER TABLE spaces ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0",
-                [],
-            )?;
-            Ok(())
-        })?;
         // One-time migration for pre-existing databases: add `archived` to
         // `sessions` (fresh databases already have it from SCHEMA). The same
         // pragma-gated pattern as the `trusted` migration above — the ALTER
@@ -429,27 +341,6 @@ impl Db {
             tx.execute("ALTER TABLE sessions ADD COLUMN cost_usd REAL", [])?;
             Ok(())
         })?;
-        // One-time migration for pre-existing databases: add `sort_order` to
-        // `spaces` (fresh databases already have it from SCHEMA) and seed it
-        // with the order the user was already looking at. The ALTER and the
-        // seed run in ONE transaction, so a crash rolls both back and retries
-        // on the next open — which is what makes the seed one-time rather than
-        // merely idempotent.
-        //
-        // TWO independent gates, one per table, because each gate probes and
-        // repairs its own table through `pragma_table_info`: a crash between
-        // the two commits leaves one table seeded and the other un-migrated,
-        // and that mixed state is SELF-HEALING — the next open re-probes both
-        // tables and runs whichever gate is still missing, independently. It
-        // also matches this file's one-column-per-gate style.
-        gate(&mut conn, "spaces", "sort_order", |tx| {
-            tx.execute(
-                "ALTER TABLE spaces ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
-                [],
-            )?;
-            seed_space_sort_order(tx)?;
-            Ok(())
-        })?;
         // The matching gate for `sessions` (see the `spaces` gate above for
         // why the two are separate transactions). This gate — like the space
         // one — runs BEFORE the phase-11 space backfill below, so a database
@@ -476,99 +367,6 @@ impl Db {
             // and not overwritten by an unexpected stage-2 re-title.
             tx.execute(
                 "UPDATE sessions SET title_stage = 2 WHERE title IS NOT NULL",
-                [],
-            )?;
-            Ok(())
-        })?;
-        // ADR 0098 + ADR 0099 (issue #179): three additive columns on the TWO
-        // tables a pre-#179 database already holds. A fresh database gets all
-        // three from `SCHEMA` and every gate below stays silent — there is no
-        // code path in which a fresh open runs one of these ALTERs.
-        //
-        // `on_enter_skill` carries the whole surviving #179 backfill, because the
-        // column and the data are one atomic unit: the Skill UPDATE below writes a
-        // column this ALTER creates, so the two share one gate — a crash rolls the
-        // ALTER back with the backfill, and the next open re-runs the whole gate
-        // instead of leaving the column unpopulated.
-        //
-        // This gate adds the column and backfills the ONE launch Skill that still
-        // exists (`research`). The `discuss` backfill and the `discuss`
-        // column-insert that used to live here went out with the retired Stage
-        // (ADR 0107): the `discuss` Skill no longer exists, so the row the old
-        // gate invented was a column whose launch button nothing could resolve. A
-        // Space that still carries a `discuss` column is therefore USER DATA the
-        // Stage editor owns — deleting a column is the editor's job, not a
-        // migration's — and this gate deliberately leaves it alone rather than
-        // filling what it used to call a hole.
-        gate(&mut conn, "stages", "on_enter_skill", |tx| {
-            tx.execute("ALTER TABLE stages ADD COLUMN on_enter_skill TEXT", [])?;
-            // spec §3.1 step 1: the one surviving launch Skill. `IS NULL` keeps the
-            // statement a backfill rather than an overwrite, and it is what makes
-            // the whole gate safe to re-run after a crash.
-            tx.execute(
-                "UPDATE stages SET on_enter_skill = 'research' \
-                 WHERE slug = 'research' AND on_enter_skill IS NULL",
-                [],
-            )?;
-            Ok(())
-        })?;
-        // ADR 0099's column, deliberately NOT backfilled: NULL means
-        // "unconfigured", and the renderer's fallback (the Stage at
-        // `sort_order + 1`) reproduces today's single-forward-button behaviour
-        // until a person configures a graph. Backfilling it would have given every
-        // existing board a graph it never asked for — and under Strict, one that
-        // refuses drags.
-        gate(&mut conn, "stages", "next_slugs", |tx| {
-            tx.execute("ALTER TABLE stages ADD COLUMN next_slugs TEXT", [])?;
-            Ok(())
-        })?;
-        // The per-column auto-advance flag (the workflow-graph work). A new
-        // COLUMN on `stages` — a table a pre-existing database already holds —
-        // so it is gate territory (AGENTS.md): an existing user database must
-        // GAIN the column, not fail to open over a `no such column` the first
-        // `SELECT STAGE_COLUMNS` runs against it.
-        //
-        // The `0` default is the whole compatibility story, and it is the same
-        // argument `spaces.board_strict` above makes about Strict: a flag that
-        // arrived ON would start advancing cards on their own in a workflow
-        // whose owner never asked for that, so an upgrade would change behaviour
-        // nobody upgraded for. OFF is not a convenience default, it is the
-        // statement that this release adds a capability and does not use it.
-        //
-        // NOT a `DEFAULT`-less column like `parent_session_id`: `auto` has no
-        // third state to protect. It is a two-valued flag whose off state is a
-        // real answer, so the DDL spells that answer rather than leaving NULL to
-        // be folded into it by every reader.
-        gate(&mut conn, "stages", "auto", |tx| {
-            tx.execute(
-                "ALTER TABLE stages ADD COLUMN auto INTEGER NOT NULL DEFAULT 0",
-                [],
-            )?;
-            Ok(())
-        })?;
-        // The per-column extra prompt, prepended before the Skill launch. Same
-        // gate argument as `auto` one line above: a new column on an EXISTING
-        // table, so an existing database has to grow it.
-        //
-        // NO `DEFAULT` and NO backfill, deliberately, and it is the
-        // `parent_session_id` / `cost_usd` argument rather than the `auto` one:
-        // `NULL` here means "this column adds no prompt", which is the truth for
-        // every column in every existing database. A `DEFAULT ''` would migrate
-        // them all to "an empty extra prompt" — a SECOND state that means the
-        // same thing by a different spelling, and one the launch path would have
-        // to special-case forever. One absent state, spelled NULL.
-        gate(&mut conn, "stages", "prompt_prefix", |tx| {
-            tx.execute("ALTER TABLE stages ADD COLUMN prompt_prefix TEXT", [])?;
-            Ok(())
-        })?;
-        // The Strict-workflow opt-in (ADR 0099). Rides the `spaces` row;
-        // `SpaceRow` does NOT gain a field — `board_strict` is read and written by
-        // SQL only, so the `Vec<SpaceRow>` wire type is untouched. The `0` default
-        // is the whole compatibility story: upgrading cannot change how an
-        // existing board answers a drag.
-        gate(&mut conn, "spaces", "board_strict", |tx| {
-            tx.execute(
-                "ALTER TABLE spaces ADD COLUMN board_strict INTEGER NOT NULL DEFAULT 0",
                 [],
             )?;
             Ok(())
@@ -642,114 +440,6 @@ impl Db {
             // from the `&mut Transaction`, so the data step runs on the SAME
             // transaction as the ALTER above.
             backfill_session_ready(tx)?;
-            Ok(())
-        })?;
-        // The two per-Space auto-chain GUARDS (the workflow-graph work). Rides the
-        // `spaces` row exactly as `board_strict` two gates up does — a new COLUMN on
-        // a table an existing user database already holds, which is gate territory
-        // (AGENTS.md), and `SpaceRow` gains NO field, so the `Vec<SpaceRow>` wire
-        // type is untouched and the guards are read and written by SQL alone.
-        //
-        // NO `DEFAULT` and NO backfill on either, and that is the load-bearing part
-        // of both gates. It is ADR 0082's `cost_usd` argument one table over, with
-        // the stakes turned up because what is being defaulted is a SPEND limit:
-        // NULL means "this Space never configured a guard", which the runtime reads
-        // as "the shipped fallback governs", while `0` means "no auto-chaining" and
-        // `0.0` means "no spend" — both CONFIGURED values a person may legitimately
-        // choose. A `DEFAULT 0` would migrate every existing Space into a limit
-        // nobody set, exactly as `DEFAULT 0` on `cost_usd` migrated every row into a
-        // `$0.00` the provider never reported. And a `DEFAULT` large enough to be
-        // harmless would be indistinguishable from a real setting, which is the other
-        // half of the same collapse. `NULL` is the only honest value for a column
-        // that never existed. Both `dflt_value`s are pinned to NULL by
-        // `the_auto_max_steps_gate_arrives_null_on_a_preexisting_space` and
-        // `the_auto_ceiling_usd_gate_arrives_null_on_a_preexisting_space`, so a
-        // `DEFAULT` added here fails a pin rather than passing the `None` asserts.
-        //
-        // NO CHECK constraint either: a negative bound is storable and the read
-        // returns it verbatim, because whether the number is SANE is the editor's
-        // question, not storage's (the `prompt_prefix` / `set_stage_prompt_prefix`
-        // argument — refusing a value the wire does not forbid is storage inventing
-        // a rule).
-        gate(&mut conn, "spaces", "auto_max_steps", |tx| {
-            tx.execute("ALTER TABLE spaces ADD COLUMN auto_max_steps INTEGER", [])?;
-            Ok(())
-        })?;
-        gate(&mut conn, "spaces", "auto_ceiling_usd", |tx| {
-            tx.execute("ALTER TABLE spaces ADD COLUMN auto_ceiling_usd REAL", [])?;
-            Ok(())
-        })?;
-        // The two hand-arranged canvas coordinates (the Workflows canvas's
-        // n8n-style "drag it where you want it and it stays"). TWO gates because
-        // `gate` probes ONE column, and one gate naming two columns cannot answer
-        // "is this one absent". They were the LAST two probes until
-        // `stages.next_outcomes` arrived; `GATED` in
-        // `each_cluster_schema_omits_exactly_one_gated_column` spells probe order
-        // as DOCUMENTATION ONLY — that pin sorts both sides, so a gate added here
-        // needs its `GATED` entry and its fixture but not a matching position.
-        //
-        // NO `DEFAULT` and NO backfill on either, and that is the whole upgrade
-        // story: `NULL` means "this column was NEVER hand-arranged, so the canvas
-        // lays the node out with dagre", which is the truth for every row in every
-        // existing database. A `DEFAULT 0` would migrate all of them into
-        // "hand-placed at the origin" — a CONFIGURED position nobody configured —
-        // and the first canvas open after an upgrade would stack every node in the
-        // user's workflow at (0, 0) while bypassing dagre for all of them. That is
-        // ADR 0082's phantom-`$0.00` collapse one table over, wearing a coordinate
-        // instead of a cost, and it is the same argument `spaces.auto_max_steps`
-        // two gates up makes about a spend bound: `0` is an answer, `NULL` is the
-        // absence of one. Both `dflt_value`s are pinned to NULL by
-        // `both_position_gates_arrive_null_on_a_preexisting_board`, so a `DEFAULT`
-        // added here fails a pin rather than passing the `None` asserts.
-        //
-        // NO CHECK constraint and NO range rule: whether a coordinate is SANE is
-        // the canvas's question, not storage's (the `prompt_prefix` /
-        // `set_stage_prompt_prefix` argument — refusing a value the wire does not
-        // forbid is storage inventing a rule). Negative coordinates are real: a
-        // node dragged left of the dagre origin has one, and the canvas pans.
-        //
-        // The pair's "both or neither" rule is NOT enforced here and cannot be:
-        // SQLite cannot express a two-column constraint in an `ADD COLUMN`, and
-        // `gate` is a per-column probe. It is enforced by making the state
-        // unrepresentable one layer up — `Db::set_stage_position` takes ONE
-        // `Option<(f64, f64)>`, so there is no argument list that spells a
-        // half-pair — and by `require_position_pair` at the wire, which is the
-        // only door where a half-pair can arrive at all.
-        gate(&mut conn, "stages", "position_x", |tx| {
-            tx.execute("ALTER TABLE stages ADD COLUMN position_x REAL", [])?;
-            Ok(())
-        })?;
-        gate(&mut conn, "stages", "position_y", |tx| {
-            tx.execute("ALTER TABLE stages ADD COLUMN position_y REAL", [])?;
-            Ok(())
-        })?;
-        // The edge LABEL positional to `next_slugs` (D6/D13 of the
-        // `mark_done`-as-the-node-completion-signal work). A new COLUMN on the
-        // pre-existing `stages` table, so gate territory (AGENTS.md).
-        //
-        // NO `DEFAULT` and NO backfill, and the argument is `next_slugs`'s own two
-        // rows up, worn as a label instead of as an edge list: `NULL` means "no
-        // edge out of this column carries an outcome", so selection falls back to
-        // the HEAD of `next_slugs` and every existing board routes the card it
-        // routes today. Backfilling a label would be worse than backfilling an edge
-        // list — a label is the thing `mark_done` selects a branch ON, so a value
-        // invented here would make the first claim after an upgrade take a branch
-        // its owner never named. That is the same fail-open-by-invention
-        // `stages.auto`'s `DEFAULT 0` and `position_x`'s missing `DEFAULT` each
-        // refuse, from their own direction.
-        //
-        // The column is deliberately SEPARATE from `next_slugs` rather than a
-        // widening of it. `lenient_next_slugs`'s documented failure mode is `None`,
-        // and ADR 0099 defines that `None` as "unconfigured, unconstrained" — so an
-        // object array parked inside `next_slugs` would parse as NO GRAPH AT ALL and
-        // the Strict move gate would skip entirely on every existing board. Two
-        // columns, two decoders, two meanings of `None` that cannot merge.
-        //
-        // `dflt_value` is pinned to NULL by
-        // `the_next_outcomes_gate_arrives_null_for_every_pre_existing_stage`, so a
-        // `DEFAULT` added here fails a pin rather than passing quietly.
-        gate(&mut conn, "stages", "next_outcomes", |tx| {
-            tx.execute("ALTER TABLE stages ADD COLUMN next_outcomes TEXT", [])?;
             Ok(())
         })?;
         // The edge NAME a `mark_done` chose (the `mark_done`-as-the-node-completion-
@@ -912,14 +602,6 @@ impl Db {
             )?;
             tx.commit()?;
         }
-        // One-time backfill for pre-`spaces` databases (gated on `spaces_existed == 0`
-        // probed before `SCHEMA` ran): give a space row to every distinct stored
-        // session cwd (canonicalized). Must NOT run on already-migrated databases —
-        // closing a Space deletes its `spaces` row while leaving `sessions` intact,
-        // so an ungated backfill resurrected every closed Space on app restart.
-        if spaces_existed == 0 {
-            backfill_spaces_from_sessions(&conn)?;
-        }
         Ok(Self {
             conn: StdMutex::new(conn),
         })
@@ -1000,72 +682,6 @@ CREATE TABLE IF NOT EXISTS native_messages (
     created_at INTEGER NOT NULL,
     UNIQUE(session_id, seq)
 );
-CREATE TABLE IF NOT EXISTS spaces (
-    path TEXT PRIMARY KEY,
-    created_at INTEGER NOT NULL,
-    last_opened_at INTEGER NOT NULL,
-    trusted INTEGER NOT NULL DEFAULT 0,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    board_strict INTEGER NOT NULL DEFAULT 0,
-    -- The two per-Space auto-chain GUARDS. NO `DEFAULT` on either, and that is
-    -- the same discipline `sessions.cost_usd` carries (issue #105, D5 / ADR 0082):
-    -- NULL means "not configured", so the shipped fallback constants govern,
-    -- while `0` / `0.0` are CONFIGURED values a person chose — "no auto-chaining"
-    -- and "no spend" respectively. A `DEFAULT 0` would migrate every existing
-    -- Space into a limit nobody set. See both gates in `Db::open`.
-    auto_max_steps INTEGER,
-    auto_ceiling_usd REAL
-);
-CREATE TABLE IF NOT EXISTS stages (
-    space_path TEXT NOT NULL,
-    slug TEXT NOT NULL,
-    label TEXT NOT NULL,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    on_enter TEXT NOT NULL DEFAULT 'none',
-    on_enter_skill TEXT,
-    next_slugs TEXT,
-    auto INTEGER NOT NULL DEFAULT 0,
-    prompt_prefix TEXT,
-    position_x REAL,
-    position_y REAL,
-    -- The edge LABEL positional to `next_slugs` (index-for-index, not a map).
-    -- Appended LAST for the same reason `rows.rs` appends to `STAGE_COLUMNS`: no
-    -- existing positional index moves. NO `DEFAULT` and NO backfill — NULL means
-    -- "no edge is labelled", so selection falls back to the head of `next_slugs`
-    -- and an upgrade changes nothing. See the `gate` call in `open` for the full
-    -- argument and for why this is a SECOND column rather than a wider
-    -- `next_slugs`.
-    next_outcomes TEXT,
-    PRIMARY KEY (space_path, slug)
-);
-CREATE TABLE IF NOT EXISTS tasks (
-    id TEXT PRIMARY KEY,
-    space_path TEXT NOT NULL,
-    number INTEGER NOT NULL,
-    title TEXT NOT NULL,
-    body TEXT,
-    spec_path TEXT,
-    stage_slug TEXT NOT NULL,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    -- The card's tags: ONE TEXT cell, comma-joined, insertion order, no
-    -- trailing comma, no spaces, NULL when the card has none (an EMPTY LIST is
-    -- NULL, never `""` — `""` would be a write of an empty tag list). Nullable
-    -- with no DEFAULT: a new card has no tags, and the ALTER for pre-existing
-    -- databases lives in `open` as a probe-guarded DATA step, NOT a gated
-    -- column — `tasks` arrives whole from `SCHEMA`, so
-    -- `the_three_task_tables_are_in_schema_and_have_no_gate_entry` forbids a
-    -- gate naming it, and no fixture creates a legacy `tasks` table to omit a
-    -- column from. Encoding lives in `db/tags.rs`
-    tags TEXT
-);
-CREATE TABLE IF NOT EXISTS task_sessions (
-    task_id TEXT NOT NULL,
-    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-    stage_slug TEXT,
-    PRIMARY KEY (task_id, session_id)
-);
 -- (D11) `Db::task_numbers` correlates a `MAX(rowid)` subquery per link row on
 -- `task_sessions.session_id`; without this index that subquery is a full scan for
 -- EVERY row (measured: 53.8 ms → 1.1 ms at 1000 Sessions × 3 links). The table's
@@ -1085,15 +701,6 @@ CREATE TABLE IF NOT EXISTS task_sessions (
 -- entry, exactly as a new TABLE does: `gate` is a factory for adding a COLUMN to
 -- a table an older database already holds, and `IF NOT EXISTS` already covers
 -- re-open. It moves neither count the schema pins read.
-CREATE INDEX IF NOT EXISTS idx_task_sessions_session ON task_sessions(session_id);
-CREATE TABLE IF NOT EXISTS task_artifacts (
-    task_id TEXT NOT NULL,
-    key TEXT NOT NULL,
-    markdown TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY (task_id, key)
-);
 -- The record ONE auto-advance chain leaves behind: the thing the step bound and
 -- the cost ceiling are counted against, and the reason the guards can ship before
 -- the runtime that reads them (an unattended chain of LLM Sessions is an
@@ -1117,16 +724,6 @@ CREATE TABLE IF NOT EXISTS task_artifacts (
 -- and a run record that cascaded away with the tab would erase the money a person
 -- is trying to audit. A Task has no delete verb at all, so a `task_id` FK could
 -- only ever fire on that same tab close.
-CREATE TABLE IF NOT EXISTS workflow_runs (
-    id TEXT PRIMARY KEY,
-    space_path TEXT NOT NULL,
-    task_id TEXT NOT NULL,
-    started_at INTEGER NOT NULL,
-    finished_at INTEGER,
-    steps INTEGER NOT NULL DEFAULT 0,
-    cost_usd REAL,
-    stop_reason TEXT
-);
 -- The lookup the runtime makes on every auto-advance is "does this Task already
 -- have a run open?", and this PARTIAL index is exactly that question: it covers
 -- only the `finished_at IS NULL` rows, so it stays one entry per OPEN chain while
@@ -1156,8 +753,6 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
 -- creates. And like that one, an INDEX gets NO `gate` entry — `gate` adds a COLUMN
 -- to a table an older database already holds, and `IF NOT EXISTS` already covers
 -- a re-open.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_runs_open
-    ON workflow_runs(task_id) WHERE finished_at IS NULL;
 -- The API key of a Search provider that lives on THIS side of the boundary
 -- (ADR 0121: a Search provider is Host-tool territory, so the next one ships in
 -- `agent/host_tools/` and not in the crate). Its credential cannot ride
@@ -1185,13 +780,6 @@ CREATE TABLE IF NOT EXISTS search_provider_keys (
     provider_id TEXT PRIMARY KEY,
     api_key     TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS task_assistant_sessions (
-    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
-    space_path TEXT NOT NULL,
-    created_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_task_assistant_sessions_space
-    ON task_assistant_sessions(space_path, created_at DESC);
 -- The Chat Client Mode's marker table (the third narrowed session tenant).
 --
 -- The Task Assistant shape, not Mail's: it lives in THIS database with the SAME
@@ -1210,16 +798,10 @@ CREATE INDEX IF NOT EXISTS idx_task_assistant_sessions_space
 -- `created_at` and NOT `last_active_at`: the list is ordered by when the Chat
 -- session began, and `record_chat_session` deliberately does not move an existing
 -- row (see that method) so a resume cannot reorder the user's list.
-CREATE TABLE IF NOT EXISTS chat_sessions (
-    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
-    created_at INTEGER NOT NULL
-);
 -- The pair order is the read's ORDER BY, spelled as an index so the list read is
 -- an index scan and not a sort. `session_id` is the tie-break the PRIMARY KEY
 -- already makes unique, and `idx_task_assistant_sessions_space` above sets the
 -- precedent for carrying it. Like that one, an INDEX gets NO `gate` entry.
-CREATE INDEX IF NOT EXISTS idx_chat_sessions_created
-    ON chat_sessions(created_at DESC, session_id DESC);
 CREATE TABLE IF NOT EXISTS scratchpad_sessions (
     session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
     space_path TEXT NOT NULL,
@@ -1410,10 +992,7 @@ mod scratchpad;
 pub use errors::{DbError, FieldPatch, HostToolError};
 
 // `Db::open`'s gates and one-time backfills run these data steps.
-use migrations::{
-    backfill_session_ready, backfill_session_todos, backfill_spaces_from_sessions,
-    seed_session_sort_order, seed_space_sort_order,
-};
+use migrations::{backfill_session_ready, backfill_session_todos, seed_session_sort_order};
 
 // The row/view types the split moved to [`rows`]. `storage/mod.rs`'s
 // `pub use db::{…}` list names them, so this re-export is the whole integration

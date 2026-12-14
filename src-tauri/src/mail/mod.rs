@@ -1,13 +1,13 @@
 //! Provider-agnostic email domain types, error vocabulary, and provider seam.
 
 pub mod ai_actions;
-mod fulcrum_sessions;
 pub mod auth;
 mod blobs;
 pub mod classify;
 pub mod db;
 pub mod drafts;
 pub mod error;
+mod fulcrum_sessions;
 pub mod jmap;
 pub mod provider;
 pub mod sanitize;

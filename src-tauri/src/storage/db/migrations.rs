@@ -217,32 +217,6 @@ pub(super) fn backfill_session_ready(conn: &Connection) -> Result<(), DbError> {
     Ok(())
 }
 
-/// One-time seed of `spaces.sort_order` on a pre-existing database (ADR 0075).
-///
-/// The read order is the OLD display order (`last_opened_at DESC, path ASC`)
-/// and is HARDCODED on purpose: at seed time every row still carries
-/// `DEFAULT 0`, so ordering by `sort_order` would be a pure tie and would pick
-/// an order nobody ever saw — the upgrade must reproduce the list the user was
-/// already looking at (ADR 0075's Consequences own the full reason).
-pub(super) fn seed_space_sort_order(conn: &Connection) -> Result<(), DbError> {
-    let mut stmt =
-        conn.prepare("SELECT path FROM spaces ORDER BY last_opened_at DESC, path ASC")?;
-    let paths = stmt
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    // Close the read cursor before the writes start (the `backfill_session_todos`
-    // hygiene — a live Statement is not a compile or SQLite requirement).
-    drop(stmt);
-
-    for (index, path) in paths.iter().enumerate() {
-        conn.execute(
-            "UPDATE spaces SET sort_order = ?2 WHERE path = ?1",
-            params![path, index as i64],
-        )?;
-    }
-    Ok(())
-}
-
 /// One-time seed of `sessions.sort_order` on a pre-existing database (ADR 0075).
 ///
 /// The read order is the OLD display order (last activity, then `id DESC`) and
@@ -267,37 +241,6 @@ pub(super) fn seed_session_sort_order(conn: &Connection) -> Result<(), DbError> 
             "UPDATE sessions SET sort_order = ?2 WHERE id = ?1",
             params![id, index as i64],
         )?;
-    }
-    Ok(())
-}
-
-/// One-time backfill for pre-`spaces` databases: give a `spaces` row to every
-/// distinct stored session `cwd` (canonicalized). A vanished folder is skipped
-/// silently — its sessions stay stored, just without a space.
-///
-/// Called ONLY when `spaces` did NOT exist before `SCHEMA` ran in `Db::open`.
-/// Running this unconditionally on every open would resurrect Spaces the user
-/// intentionally closed via `delete_space` (which deletes from `spaces` while
-/// keeping `sessions` intact per ADR 0043/0090).
-pub(super) fn backfill_spaces_from_sessions(conn: &Connection) -> Result<(), DbError> {
-    let cwds: Vec<String> = {
-        let mut stmt = conn.prepare("SELECT DISTINCT cwd FROM sessions")?;
-        let rows = stmt
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        rows
-    };
-    for cwd in cwds {
-        if let Ok(c) = std::fs::canonicalize(&cwd) {
-            let p = c.display().to_string();
-            let now = archimedes_codes_harness::clock::now_ms();
-            conn.execute(
-                "INSERT INTO spaces (path, created_at, last_opened_at, sort_order) \
-                 VALUES (?1, ?2, ?2, COALESCE((SELECT MAX(sort_order) FROM spaces), -1) + 1)
-                 ON CONFLICT(path) DO NOTHING",
-                params![p, now],
-            )?;
-        }
     }
     Ok(())
 }

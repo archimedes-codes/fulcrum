@@ -114,7 +114,7 @@ fn list_sessions_orders_by_sort_order_then_id_desc() {
         for (id, value) in [("s_x", 2_i64), ("s_y", 0), ("s_z", 1)] {
             conn.execute(
                 "UPDATE sessions SET sort_order = ?2 WHERE id = ?1",
-                params![id, value],
+                rusqlite::params![id, value],
             )
             .expect("sort_order write should succeed");
         }
@@ -224,7 +224,7 @@ fn list_sessions_ignores_transcript_activity() {
         for (id, value) in [("s_a", 2_i64), ("s_b", 1), ("s_c", 0)] {
             conn.execute(
                 "UPDATE sessions SET sort_order = ?2 WHERE id = ?1",
-                params![id, value],
+                rusqlite::params![id, value],
             )
             .expect("sort_order write should succeed");
         }
@@ -1581,7 +1581,7 @@ fn ready_of(db: &Db, id: &str) -> Option<i64> {
         .expect("db mutex poisoned")
         .query_row(
             "SELECT ready FROM sessions WHERE id = ?1",
-            params![id],
+            rusqlite::params![id],
             |row| row.get(0),
         )
         .expect("the row exists")

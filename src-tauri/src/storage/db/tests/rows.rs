@@ -3,6 +3,7 @@
 //! spelling the column list a second time so a silent edit reddens.
 
 use crate::storage::db::*;
+use rusqlite::params;
 
 use crate::storage::db::rows::{
     message_row_from, session_row_from, MESSAGE_COLUMNS, MESSAGE_ROW_FIELDS, SESSION_COLUMNS,
