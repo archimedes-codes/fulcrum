@@ -102,6 +102,15 @@ jobs:
       - name: cargo test
         run: cargo test --locked
 
+      # Verify the mobile crate pair (`fulcrum-harness-core` + `fulcrum-harness-web`)
+      # builds and passes tests cleanly on its own (and with `pdf` disabled) with
+      # zero coding/MCP/QuickJS/worker crates in its graph. Runs AFTER `cargo test`
+      # so it never pre-materialises fixture binaries before the cold-target contract.
+      - name: Verify mobile crate pair (core + web)
+        run: |
+          cargo test -p fulcrum-harness-core -p fulcrum-harness-web --locked
+          cargo check -p fulcrum-harness-web --no-default-features --locked
+
       # The yanked-lock guard, and WHY IT IS A SEPARATE SCRIPT AND NOT A FLAG.
       # `v0.12.9` published with `serde`/`serde_core`/`serde_derive` 1.0.229 and
       # `pin-project-lite` 0.2.17 pinned in its lock — all four yanked. The tree

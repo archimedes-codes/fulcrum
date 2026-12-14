@@ -831,3 +831,165 @@ fn path_prose_is_stripped_but_code_is_not() {
         );
     }
 }
+
+/// Ensures the workspace walker opens all 7 workspace crates (umbrella + 6
+/// `crates/fulcrum-harness-*` members), so no member can silently vanish from
+/// the boundary pins.
+#[test]
+fn workspace_package_roots_sees_all_seven_crates() {
+    let roots = workspace_package_roots();
+    assert_eq!(
+        roots.len(),
+        7,
+        "expected 7 workspace crates (root umbrella + 6 sub-crates), found {}: {roots:?}",
+        roots.len()
+    );
+}
+
+/// Mobile purity pin (manifest level): `fulcrum-harness-core` and
+/// `fulcrum-harness-web` are the mobile crate pair (Android + iOS Chat & Mail)
+/// and must NEVER depend directly on desktop crates, QuickJS C bindings,
+/// `walkdir`, `libc`, or `tokio`'s `process` / `io-std` features.
+#[test]
+fn mobile_crates_declare_no_desktop_or_subprocess_dependencies() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let forbidden_deps = [
+        "rquickjs",
+        "rquickjs-core",
+        "rquickjs-sys",
+        "walkdir",
+        "libc",
+        "fulcrum-harness-coding",
+        "fulcrum-harness-mcp",
+        "fulcrum-harness-codemode",
+        "fulcrum-harness-worker",
+        "fulcrum-harness",
+    ];
+    for rel in [
+        "crates/fulcrum-harness-core/Cargo.toml",
+        "crates/fulcrum-harness-web/Cargo.toml",
+    ] {
+        let path = root.join(rel);
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        let mut section = String::new();
+        for raw in text.lines() {
+            let line = raw.split('#').next().unwrap_or("").trim();
+            if line.is_empty() {
+                continue;
+            }
+            if line.starts_with('[') && line.ends_with(']') {
+                section = line.to_string();
+                continue;
+            }
+            if let Some((key, _)) = line.split_once('=') {
+                let key = key.trim();
+                assert!(
+                    !forbidden_deps.contains(&key),
+                    "mobile crate `{rel}` declares forbidden dependency `{key}` in `{section}`"
+                );
+            }
+            if section == "[dependencies]" {
+                assert!(
+                    !line.contains("\"process\"") && !line.contains("\"io-std\""),
+                    "mobile crate `{rel}` enables subprocess/stdio tokio feature in `{section}`: {line}"
+                );
+            }
+        }
+    }
+}
+
+/// Mobile purity pin (transitive `Cargo.lock` graph): neither
+/// `fulcrum-harness-core` nor `fulcrum-harness-web` may pull QuickJS,
+/// `walkdir`, or any desktop-only workspace crate transitively.
+#[test]
+fn mobile_crate_transitive_lock_graph_excludes_desktop_and_quickjs() {
+    use std::collections::{HashMap, HashSet, VecDeque};
+
+    let lock_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock");
+    let text = std::fs::read_to_string(&lock_path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", lock_path.display()));
+
+    // Parse `[[package]]` blocks into `name -> Vec<dep_name>`.
+    let mut graph: HashMap<String, Vec<String>> = HashMap::new();
+    let mut cur_name: Option<String> = None;
+    let mut in_deps = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line == "[[package]]" {
+            cur_name = None;
+            in_deps = false;
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("name = \"") {
+            if let Some(name) = rest.strip_suffix('"') {
+                cur_name = Some(name.to_string());
+                graph.entry(name.to_string()).or_default();
+            }
+            continue;
+        }
+        if line == "dependencies = [" {
+            in_deps = true;
+            continue;
+        }
+        if in_deps {
+            if line == "]" {
+                in_deps = false;
+                continue;
+            }
+            if let Some(name) = &cur_name {
+                let trimmed = line.trim_end_matches(',').trim_matches('"');
+                let dep_name = trimmed.split_whitespace().next().unwrap_or("");
+                if !dep_name.is_empty() {
+                    graph
+                        .entry(name.clone())
+                        .or_default()
+                        .push(dep_name.to_string());
+                }
+            }
+        }
+    }
+
+    let forbidden = [
+        "rquickjs",
+        "rquickjs-core",
+        "rquickjs-sys",
+        "walkdir",
+        "fulcrum-harness-coding",
+        "fulcrum-harness-mcp",
+        "fulcrum-harness-codemode",
+        "fulcrum-harness-worker",
+        "fulcrum-harness",
+    ];
+
+    for root_pkg in ["fulcrum-harness-core", "fulcrum-harness-web"] {
+        assert!(
+            graph.contains_key(root_pkg),
+            "Cargo.lock missing `{root_pkg}` — lock parser is vacuous"
+        );
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut queue: VecDeque<String> = VecDeque::new();
+        seen.insert(root_pkg.to_string());
+        queue.push_back(root_pkg.to_string());
+        while let Some(pkg) = queue.pop_front() {
+            if let Some(deps) = graph.get(&pkg) {
+                for d in deps {
+                    if seen.insert(d.clone()) {
+                        queue.push_back(d.clone());
+                    }
+                }
+            }
+        }
+        assert!(
+            seen.len() >= 20,
+            "transitive closure of `{root_pkg}` had only {} packages — vacuous lock parse",
+            seen.len()
+        );
+        for banned in forbidden {
+            assert!(
+                !seen.contains(banned),
+                "mobile crate `{root_pkg}` transitively depends on forbidden crate `{banned}`!"
+            );
+        }
+    }
+}

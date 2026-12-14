@@ -1,21 +1,34 @@
 # AGENTS.md
 
-`fulcrum-harness` is the agent engine extracted from
-[`archimedes-codes/archimedes`](https://github.com/archimedes-codes/archimedes), the
-desktop app (renamed from `archimedes-codes/desktop` after the extraction): the tool loop, provider clients, tools
-and sandbox, the MCP client, and the out-of-process worker. A library. It knows nothing about windows, trays, or
-the UI that renders it.
+This repo is a **seven-crate Cargo workspace** powering both **Archimedes Desktop** (full coding harness, out-of-process
+`--worker`) and **Archimedes Mobile** (Android/iOS — Chat and Mail only, running `CoreAgentLoop` **in-process** with no
+`--worker` subprocesses):
 
-## The one rule that defines this crate
+| Crate | Path | Targets | Owns |
+| --- | --- | --- | --- |
+| `fulcrum-harness-core` | `crates/fulcrum-harness-core` | Desktop + Mobile | In-process `CoreAgentLoop` / `AgentLoopBuilder`, compaction, `providers` + `provider_auth` (with `KeyHelperRunner` seam), `events`, `persist`, `types`, `ids`, `core_tool` traits/registry/gate, opt-in `ask` & `manage_todo_list` |
+| `fulcrum-harness-web` | `crates/fulcrum-harness-web` | Desktop + Mobile | `web_search`, `fetch_content`, `get_search_content`, search providers, SSRF-safe fetch, extractors (`pdf` feature default-on) |
+| `fulcrum-harness-coding` | `crates/fulcrum-harness-coding` | Desktop only | Fs/shell tools, sandbox, `boundary`, `policy`, `permission`, `trust`, `childproc`, `hostenv`, `key_helper_runner`, `interactive` (`sudo_run`), `skills`/`agents`, `harness::{prompt, tool_specs}` |
+| `fulcrum-harness-codemode` | `crates/fulcrum-harness-codemode` | Desktop only | `rquickjs` sandbox + decoupled `CodemodeHost` bridge (isolates the QuickJS C build and allocator guard) |
+| `fulcrum-harness-mcp` | `crates/fulcrum-harness-mcp` | Desktop only | MCP stdio/HTTP transports, OAuth 2.1, `McpManager`, `mcp` tool, `fake_mcp_stdio_core` fixture |
+| `fulcrum-harness-worker` | `crates/fulcrum-harness-worker` | Desktop only | Stdio JSONL Supervisor↔Worker protocol, `WorkerManager`, `subagent`, full desktop `AgentLoop`, `fake_worker_core` fixture |
+| `fulcrum-harness` | `.` (workspace root) | Desktop only | Umbrella re-export crate preserving 100% source compatibility for Archimedes Desktop, plus `provider_auth` wrapper auto-installing `ChildprocKeyHelperRunner` |
 
-**No code path from here to a desktop module.** Not a convention — `src/boundary_pins.rs` walks every `.rs` file in
-the crate and fails on a single reference to `tauri::`, `tauri_plugin_*`, `rusqlite::`, `archimedes_lib::`,
-`crate::config::`, `crate::storage::`, or `crate::agent::`. Comment lines are stripped first, so it reads code, not
-prose about code. It does **not** skip `#[cfg(test)]` — a test-only import is still an edge.
+Extracted from [`archimedes-codes/archimedes`](https://github.com/archimedes-codes/archimedes) (the desktop app, renamed
+from `archimedes-codes/desktop`). It is a library family and knows nothing about windows, trays, or the UI that renders it.
 
-What the engine needs from the desktop arrives as a trait the desktop implements (`seams.rs`,
-`provider_auth::ProviderSource`, `harness::Store`). Adding a direct dependency the other way is the thing this
-crate exists to prevent; if you are reaching for it, the answer is a seam or data that moves here.
+## The two rules that define this workspace
+
+1. **No code path from any crate to a desktop module.** Not a convention — `tests/boundary_pins.rs` walks every `.rs`
+   file and `Cargo.toml` across all 7 crates and fails on a single reference to `tauri::`, `tauri_plugin_*`,
+   `rusqlite::`, `archimedes_lib::`, `crate::config::` (outside `fulcrum-harness-web`'s own `pub mod config`),
+   `crate::storage::`, or `crate::agent::`. Comment lines are stripped first, and it does **not** skip `#[cfg(test)]`.
+   What the engine needs from a host arrives as a trait (`seams::{Dispatcher, FulcrumPersistence, StoreError}`,
+   `provider_auth::ProviderSource`, `provider_auth::KeyHelperRunner`, `harness::Store`, `web::RenderRequester`,
+   `mcp::OpenRequester`).
+2. **Mobile crates stay pure.** `tests/boundary_pins.rs` asserts that `fulcrum-harness-core` and `fulcrum-harness-web`
+   declare ZERO `libc`, `rquickjs`, `walkdir`, `tokio/process`, `tokio/io-std`, or desktop workspace crate dependencies,
+   and that their transitive `Cargo.lock` closure excludes QuickJS, `walkdir`, and all desktop crates.
 
 ## Validation bar
 
@@ -24,13 +37,15 @@ naming a version. Do not float it — a newer rustc adds lints, and a lint CI se
 reproduce reddens `main`.
 
 ```bash
-cargo test
+cargo test --locked
+cargo test -p fulcrum-harness-core -p fulcrum-harness-web --locked
+cargo check -p fulcrum-harness-web --no-default-features --locked
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all -- --check
 cargo check --target x86_64-pc-windows-gnu --all-targets   # the only local Windows proof available
 bash scripts/check-rquickjs-allocator.sh                   # + --self-test to prove it has teeth
 bash scripts/check-no-stray-processes.sh                   # + --self-test: leak guards ask per-pid, never whole-table
-bash scripts/check-versions.sh                             # + --self-test: checks manifest(s), Cargo.lock, and --tag agreement
+bash scripts/check-versions.sh                             # + --self-test: checks all 7 manifests, intra-workspace deps, Cargo.lock, and --tag
 bash scripts/check-lock-yanked.sh                          # + --self-test: cargo trusts a lock it already has and never re-validates it
 ```
 
@@ -53,18 +68,22 @@ real Windows-only bugs were previously caught only by the CI leg.
 
 ## Things that will bite you
 
-**`tests/fixture_bins.rs` is part of the build contract, not a test that happens to be here.** Cargo writes a
-package's binaries to the top of `target/debug/` only when it builds an integration-test target, and many tests spawn
-the fixture binaries **by path** (a lib's unit tests get no `CARGO_BIN_EXE_*`). That target is this file. Delete it and
-the suite goes red with `ENOENT` — **1335 passed / 66 failed, 50 `No such file or directory` messages, re-measured on
-this branch by deleting the file and running cold**. That is the trap's only witness, so **do not "fix" it by adding a
-`cargo build --all-targets` step to CI**: the build step materialises the bins regardless, and the suite would stay
-green after the file was gone — re-arming the exact thing the file exists to prevent. `ci.yml` says the same thing and
-forbids the step. A bare `cargo test` from a cold `target/` dir with no prior build step builds the fixture binaries
-and runs the entire suite cleanly.
+**`tests/fixture_bins.rs` is part of the build contract in each fixture-owning crate, not a test that happens to be
+here.** Cargo writes a package's binaries to the top of `target/debug/` only when it builds an integration-test target
+for that package, and lib unit tests get no `CARGO_BIN_EXE_*` so they spawn fixtures by path. Each fixture-owning crate
+carries its own `tests/fixture_bins.rs`:
+- `crates/fulcrum-harness-mcp/tests/fixture_bins.rs` materialises `fake_mcp_stdio_core`
+- `crates/fulcrum-harness-worker/tests/fixture_bins.rs` materialises `fake_worker_core`
 
-**The two fixture bins are `fake_worker_core` and `fake_mcp_stdio_core`.** The bodies live in `src/fixtures/` as
-ordinary lib code; each bin is a three-line `main`.
+Delete either file and its crate's path-resolving tests fail with `ENOENT` on any cold `target/`. That is the trap's
+only witness, so **do not "fix" it by adding a `cargo build --all-targets` step before `cargo test` in CI**: a prior
+build step materialises the bins regardless and hides the deletion. `ci.yml` forbids the step. A bare `cargo test` from
+a cold `target/` builds both fixture binaries and passes cleanly.
+
+**The two fixture bins are `fake_worker_core` (in `fulcrum-harness-worker`) and `fake_mcp_stdio_core` (in
+`fulcrum-harness-mcp`).** Their bodies live as `#[doc(hidden)]` lib modules re-exported together under
+`fulcrum_harness::fixtures::{worker, mcp_stdio}` so Archimedes Desktop's unsuffixed `fake_worker` / `fake_mcp_stdio`
+bins keep sharing the same bodies.
 
 **Why the `_core` suffix, and why it stays.** The desktop builds the same bodies under the *unsuffixed* names. While
 this package was a workspace member of the desktop, both members' bins landed in ONE shared `target/debug/`, and two
@@ -114,59 +133,31 @@ implicit root entry. Keep `default-members` in lockstep with `members` whenever 
 
 ## The census (`childproc`)
 
-A scan over production source enforcing the child-process invariants: exactly one `Command` constructor, no raw
-command-line appends, process-group kills in one place, no data-dir resolution in the crash-log path. It is
-**layout-aware** — it works as a workspace member and standalone, decided by two independent witnesses (an ancestor
-`[workspace]` manifest that must *name this package*, plus a filesystem walk for a sibling desktop tree), because
-every desktop-conditional floor **vanishes rather than fails** when the discriminator is wrong. Its vacuity floors are
-**per root**: an aggregate floor stayed green while one root was entirely blind.
+Lives in `crates/fulcrum-harness-coding/src/childproc.rs`. A scan over production source across **all 7 workspace
+crates** enforcing the child-process invariants: exactly one `Command` constructor (Invariant A), one owner of
+`creation_flags` (Invariant B), closed stdin on Tool children and never on Runtime children (Invariant C), crash-log
+hook hygiene (Invariant D), no `.raw_arg(` outside `childproc` (Invariant E), and process-group kills only in
+`childproc` / `SudoGroupGuard::drop` (Invariant F).
+
+It is **layout-aware** with three variants decided by two independent witnesses (manifest `[workspace]` vs filesystem
+`src-tauri/src` walk):
+- `Layout::FulcrumWorkspace { workspace_root }` (this repo): walks `fulcrum-harness-coding/src` + root `src/` + every
+  `crates/*/src/` member declared in `[workspace] members`, asserting per-root vacuity floors (`coding`, `mcp`,
+  `worker`, and `>= 1` file in every other member including mobile `core`/`web`).
+- `Layout::DesktopWorkspace { workspace_root }`: ancestor `[workspace]` naming `src-tauri` — additionally polices
+  `archimedes/` (`src-tauri/src`).
+- `Layout::SinglePackage`: standalone crates.io archive of `fulcrum-harness-coding` — polices its own `src/` and
+  asserts `desktop_tree_above().is_none()`.
 
 A pin that passes on the broken thing is worse than no pin. When you change one, prove it with a mutation that still
 compiles — hoist a value into a local, don't delete it — and report if you cannot.
 
-### The layout is forced: do not move `src/` and `tests/` into a `fulcrum-harness/` directory
+### Workspace layout (`Layout A` + `default-members`)
 
-The cargo-idiomatic shape for this repo is a pure `[workspace]` manifest at the root with the engine in a
-`fulcrum-harness/` subdirectory. **It is the shape the grounding report recommended and it panics the census.** The two
-shapes:
-
-- **Layout A (this repo):** `fulcrum-harness`'s `[package]` stays at the root, `src/` and `tests/` beside it (with any
-  workspace members under subdirectories). Census passes.
-- **Layout B:** move `src/` and `tests/` into `fulcrum-harness/`, put a pure `[workspace]` at the root. Census panics.
-
-Reproduced on a scratch tree (`fulcrum-harness/` moved down one level under a pure `[workspace]` root), running
-`cargo test -p fulcrum-harness --lib -- childproc::tests`:
-
-```
-test result: FAILED. 5 passed; 5 failed; 1 ignored; 1392 filtered out
-
-the census resolved the wrong root: <root>/src-tauri/src is not a directory
-  (layout WorkspaceMember { workspace_root: "<root>" }, CARGO_MANIFEST_DIR=<root>/fulcrum-harness)
-```
-
-**Why.** `declaring_workspace_root` (`src/childproc.rs:712-714`) walks **ancestors only**, starting at
-`manifest_dir().parent()`. A `[workspace]` sitting **at** the manifest dir is therefore never examined, so Layout A
-resolves `Layout::SinglePackage` — the correct answer here, since this checkout has no desktop tree to police. Move the
-package down one level and the workspace lands on the ancestor path, `member_entry_names_us` matches
-`"fulcrum-harness"`, the layout becomes `WorkspaceMember`, and `source_roots()` (`:985-988`) then hardcodes
-`workspace_root.join("src-tauri").join("src")` — which does not exist in this repo. The census panics loudly instead of
-policing nothing, which is why the trap is discoverable at all.
-
-**Four tests are the gate on this** — `childproc::tests::the_two_layout_witnesses_agree` (the witnesses disagree: the
-manifest graph says member, the filesystem says no desktop tree), `production_source_has_exactly_one_child_constructor`,
-`production_code_never_appends_a_raw_command_line_itself`, and `production_crashlog_never_resolves_a_data_dir`.
-Measured, the panic reddens **five**: `production_process_group_kill_lives_only_in_childproc` calls `source_roots()`
-too, so treat `the census resolved the wrong root … src-tauri/src is not a directory` as "you have created Layout B"
-and move `src/` and `tests/` back to the root.
-
-When `[workspace]` is present, `members` must never list `"."` — and the reason is the census, not cargo syntax. Cargo
-accepts `"."` in `members` and dedupes it against the implicit root member (measured), so it is not an error; but
-`member_entry_names_us` compares `rel == entry || package == entry` and `relative_to_manifest` returns the **empty
-string** for a root package, so `"."` matches nothing and would be a lie waiting for the ancestor walk to change shape.
-Write the form that is true, not the form that happens not to be read.
-
-Wanting Layout B is legitimate — it just is not a move, it is a change to `source_roots()` that must first teach the
-census a workspace root need not hold a desktop tree, with its own vacuity proof.
+The umbrella `fulcrum-harness` `[package]` stays at the workspace root beside `[workspace]`, with the 6 sub-crates
+under `crates/fulcrum-harness-*`. Keep `"."` **out** of `[workspace] members` (cargo pulls the root package in
+implicitly) and keep `"."` plus all 6 sub-crates **in** `default-members` so bare `cargo test`, `cargo clippy
+--all-targets -- -D warnings`, and `cargo tree -e features` (`check-rquickjs-allocator.sh`) reach every member.
 
 ## Release profile
 
@@ -345,8 +336,19 @@ the workflow, but the engine **is** on crates.io now: `fulcrum-harness` 0.1.0 wa
 hand from `b52ce68`, and that name is burned permanently — crates.io supports neither rename nor
 delete, the same property that made `fulcrum-core` unusable. Note the bare forms are NOT free — `fulcrum` is a
 profiler crate and `fulcrum-core` is a seven-crate "Fulcrum AI agent framework" family — which
-is what the rename moved off; see *The name* in the README. Publish explicitly with
-`cargo publish -p fulcrum-harness`.
+is what the rename moved off; see *The name* in the README. Publish all 7 crates in strict topological DAG order (waiting for crates.io index propagation between layers):
+
+```bash
+cargo publish -p fulcrum-harness-core
+cargo publish -p fulcrum-harness-web
+cargo publish -p fulcrum-harness-codemode
+cargo publish -p fulcrum-harness-coding
+cargo publish -p fulcrum-harness-mcp
+cargo publish -p fulcrum-harness-worker
+cargo publish -p fulcrum-harness
+```
+
+`bash scripts/check-versions.sh` enforces that all 7 `[package] version` fields, every intra-workspace `fulcrum-harness-* = { version = "...", path = ... }` dependency line, `Cargo.lock`, and (on release) `--tag vX.Y.Z` all carry the exact same version before publishing.
 
 **Verifying a publish: extract the `.crate` OUTSIDE any repo, or you get a false failure.** The five
 census tests named in *The census* above are layout-aware, and `cargo publish --dry-run` only

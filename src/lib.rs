@@ -47,6 +47,3 @@ pub mod fixtures {
 }
 
 pub use seams::{Dispatcher, FulcrumPersistence, StoreError};
-
-#[cfg(test)]
-mod boundary_pins;

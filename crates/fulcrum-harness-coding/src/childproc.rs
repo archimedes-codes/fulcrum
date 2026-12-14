@@ -1069,14 +1069,14 @@ mod tests {
         roots
     }
 
-    /// Which scanned root owns `worker/client.rs` and `worker/mod.rs`
-    /// (`fulcrum-harness-worker/` once extracted, `fulcrum-harness/` before).
+    /// The workspace crate owning `worker/client.rs` and `worker/mod.rs`.
     fn worker_root_label(roots: &[SourceRoot]) -> &'static str {
-        if roots.iter().any(|r| r.label == "fulcrum-harness-worker/") {
-            "fulcrum-harness-worker/"
-        } else {
-            "fulcrum-harness/"
-        }
+        assert!(
+            roots.iter().any(|r| r.label == "fulcrum-harness-worker/"),
+            "workspace census missing `fulcrum-harness-worker/` root: {:?}",
+            roots.iter().map(|r| r.label.as_str()).collect::<Vec<_>>()
+        );
+        "fulcrum-harness-worker/"
     }
 
     /// What the census actually SAW inside ONE root. S8b.2 makes the vacuity

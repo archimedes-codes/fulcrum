@@ -2,21 +2,17 @@
 ![](https://img.shields.io/badge/rust-1.99-pin?style=flat-square)
 ![](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 
-`fulcrum-harness` is the agent harness: the tool loop, the provider clients, the tool
-implementations, the sandbox, and the MCP client. It is a library, not an
-application — it decides what an agent does, and knows nothing about windows,
-trays, or the UI that shows it.
+`fulcrum-harness` is a seven-crate Rust workspace powering both **Archimedes Desktop**
+(full coding harness with out-of-process `--worker` supervision) and **Archimedes Mobile**
+(Android/iOS Chat & Mail running `CoreAgentLoop` **in-process** with zero subprocess,
+filesystem-coding, MCP, or QuickJS dependencies).
 
 It was extracted from
 [`archimedes-codes/archimedes`](https://github.com/archimedes-codes/archimedes)
-(the desktop app, renamed from `archimedes-codes/desktop` after this extraction),
-which is its first and primary consumer. That extraction is what makes the same engine
-reusable across hosts — Archimedes Desktop, upcoming mobile apps, or a test harness that
-drives a session without a GUI.
-
-`fulcrum-harness`'s `[package]` lives at the **repo root**, with `src/` and `tests/`
-beside it. That is not laziness; the shape is forced by the `childproc` census and moving
-it is fatal. `AGENTS.md` carries the finding and the reproduction.
+(the desktop app, renamed from `archimedes-codes/desktop` after this extraction). The
+umbrella `fulcrum-harness` `[package]` stays at the **repo root** beside `[workspace]`,
+re-exporting the full desktop surface for 100% source compatibility, while the six
+focused sub-crates live under `crates/fulcrum-harness-*`.
 
 ## Why it is a separate crate
 
@@ -248,33 +244,42 @@ fulcrum-harness = { path = "../fulcrum" }
 
 ## Layout
 
-The workspace root **is** the `fulcrum-harness` package — `[package]`, `src/` and
-`tests/` all sit here, beside the `[workspace]` table. Do not "tidy" that by moving
-them into a `fulcrum-harness/` subdirectory; `AGENTS.md` records what breaks, and how to
-reproduce it, under *The census (`childproc`)*.
+The workspace root is the umbrella `fulcrum-harness` package (re-exporting the full
+desktop surface), with six focused sub-crates under `crates/`:
 
 ```
-Cargo.toml        fulcrum-harness's [package] at the repo root (the forced shape)
+Cargo.toml                           workspace + umbrella `fulcrum-harness` package
 src/
-  harness/     the tool loop, prompts, compaction, subagent dispatch —
-               and provider/ inside it: the provider clients and wire adapters
-  provider_auth/ credentials, OAuth/ADC flows, per-session budgets
-  tools/       tool implementations and the sandbox
-  mcp/         MCP client: transports, manager, tool bridging
-  worker/      the out-of-process worker: protocol, client, supervisor
-  codemode/    the in-sandbox JS runtime (rquickjs) and its memory cap
-  web/         the web_search / fetch tools and their search providers
-  interactive/ the in-process ask / sudo / todo channel the loop calls directly
-               (not over a socket) — the user-paced oneshots and the sudo run flow
-  fixtures/    the bodies behind the two fixture binaries
-  bin/         the fixture binaries' three-line mains
-  seams.rs     the traits the desktop implements
-  boundary_pins.rs   the dependency-direction pins
-  childproc.rs       the child-process census (layout-aware, per-root floors)
-  source_lints.rs    structural lints over this crate's own source
-  lint_scan.rs       the shared source-region scanner those lints use
+  lib.rs                             umbrella re-exports for Archimedes Desktop
+  provider_auth.rs                   desktop facade auto-installing ChildprocKeyHelperRunner
 tests/
-  fixture_bins.rs      the integration-test target that makes cargo materialise the
-                       fixture binaries — the build contract, see the note above
-  worker_log_summary.rs end-to-end pin on display-upsert log summarisation
+  boundary_pins.rs                   workspace-wide desktop-edge & mobile-purity pins
+  desktop_compat.rs                  compile-time & smoke pin for Archimedes Desktop API surface
+crates/
+  fulcrum-harness-core/              [Desktop + Mobile] CoreAgentLoop, providers, provider_auth,
+                                     compaction, events, persist, types, ids, core_tool, ask/todo
+  fulcrum-harness-web/               [Desktop + Mobile] web_search, fetch_content, get_search_content,
+                                     SSRF-safe fetch, extractors (`pdf` feature default-on)
+  fulcrum-harness-coding/            [Desktop] fs/shell tools, sandbox, boundary, policy, permission,
+                                     childproc census, hostenv, interactive/sudo_run, skills/agents,
+                                     harness/{prompt, tool_specs}
+  fulcrum-harness-codemode/          [Desktop] rquickjs sandbox + CodemodeHost bridge
+  fulcrum-harness-mcp/               [Desktop] MCP stdio/HTTP transports, OAuth 2.1, McpManager,
+                                     fake_mcp_stdio_core + tests/fixture_bins.rs
+  fulcrum-harness-worker/            [Desktop] stdio JSONL Supervisor↔Worker runtime, subagent,
+                                     desktop AgentLoop, fake_worker_core + tests/fixture_bins.rs
 ```
+
+### Consuming on Mobile (Android / iOS)
+
+Mobile apps depend directly on `fulcrum-harness-core` (and optionally
+`fulcrum-harness-web`, with `default-features = false` if PDF extraction is not needed):
+
+```toml
+fulcrum-harness-core = "0.12.12"
+fulcrum-harness-web = { version = "0.12.12", default-features = false }
+```
+
+Use `fulcrum_harness_core::AgentLoop::builder(...)` to register app-provided host tools
+(Mail/Chat), optional `web_tools(...)`, and optional `.with_ask(...)` /
+`.with_manage_todo_list(...)`, then drive `loop_.run()` in-process.

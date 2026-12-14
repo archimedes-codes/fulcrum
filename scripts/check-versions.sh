@@ -206,6 +206,40 @@ read_package_name() {
   ' "$manifest"
 }
 
+# Reads `<dep_name>|<version>` for every intra-workspace dependency in one
+# manifest that declares both `path = "..."` and `version = "..."` (or whose
+# key matches a known workspace package name and declares `version = "..."`).
+# Pure awk, portable to BSD/macOS bash 3.2.
+read_workspace_dep_versions() {
+  local manifest="$1" pkg_list="$2"
+  awk -v pkgs="$pkg_list" '
+    BEGIN {
+      n = split(pkgs, arr, /\n/)
+      for (i = 1; i <= n; i++) if (arr[i] != "") known[arr[i]] = 1
+    }
+    /^[[:space:]]*\[/ {
+      section = $1
+      in_deps = (section ~ /^\[(dev-|build-)?dependencies\]$/ || section ~ /^\[target\..*\.(dev-|build-)?dependencies\]$/)
+      next
+    }
+    in_deps {
+      line = $0
+      sub(/#.*/, "", line)
+      if (line !~ /=/) next
+      key = line
+      sub(/[[:space:]]*=.*/, "", key)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
+      if (!(key in known)) next
+      if (match(line, /version[[:space:]]*=[[:space:]]*"[^"]*"/)) {
+        ver = substr(line, RSTART, RLENGTH)
+        sub(/^version[[:space:]]*=[[:space:]]*"/, "", ver)
+        sub(/"$/, "", ver)
+        print key "|" ver
+      }
+    }
+  ' "$manifest"
+}
+
 # --- the check ---------------------------------------------------------------
 
 run_check() {
@@ -289,6 +323,35 @@ run_check() {
   fi
 
   local agreed_version="$agreed"
+
+  # --- intra-workspace dependency versions ------------------------------------
+  # Path dependencies inside one workspace resolve by PATH locally, so a stale
+  # `version = "X.Y.Z"` on a `fulcrum-harness-*` dependency compiles cleanly
+  # and only fails at `cargo publish`. Verify every intra-workspace dep line
+  # across all manifests carries the agreed version.
+  local all_pkg_names=""
+  for entry_str in "${display[@]}"; do
+    all_pkg_names+="$(printf '%s' "$entry_str" | cut -d'|' -f2)"$'\n'
+  done
+  local dep_drift=false
+  local dep_line dep_name dep_ver
+  for i in "${!manifests[@]}"; do
+    m="${manifests[$i]}"
+    while IFS= read -r dep_line; do
+      [[ -n "$dep_line" ]] || continue
+      dep_name="$(printf '%s' "$dep_line" | cut -d'|' -f1)"
+      dep_ver="$(printf '%s' "$dep_line" | cut -d'|' -f2)"
+      if [[ "$dep_ver" != "$agreed_version" ]]; then
+        printf 'error: %s depends on workspace crate %s with version %s, expected %s\n' \
+          "${m#"$repo_root"/}" "$dep_name" "$dep_ver" "$agreed_version" >&2
+        dep_drift=true
+      fi
+    done < <(read_workspace_dep_versions "$m" "$all_pkg_names")
+  done
+  if [[ "$dep_drift" == true ]]; then
+    printf '  fix: update every intra-workspace `version = "..."` dependency line to %s\n' "$agreed_version" >&2
+    return 1
+  fi
 
   # --- Cargo.lock -------------------------------------------------------------
   local lock="$repo_root/Cargo.lock"
@@ -539,6 +602,16 @@ FIXTURE
   printf 'version = 3\n\n[[package]]\nname = "only"\nversion = "0.1.0"\n' >"$lone/Cargo.lock"
   expect_exit "a single-package root whose manifest and lock agree passes" 0 bash "$script" "$lone"
   expect_exit "a single-package root still rejects a mismatched tag" 1 bash "$script" "$lone" --tag v0.2.0
+
+  # INTRA-WORKSPACE DEPENDENCY VERSION DRIFT. Path deps resolve by path locally
+  # so a forgotten `version = "..."` on a sibling dep compiles green and breaks
+  # `cargo publish`.
+  local depdrift="$self_test_root/dep-drift"
+  plant_workspace "$depdrift" "0.2.0" "0.2.0"
+  printf '\n[dependencies]\nsubcrate = { version = "0.1.0", path = "subcrate" }\n' >>"$depdrift/Cargo.toml"
+  expect_exit "intra-workspace dependency version drift fails" 1 bash "$script" "$depdrift"
+  rewrite_file "$depdrift/Cargo.toml" '/subcrate = \{/ { print "subcrate = { version = \"0.2.0\", path = \"subcrate\" }"; next } { print }'
+  expect_exit "intra-workspace dependency matching version passes" 0 bash "$script" "$depdrift"
 
   # THE VACUITY FLOORS: each is "the check could not look", and each must REFUSE
   # rather than pass on an empty comparison.
