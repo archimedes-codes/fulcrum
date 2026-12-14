@@ -59,6 +59,12 @@
 //!   held OPEN for ~3.0 s before its `tool_execution_end` +
 //!   `agent_settled` (the "child inside a tool call, producing NOTHING"
 //!   state — legitimately silent, so a duration bound must never cut it).
+//! - a `prompt` whose text is `"__tool_then_silence__"`: a CLOSED tool call
+//!   (`tool_execution_start` + its `tool_execution_end`, back-to-back — no hold)
+//!   and then `agent_settled`, with NO `agent_message_chunk` at all (issues
+//!   #122 / #148: the tool boundary sets `SubagentCapture::saw_tool_activity`
+//!   while `captured_text()` stays `""`, the shape the empty-output guard
+//!   EXEMPTS — so the child's parent gets `Completed { output: "" }`).
 //! - a `prompt` whose text is `"__truncated__"` / `"__truncated_partial__"`:
 //!   the real `Length` route (issue #190) as a CHILD's turn — the announce,
 //!   the child's real usage + cost, `turn_truncated`, the abandoned close,
@@ -1043,6 +1049,54 @@ pub fn worker_main() {
                         },
                     );
                     std::thread::sleep(IN_TOOL_HOLD);
+                    emit(
+                        &mut stdout,
+                        &Outbound::Event {
+                            event: RpcEvent::tool_execution_end {
+                                tool_call_id: "t1".to_string(),
+                                tool_name: "bash".to_string(),
+                                result: serde_json::json!({
+                                    "content": [{ "type": "text", "text": "ok" }],
+                                    "details": { "exitCode": 0 },
+                                    "isError": false
+                                }),
+                                is_error: false,
+                            },
+                        },
+                    );
+                    // The settle (LAST — the invariant: NOTHING the
+                    // `SubagentCapture` reads arrives after it).
+                    emit(
+                        &mut stdout,
+                        &Outbound::Event {
+                            event: RpcEvent::agent_settled,
+                        },
+                    );
+                }
+                // A child that RAN a tool and settled with NOTHING to say
+                // (issues #122 / #148 — the
+                // `a_child_that_ran_a_tool_and_settled_empty_is_completed`
+                // regression input): the ANNOUNCE, the matching CLOSE, then
+                // `agent_settled` — and NO `agent_message_chunk` anywhere, so
+                // `SubagentCapture::captured_text()` is `""`. This is
+                // `__in_tool__` minus the hold and the child's answer: the tool
+                // boundary sets `saw_tool_activity` while the capture stays
+                // empty, which is exactly the shape `settled_outcome`'s
+                // `!capture.saw_tool_activity()` condition exempts from the
+                // empty-output guard. No sleep — the frames back-to-back, so the
+                // capture has nothing to read before the settle and the
+                // exemption, not the hold, decides the disposition.
+                "__tool_then_silence__" => {
+                    emit(
+                        &mut stdout,
+                        &Outbound::Event {
+                            event: RpcEvent::tool_execution_start {
+                                tool_call_id: "t1".to_string(),
+                                tool_name: "bash".to_string(),
+                                args: serde_json::json!({ "command": "cargo test" }),
+                            },
+                        },
+                    );
                     emit(
                         &mut stdout,
                         &Outbound::Event {

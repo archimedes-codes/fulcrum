@@ -95,6 +95,12 @@ pub fn content_is_effectively_empty(text: &str) -> bool {
 /// string the UI shows for empty tool output. Shared with the Anthropic wire
 /// (`anthropic.rs`), which imports it from here. Shaping happens only where
 /// the request is built (ADR 0054); the durable transcript is never rewritten.
+///
+/// The substitution covers all THREE provider wires an effectively-empty
+/// tool result can travel: OpenAI chat completions (`openai.rs`
+/// `tool_content_wire`), Anthropic (`anthropic.rs`
+/// `anthropic_tool_result_content`), and the OpenAI Responses `function_call_output`
+/// path (`responses.rs` `responses_tool_output_wire`, issue #148).
 pub(crate) const TOOL_EMPTY_OUTPUT_PLACEHOLDER: &str = "(no output)";
 
 /// A client for the OpenAI-compatible chat-completions API (OpenAI,

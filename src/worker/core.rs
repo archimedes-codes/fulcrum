@@ -23,13 +23,11 @@ use tokio_util::sync::CancellationToken;
 use crate::events::EventSink;
 use crate::events::RpcEvent;
 use crate::harness::prompt::{build_main_prompt, PromptContext};
-use crate::harness::provider::openai::content_is_effectively_empty;
 use crate::harness::r#loop::{AgentLoop, ControlCmd, PromptTurn, SudoDeps};
 use crate::harness::retry::RetryPolicy;
 use crate::harness::store::Store;
 use crate::interactive::{interactive_key, PendingInteractive, PendingSudo};
 use crate::permission::{permission_key, PendingPermissions, PermissionOutcome};
-use crate::subagent::SubagentOutcome;
 use crate::todo::TodoStore;
 use crate::trust::{StaticTrustSource, TrustSource};
 use crate::worker::dispatch::{IpcDispatcher, SubagentWaiters};
@@ -950,40 +948,24 @@ impl WorkerCore {
                 Vec::new()
             }
             Inbound::SubagentResult { id, outcome } => {
-                // (issue #122) Defence in depth on the inbound edge: 5.4's
-                // `Race::Settled` guard is the normal path, but a WAITER must
-                // never be resolved with an empty `Completed` — not by a stale
-                // Worker, not by a race with the settle, not by a future caller.
-                // An empty `Completed` becomes a parent `tool` message with empty
-                // text (dispatch.rs's `Completed` arm has no `salvage_text`
-                // shield) and that row is what puts `"content": ""` on the
-                // parent's next OpenAI request — the wire LiteLLM rewrites into
-                // the sanitisation placeholder.
-                //
-                // EXACT-MATCH only (`content_is_effectively_empty` is empty-ish
-                // or the WHOLE placeholder, never a substring): a child that
-                // legitimately ends its answer with the banner sentence keeps it.
-                let outcome = match outcome {
-                    SubagentOutcome::Completed {
-                        output,
-                        mut metrics,
-                    } if content_is_effectively_empty(&output) => {
-                        // The metrics ride the `Failed` path (the child's real
-                        // tokens and money are not forfeited by its empty
-                        // answer); only the `output` mirror is cleared, so no
-                        // placeholder-shaped string survives here either.
-                        metrics.output = String::new();
-                        SubagentOutcome::Failed {
-                            // `Other`, NOT `Cancelled` — the child settled; it was
-                            // not stopped (`Cancelled` is a parent/user Stop).
-                            reason: crate::subagent::SubagentFailureReason::Other,
-                            error: "the subagent settled with no output".to_string(),
-                            output: String::new(),
-                            metrics,
-                        }
-                    }
-                    other => other,
-                };
+                // (issues #122 / #148) The inbound edge is a PASS-THROUGH.
+                // This arm used to reclassify an empty `Completed` into a
+                // `Failed` (the "(issue #122) defence in depth" guard), but on
+                // the production path guard A — `settled_outcome` in
+                // `worker/manager/subagent_flow.rs` — always runs before this
+                // edge, and it is the SINGLE rule: an empty `Completed` stays
+                // `Completed` when the child announced a tool call (a child
+                // that ran a tool and said nothing is a success with an empty
+                // answer). The deleted guard had no such exemption —
+                // `SubagentOutcome::Completed` carries no tool-activity field,
+                // so at this edge the announcement cannot even be known — and
+                // it overruled guard A on every path where A had already run.
+                // The empty-tool-result hazard it feared is handled at the WIRE,
+                // on all three wires, by the (issue #148) placeholder
+                // substitution: `tool_content_wire` (OpenAI completions),
+                // `anthropic_tool_result_content` (Anthropic), and
+                // `responses_tool_output_wire` (the Responses
+                // `function_call_output` path).
                 // Resolve the `IpcDispatcher` waiter (the loop's oneshot
                 // gets the outcome — the `SubagentWait` select sees it).
                 let mut waiters = self
@@ -1809,15 +1791,22 @@ mod tests {
         );
     }
 
-    /// (issue #122) The inbound belt: a `Completed { output: "" }` that reaches
-    /// a WAITER anyway (a stale Worker, a race with the `Race::Settled` guard, a
-    /// future caller) is reclassified into the honest `Failed` — an empty
-    /// `Completed` would become a parent `tool` row with empty text and put
-    /// `"content": ""` on the parent's next OpenAI request, the wire LiteLLM
-    /// rewrites into the sanitisation placeholder. The waiter STILL resolves (the
-    /// guard never swallows the delivery).
+    /// (issues #122 / #148) The inbound edge is a PASS-THROUGH: an empty
+    /// `Completed { output: "" }` that reaches a waiter anyway (a stale
+    /// Worker, a race with the `Race::Settled` guard, a future caller)
+    /// resolves the waiter AS `Completed` — the arm no longer
+    /// reclassifies it into a `Failed`. This replaces the deleted
+    /// `subagent_result_reclassifies_an_empty_completed` pin, which pinned the
+    /// reclassification guard that overruled guard A
+    /// (`settled_outcome`). CAVEAT on the name: this test deliberately
+    /// does NOT construct a tool announcement — `saw_tool_activity`
+    /// never crosses the wire, so at the `Inbound::SubagentResult` edge
+    /// there is no tool activity to know about (`Completed` carries no
+    /// such field). The invariant B must not break is exactly "does not
+    /// reclassify"; guard A is where tool activity is judged. The waiter
+    /// STILL resolves (the pass-through never swallows the delivery).
     #[tokio::test]
-    async fn subagent_result_reclassifies_an_empty_completed() {
+    async fn an_empty_completed_reaches_the_waiter_unreclassified() {
         let (mut core, _out_rx, _in_tx) = stub_core();
         let env = test_env(StartMode::Fresh, None, None);
         core.handle(Inbound::from(&env)).await;
@@ -1841,24 +1830,17 @@ mod tests {
             .await;
             let outcome = srx
                 .await
-                .expect("the waiter still resolves (the guard never drops the delivery)");
+                .expect("the waiter still resolves (the pass-through never drops the delivery)");
             match outcome {
-                SubagentOutcome::Failed {
-                    reason,
-                    error,
-                    output,
-                    ..
-                } => {
+                SubagentOutcome::Completed { output, .. } => {
                     assert_eq!(
-                        reason,
-                        crate::subagent::SubagentFailureReason::Other,
-                        "`Other`, NOT `Cancelled` — the child settled, it was not \
-                         stopped (for empty output {empty:?})"
+                        output, empty,
+                        "an empty `Completed` is not reclassified (for output {empty:?})"
                     );
-                    assert_eq!(error, "the subagent settled with no output");
-                    assert!(output.is_empty(), "no placeholder survives, got {output:?}");
                 }
-                other => panic!("an empty `Completed` never reaches the loop, got {other:?}"),
+                other => {
+                    panic!("an empty `Completed` reaches the waiter unreclassified, got {other:?}")
+                }
             }
         }
         assert!(
@@ -1869,8 +1851,13 @@ mod tests {
 
     /// The don't-filter-too-much rail on the same arm: a `Completed` with REAL
     /// output — including one that merely ENDS with the banner sentence — rides
-    /// through untouched. The guard is a whole-output check, never a substring
-    /// match.
+    /// through untouched. This arm has NO emptiness check at all any more: the
+    /// whole-output EXACT-MATCH rule (never a substring match) lives in
+    /// `settled_outcome`'s `content_is_effectively_empty` arm, which runs before
+    /// this edge and is the single disposition rule, and what an empty tool
+    /// result does to the parent's next request is handled on the wire by the
+    /// three tool-output shields (`tool_content_wire`,
+    /// `anthropic_tool_result_content`, `responses_tool_output_wire`).
     #[tokio::test]
     async fn subagent_result_passes_through_a_completed_with_real_output() {
         let (mut core, _out_rx, _in_tx) = stub_core();

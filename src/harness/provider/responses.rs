@@ -16,8 +16,9 @@ use serde_json::json;
 use serde_json::Value;
 
 use super::openai::{
-    emit_harness_line, parse_arguments, tool_call_dropped_with_no_name,
-    tool_calls_dropped_at_stream_error, LineAssembler,
+    content_is_effectively_empty, emit_harness_line, parse_arguments,
+    tool_call_dropped_with_no_name, tool_calls_dropped_at_stream_error, LineAssembler,
+    TOOL_EMPTY_OUTPUT_PLACEHOLDER,
 };
 use super::transport::{build_client, litellm_headers, map_response};
 use super::types::{
@@ -893,6 +894,69 @@ fn responses_content_wire(c: &MessageContent) -> Value {
     }
 }
 
+/// The Responses wire PARTS for a `Blocks` list with every effectively-empty
+/// `Text` part DROPPED and every `Image` part kept, each encoded by
+/// [`responses_block_wire`] — the encoding this wire already uses for
+/// `Blocks` in [`responses_content_wire`]. May return an empty `Vec`: the
+/// callers decide what an emptied list means (the tool path substitutes
+/// [`TOOL_EMPTY_OUTPUT_PLACEHOLDER`], never an empty array).
+///
+/// The Anthropic side solved the same duplication the same way —
+/// `anthropic_nonempty_blocks` was factored out of
+/// `anthropic_tool_result_content` — and unlike the OpenAI
+/// chat-completions pair (`tool_content_wire` vs `MessageContent::to_wire`,
+/// which emit genuinely DIFFERENT part shapes and cannot share an encoder)
+/// these two encoders were byte-identical, so they are one function.
+fn responses_nonempty_blocks(blocks: &[ContentBlock]) -> Vec<Value> {
+    blocks
+        .iter()
+        .filter(|b| match b {
+            ContentBlock::Text { text } => !content_is_effectively_empty(text),
+            ContentBlock::Image { .. } => true,
+        })
+        .map(responses_block_wire)
+        .collect()
+}
+
+/// The `output` of a `function_call_output` item (issue #148): the same
+/// substitution rule as [`tool_content_wire`] (OpenAI completions) and
+/// `anthropic_tool_result_content` (Anthropic), applied to the Responses
+/// `function_call_output` path ONLY. A `Text` that is empty / whitespace-
+/// only / the LiteLLM sanitise banner ([`content_is_effectively_empty`] —
+/// EXACT-MATCH, never a substring) → the [`TOOL_EMPTY_OUTPUT_PLACEHOLDER`]
+/// string; a `Blocks` list keeps every `Image` part, drops every
+/// effectively-empty `Text` part, and if nothing is left → the
+/// placeholder STRING, never an empty array. A real subagent result
+/// arrives as `Blocks` (the turn loop builds the tool row from a
+/// `ToolResult`'s `Vec<ContentBlock>`), so the `Blocks` branch is the one
+/// that carries the fix; `Text` is the defensive arm.
+///
+/// Only used for the `ChatRole::Tool` item: [`responses_content_wire`]
+/// stays untouched because it also serves user / assistant content, and
+/// it cannot see the role to decide (same convention as
+/// `MessageContent::to_wire` vs `tool_content_wire` on the OpenAI
+/// side).
+fn responses_tool_output_wire(c: &MessageContent) -> Value {
+    let placeholder = || Value::String(TOOL_EMPTY_OUTPUT_PLACEHOLDER.to_string());
+    match c {
+        MessageContent::Text(t) => {
+            if content_is_effectively_empty(t) {
+                placeholder()
+            } else {
+                Value::String(t.clone())
+            }
+        }
+        MessageContent::Blocks(blocks) => {
+            let parts = responses_nonempty_blocks(blocks);
+            if parts.is_empty() {
+                placeholder()
+            } else {
+                Value::Array(parts)
+            }
+        }
+    }
+}
+
 /// The Responses `input` array: the non-system messages as items (NO
 /// same-role merging — the Responses API accepts consecutive same-role
 /// items): `user` / `assistant` → `{ role, content }` (the content in
@@ -904,7 +968,10 @@ fn responses_content_wire(c: &MessageContent) -> Value {
 /// item in `input`, so the `function_call` items are REQUIRED: dropping
 /// them makes the second turn of every tool-using session 400), preceded
 /// by a `message` item for the text content (an EMPTY `Text` →
-/// `function_call` items ONLY, no `message` item).
+/// `function_call` items ONLY, no `message` item). The `tool` message's
+/// content goes through [`responses_tool_output_wire`], which replaces
+/// effectively-empty content with [`TOOL_EMPTY_OUTPUT_PLACEHOLDER`]
+/// (issue #148).
 fn responses_input(req: &ModelRequest) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     for m in req.messages.iter().filter(|m| m.role != ChatRole::System) {
@@ -912,7 +979,7 @@ fn responses_input(req: &ModelRequest) -> Vec<Value> {
             out.push(json!({
                 "type": "function_call_output",
                 "call_id": m.tool_call_id.clone().unwrap_or_default(),
-                "output": responses_content_wire(&m.content),
+                "output": responses_tool_output_wire(&m.content),
             }));
             continue;
         }
@@ -3155,6 +3222,140 @@ mod tests {
                 "image_url": "data:image/png;base64,B64",
             })
         );
+    }
+
+    /// (issue #148) A `ChatRole::Tool` message with effectively-empty
+    /// content goes through [`responses_tool_output_wire`] and lands as
+    /// the [`TOOL_EMPTY_OUTPUT_PLACEHOLDER`] string — never an empty
+    /// string, never an empty array — on the `function_call_output`
+    /// item. The `Blocks` form is the regression that matters: a real
+    /// subagent result arrives as `Blocks` (the turn loop builds the
+    /// tool row from a `ToolResult`'s `Vec<ContentBlock>`), so a
+    /// `Blocks`-of-empty-`Text` list must substitute too — a fix that
+    /// only patched the defensive `Text` arm would leave #122's symptom
+    /// untouched here. A non-empty `Text` serialises byte-identically
+    /// (the shield is for EFFECTIVELY-empty tool content only).
+    #[test]
+    fn responses_tool_output_shields_empty_content() {
+        let empty_blocks: Vec<ContentBlock> = vec![
+            ContentBlock::Text {
+                text: String::new(),
+            },
+            ContentBlock::Text {
+                text: "  \n ".to_string(),
+            },
+        ];
+        let cases: Vec<(MessageContent, Value)> = vec![
+            (
+                MessageContent::Text(String::new()),
+                json!(TOOL_EMPTY_OUTPUT_PLACEHOLDER),
+            ),
+            (
+                MessageContent::Text("  \n ".to_string()),
+                json!(TOOL_EMPTY_OUTPUT_PLACEHOLDER),
+            ),
+            (
+                MessageContent::Text(
+                    crate::harness::provider::openai::EMPTY_CONTENT_SANITISE_PLACEHOLDER
+                        .to_string(),
+                ),
+                json!(TOOL_EMPTY_OUTPUT_PLACEHOLDER),
+            ),
+            (
+                MessageContent::Blocks(vec![]),
+                json!(TOOL_EMPTY_OUTPUT_PLACEHOLDER),
+            ),
+            (
+                MessageContent::Blocks(empty_blocks),
+                json!(TOOL_EMPTY_OUTPUT_PLACEHOLDER),
+            ),
+        ];
+        for (content, expected) in cases {
+            let req = ModelRequest {
+                model: "m".to_string(),
+                messages: vec![chat_message(ChatRole::Tool, content, Some("fc_1"), None)],
+                tools: vec![],
+                options: ModelOptions {
+                    temperature: None,
+                    max_tokens: None,
+                    reasoning_effort: None,
+                    stream: true,
+                },
+                session_id: None,
+            };
+            let body = responses_request_body(&req);
+            let input = body["input"].as_array().expect("input is present");
+            assert_eq!(input.len(), 1);
+            assert_eq!(input[0]["type"], "function_call_output");
+            assert_eq!(
+                input[0]["call_id"], "fc_1",
+                "the shield substitutes `output` only — the pairing id is untouched"
+            );
+            assert_eq!(
+                input[0]["output"], expected,
+                "an effectively-empty tool result is the placeholder, got {:?}",
+                input[0]["output"]
+            );
+        }
+
+        // The don't-filter-too-much rail on the same site: a REAL tool
+        // text (even one that merely ends with the banner sentence —
+        // `content_is_effectively_empty` is an EXACT match, never a
+        // substring) and a mixed `Blocks` list serialise verbatim.
+        let banner_end = format!(
+            "the answer is 42. {}",
+            crate::harness::provider::openai::EMPTY_CONTENT_SANITISE_PLACEHOLDER
+        );
+        let mixed = MessageContent::Blocks(vec![
+            ContentBlock::Text {
+                text: "  \n ".to_string(),
+            },
+            ContentBlock::Text {
+                text: "real".to_string(),
+            },
+            ContentBlock::Image {
+                image: ImageRef {
+                    data: "B64".to_string(),
+                    mime_type: "image/png".to_string(),
+                },
+            },
+        ]);
+        for (content, expected) in [
+            (
+                MessageContent::Text(banner_end.clone()),
+                Value::String(banner_end.clone()),
+            ),
+            (MessageContent::Text("out".to_string()), json!("out")),
+            (
+                mixed,
+                json!([
+                    { "type": "input_text", "text": "real" },
+                    {
+                        "type": "input_image",
+                        "image_url": "data:image/png;base64,B64",
+                    },
+                ]),
+            ),
+        ] {
+            let req = ModelRequest {
+                model: "m".to_string(),
+                messages: vec![chat_message(ChatRole::Tool, content, Some("fc_1"), None)],
+                tools: vec![],
+                options: ModelOptions {
+                    temperature: None,
+                    max_tokens: None,
+                    reasoning_effort: None,
+                    stream: true,
+                },
+                session_id: None,
+            };
+            let body = responses_request_body(&req);
+            let input = body["input"].as_array().expect("input is present");
+            assert_eq!(
+                input[0]["output"], expected,
+                "a real tool result must not be rewritten"
+            );
+        }
     }
 
     #[test]
