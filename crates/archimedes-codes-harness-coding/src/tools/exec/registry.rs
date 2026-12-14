@@ -533,6 +533,19 @@ async fn exec_get_search_content_ctx(ctx: &ToolCtx, params: &Value) -> ToolResul
     archimedes_codes_harness_web::tools::exec_get_search_content(&wctx, params).await
 }
 
+/// The engine's registry built-ins. EMPTY without `coding-tools`.
+///
+/// Fulcrum (the agentic email client) builds this crate with
+/// `default-features = false`, so the whole table compiles away and [`builtins`]
+/// returns an empty `Vec`: the model is offered no `bash`, no `read`/`write`/`edit`,
+/// and no shell of any kind. Mail bodies are untrusted text that reaches the model,
+/// and these are the verbs that turn a poisoned email into a command on the user's
+/// machine.
+///
+/// The sandbox, boundary, policy, permission and `childproc` machinery stays
+/// compiled either way — this gates the TOOLS, not the machinery underneath them,
+/// because whatever does run a command still needs all of it.
+#[cfg(feature = "coding-tools")]
 pub const BUILTIN_TOOLS: &[(&str, NativeRun)] = &[
     ("bash", native!(crate::tools::exec::bash::exec_bash)),
     ("read", native!(crate::tools::exec::fs_tools::exec_read)),
@@ -553,6 +566,11 @@ pub const BUILTIN_TOOLS: &[(&str, NativeRun)] = &[
     ("fetch_content", native!(exec_fetch_content_ctx)),
     ("get_search_content", native!(exec_get_search_content_ctx)),
 ];
+
+/// No coding tools: the registry is empty, so nothing is advertised and nothing is
+/// dispatchable through it. See the `coding-tools` feature's docs for why.
+#[cfg(not(feature = "coding-tools"))]
+pub const BUILTIN_TOOLS: &[(&str, NativeRun)] = &[];
 
 /// The seven loop-internal tools and their script reach.
 ///

@@ -8,6 +8,31 @@ repository = "https://github.com/archimedes-codes/fulcrum"
 keywords = ["ai", "agent", "harness", "sandbox", "tools"]
 categories = ["artificial-intelligence", "asynchronous", "command-line-utilities"]
 
+[features]
+default = ["coding-tools"]
+# WHAT THIS GATES, AND WHY IT IS A FEATURE AND NOT A DELETE.
+#
+# `coding-tools` is the engine's own TOOL SURFACE: the 12 registry entries in
+# `tools::exec::registry::BUILTIN_TOOLS` (`bash`, `read`, `write`, `edit`, `find`,
+# `grep`, `ls`, `list_skills`, `read_skill`, `web_search`, `fetch_content`,
+# `get_search_content`) plus the specs `harness::tool_specs::tool_specs()`
+# advertises for them. Turning it OFF leaves the crate's SANDBOX, boundary, policy,
+# permission and childproc machinery compiled and intact — those are load-bearing
+# for whatever DOES run a command — and removes only the tools that hand them to a
+# model.
+#
+# Fulcrum (the agentic email client) builds with `default-features = false`. The
+# reason is a SPECIFIC risk rather than a general preference for small: mail bodies
+# are untrusted text that reaches the model (`mail::ai_actions::wrap_untrusted_email`
+# exists to say so), and `bash`/`sudo_exec` are the path from a poisoned email to a
+# shell. An email client has no reason to execute commands on the user's machine, so
+# the capability is not compiled into its advertised tool set.
+#
+# Archimedes (the coding desktop) keeps the default ON, which is why this is
+# additive rather than a removal: the desktop's behaviour is byte-identical to before
+# this feature existed.
+coding-tools = []
+
 [dependencies]
 archimedes-codes-harness-core = { version = "0.12.12", path = "../archimedes-codes-harness-core" }
 archimedes-codes-harness-web = { version = "0.12.12", path = "../archimedes-codes-harness-web" }

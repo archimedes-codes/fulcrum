@@ -162,10 +162,26 @@ const CODEMODE_DESCRIPTION: &str = "Evaluate a JavaScript program and return its
     `tools.mcp({ server, tool, args })`; note `mcp` action `auth` is NOT callable from a \
     script (it opens a browser and waits on a human), so authorize outside the script first.";
 
+/// The advertised engine tool specs. EMPTY without `coding-tools`.
+///
+/// This is the ADVERTISED half of the same gate that empties
+/// [`crate::tools::exec::registry::BUILTIN_TOOLS`], and the two must agree or the
+/// engine advertises a name it cannot reach (or vice versa). `builtins()` looks
+/// each `BUILTIN_TOOLS` name up in THIS list and skips one with no spec, so an
+/// empty table here plus an empty `BUILTIN_TOOLS` there is a consistent "no
+/// coding tools" — which is what Fulcrum, the agentic email client, builds.
+#[cfg(not(feature = "coding-tools"))]
+pub fn tool_specs() -> Vec<ToolSpec> {
+    Vec::new()
+}
+
 /// The tool specs sent to the model (the built-ins + the suite tools —
 /// the schemas mirror the `tools.ts` override). `pub(crate)` so the
 /// `dispatch_native` driver derives the child's tool set (the names
 /// minus `subagent`) from it.
+///
+/// Only compiled with `coding-tools` (the default): the coding desktop's set.
+#[cfg(feature = "coding-tools")]
 pub fn tool_specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
