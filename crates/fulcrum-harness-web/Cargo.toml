@@ -1,0 +1,58 @@
+[package]
+name = "fulcrum-harness-web"
+version = "0.12.12"
+edition = "2021"
+description = "Web search, content extraction, SSRF-safe fetch, and web tools for the Fulcrum agent harness (desktop + mobile)"
+license = "MIT"
+repository = "https://github.com/archimedes-codes/fulcrum"
+keywords = ["ai", "agent", "harness", "web", "search"]
+categories = ["artificial-intelligence", "asynchronous", "web-programming"]
+
+[features]
+default = ["pdf"]
+# Enables PDF text extraction in `extract::pdf` via `pdf-extract`.
+pdf = ["dep:pdf-extract"]
+
+[dependencies]
+fulcrum-harness-core = { version = "0.12.12", path = "../fulcrum-harness-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+# Mobile-safe tokio feature set: NO `process`, NO `io-std`, NO `libc`.
+tokio = { version = "1", features = [
+    "io-util",
+    "sync",
+    "macros",
+    "time",
+    "net",
+    "rt",
+] }
+tokio-util = "0.7"
+reqwest = { version = "0.12", default-features = false, features = [
+    "rustls-tls",
+    "stream",
+    "json",
+] }
+url = "2"
+futures-util = "0.3"
+async-trait = "0.1"
+dom_query = "0.28"
+ddgs = "0.1"
+pdf-extract = { version = "0.12", optional = true }
+regex = "1"
+ipnet = "2"
+rand = "0.9"
+
+[dev-dependencies]
+fulcrum-harness-core = { version = "0.12.12", path = "../fulcrum-harness-core", features = ["test-support"] }
+wiremock = "0.6"
+tokio = { version = "1", features = [
+    "io-util",
+    "sync",
+    "macros",
+    "time",
+    "net",
+    "rt",
+    "rt-multi-thread",
+    "test-util",
+] }

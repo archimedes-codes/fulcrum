@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn settings_fill_the_config() {
-        let _lock = crate::test_support::env_lock();
+        let _lock = fulcrum_harness_core::test_support::env_lock();
         let _env = clear_web_env();
 
         let web = WebSettings {
@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn env_wins_over_settings() {
-        let _lock = crate::test_support::env_lock();
+        let _lock = fulcrum_harness_core::test_support::env_lock();
         let _r1 = set_env("BRAVE_API_KEY", "env-brave");
         let _r2 = set_env("TAVILY_API_KEY", "env-tavily");
         let _r3 = set_env("PERPLEXITY_API_KEY", "env-pplx");
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn blank_settings_count_as_unset() {
-        let _lock = crate::test_support::env_lock();
+        let _lock = fulcrum_harness_core::test_support::env_lock();
         let _env = clear_web_env();
 
         // The blank-normalization habit, once reached through `load_settings`
@@ -243,7 +243,7 @@ mod tests {
 
     #[test]
     fn unknown_default_provider_falls_back_to_auto() {
-        let _lock = crate::test_support::env_lock();
+        let _lock = fulcrum_harness_core::test_support::env_lock();
         let _env = clear_web_env();
 
         // Typos / unknown names degrade to "auto"
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn proxy_prefers_https_proxy_over_http_proxy() {
-        let _lock = crate::test_support::env_lock();
+        let _lock = fulcrum_harness_core::test_support::env_lock();
 
         // A settings block carrying a proxy, for the arms where no env var speaks.
         let web = WebSettings {

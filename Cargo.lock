@@ -614,15 +614,12 @@ version = "0.12.12"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
- "ddgs",
  "dirs",
- "dom_query",
  "fulcrum-harness-codemode",
  "fulcrum-harness-core",
+ "fulcrum-harness-web",
  "futures-util",
- "ipnet",
  "libc",
- "pdf-extract",
  "rand 0.9.5",
  "regex",
  "reqwest",
@@ -672,6 +669,29 @@ dependencies = [
  "tokio-util",
  "url",
  "uuid",
+ "wiremock",
+]
+
+[[package]]
+name = "fulcrum-harness-web"
+version = "0.12.12"
+dependencies = [
+ "async-trait",
+ "ddgs",
+ "dom_query",
+ "fulcrum-harness-core",
+ "futures-util",
+ "ipnet",
+ "pdf-extract",
+ "rand 0.9.5",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "url",
  "wiremock",
 ]
 

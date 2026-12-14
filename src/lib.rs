@@ -52,7 +52,7 @@ pub mod policy;
 pub(crate) mod roots;
 pub mod skills;
 pub mod tools;
-pub mod web;
+pub use fulcrum_harness_web as web;
 
 // ── T5/S3 — the one-way dependents: `interactive`, `codemode`, `mcp` ────────
 // `git mv`'d with every `mod`/`#[cfg(test)]` block verbatim. These three depend

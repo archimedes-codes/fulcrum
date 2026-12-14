@@ -3,13 +3,13 @@ use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
-use crate::web::config::WebConfig;
-use crate::web::net::{safe_fetch, FetchOpts};
-use crate::web::providers::common::{
+use crate::config::WebConfig;
+use crate::net::{safe_fetch, FetchOpts};
+use crate::providers::common::{
     check_http_status, clean_snippet, format_provider_error, resolve_num_results, truncate_results,
     validate_query,
 };
-use crate::web::providers::types::{SearchOpts, SearchProvider, SearchResultItem};
+use crate::providers::types::{SearchOpts, SearchProvider, SearchResultItem};
 
 #[derive(Deserialize)]
 struct TavilyResponse {

@@ -14,6 +14,7 @@ resolver = "2"
 members = [
     "crates/fulcrum-harness-core",
     "crates/fulcrum-harness-codemode",
+    "crates/fulcrum-harness-web",
 ]
 # `default-members` MUST explicitly include `"."` AND every sub-crate so bare
 # `cargo test` / `cargo clippy --all-targets` / `cargo tree -e features`
@@ -22,6 +23,7 @@ default-members = [
     ".",
     "crates/fulcrum-harness-core",
     "crates/fulcrum-harness-codemode",
+    "crates/fulcrum-harness-web",
 ]
 
 [package]
@@ -94,6 +96,7 @@ path = "src/bin/fake_mcp_stdio_core.rs"
 [dependencies]
 fulcrum-harness-core = { version = "0.12.12", path = "crates/fulcrum-harness-core" }
 fulcrum-harness-codemode = { version = "0.12.12", path = "crates/fulcrum-harness-codemode" }
+fulcrum-harness-web = { version = "0.12.12", path = "crates/fulcrum-harness-web" }
 # `events.rs` (`RpcEvent`/`CompactionReason` derive), `ids.rs`, `todo.rs`,
 # `fs_backend.rs` (`FsError`'s serde tag), `boundary.rs`, `policy.rs`,
 # `skills.rs`/`agents.rs` (`SkillInfo`/`AgentDefinition` derive),
@@ -177,20 +180,9 @@ futures-util = "0.3"
 # The `#[async_trait]` on the Search provider trait and its six implementations
 # (`web/providers/*`).
 async-trait = "0.1"
-# The HTML→markdown pipeline: `web/extract/article.rs`,
-# `web/providers/duckduckgo.rs`.
-dom_query = "0.28"
-# DuckDuckGo's own client (`web/providers/duckduckgo.rs`) — one of the five
-# Search providers, so it is engine functionality, not a desktop extra.
-ddgs = "0.1"
-# PDF body extraction (`web/extract/pdf.rs`).
-pdf-extract = "0.12"
-# `web/extract/*` (the markdown normalisers, the YouTube caption parser),
-# `web/tools.rs` (the summary shaping), `web/providers/common.rs`.
+# `web` dependencies (`dom_query`, `ddgs`, `pdf-extract`, `ipnet`) now live in
+# `crates/fulcrum-harness-web/Cargo.toml`.
 regex = "1"
-# The DNS-rebind IP classification in `web/net.rs` (`is_blocked_ip` over
-# `IpNet` ranges).
-ipnet = "2"
 # The cache-bust jitter in `web/cache.rs`. T7/S7.1 adds the PKCE `verifier` and
 # the OAuth `state`/`nonce` entropy (`provider_auth/oidc.rs`,
 # `provider_auth/litellm_oauth.rs`) — CSRF/anti-replay randomness, not jitter.

@@ -4,15 +4,15 @@ use std::sync::{Arc, RwLock};
 
 use serde_json::{json, Value};
 
-use crate::core_tool::{CoreToolEntry, CoreToolExecutor, ScriptAccess, ToolContext};
-use crate::core_types::{ContentBlock, ToolResult};
-use crate::provider_types::ToolSpec;
-use crate::web::cache::{global_cache, StoredKind};
-use crate::web::config::WebConfig;
-use crate::web::extract::Mode;
-use crate::web::providers::registry::{all_providers, execute_search_with_providers};
-use crate::web::providers::types::{SearchOpts, SearchProvider};
-use crate::web::{RenderRequester, WebCtx};
+use crate::cache::{global_cache, StoredKind};
+use crate::config::WebConfig;
+use crate::extract::Mode;
+use crate::providers::registry::{all_providers, execute_search_with_providers};
+use crate::providers::types::{SearchOpts, SearchProvider};
+use crate::{RenderRequester, WebCtx};
+use fulcrum_harness_core::core_tool::{CoreToolEntry, CoreToolExecutor, ScriptAccess, ToolContext};
+use fulcrum_harness_core::core_types::{ContentBlock, ToolResult};
+use fulcrum_harness_core::provider_types::ToolSpec;
 
 /// The parameter name the web tools' MODEL-VISIBLE prose calls the cache handle.
 ///
@@ -152,7 +152,7 @@ pub async fn exec_web_search_with_providers(
 
     match execute_search_with_providers(providers, &queries, &opts, &ctx.web, &ctx.cancel).await {
         Ok(outcome) => {
-            let response_id = crate::web::cache::generate_id();
+            let response_id = crate::cache::generate_id();
 
             let mut formatted_entries = Vec::new();
             for r in &outcome.results {
@@ -224,8 +224,8 @@ pub async fn exec_fetch_content(ctx: &WebCtx, params: &Value) -> ToolResult {
         .unwrap_or("readable");
 
     let mode = match mode_str {
-        "readable" => crate::web::extract::Mode::Readable,
-        "raw" => crate::web::extract::Mode::Raw,
+        "readable" => crate::extract::Mode::Readable,
+        "raw" => crate::extract::Mode::Raw,
         other => {
             let err_msg = format!(
                 "fetch_content: unknown mode `{}` (expected \"readable\" or \"raw\")",
@@ -248,12 +248,12 @@ pub async fn exec_fetch_content(ctx: &WebCtx, params: &Value) -> ToolResult {
         .map(|n| (n as usize).clamp(200, 200_000))
         .unwrap_or(20_000);
 
-    match crate::web::extract::extract(url, mode, ctx).await {
+    match crate::extract::extract(url, mode, ctx).await {
         Ok(mut doc) => {
             let mut renderer_note: Option<String> = None;
             let mut renderer_used: Option<&'static str> = None;
 
-            if mode != Mode::Raw && crate::web::extract::looks_blocked(&doc) {
+            if mode != Mode::Raw && crate::extract::looks_blocked(&doc) {
                 if let Some(requester) = &ctx.render_requester {
                     tokio::select! {
                         _ = ctx.cancel.cancelled() => {
@@ -267,7 +267,7 @@ pub async fn exec_fetch_content(ctx: &WebCtx, params: &Value) -> ToolResult {
                         render_res = requester.request_render(url, 30_000) => {
                             match render_res {
                                 Ok(rendered) => {
-                                    let mut rendered_doc = crate::web::extract::article::extract(
+                                    let mut rendered_doc = crate::extract::article::extract(
                                         &rendered.html,
                                         &rendered.final_url,
                                         rendered.status,
@@ -665,8 +665,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_exec_web_search_failover_to_duckduckgo_wiremock() {
-        use crate::web::providers::brave::BraveProvider;
-        use crate::web::providers::duckduckgo::DuckDuckGoProvider;
+        use crate::providers::brave::BraveProvider;
+        use crate::providers::duckduckgo::DuckDuckGoProvider;
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -722,8 +722,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_exec_web_search_explicit_provider_no_failover_wiremock() {
-        use crate::web::providers::brave::BraveProvider;
-        use crate::web::providers::duckduckgo::DuckDuckGoProvider;
+        use crate::providers::brave::BraveProvider;
+        use crate::providers::duckduckgo::DuckDuckGoProvider;
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -1024,16 +1024,16 @@ mod tests {
     }
 
     struct MockRenderRequester {
-        reply: Result<crate::web::RenderedPage, String>,
+        reply: Result<crate::RenderedPage, String>,
     }
 
-    impl crate::web::RenderRequester for MockRenderRequester {
+    impl crate::RenderRequester for MockRenderRequester {
         fn request_render(
             &self,
             _url: &str,
             _timeout_ms: u64,
         ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<crate::web::RenderedPage, String>> + Send>,
+            Box<dyn std::future::Future<Output = Result<crate::RenderedPage, String>> + Send>,
         > {
             let reply = self.reply.clone();
             Box::pin(async move { reply })
@@ -1061,7 +1061,7 @@ mod tests {
             "word ".repeat(90)
         );
         ctx.render_requester = Some(Arc::new(MockRenderRequester {
-            reply: Ok(crate::web::RenderedPage {
+            reply: Ok(crate::RenderedPage {
                 html: rendered_html,
                 status: 200,
                 final_url: url.clone(),
@@ -1097,7 +1097,7 @@ mod tests {
         let url = format!("{}/blocked-raw", server.uri());
         let mut ctx = test_ctx();
         ctx.render_requester = Some(Arc::new(MockRenderRequester {
-            reply: Ok(crate::web::RenderedPage {
+            reply: Ok(crate::RenderedPage {
                 html: "<html><body>Rendered</body></html>".into(),
                 status: 200,
                 final_url: url.clone(),
@@ -1159,7 +1159,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_exec_web_search_content_formatting_and_cache() {
-        use crate::web::providers::duckduckgo::DuckDuckGoProvider;
+        use crate::providers::duckduckgo::DuckDuckGoProvider;
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -1228,16 +1228,13 @@ mod tests {
             .await;
 
         struct HangingRenderRequester;
-        impl crate::web::RenderRequester for HangingRenderRequester {
+        impl crate::RenderRequester for HangingRenderRequester {
             fn request_render(
                 &self,
                 _url: &str,
                 _timeout_ms: u64,
             ) -> std::pin::Pin<
-                Box<
-                    dyn std::future::Future<Output = Result<crate::web::RenderedPage, String>>
-                        + Send,
-                >,
+                Box<dyn std::future::Future<Output = Result<crate::RenderedPage, String>> + Send>,
             > {
                 Box::pin(async move {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;

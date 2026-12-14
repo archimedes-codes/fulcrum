@@ -3,13 +3,13 @@ use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, ACCEPT_LANGUAGE, USER_AGEN
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::web::config::WebConfig;
-use crate::web::net::{safe_fetch, FetchOpts};
-use crate::web::providers::common::{
+use crate::config::WebConfig;
+use crate::net::{safe_fetch, FetchOpts};
+use crate::providers::common::{
     build_browser_headers, collapse_whitespace, format_http_error, format_provider_error,
     truncate_results, validate_query, DEFAULT_USER_AGENT,
 };
-use crate::web::providers::types::{SearchOpts, SearchProvider, SearchResultItem};
+use crate::providers::types::{SearchOpts, SearchProvider, SearchResultItem};
 
 const DEFAULT_DDG_URL: &str = "https://html.duckduckgo.com/html/?q=";
 

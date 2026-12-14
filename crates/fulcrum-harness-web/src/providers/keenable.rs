@@ -22,12 +22,12 @@ use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
-use crate::web::config::WebConfig;
-use crate::web::net::{safe_fetch, FetchOpts};
-use crate::web::providers::common::{
+use crate::config::WebConfig;
+use crate::net::{safe_fetch, FetchOpts};
+use crate::providers::common::{
     check_http_status, format_provider_error, resolve_num_results, truncate_results, validate_query,
 };
-use crate::web::providers::types::{SearchOpts, SearchProvider, SearchResultItem};
+use crate::providers::types::{SearchOpts, SearchProvider, SearchResultItem};
 
 #[derive(Deserialize)]
 struct KeenableResponse {
@@ -188,8 +188,8 @@ impl SearchProvider for KeenableProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::web::config::WebConfig;
-    use crate::web::providers::types::SearchOpts;
+    use crate::config::WebConfig;
+    use crate::providers::types::SearchOpts;
     use tokio_util::sync::CancellationToken;
 
     #[test]

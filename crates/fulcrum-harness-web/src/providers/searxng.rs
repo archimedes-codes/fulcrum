@@ -3,13 +3,13 @@ use reqwest::header::HeaderMap;
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
-use crate::web::config::WebConfig;
-use crate::web::net::{safe_fetch, FetchOpts};
-use crate::web::providers::common::{
+use crate::config::WebConfig;
+use crate::net::{safe_fetch, FetchOpts};
+use crate::providers::common::{
     clean_snippet, format_http_error_with_body, format_provider_error, truncate_results,
     validate_query,
 };
-use crate::web::providers::types::{SearchOpts, SearchProvider, SearchResultItem};
+use crate::providers::types::{SearchOpts, SearchProvider, SearchResultItem};
 
 #[derive(Deserialize)]
 struct SearXNGResponse {

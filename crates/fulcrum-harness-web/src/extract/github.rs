@@ -1,7 +1,7 @@
 use super::ExtractedDoc;
-use crate::web::extract::article;
-use crate::web::net::{safe_fetch, FetchOpts};
-use crate::web::WebCtx;
+use crate::extract::article;
+use crate::net::{safe_fetch, FetchOpts};
+use crate::WebCtx;
 use serde::Deserialize;
 use url::Url;
 

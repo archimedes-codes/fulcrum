@@ -6,9 +6,9 @@
 //! to the official oEmbed JSON endpoint, and ultimately to article HTML extraction.
 
 use super::ExtractedDoc;
-use crate::web::extract::article;
-use crate::web::net::{safe_fetch, FetchOpts};
-use crate::web::WebCtx;
+use crate::extract::article;
+use crate::net::{safe_fetch, FetchOpts};
+use crate::WebCtx;
 use serde_json::Value;
 use url::Url;
 

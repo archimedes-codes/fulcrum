@@ -541,7 +541,22 @@ fn declared_modules_in(pkg_root: &Path) -> Vec<String> {
     let mut mods = Vec::new();
     for line in text.lines() {
         let t = line.trim();
-        for prefix in ["pub mod ", "pub(crate) mod ", "mod "] {
+        for prefix in [
+            "pub mod ",
+            "pub(crate) mod ",
+            "mod ",
+            "pub struct ",
+            "pub(crate) struct ",
+            "pub trait ",
+            "pub(crate) trait ",
+            "pub enum ",
+            "pub(crate) enum ",
+            "pub fn ",
+            "pub(crate) fn ",
+            "pub async fn ",
+            "pub type ",
+            "pub const ",
+        ] {
             if let Some(rest) = t.strip_prefix(prefix) {
                 let name = rest
                     .split(|c: char| !c.is_alphanumeric() && c != '_')
@@ -648,20 +663,32 @@ fn crate_path_segments(code: &[(PathBuf, String)]) -> Vec<(PathBuf, String, Stri
 ///      later move invents — reddens here too, without anyone adding a needle.
 #[test]
 fn no_path_reaches_a_desktop_module() {
-    let code = crate_code();
+    let config_root = desktop_path_roots()[0].0.clone();
 
-    // (1) The three named roots.
-    for (forbidden, why) in desktop_path_roots() {
-        let hits = offenders(&code, &forbidden);
-        assert!(
-            hits.is_empty(),
-            "`{forbidden}` appears in crate CODE at {hits:?} — {why}. After S5b the \
-             crate has ZERO production edges to the desktop; a path back into it is \
-             the package cycle T5 exists to sever, and `cargo check` will NOT catch \
-             it on its own (the desktop lib still compiles, because the crate is \
-             one of its dependencies — the edge only shows up when the crate is \
-             built as its own package, i.e. exactly what this pin does)."
-        );
+    // (1) The three named roots, checked per package across the workspace.
+    // `fulcrum-harness-web` declares its own `pub mod config` (formerly
+    // `src/web/config.rs` — `WebConfig`, not the desktop settings module), so
+    // `crate::config::` inside `fulcrum-harness-web` is its own module; every
+    // other package forbids all three roots unconditionally, and desktop
+    // `load_settings` / `Settings` remain forbidden everywhere.
+    for pkg in workspace_package_roots() {
+        let pkg_code = package_code(&pkg);
+        let is_web_crate = pkg.file_name().and_then(|n| n.to_str()) == Some("fulcrum-harness-web");
+        for (forbidden, why) in desktop_path_roots() {
+            if is_web_crate && forbidden == config_root {
+                continue;
+            }
+            let hits = offenders(&pkg_code, &forbidden);
+            assert!(
+                hits.is_empty(),
+                "`{forbidden}` appears in crate CODE at {hits:?} — {why}. After S5b the \
+                 crate has ZERO production edges to the desktop; a path back into it is \
+                 the package cycle T5 exists to sever, and `cargo check` will NOT catch \
+                 it on its own (the desktop lib still compiles, because the crate is \
+                 one of its dependencies — the edge only shows up when the crate is \
+                 built as its own package, i.e. exactly what this pin does)."
+            );
+        }
     }
 
     // (2) The general rule, checked PER PACKAGE across the whole workspace.

@@ -4,14 +4,14 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::web::config::WebConfig;
-use crate::web::providers::brave::BraveProvider;
-use crate::web::providers::duckduckgo::DuckDuckGoProvider;
-use crate::web::providers::keenable::KeenableProvider;
-use crate::web::providers::perplexity::PerplexityProvider;
-use crate::web::providers::searxng::SearXNGProvider;
-use crate::web::providers::tavily::TavilyProvider;
-use crate::web::providers::types::{SearchOpts, SearchProvider, SearchResultItem};
+use crate::config::WebConfig;
+use crate::providers::brave::BraveProvider;
+use crate::providers::duckduckgo::DuckDuckGoProvider;
+use crate::providers::keenable::KeenableProvider;
+use crate::providers::perplexity::PerplexityProvider;
+use crate::providers::searxng::SearXNGProvider;
+use crate::providers::tavily::TavilyProvider;
+use crate::providers::types::{SearchOpts, SearchProvider, SearchResultItem};
 
 pub const AVAILABILITY_ORDER: &[&str] = &[
     "brave",

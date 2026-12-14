@@ -1,5 +1,5 @@
-use crate::web::net::{safe_fetch, FetchOpts};
-use crate::web::WebCtx;
+use crate::net::{safe_fetch, FetchOpts};
+use crate::WebCtx;
 use url::Url;
 
 pub mod article;

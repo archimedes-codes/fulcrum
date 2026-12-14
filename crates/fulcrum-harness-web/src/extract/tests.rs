@@ -3,7 +3,7 @@ use super::github;
 use super::pdf;
 use super::youtube;
 use super::{extract, Mode};
-use crate::web::WebCtx;
+use crate::WebCtx;
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
