@@ -71,9 +71,10 @@ pub struct AgentDefinition {
     pub permission: Option<crate::definition_permission::PermissionBlock>,
     /// The frontmatter-READ notes (unknown top-level keys, unrecognised
     /// tool keys, unsupported pattern rows — a `bash` command-text pattern
-    /// object and a path-taking tool's path-pattern map each announce their own
-    /// reason, issue #101's announce half plus #124's; #78's principle applied
-    /// to files). A REPORT, never an error:
+    /// object, a path-taking tool's path-pattern map, and a pattern map on a
+    /// recognised tool that takes NO path at all each announce their own
+    /// reason: THREE classes, issue #101's announce half plus #124's plus card
+    /// #75's; #78's principle applied to files). A REPORT, never an error:
     /// discovery stays total. The two `parse_value` copies are NOT
     /// affected. Additive: an empty vec is the ordinary case.
     /// **Wire/UI surfacing is the follow-up task's hand-off, mirroring the
