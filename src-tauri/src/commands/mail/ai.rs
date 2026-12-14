@@ -391,12 +391,10 @@ mod tests {
         assert_eq!(listed_mail[0].kind, "mail_sidecar");
 
         // Equal-key-set parity between list_sessions(true) and session_recency_rows_filtered.
-        // Both narrowed tenants are in play: Mail (started above) and Chat, so the
-        // equality is asserted against a list with TWO tenant-owned rows removed and
-        // one coding row left — not against two empty sets agreeing with each other.
-        let chat_sess = crate::commands::chat::chat_start_session_inner(&sm, &sink)
-            .await
-            .expect("a Chat session starts in the fixture's chat workspace");
+        // ONE narrowed tenant is in play — Mail, started above — so the equality is
+        // asserted against a list with a Mail-owned row removed and one coding row
+        // left, not against two empty sets agreeing with each other. (Chat used to be
+        // the second tenant here; this build has no Chat mode.)
         let listed_ids: HashSet<String> = sm
             .list_sessions(true)
             .await
@@ -416,14 +414,12 @@ mod tests {
         assert_eq!(listed_ids, recency_ids);
         assert!(listed_ids.contains(&coding.session_id));
         assert!(!listed_ids.contains(&mail_sess.session_id));
-        assert!(!listed_ids.contains(&chat_sess.session_id));
         assert_eq!(
             listed_ids.len(),
             1,
             "the surviving set is exactly the coding row — a parity check whose two \
              sets are both EMPTY proves nothing: {listed_ids:?}"
         );
-        let _ = sm.close_session(&chat_sess.session_id).await;
 
         sm.close_session(&mail_sess.session_id).await.unwrap();
         let resumed = mail_resume_session_inner(&sm, &sink, &mail_sess.session_id)

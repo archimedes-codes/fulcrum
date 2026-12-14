@@ -615,12 +615,6 @@ pub fn run() {
             commands::search_providers::set_search_provider_key,
             commands::agents::list_agent_definitions_for_space,
             commands::agents::list_agent_definition_reports,
-            commands::spaces::list_spaces,
-            commands::spaces::delete_space,
-            commands::spaces::space_for_path,
-            commands::spaces::set_space_trusted,
-            commands::spaces::reorder_spaces,
-            commands::spaces::ensure_agents_dir,
             // The per-Space Task board (spec §2, ADR 0090). This block states no
             // entry total, on purpose: a prose total here is true for exactly one
             // commit, and this comment spent its life chasing figures it had
@@ -644,27 +638,14 @@ pub fn run() {
             // it. Every other entry in this block takes `Arc<Db>` alone, the #179
             // Stage verbs and the Strict-workflow pair included: none of them
             // starts or compacts a Session.
-            commands::tasks::get_board,
-            commands::tasks::create_task,
-            commands::tasks::get_task,
-            commands::tasks::edit_task,
-            commands::tasks::move_task,
-            commands::tasks::reorder_tasks,
-            commands::tasks::link_session,
             // issue #179 (spec §4, ADRs 0098 + 0099): the Stage row becomes
             // editable data. Six verbs edit one column, and the flag pair decides
             // whether the graph those columns describe binds a drag or merely
             // describes one. The two workflow entries below extend the same row.
-            commands::tasks::create_stage,
-            commands::tasks::rename_stage,
-            commands::tasks::set_stage_skill,
-            commands::tasks::set_stage_next,
             // The two per-Stage workflow fields the graph editor writes: the
             // auto-advance flag and the extra prompt. Both delegate in the shape
             // the six above set — `Arc<Db>` alone, `BoardError` out, the refreshed
             // `StageRow` back — and neither acts on the value here.
-            commands::tasks::set_stage_auto,
-            commands::tasks::set_stage_prompt_prefix,
             // The third per-Stage workflow field, and the one the Workflows CANVAS
             // writes: the node's hand-arranged position. It rides the same
             // `StageRow`, delegates in the same shape, and refuses one thing above
@@ -672,16 +653,11 @@ pub fn run() {
             // Registered here because it is a Stage verb; the store action that
             // calls it is `useTasks.setStagePosition`, and the surface that calls
             // THAT is the canvas's node drag.
-            commands::tasks::set_stage_position,
-            commands::tasks::reorder_stages,
-            commands::tasks::delete_stage,
             // The Strict-workflow toggle and its read twin. Both write/read the
             // `spaces` table but live here because they gate `move_task` and
             // co-terminate with the eight Stage commands (spec §4 spells the
             // signature in the board's list); the read exists so the editor's
             // Switch can be SEEDED from the flag the gate actually enforces.
-            commands::tasks::set_board_strict,
-            commands::tasks::get_board_strict,
             // The two per-Space auto-chain guards. Both write/read the `spaces`
             // table and both take `Arc<Db>` alone — no SessionManager, no sink:
             // one UPDATE and one SELECT. They land here rather than in
@@ -692,8 +668,6 @@ pub fn run() {
             // `src/store/workflowChain.ts` (`advanceWorkflowChainOnSettle`), which
             // reads the bound through `workflow_run_step`'s verdict, and the storage
             // layer owns both the guard and the record it is measured against.
-            commands::tasks::get_auto_guards,
-            commands::tasks::set_auto_guards,
             // The `workflow_runs` record: the TWO commands the auto-advance
             // runtime counts its chain against. Both take `Arc<Db>` alone and
             // both ride `db_call` — `workflow_runs` is its own table and
@@ -714,8 +688,6 @@ pub fn run() {
             // the TS wrapper that wrapped it — a command paying for its own
             // registration, which is what this block's gate cannot see. The `Db`
             // verb went with it.
-            commands::tasks::workflow_run_step,
-            commands::tasks::workflow_run_close,
             // The settle fallback's question: "this Session settled — does its card
             // advance, and where to?" The SAME decider the model's `mark_done` runs
             // inside `agent/host_tools/exec/session.rs`, exposed because the
@@ -726,13 +698,10 @@ pub fn run() {
             // exists to remove, and the reason `scripts/check-commands.sh` is run by
             // hand on a commit that adds a command (`make check` runs neither it nor
             // any other `scripts/*.test.sh`).
-            commands::tasks::workflow_advance_advice,
             // issue #180 D1 (spec §1/§2, ADR 0100): a Task's named markdown
             // artifacts. Both take `Arc<Db>` alone — pure database writes, no
             // Session, no sink. D1 ships these as the HUMAN surface only; the
             // model-facing verbs are D2's step and nothing here advertises one.
-            commands::tasks::write_artifact,
-            commands::tasks::get_artifact,
             // A4 (spec §3): the ONE command in this block that also takes the
             // `Arc<dyn EventSink>` managed state — the same trait-object type
             // `start_session` takes above (`lib.rs`'s sink comment records why it
@@ -740,7 +709,6 @@ pub fn run() {
             // `move_task` it takes `Db` AND `SessionManager`: the manager starts
             // the Session through the SAME path plain `start_session` uses, the
             // `Db` records the `task_sessions` link.
-            commands::tasks::start_task_session,
             // The card's TAGS (spec: the tags column). A card's tag set, replaced
             // wholesale, and it is a SEPARATE command rather than a fourth `edit_task`
             // parameter for two reasons the file's own header states: a tag set is
@@ -752,13 +720,8 @@ pub fn run() {
             // compiles clean and is simply unreachable — the trap `workflow_run_open`
             // shipped as, above. The `tag_task` host verb is the model's door to the
             // SAME cell (`Db::set_task_tags`); neither door normalises the string.
-            commands::task_tags::set_task_tags,
             // The Session→Task badge read (spec D3). Takes `Arc<Db>` alone — no
             // SessionManager, no sink: it is one app-wide SELECT and nothing else.
-            commands::tasks::task_numbers,
-            commands::task_assistant::task_assistant_start_session,
-            commands::task_assistant::task_assistant_resume_session,
-            commands::task_assistant::task_assistant_list_sessions,
             // (ADR 0135) The third narrowed session tenant: the Chat Client Mode's
             // own two session commands plus its marker-row list. Same managed
             // `Arc<dyn EventSink>` + `Arc<SessionManager>` pair as the Task
@@ -767,11 +730,6 @@ pub fn run() {
             // land in THIS commit together with their `src/lib/tauri/commands/
             // chat.ts` wrappers, because `scripts/check-commands.sh` reddens either
             // half alone.
-            commands::chat::chat_start_session,
-            commands::chat::chat_resume_session,
-            commands::chat::chat_list_sessions,
-            commands::chat::chat_ensure_scratchpad_session,
-            commands::chat::chat_promote_scratchpad_session,
             commands::scratchpad::scratchpad_ensure_session,
             commands::scratchpad::scratchpad_clear_session,
             commands::scratchpad::scratchpad_promote_session,

@@ -162,8 +162,6 @@ fn build_app(dirs: &TestDirs) -> TestApp {
             archimedes_lib::commands::sessions::set_session_config_option,
             archimedes_lib::commands::sessions::cancel_session,
             archimedes_lib::commands::sessions::get_stalled_info,
-            archimedes_lib::commands::spaces::set_space_trusted,
-            archimedes_lib::commands::spaces::reorder_spaces,
             archimedes_lib::commands::history::list_sessions,
             archimedes_lib::commands::history::session_recency,
             archimedes_lib::commands::history::reorder_sessions,

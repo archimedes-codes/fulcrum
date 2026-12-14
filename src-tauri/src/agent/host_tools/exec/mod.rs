@@ -64,9 +64,7 @@
 //!
 //! [`storage::MoveOutcome`]: crate::storage::MoveOutcome
 
-mod board;
 mod mail;
-mod mail_spaces;
 mod search;
 mod session;
 
@@ -157,19 +155,6 @@ async fn exec(
 ) -> Result<ToolResult, HostToolError> {
     let db = &ctx.db;
     match tool {
-        "list_board" => board::list_board(db, params).await,
-        "get_task" => board::get_task(db, params).await,
-        "create_task" => board::create_task(db, params).await,
-        "edit_task" => board::edit_task(db, params).await,
-        "move_task" => board::move_task(db, params).await,
-        "get_artifact" => board::get_artifact(db, params).await,
-        "write_artifact" => board::write_artifact(db, params).await,
-        // The board verb that is NOT one of the seven above: `edit_task`'s two-state
-        // wire has no spelling for "blank it", so a card's tag set — the one card
-        // value that IS replaceable as a unit, and therefore the one that has a clear
-        // — gets its own verb rather than a third state bolted onto `edit_task`. It
-        // forwards `tags` to `Db::set_task_tags` WHOLE; storage owns the split-and-trim.
-        "tag_task" => board::tag_task(db, params).await,
         // The ONE verb whose subject is the calling Session, so the ONE verb the
         // frame identity is threaded into. The board verbs above take a card id from
         // `params` because a card is not the caller; this one takes the SUBJECT from the
@@ -188,8 +173,6 @@ async fn exec(
         "get_message_attachment" => mail::get_message_attachment(ctx, params).await,
         "save_mail_draft" => mail::save_mail_draft(ctx, params).await,
         "organize_mail" => mail::organize_mail(ctx, params).await,
-        "list_spaces_context" => mail_spaces::list_spaces_context(ctx, params).await,
-        "link_mail_to_space" => mail_spaces::link_mail_to_space(ctx, params).await,
         other => Err(HostToolError::Invalid {
             message: format!("`{other}` is not a host tool this Supervisor implements"),
         }),
@@ -197,17 +180,6 @@ async fn exec(
 }
 
 // ── The shared shaping ───────────────────────────────────────────────────────
-
-/// The shared shaping for the two write verbs' row answer.
-pub(super) fn row_result(verb: &str, row: TaskRow) -> Result<ToolResult, HostToolError> {
-    Ok(ToolResult::ok_text(
-        format!(
-            "{verb} #{} [{}] {} — {}",
-            row.number, row.space_path, row.id, row.title
-        ),
-        Some(to_details("task", &row)?),
-    ))
-}
 
 /// Wrap one payload in the `details` envelope under its pinned key.
 ///
