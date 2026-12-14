@@ -5,28 +5,9 @@
 
 #[allow(unused_imports)]
 pub use fulcrum_harness_core::test_support::{
-    env_lock, filesystem_root, is_incarnation_stamp, MemoryStore, ScratchDir, ENV_LOCK,
+    env_lock, exe_file_name, filesystem_root, fixture_bin, is_incarnation_stamp, target_debug_dir,
+    MemoryStore, ScratchDir, ENV_LOCK,
 };
-
-#[cfg(test)]
-pub(crate) fn target_debug_dir() -> std::path::PathBuf {
-    let exe = std::env::current_exe()
-        .expect("a test binary has a path — this test-only resolver has no production caller");
-    exe.parent()
-        .and_then(|deps| deps.parent())
-        .expect("the test binary lives in target/debug/deps")
-        .to_path_buf()
-}
-
-#[cfg(test)]
-pub(crate) fn exe_file_name(name: &str, suffix: &str) -> String {
-    format!("{name}{suffix}")
-}
-
-#[cfg(test)]
-pub(crate) fn fixture_bin(name: &str) -> std::path::PathBuf {
-    target_debug_dir().join(exe_file_name(name, std::env::consts::EXE_SUFFIX))
-}
 
 #[cfg(test)]
 mod tests {

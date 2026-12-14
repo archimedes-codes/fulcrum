@@ -21,14 +21,13 @@
 // re-exports the MODULE (`crate::agent::harness::ask`), and a package boundary
 // erases `pub(crate)`. Nothing outside the crate names `ask`'s items today;
 // the module alias is what has to be visible.
+pub use fulcrum_harness_coding::harness::{prompt, tool_specs};
 pub use fulcrum_harness_core::harness::{
     agent_loop, ask, catalog, compact, provider, retry, store, turn_primitives,
 };
 pub mod dispatch;
 pub mod launch;
 pub mod r#loop;
-pub mod prompt;
-pub mod tool_specs;
 
 // `trust` is NOT declared here. The trait + `StaticTrustSource` live at the
 // crate root (`crate::trust`, moved in S5a); `SqliteTrustSource` stayed desktop

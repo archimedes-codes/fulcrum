@@ -15,66 +15,23 @@
 
 // Re-exports from `fulcrum-harness-core` (preserves 100% of existing desktop
 // module paths).
+pub use fulcrum_harness_codemode as codemode;
+pub use fulcrum_harness_coding::{
+    agents, boundary, childproc, definition_permission, fs_backend, hostenv, interactive,
+    key_helper_runner, launch_config, permission, policy, skills, tools, trust,
+};
 pub use fulcrum_harness_core::{
     catalog, clock, config_types, core_tool, core_types, debuglog, diagnostics, events, ids,
     model_key, normalize, oauth_callback, persist, provider_auth, provider_headers,
     provider_overflow, provider_types, store_rows, todo, types, wire,
 };
-pub mod fs_backend;
-pub mod hostenv;
+pub use fulcrum_harness_mcp as mcp;
+pub use fulcrum_harness_web as web;
 #[cfg(test)]
 pub mod test_support;
 
-// ── T5/S2 — the `{tools, web, boundary}` cluster + its co-residents ──────────
-// `git mv`'d with every `mod`/`#[cfg(test)]` block verbatim. The cluster is ONE
-// unit because `tools ↔ web` and `tools ↔ boundary` are genuine 2-cycles (no
-// member compiles alone); `skills`/`agents`/`roots` ride with it because
-// `boundary.rs` imports both `skills::{user_roots,space_roots}` and
-// `agents::{user_roots,space_roots}`, `tools/types.rs` names `skills::SkillScope`,
-// and both of those reach `roots::space_roots_in` — an S2 without them does not
-// compile (the status file's MAJOR finding #2).
-//
-// `web/` is the SPLIT directory: the crate owns `cache`, `config`, `extract`,
-// `net`, `providers`, `tools` and NOT `render` (the Tauri webview stays
-// desktop). See `src-tauri/src/agent/web.rs` for the desktop half and why the
-// two cannot be one module tree.
-pub mod agents;
-pub mod boundary;
-pub mod childproc;
-pub mod definition_permission;
-pub mod policy;
-// `pub(crate)`, NOT `pub`: `roots` is the shared walk-up helper behind
-// `skills::space_roots`/`agents::space_roots` and NOTHING outside the crate names
-// it (measured: `crate::roots::space_roots_in` appears only in `skills.rs:241`
-// and `agents.rs:254`, both of which moved here). The desktop declared it
-// `pub(crate) mod roots` too, so this preserves the original surface rather than
-// widening it across the package boundary.
-pub(crate) mod roots;
-pub mod skills;
-pub mod tools;
-pub use fulcrum_harness_web as web;
-
-// ── T5/S3 — the one-way dependents: `interactive`, `codemode`, `mcp` ────────
-// `git mv`'d with every `mod`/`#[cfg(test)]` block verbatim. These three depend
-// on S2's cluster one-way (`mcp→tools` 1, `interactive→tools` 4) and nothing in
-// the crate depends on them for this step except the desktop `harness` (moved
-// in S5) and the desktop `worker` (S8.1 opened that directory — see the T8
-// block at the bottom of this file).
-//
-// `provider_auth` is HERE now (T7/S7.1 + S7.2) — see the module's own docs and
-// the block below. The seam S3 cancelled (`ProviderSource`) landed in S7.2 —
-// `budget.rs` moved, and with it the two `load_settings` edges that justified
-// the seam — so the crate now owns SEVEN of the desktop's nine files in that
-// directory, and reads no settings file to do it.
-pub use fulcrum_harness_codemode as codemode;
-pub mod interactive;
-pub mod launch_config;
-pub mod mcp;
-
-pub mod permission;
 pub mod seams;
 pub mod subagent_types;
-pub mod trust;
 pub mod worker_types;
 
 /// The crate's seam traits, re-exported at the root so the desktop can name them
@@ -123,7 +80,6 @@ mod source_lints;
 // holding `Arc<dyn Dispatcher>`. `boundary_pins::
 // no_code_reaches_a_desktop_module` is the proof, not this comment.
 pub mod harness;
-pub mod key_helper_runner;
 pub mod subagent;
 
 // ── T8 — the Worker engine (S8.1 → S8.3, bottom-up on dependency) ───────────

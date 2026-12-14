@@ -1,0 +1,53 @@
+[package]
+name = "fulcrum-harness-coding"
+version = "0.12.12"
+edition = "2021"
+description = "Coding tools, filesystem/shell sandbox, boundary/policy/permission engine, childproc hygiene, and skills/agents discovery for the Fulcrum agent harness (desktop only)"
+license = "MIT"
+repository = "https://github.com/archimedes-codes/fulcrum"
+keywords = ["ai", "agent", "harness", "sandbox", "tools"]
+categories = ["artificial-intelligence", "asynchronous", "command-line-utilities"]
+
+[dependencies]
+fulcrum-harness-core = { version = "0.12.12", path = "../fulcrum-harness-core" }
+fulcrum-harness-web = { version = "0.12.12", path = "../fulcrum-harness-web" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+dirs = "6"
+thiserror = "2"
+tokio = { version = "1", features = [
+    "process",
+    "io-util",
+    "io-std",
+    "sync",
+    "macros",
+    "time",
+    "net",
+    "rt",
+] }
+tokio-util = "0.7"
+walkdir = "2"
+base64 = "0.22"
+regex = "1"
+futures-util = "0.3"
+async-trait = "0.1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+fulcrum-harness-core = { version = "0.12.12", path = "../fulcrum-harness-core", features = ["test-support"] }
+tempfile = "3"
+tokio = { version = "1", features = [
+    "process",
+    "io-util",
+    "io-std",
+    "sync",
+    "macros",
+    "time",
+    "net",
+    "rt",
+    "rt-multi-thread",
+    "test-util",
+] }

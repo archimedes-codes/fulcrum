@@ -51,7 +51,6 @@ const EXE_SUFFIX: &str = std::env::consts::EXE_SUFFIX;
 /// names because its integration tests resolve them through
 /// `CARGO_BIN_EXE_<name>`, which is package-local.
 const WORKER_BIN: &str = "fake_worker_core";
-const MCP_BIN: &str = "fake_mcp_stdio_core";
 
 /// Where cargo put the binaries for the test currently running.
 ///
@@ -125,74 +124,17 @@ fn kill_and_reap(mut child: Child) {
 }
 
 #[test]
-fn both_fixture_bins_are_built_where_the_crate_resolves_them() {
+fn worker_fixture_bin_is_built_where_the_crate_resolves_it() {
     let dir = target_debug_dir();
-    for name in [WORKER_BIN, MCP_BIN] {
-        let path = bin_path(name);
-        assert!(
-            path.is_file(),
-            "`{name}{EXE_SUFFIX}` is not at {} — the crate's 66 path-resolving \
-             fixture tests would all fail with ENOENT. `target/debug/` for this \
-             run is {dir:?}. Cargo only materialises a package's bins at the top \
-             of `target/debug/` when the package HAS an integration-test target, \
-             so if this file (`tests/fixture_bins.rs`) was deleted, or no test \
-             target of this package is being built, that is the cause — see this \
-             file's module docs.",
-            path.display(),
-        );
-    }
-}
-
-/// Are these two paths the same FILE? (unix only — `dev`/`ino` have no
-/// cross-platform equivalent.)
-///
-/// `#[cfg(unix)]` on the FUNCTION, not `if cfg!(unix)` around a closure: the
-/// `std::os::unix` module does not exist on Windows, so a `cfg!` *boolean* still
-/// fails to compile there. `cfg!` is a compile-time constant, not conditional
-/// compilation — the branch is type-checked either way.
-#[cfg(unix)]
-fn same_inode(a: &std::path::Path, b: &std::path::Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (std::fs::metadata(a), std::fs::metadata(b)) {
-        (Ok(x), Ok(y)) => (x.dev(), x.ino()) == (y.dev(), y.ino()),
-        _ => false,
-    }
-}
-
-#[test]
-fn the_two_fixture_bins_are_distinct_files() {
-    // Guards the reason the names differ at all. If someone "tidies" the crate's
-    // bins to the desktop's names, cargo's output-filename collision makes one
-    // silently overwrite the other — and this is the assertion that would notice.
-    let worker = bin_path(WORKER_BIN);
-    let mcp = bin_path(MCP_BIN);
-    assert_ne!(
-        worker, mcp,
-        "the two fixture bins must not resolve to one path"
+    let path = bin_path(WORKER_BIN);
+    assert!(
+        path.is_file(),
+        "`{WORKER_BIN}{EXE_SUFFIX}` is not at {} — the crate's path-resolving \
+         worker fixture tests would fail with ENOENT. `target/debug/` for this \
+         run is {dir:?}. Cargo only materialises a package's bins at the top \
+         of `target/debug/` when the package HAS an integration-test target.",
+        path.display(),
     );
-
-    #[cfg(unix)]
-    {
-        assert!(
-            !same_inode(&worker, &mcp),
-            "`{WORKER_BIN}` and `{MCP_BIN}` are the SAME file — that is cargo's \
-             output-filename collision, which it only WARNS about while letting \
-             the last writer win."
-        );
-    }
-
-    // On Windows there is no inode to compare, so the collision guard there is
-    // the two BEHAVIOURAL tests below: the worker must hand-shake and the MCP
-    // server must exit 0 on stdin EOF. If one binary had overwritten the other,
-    // exactly one of those would fail. A path/identity check is the weak form of
-    // this pin; behaviour is the strong form, and it is portable.
-    #[cfg(not(unix))]
-    {
-        assert!(
-            std::fs::metadata(&worker).is_ok() && std::fs::metadata(&mcp).is_ok(),
-            "both fixture bins must exist to be compared"
-        );
-    }
 }
 
 #[test]
@@ -242,34 +184,8 @@ fn the_worker_fixture_hands_shakes_before_any_start() {
     );
 }
 
-#[test]
-fn the_mcp_fixture_drains_stdin_and_exits_zero() {
-    // No protocol needed: the fixture's read loop ends at stdin EOF and it
-    // exits 0. So closing stdin is a deterministic way to ask "is this the MCP
-    // fixture, and does it shut down cleanly" without depending on its
-    // JSON-RPC responses.
-    let mut child = Command::new(bin_path(MCP_BIN))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap_or_else(|e| panic!("spawning {MCP_BIN}: {e}"));
-
-    // Drop stdin => EOF => the fixture's `for line in stdin.lock().lines()` ends.
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.flush();
-        drop(stdin);
-    }
-
-    let status = child
-        .wait()
-        .expect("the MCP fixture exits once stdin closes");
-    assert!(
-        status.success(),
-        "the MCP fixture exited {status:?} on stdin EOF; the tests that spawn it \
-         rely on a clean exit"
-    );
-}
+// MCP fixture tests now live in `crates/fulcrum-harness-mcp/tests/fixture_bins.rs`
+// alongside `fake_mcp_stdio_core`.
 
 #[test]
 fn the_worker_fixture_exits_zero_on_close_and_137_on_crash() {

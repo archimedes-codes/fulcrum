@@ -616,7 +616,9 @@ dependencies = [
  "base64 0.22.1",
  "dirs",
  "fulcrum-harness-codemode",
+ "fulcrum-harness-coding",
  "fulcrum-harness-core",
+ "fulcrum-harness-mcp",
  "fulcrum-harness-web",
  "futures-util",
  "libc",
@@ -651,6 +653,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "fulcrum-harness-coding"
+version = "0.12.12"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "dirs",
+ "fulcrum-harness-core",
+ "fulcrum-harness-web",
+ "futures-util",
+ "libc",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "uuid",
+ "walkdir",
+]
+
+[[package]]
 name = "fulcrum-harness-core"
 version = "0.12.12"
 dependencies = [
@@ -669,6 +693,28 @@ dependencies = [
  "tokio-util",
  "url",
  "uuid",
+ "wiremock",
+]
+
+[[package]]
+name = "fulcrum-harness-mcp"
+version = "0.12.12"
+dependencies = [
+ "base64 0.22.1",
+ "dirs",
+ "fulcrum-harness-coding",
+ "fulcrum-harness-core",
+ "futures-util",
+ "rand 0.9.5",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "url",
  "wiremock",
 ]
 

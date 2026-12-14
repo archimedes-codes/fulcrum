@@ -54,6 +54,6 @@
 // test fixtures, not engine surface. They are `pub` because the bins in
 // `src/bin/` are separate crates and must reach them through the rlib.
 #[doc(hidden)]
-pub mod mcp_stdio;
+pub use fulcrum_harness_mcp::fixtures::mcp_stdio;
 #[doc(hidden)]
 pub mod worker;

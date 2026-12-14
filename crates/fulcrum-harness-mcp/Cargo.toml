@@ -1,0 +1,59 @@
+[package]
+name = "fulcrum-harness-mcp"
+version = "0.12.12"
+edition = "2021"
+description = "MCP client (stdio + streamable HTTP transports, OAuth 2.1, server manager, mcp proxy tool) for the Fulcrum agent harness (desktop only)"
+license = "MIT"
+repository = "https://github.com/archimedes-codes/fulcrum"
+keywords = ["ai", "agent", "harness", "mcp", "oauth"]
+categories = ["artificial-intelligence", "asynchronous", "network-programming"]
+
+[[bin]]
+name = "fake_mcp_stdio_core"
+path = "src/bin/fake_mcp_stdio_core.rs"
+
+[dependencies]
+fulcrum-harness-core = { version = "0.12.12", path = "../fulcrum-harness-core" }
+fulcrum-harness-coding = { version = "0.12.12", path = "../fulcrum-harness-coding" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "6"
+thiserror = "2"
+tokio = { version = "1", features = [
+    "process",
+    "io-util",
+    "io-std",
+    "sync",
+    "macros",
+    "time",
+    "net",
+    "rt",
+] }
+tokio-util = "0.7"
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = [
+    "rustls-tls",
+    "stream",
+    "json",
+] }
+url = "2"
+futures-util = "0.3"
+rand = "0.9"
+sha2 = "0.10"
+
+[dev-dependencies]
+fulcrum-harness-core = { version = "0.12.12", path = "../fulcrum-harness-core", features = ["test-support"] }
+tempfile = "3"
+wiremock = "0.6"
+tokio = { version = "1", features = [
+    "process",
+    "io-util",
+    "io-std",
+    "sync",
+    "macros",
+    "time",
+    "net",
+    "rt",
+    "rt-multi-thread",
+    "test-util",
+] }

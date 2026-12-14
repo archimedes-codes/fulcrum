@@ -15,6 +15,8 @@ members = [
     "crates/fulcrum-harness-core",
     "crates/fulcrum-harness-codemode",
     "crates/fulcrum-harness-web",
+    "crates/fulcrum-harness-coding",
+    "crates/fulcrum-harness-mcp",
 ]
 # `default-members` MUST explicitly include `"."` AND every sub-crate so bare
 # `cargo test` / `cargo clippy --all-targets` / `cargo tree -e features`
@@ -24,6 +26,8 @@ default-members = [
     "crates/fulcrum-harness-core",
     "crates/fulcrum-harness-codemode",
     "crates/fulcrum-harness-web",
+    "crates/fulcrum-harness-coding",
+    "crates/fulcrum-harness-mcp",
 ]
 
 [package]
@@ -82,10 +86,6 @@ exclude = ["/scripts", "/.github", "/docs/roadmap", "/AGENTS.md"]
 name = "fake_worker_core"
 path = "src/bin/fake_worker_core.rs"
 
-[[bin]]
-name = "fake_mcp_stdio_core"
-path = "src/bin/fake_mcp_stdio_core.rs"
-
 # The dependencies the crate's sources actually name — nothing else. Adding a
 # dependency the crate does not use is a silent widening of what the engine is
 # allowed to reach for, so each line below is justified by a `grep`-able use in
@@ -97,6 +97,8 @@ path = "src/bin/fake_mcp_stdio_core.rs"
 fulcrum-harness-core = { version = "0.12.12", path = "crates/fulcrum-harness-core" }
 fulcrum-harness-codemode = { version = "0.12.12", path = "crates/fulcrum-harness-codemode" }
 fulcrum-harness-web = { version = "0.12.12", path = "crates/fulcrum-harness-web" }
+fulcrum-harness-coding = { version = "0.12.12", path = "crates/fulcrum-harness-coding" }
+fulcrum-harness-mcp = { version = "0.12.12", path = "crates/fulcrum-harness-mcp" }
 # `events.rs` (`RpcEvent`/`CompactionReason` derive), `ids.rs`, `todo.rs`,
 # `fs_backend.rs` (`FsError`'s serde tag), `boundary.rs`, `policy.rs`,
 # `skills.rs`/`agents.rs` (`SkillInfo`/`AgentDefinition` derive),

@@ -418,85 +418,9 @@ fn every_denial_marking_site_in_the_batch_is_accounted() {
          {sudo_sites:?} — the sudo sub-prompt refusal is the corridor this half of the \
          census reads; without it the empty `true` count above proves nothing",
     );
-
-    // `sudo_run_flow` marks exactly the two arms a PERSON decided, and marks the
-    // engine's own refusals `false`.
-    let flow = function_body(
-        &crate_src("interactive/mod.rs"),
-        "pub async fn sudo_run_flow(",
-    );
-    let flow_refused: Vec<usize> = flow
-        .iter()
-        .filter(|(_, l)| l.trim() == "true,")
-        .map(|(n, _)| *n)
-        .collect();
-    assert_eq!(
-        flow_refused.len(),
-        2,
-        "expected exactly 2 refusals marked in `sudo_run_flow` (the declined confirm + \
-         the cancelled password entry), found {flow_refused:?} — a third `true` there is \
-         a new sub-prompt that needs naming here and in the predicate's docblock, and a \
-         missing one re-arms the over-count",
-    );
-    let flow_not_refused: Vec<usize> = flow
-        .iter()
-        .filter(|(_, l)| l.trim() == "false," || l.contains("(result, false)"))
-        .map(|(n, _)| *n)
-        .collect();
-    assert!(
-        !flow_not_refused.is_empty(),
-        "`sudo_run_flow` must also mark what is NOT a person's refusal (the \
-         empty-`command` arm and the two sub-prompt arms' `ran` half) — without those, \
-         the two `true` markings above are an unexplained pair and nothing says the \
-         executor's own failures are still counted"
-    );
-
-    // ── the SECOND flag: `ran`, the executor attested it accepted and ran ──
-    // The census above reads the `denied` half, which excludes a PERSON's "no".
-    // This reads the half that excludes a COMMAND that ran and failed, and it is
-    // the mirror false positive: `sudo_exec {"command":"x"}` (the advertised
-    // `required` `reason` DEFAULTED by this very flow) + a GRANTED confirm + a
-    // wrong password was measured at 4 provider calls and one `turn_capped`, on a
-    // sentence that invites the retry.
-    //
-    // ONE marking site, because the flow's four post-run arms build one `result`
-    // and share one tail return. That single line is the whole of the exclusion, so
-    // it gets both halves of the pair the `denied` census uses: the count, and a
-    // positive assertion that the arms which must NOT claim a run do not.
-    let flow_ran: Vec<usize> = flow
-        .iter()
-        .filter(|(_, l)| l.contains("(result, false, true)"))
-        .map(|(n, _)| *n)
-        .collect();
-    assert_eq!(
-        flow_ran.len(),
-        1,
-        "expected exactly 1 `ran` marking in `sudo_run_flow` — the shared tail return \
-         of the four POST-RUN arms (process failure, auth failure, the classifier's \
-         error verdict, success), found {flow_ran:?}. Deleting it re-arms the false \
-         positive that ends a user's prompt mid-authentication: a command that RAN and \
-         FAILED would be counted as an argument refusal again, because the flow \
-         DEFAULTS the `reason` this tool advertises as `required`",
-    );
-    // And the three arms that return BEFORE any run must not claim one. FOUR
-    // `false,` lines in total: the empty-`command` rejection writes both flags
-    // (`denied` then `ran`), and each of the two sub-prompt refusals writes only
-    // its `ran` half — their `denied` half is the `true,` counted above.
-    let flow_not_ran: Vec<usize> = flow
-        .iter()
-        .filter(|(_, l)| l.trim() == "false,")
-        .map(|(n, _)| *n)
-        .collect();
-    assert_eq!(
-        flow_not_ran.len(),
-        4,
-        "expected exactly 4 `false,` flag answers in `sudo_run_flow` (the empty-`command` \
-         arm writing both flags, plus each sub-prompt refusal writing its `ran` half), \
-         found {flow_not_ran:?} — one fewer is an arm that never ran now claiming it did, \
-         which silences the guard on a shape that should still count (the empty-`command` \
-         refusal is the card's headline shape for this tool), and an extra one is a flag \
-         no longer forwarded",
-    );
+    // The `sudo_run_flow` body itself now lives in `fulcrum-harness-coding`,
+    // which runs `every_denial_and_ran_marking_site_in_sudo_run_flow_is_accounted`
+    // over `crates/fulcrum-harness-coding/src/interactive/mod.rs`.
 }
 
 /// The crate's half of the opener seam: this crate's production loop is built
@@ -867,17 +791,16 @@ fn the_harness_never_names_the_desktops_settings_document() {
         }
     }
 
-    // Vacuity floor, PER SIDE, and a DISCRIMINATOR rather than headroom.
-    // After extracting `fulcrum-harness-core` (which runs its own companion scan
-    // over `crates/fulcrum-harness-core/src/harness/`), `src/harness` holds 11
-    // files with non-empty production regions: 6 at top level (`mod`, `dispatch`,
-    // `launch`, `prompt`, `tool_specs`, `loop.rs`) plus 5 under `loop/`. A flat
-    // `read_dir` yields 6, so `> 7` proves the walk descended into `loop/`.
+    // After extracting `fulcrum-harness-core` and `fulcrum-harness-coding`
+    // (each running its own companion Settings scan over its `src/harness/`),
+    // `src/harness` holds 9 files with non-empty production regions: 4 at top
+    // level (`mod`, `dispatch`, `launch`, `loop.rs`) plus 5 under `loop/`. A
+    // flat `read_dir` yields 4, so `> 5` proves the walk descended into `loop/`.
     assert!(
-        scanned > 7,
+        scanned > 5,
         "the harness Settings scan read only {scanned} files with a non-empty \
-         production region under {tree:?} — VACUOUS (11 at this commit; a flat \
-         `read_dir` yields 6), so a walk that stopped descending, or a root that \
+         production region under {tree:?} — VACUOUS (9 at this commit; a flat \
+         `read_dir` yields 4), so a walk that stopped descending, or a root that \
          resolved somewhere else, would be asserting an ABSENCE over nothing"
     );
 

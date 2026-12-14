@@ -5,6 +5,29 @@
 //! so every workspace crate shares the ONE `ENV_LOCK` static (preventing
 //! duplicate-lock deadlocks or unsynchronised env mutations across crates).
 
+/// The shared cargo `target/debug` directory for the test currently running,
+/// resolved from `current_exe()` so it works identically across workspace
+/// members, standalone packages, and custom `--target-dir` paths.
+pub fn target_debug_dir() -> std::path::PathBuf {
+    let exe = std::env::current_exe()
+        .expect("a test binary has a path — this test-only resolver has no production caller");
+    exe.parent()
+        .and_then(|deps| deps.parent())
+        .expect("the test binary lives in target/debug/deps")
+        .to_path_buf()
+}
+
+/// Append a platform executable suffix (`""` on unix, `".exe"` on Windows).
+pub fn exe_file_name(name: &str, suffix: &str) -> String {
+    format!("{name}{suffix}")
+}
+
+/// Path to a built fixture binary in `target/debug/` carrying the platform
+/// `EXE_SUFFIX`.
+pub fn fixture_bin(name: &str) -> std::path::PathBuf {
+    target_debug_dir().join(exe_file_name(name, std::env::consts::EXE_SUFFIX))
+}
+
 /// The single shared lock serializing process-global env-mutation tests.
 pub static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
