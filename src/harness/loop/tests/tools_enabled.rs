@@ -2039,3 +2039,64 @@ async fn a_config_update_push_changes_the_advertised_tools_without_a_restart() {
         "a `None` allowlist leaves the field alone — it never means \"reset to ALL\""
     );
 }
+
+/// THE REFUSAL PIN for the four recognised-but-UNPOLICED names
+/// (`ask` / `read_skill` / `web_search` / `fetch_content`), card #75 item 4,
+/// source: #62 review round 1.
+///
+/// `docs/features/permissions-model.md` and ADR 0136 both say a dropped name is
+/// REFUSED, not merely hidden. This file already pinned that refusal wording for
+/// `bash`, `ls`, `mark_ready` and the `dispatch_subagent` ALIAS — measured, but
+/// never for these four: `rg 'tool not enabled.*(ask|read_skill|web_search|
+/// fetch_content)'` over the whole engine repo returned ZERO hits before this
+/// test, and `web_search` / `fetch_content` did not appear in this file at all.
+/// The predicate `is_tool_enabled` (`harness::dispatch`) is name-GENERIC, so the
+/// claim is true by construction — but "true by construction" is precisely what a
+/// pin exists to stop being assumed.
+///
+/// The arguments are deliberately EMPTY, and that is the design: an `ask` call
+/// with no `questions` would be refused by `ask_flow` itself (`harness::ask`'s
+/// "no usable questions were provided"), so a regression that let the call PAST
+/// the enabled check would produce THAT sentence instead of this one, and the
+/// assertion would fail loudly rather than hang on a prompt. No prompt can fire
+/// even in the passing case: the enabled check is the FIRST STATEMENT in
+/// `dispatch_tool`'s body, before the subagent-alias arm and before any executor
+/// lookup, so a disabled name returns here before any executor's code is reached.
+///
+/// A loop rather than four blocks, so a FIFTH name added to the class has an
+/// obvious place to go — and one that fails here first.
+#[tokio::test]
+async fn the_four_unpoliced_names_are_refused_with_the_tool_not_enabled_sentence() {
+    for name in ["ask", "read_skill", "web_search", "fetch_content"] {
+        let (provider, _calls) = ScriptedProvider::new(vec![Some(Vec::new())]);
+        let (_space, mut loop_) = build_loop(
+            Box::new(provider),
+            mpsc::unbounded_channel().0,
+            Arc::new(StdMutex::new(CancellationToken::new())),
+            watch::channel(0u64).0,
+            RetryPolicy::new_with(5, Duration::from_millis(1)),
+        );
+        // `bash` only, so all four names below are DISABLED.
+        loop_.set_enabled_tools(Some(vec!["bash".to_string()]));
+
+        let r = loop_
+            .dispatch_tool(
+                &ToolCall {
+                    id: "t1".to_string(),
+                    name: name.to_string(),
+                    arguments: json!({}),
+                    defect: None,
+                },
+                &CancellationToken::new(),
+            )
+            .await
+            .0;
+        assert_eq!(
+            result_text(&r),
+            format!("tool not enabled: {name}"),
+            "{name} is refused with the SAME sentence an enabled-gated tool gets — not \
+             `unknown tool`, and not an executor's own answer (which would mean the \
+             enabled check was bypassed for a recognised name)"
+        );
+    }
+}
