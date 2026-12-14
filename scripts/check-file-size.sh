@@ -344,7 +344,6 @@ TABS="$(printf '\t')"
 exemption_table() {
   # path <TAB> reason (what the ratchet CANNOT see here — not a claim of coverage)
   cat <<'TABLE'
-src/lib/archimedes-film/scene.ts	The only check that would report a broken split is a manual rendered-frame comparison against /tmp/film-ref-6p5s.png, which is not in the repo — no automated test guards this file. `scene.test.ts` (346 lines, 89 assertions) covers ONLY the two pure exports `evaluateChoreography` and `solveLimbIK`, and its own header says "The look of the film is NOT testable this way", because a Float32Array of luminance that is uniformly wrong passes any number of unit tests. `createScene` spans :367-732 and is never constructed by a test, so a split of the scene graph has no automated consequence at all. This is NOT a data table: it is 0 data lines and 729 code lines of graphics engine.
 src/lib/palettes/everforest.ts	The published-hex tables (`publishedHexes`, `FILE_DESCRIPTORS`, `WORST_ON_CHAT`, `SHARES`, `DEFAULT_DARK_DESCRIPTOR_HEX`) are carried verbatim from upstream's palette.md and cannot be edited down to satisfy a line count without changing a shipped color, so the only growth this file can have is "upstream published another hex". The VALUES are checked (paletteCompleteness / themeTokens / fileIconContrast / everforestPalette tests); what is NOT checked is that a restructure keeps every entry — that is the part this exemption is about, and it is a gap, not a coverage claim.
 TABLE
 }
