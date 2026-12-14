@@ -903,6 +903,75 @@ async fn a_truncated_child_keeps_its_partial_text_on_the_failed_path() {
     }
 }
 
+/// (issues #122 / #148) The POSITIVE leg of the tool-activity exemption,
+/// end-to-end: a child that RAN a tool and settled with NOTHING to say arrives
+/// at its parent as `Completed { output: "" }`, and `subagent-closed` says
+/// `status: "completed"` for the SAME child.
+///
+/// This is the user-visible half of the two-guards fix, and the two
+/// assertions are one claim: `settled_outcome` (guard A) is now the SINGLE
+/// disposition rule, so the outcome riding `subagent-result-ack` and the
+/// `status` on the parent's sink are READ FROM THE SAME `SubagentOutcome` —
+/// their consistency is what the deleted inbound guard (guard B, in
+/// `worker/core.rs`'s `Inbound::SubagentResult` arm) destroyed. B reclassified
+/// an empty `Completed` into `Failed` with no tool-activity exemption (it
+/// cannot even see one: `SubagentOutcome::Completed` carries no such field), so
+/// a child that announced `tool_execution_start` and settled empty was reported
+/// FAILED to the parent while its own empty answer was the honest result. The
+/// two channels must agree, and this pin fails if either leg drifts.
+///
+/// Where the grain is right: the unit-level leg lives in
+/// `settled_outcome_tests::the_cap_arm_leaves_the_other_two_dispositions_alone`,
+/// but that test's stated job is the rails the CAP arm must not widen, so it
+/// would report a moved `!capture.saw_tool_activity()` condition as a cap-arm
+/// regression under a name that says nothing about this disposition. The
+/// fixture (`__tool_then_silence__`) is `__in_tool__`'s frames minus the hold —
+/// announce + close + `agent_settled`, NO `agent_message_chunk` — so the
+/// exemption and not a liveness hold is what decides the outcome, and the
+/// silent child on the other side of the same condition is pinned by
+/// `a_silent_child_that_settled_is_not_completed_empty` above.
+#[tokio::test]
+async fn a_child_that_ran_a_tool_and_settled_empty_is_completed() {
+    let (manager, _crashes, events, sinks) = make_manager(Some(Duration::from_secs(30)));
+    let sink_events = register_sink(&sinks, "t1");
+    manager
+        .attach("t1", &test_env("t1", Some(vec!["bash".to_string()])))
+        .await
+        .expect("the parent attach completes");
+    dispatch_child_task(&manager, "t1", "__tool_then_silence__");
+    let outcome = subagent_result_outcome_after_ack(&events, "t1").await;
+    match outcome {
+        SubagentOutcome::Completed { output, .. } => {
+            assert_eq!(
+                output, "",
+                "the child ran a tool and had NOTHING to say: an empty `Completed` \
+                 is the honest disposition here (the tool-output shields keep the \
+                 empty `ToolResult` off the parent's next request as `\"\"`), got \
+                 {output:?}"
+            );
+        }
+        SubagentOutcome::Failed { reason, error, .. } => panic!(
+            "a child that announced `tool_execution_start` is EXEMPT from the \
+             empty-output guard — `settled_outcome`'s \
+             `!capture.saw_tool_activity()` condition is what makes an empty \
+             answer from a tool-running child a success, got {reason:?} / \
+             {error:?}",
+        ),
+    }
+    // The SECOND CHANNEL, the point of the pair: `finish_subagent` derives the
+    // lifecycle `status` from the SAME outcome the parent just received, so a
+    // disposition that disagrees with the ack is the guard-B split this fix
+    // removed.
+    let closed = wait_for_closed(&sink_events).await;
+    assert_eq!(
+        closed["status"], "completed",
+        "the lifecycle event must report the SAME disposition as the ack — a \
+         `\"failed\"` here is guard B's reclassification arriving through the \
+         second channel, got {:?}",
+        closed
+    );
+}
+
 /// The `dispatch_subagent` flow: a `SubagentDispatch` from a
 /// main-session `fake_worker` (the `__subagent__` prompt) spawns a
 /// subagent `fake_worker` (a fresh ephemeral session — the canned

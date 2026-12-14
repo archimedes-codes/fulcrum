@@ -1796,9 +1796,8 @@ mod tests {
     /// Worker, a race with the `Race::Settled` guard, a future caller)
     /// resolves the waiter AS `Completed` — the arm no longer
     /// reclassifies it into a `Failed`. This replaces the deleted
-    /// `subagent_result_reclassifies_an_empty_completed` pin, which
-    /// pinned the reclassification guard (`subagent_result_reclassifies_an_empty_completed`,
-    /// now deleted) that overruled guard A
+    /// `subagent_result_reclassifies_an_empty_completed` pin, which pinned the
+    /// reclassification guard that overruled guard A
     /// (`settled_outcome`). CAVEAT on the name: this test deliberately
     /// does NOT construct a tool announcement — `saw_tool_activity`
     /// never crosses the wire, so at the `Inbound::SubagentResult` edge
@@ -1852,8 +1851,13 @@ mod tests {
 
     /// The don't-filter-too-much rail on the same arm: a `Completed` with REAL
     /// output — including one that merely ENDS with the banner sentence — rides
-    /// through untouched. The guard is a whole-output check, never a substring
-    /// match.
+    /// through untouched. This arm has NO emptiness check at all any more: the
+    /// whole-output EXACT-MATCH rule (never a substring match) lives in
+    /// `settled_outcome`'s `content_is_effectively_empty` arm, which runs before
+    /// this edge and is the single disposition rule, and what an empty tool
+    /// result does to the parent's next request is handled on the wire by the
+    /// three tool-output shields (`tool_content_wire`,
+    /// `anthropic_tool_result_content`, `responses_tool_output_wire`).
     #[tokio::test]
     async fn subagent_result_passes_through_a_completed_with_real_output() {
         let (mut core, _out_rx, _in_tx) = stub_core();

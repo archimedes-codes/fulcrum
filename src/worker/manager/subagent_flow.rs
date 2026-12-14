@@ -2735,6 +2735,17 @@ mod rollup_tests {
 /// precisely so it can be driven without a Worker process, a pump and four
 /// `watch`es — so the arm gets a real assertion at the point it is made, and the
 /// end-to-end leg is named below as the follow-up rather than claimed here.
+///
+/// That grain is also the right one for the tool-activity EXEMPTION's POSITIVE
+/// leg (`settled_outcome`'s
+/// `content_is_effectively_empty(&output) && !capture.saw_tool_activity()`
+/// condition), which lives in the `Completed` fall-through and so has no arm of
+/// its own here: the exemption is decided by the capture's frame history, which
+/// this module's tests build through `observe_event` in one call. Its
+/// END-TO-END pin is
+/// `manager::tests::a_child_that_ran_a_tool_and_settled_empty_is_completed`
+/// (the fixture child announces a tool, settles with no text, and is asserted
+/// `Completed { output: "" }` on both the ack and `subagent-closed`).
 #[cfg(test)]
 mod settled_outcome_tests {
     use super::*;
@@ -2915,6 +2926,15 @@ mod settled_outcome_tests {
     /// The rails the cap arm must NOT widen: a child that announced nothing and
     /// streamed nothing is still the #122 `Failed`, and a child that did real
     /// work and had something to say is still a `Completed`.
+    ///
+    /// What it does NOT own: the `Completed` leg below is the tool-activity
+    /// EXEMPTION's disposition (`settled_outcome`'s
+    /// `!capture.saw_tool_activity()` condition), which belongs to the
+    /// #122/#148 fix, not to the cap arm. It is asserted here only as the rail
+    /// the cap arm must leave alone, and it is pinned in its own right — for
+    /// that disposition — end-to-end by
+    /// `manager::tests::a_child_that_ran_a_tool_and_settled_empty_is_completed`,
+    /// which also reads the `subagent-closed` `status` off the second channel.
     #[test]
     fn the_cap_arm_leaves_the_other_two_dispositions_alone() {
         // Silent, no announce, no cap → the #122 guard.

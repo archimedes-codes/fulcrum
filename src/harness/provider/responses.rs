@@ -894,6 +894,30 @@ fn responses_content_wire(c: &MessageContent) -> Value {
     }
 }
 
+/// The Responses wire PARTS for a `Blocks` list with every effectively-empty
+/// `Text` part DROPPED and every `Image` part kept, each encoded by
+/// [`responses_block_wire`] — the encoding this wire already uses for
+/// `Blocks` in [`responses_content_wire`]. May return an empty `Vec`: the
+/// callers decide what an emptied list means (the tool path substitutes
+/// [`TOOL_EMPTY_OUTPUT_PLACEHOLDER`], never an empty array).
+///
+/// The Anthropic side solved the same duplication the same way —
+/// `anthropic_nonempty_blocks` was factored out of
+/// `anthropic_tool_result_content` — and unlike the OpenAI
+/// chat-completions pair (`tool_content_wire` vs `MessageContent::to_wire`,
+/// which emit genuinely DIFFERENT part shapes and cannot share an encoder)
+/// these two encoders were byte-identical, so they are one function.
+fn responses_nonempty_blocks(blocks: &[ContentBlock]) -> Vec<Value> {
+    blocks
+        .iter()
+        .filter(|b| match b {
+            ContentBlock::Text { text } => !content_is_effectively_empty(text),
+            ContentBlock::Image { .. } => true,
+        })
+        .map(responses_block_wire)
+        .collect()
+}
+
 /// The `output` of a `function_call_output` item (issue #148): the same
 /// substitution rule as [`tool_content_wire`] (OpenAI completions) and
 /// `anthropic_tool_result_content` (Anthropic), applied to the Responses
@@ -923,22 +947,7 @@ fn responses_tool_output_wire(c: &MessageContent) -> Value {
             }
         }
         MessageContent::Blocks(blocks) => {
-            let mut parts: Vec<Value> = Vec::with_capacity(blocks.len());
-            for b in blocks {
-                match b {
-                    ContentBlock::Text { text } => {
-                        if !content_is_effectively_empty(text) {
-                            parts.push(json!({ "type": "input_text", "text": text }));
-                        }
-                    }
-                    ContentBlock::Image { image } => {
-                        parts.push(json!({
-                            "type": "input_image",
-                            "image_url": format!("data:{};base64,{}", image.mime_type, image.data),
-                        }));
-                    }
-                }
-            }
+            let parts = responses_nonempty_blocks(blocks);
             if parts.is_empty() {
                 placeholder()
             } else {
@@ -3278,6 +3287,10 @@ mod tests {
             let input = body["input"].as_array().expect("input is present");
             assert_eq!(input.len(), 1);
             assert_eq!(input[0]["type"], "function_call_output");
+            assert_eq!(
+                input[0]["call_id"], "fc_1",
+                "the shield substitutes `output` only — the pairing id is untouched"
+            );
             assert_eq!(
                 input[0]["output"], expected,
                 "an effectively-empty tool result is the placeholder, got {:?}",
