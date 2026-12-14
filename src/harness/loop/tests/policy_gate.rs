@@ -2669,9 +2669,11 @@ async fn per_pattern_rules_leave_the_verdict_untouched() {
 /// * `edit:` and `bash:` are PATTERN objects (`whole_tool: false`), so they carry
 ///   NO tool-wide verdict and the posture stands. Enforcing those rows needs a
 ///   command/path matcher nothing has validated — B1 parses them and announces
-///   `UnsupportedUnvalidatedMatcher(BashPatternRules | PathPatternRules)` for
+///   `UnsupportedUnvalidatedMatcher(BashPatternRules | PathPatternRules |
+///   NonPathToolPatternRules)` for
 ///   exactly this reason (the bash rows and the `edit:` path rows each announce
-///   their own class — #124), and this task's scope line keeps that decision (the
+///   their own class — #124, and card #75 adds a third for a pattern map on a
+///   tool that takes no path at all), and this task's scope line keeps that decision (the
 ///   redirect trap:
 ///   `grep x file 2>/dev/null` contains a `>`). Note the file's own bash catch-all
 ///   is `"*": allow`, so even a perfect matcher would ALLOW a read-only command.

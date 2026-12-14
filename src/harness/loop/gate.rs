@@ -290,9 +290,11 @@ impl AgentLoop {
     /// `researcher.md`'s `edit:` and `bash:` objects) is `AsSelf` by design:
     /// enforcing those rows needs a command/path matcher nothing has validated
     /// (B1 parses them and announces
-    /// `UnsupportedUnvalidatedMatcher(BashPatternRules | PathPatternRules)` —
-    /// bash command-text rows and a path-taking tool's path-pattern rows each
-    /// announce their own class, #124), so the posture stands —
+    /// `UnsupportedUnvalidatedMatcher(BashPatternRules | PathPatternRules |
+    /// NonPathToolPatternRules)` —
+    /// bash command-text rows, a path-taking tool's path-pattern rows, and a
+    /// pattern map on a tool that takes no path at all each announce their own
+    /// class, #124 + card #75), so the posture stands —
     /// announced-unsupported, never silently mis-enforced.
     ///
     /// FIRST matching tool key wins (B1's FIRST-WINS per key inside a block).

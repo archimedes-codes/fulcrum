@@ -146,14 +146,18 @@ impl Rules {
 /// FOUR of those eleven recognised keys (`ask`, `read_skill`, `web_search`,
 /// `fetch_content`) have an advertised `tool_specs()` twin and NO policed
 /// direction, so their whole-tool `deny` is a capability drop with no verdict.
-/// The two announcement spellings name the two CLASSES of unenforced pattern
-/// object: [`UnsupportedReason::BashPatternRules`] for `bash` command text and
-/// [`UnsupportedReason::PathPatternRules`] for the ten recognised path-taking
-/// keys. An `Unrecognized` key gets NEITHER: its path semantics are unknown to
-/// this desktop, so a per-pattern object under `glob:` / `task:` / `lsp:` is
-/// announced only as an [`FrontmatterNote::UnrecognizedToolKey`] — claiming
-/// "path patterns unenforced" about a key whose semantics are unknown would
-/// announce a falsehood.
+/// The THREE announcement spellings name the THREE classes of unenforced pattern
+/// object: [`UnsupportedReason::BashPatternRules`] for `bash` command text,
+/// [`UnsupportedReason::PathPatternRules`] for the SEVEN recognised path-taking
+/// keys (`edit` / `read` / `write` / `find` / `grep` / `ls` / `read_skill`), and
+/// [`UnsupportedReason::NonPathToolPatternRules`] for the THREE recognised keys
+/// that take NO path at all (`ask` / `web_search` / `fetch_content`) — a pattern
+/// map there is still parsed and announced, but "path patterns" would name a
+/// mechanism that does not exist for it. An `Unrecognized` key gets NEITHER of
+/// the three: its path semantics are unknown to this desktop, so a per-pattern
+/// object under `glob:` / `task:` / `lsp:` is announced only as an
+/// [`FrontmatterNote::UnrecognizedToolKey`] — claiming "path patterns unenforced"
+/// about a key whose semantics are unknown would announce a falsehood.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ToolKey {
@@ -222,11 +226,13 @@ impl ToolKey {
 
 /// WHY a block could not be used. Produced for a per-pattern pattern OBJECT on
 /// a RECOGNISED tool — `bash`-style per-command patterns (reason
-/// [`UnsupportedReason::BashPatternRules`]) and path-taking-tool path patterns
-/// (reason [`UnsupportedReason::PathPatternRules`]). The scope line: parse +
+/// [`UnsupportedReason::BashPatternRules`]), path-taking-tool path patterns
+/// (reason [`UnsupportedReason::PathPatternRules`]), and a pattern map on a
+/// recognised tool that takes NO path at all (reason
+/// [`UnsupportedReason::NonPathToolPatternRules`]). The scope line: parse +
 /// announce as unsupported — never enforce with a matcher nothing has
 /// validated. A [`ToolKey::Unrecognized`] key gets NO reason: its path semantics
-/// are unknown, so naming either class about it would be a falsehood.
+/// are unknown, so naming any of the classes about it would be a falsehood.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum UnsupportedReason {
@@ -237,14 +243,23 @@ pub enum UnsupportedReason {
     /// [`Action`]) has NO patterns and IS supported — only a bash object with
     /// ≥1 pattern row is unsupported.
     BashPatternRules,
-    /// A PATH-PATTERN map on a recognised path-taking tool (`edit:` / `read:` /
-    /// `write:` / `find:` / `grep:` / `ls:` / `read_skill:` / `ask:` /
-    /// `web_search:` / `fetch_content:`): parsed, announced, and NOT enforced.
-    /// The gate's `definition_verdict` reads only [`Rules::catch_all_action`]
-    /// (whole-tool) and answers `AsSelf` for a per-pattern ruleset (gate.rs),
-    /// and the definition layer deliberately does NO path resolution (ADR 0081 /
-    /// ADR 0029 one-canonicalizer rule; ADR 0084).
+    /// A PATH-PATTERN map on one of the SEVEN recognised PATH-TAKING keys
+    /// (`edit:` / `read:` / `write:` / `find:` / `grep:` / `ls:` — six worktree
+    /// paths — plus `read_skill:`'s skill-relative `path`): parsed, announced,
+    /// and NOT enforced. The gate's `definition_verdict` reads only
+    /// [`Rules::catch_all_action`] (whole-tool) and answers `AsSelf` for a
+    /// per-pattern ruleset (gate.rs), and the definition layer deliberately does
+    /// NO path resolution (ADR 0081 / ADR 0029 one-canonicalizer rule;
+    /// ADR 0084).
     PathPatternRules,
+    /// A pattern map on a tool that takes NO path at all (`ask` / `web_search` /
+    /// `fetch_content`): parsed, announced, and NOT enforced — but the reason is
+    /// not "path patterns", because there is no path for a pattern to match.
+    /// `ask`'s only parameter is `questions`; `web_search`'s are query/provider
+    /// filters; `fetch_content`'s locator is a `url`. Saying "path pattern rules"
+    /// about any of them describes a mechanism that does not exist. ADR 0136
+    /// deferred this mislabel to card #70; card #75 splits the reason.
+    NonPathToolPatternRules,
 }
 
 /// The FULL ordered aggregate: every tool the block speaks about, in FILE
@@ -287,7 +302,9 @@ pub enum FrontmatterNote {
     /// nothing validated. The payload names WHICH class it is: bash command-text
     /// rows announce [`UnsupportedReason::BashPatternRules`], a path-taking
     /// tool's path-pattern rows announce
-    /// [`UnsupportedReason::PathPatternRules`].
+    /// [`UnsupportedReason::PathPatternRules`], and a pattern map on a tool that
+    /// takes no path at all announces
+    /// [`UnsupportedReason::NonPathToolPatternRules`].
     UnsupportedUnvalidatedMatcher(UnsupportedReason),
     /// An action/verdict the parser does not recognise (`allow`/`ask`/`deny`
     /// are the only accepted spellings). The row is dropped and the note
@@ -462,12 +479,17 @@ pub fn parse_permission_block(fm: &[&str], idx: usize, rest: &str) -> Permission
 
         // The scope line: a PATTERN OBJECT with ≥1 row parses (it must) and
         // announces itself unsupported with a reason that says WHY. bash
-        // command-text patterns keep their dedicated reason; a recognised
-        // PATH-TAKING tool's path patterns announce as path patterns (no
-        // matcher here has any business deciding them — ADR 0084, one-
-        // canonicalizer rule). A whole-tool bare verdict needs no matcher and
-        // is therefore SUPPORTED (no note). An UNRECOGNISED key is not known
-        // to be path-taking, so it is excluded — announcing "path patterns
+        // command-text patterns keep their dedicated reason. TWO classes of
+        // recognised key then split, because a pattern map means different things
+        // on each: the SEVEN path-taking keys announce as PATH patterns (no
+        // matcher here has any business deciding them — ADR 0084,
+        // one-canonicalizer rule), while the THREE keys that take no path at all
+        // (`ask` / `web_search` / `fetch_content`) announce their own reason,
+        // since there is no path for a pattern to match and "path pattern rules"
+        // would describe a mechanism that does not exist for them (card #75,
+        // folding in #70). A whole-tool bare verdict needs no matcher and is
+        // therefore SUPPORTED (no note). An UNRECOGNISED key is in neither class:
+        // its path semantics are unknown, so announcing "path patterns
         // unenforced" for `glob:` would be a falsehood.
         if !rules.whole_tool && !rules.patterns.is_empty() {
             let reason = match tool {
@@ -478,10 +500,10 @@ pub fn parse_permission_block(fm: &[&str], idx: usize, rest: &str) -> Permission
                 | ToolKey::Find
                 | ToolKey::Grep
                 | ToolKey::Ls
-                | ToolKey::ReadSkill
-                | ToolKey::Ask
-                | ToolKey::WebSearch
-                | ToolKey::FetchContent => Some(UnsupportedReason::PathPatternRules),
+                | ToolKey::ReadSkill => Some(UnsupportedReason::PathPatternRules),
+                ToolKey::Ask | ToolKey::WebSearch | ToolKey::FetchContent => {
+                    Some(UnsupportedReason::NonPathToolPatternRules)
+                }
                 ToolKey::Unrecognized(_) => None,
             };
             if let Some(reason) = reason {
@@ -733,6 +755,14 @@ mod tests {
         FrontmatterNote::UnsupportedUnvalidatedMatcher(UnsupportedReason::PathPatternRules)
     }
 
+    /// The one note a pattern map on a recognised tool that takes NO path at all
+    /// must announce (card #75, folding in #70: still parsed, still announced —
+    /// but under a reason that does not claim a path mechanism which does not
+    /// exist for `ask` / `web_search` / `fetch_content`).
+    fn non_path_note() -> FrontmatterNote {
+        FrontmatterNote::UnsupportedUnvalidatedMatcher(UnsupportedReason::NonPathToolPatternRules)
+    }
+
     fn rule(pattern: &str, action: Action) -> Rule {
         Rule {
             pattern: pattern.to_string(),
@@ -820,32 +850,45 @@ mod tests {
         );
     }
 
-    /// T4 — pattern rows are typed for the path-taking tools (and the two
-    /// no-path tools are the SAME arm: the reader parses, the matcher decides).
+    /// T4 — pattern rows are typed for the recognised keys, and each key class
+    /// ANNOUNCES THE REASON THAT FITS IT (card #75, folding in #70).
     ///
-    /// #124: ALL TEN keys here are recognised path-taking tools, so every
-    /// iteration announces its own `PathPatternRules` — parsed, announced, not
-    /// enforced. The note is asserted per key (exactly one) so a silent arm
-    /// cannot hide behind the loop.
+    /// The old name of this test, `pattern_matching_applies_to_path_taking_tools_
+    /// only`, asserted something it did not test: it iterated all ten keys
+    /// expecting `path_note()` from each, so it never mentioned the three keys
+    /// (`ask` / `web_search` / `fetch_content`) that take no path at all. No ADR
+    /// cited the old name (`grep -rln` over `docs/decisions/` → no matches), so
+    /// renaming was safe.
+    ///
+    /// #124 is unchanged: every one of the ten keys here is a per-pattern pattern
+    /// object, so every iteration announces EXACTLY ONE note — asserted per key,
+    /// so a silent arm cannot hide behind the loop. What card #75 splits is the
+    /// REASON: the SEVEN path-taking keys (`edit` / `read` / `write` / `find` /
+    /// `grep` / `ls` / `read_skill`, the first six worktree paths and `read_skill`
+    /// skill-relative) announce `PathPatternRules`, and the THREE with no path
+    /// announce `NonPathToolPatternRules` — because a *path* pattern has no
+    /// meaning on a tool whose parameters are `questions`, query/provider filters
+    /// and a `url`.
     #[test]
-    fn pattern_matching_applies_to_path_taking_tools_only() {
-        for (key, variant) in [
-            ("edit", ToolKey::Edit),
-            ("read", ToolKey::Read),
-            ("write", ToolKey::Write),
-            ("find", ToolKey::Find),
-            ("grep", ToolKey::Grep),
-            ("ls", ToolKey::Ls),
-            ("read_skill", ToolKey::ReadSkill),
-            ("ask", ToolKey::Ask),
-            ("web_search", ToolKey::WebSearch),
-            ("fetch_content", ToolKey::FetchContent),
+    fn pattern_matching_announces_the_right_reason_per_key_class() {
+        // (key, variant, the ONE note the key's class must announce)
+        for (key, variant, expected) in [
+            ("edit", ToolKey::Edit, path_note()),
+            ("read", ToolKey::Read, path_note()),
+            ("write", ToolKey::Write, path_note()),
+            ("find", ToolKey::Find, path_note()),
+            ("grep", ToolKey::Grep, path_note()),
+            ("ls", ToolKey::Ls, path_note()),
+            ("read_skill", ToolKey::ReadSkill, path_note()),
+            ("ask", ToolKey::Ask, non_path_note()),
+            ("web_search", ToolKey::WebSearch, non_path_note()),
+            ("fetch_content", ToolKey::FetchContent, non_path_note()),
         ] {
             let b = block_announcing(
                 &format!(
                     "name: t4\npermission:\n  {key}: {{\"*.rs\": deny, \"docs/**\": allow}}\n"
                 ),
-                vec![path_note()],
+                vec![expected],
             );
             assert_eq!(b.tools.len(), 1, "{key}: {b:?}");
             let (got, rules) = &b.tools[0];
