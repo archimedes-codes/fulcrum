@@ -21,23 +21,14 @@
 // re-exports the MODULE (`crate::agent::harness::ask`), and a package boundary
 // erases `pub(crate)`. Nothing outside the crate names `ask`'s items today;
 // the module alias is what has to be visible.
-pub mod agent_loop;
-pub mod ask;
-pub mod catalog;
-pub mod compact;
+pub use fulcrum_harness_core::harness::{
+    agent_loop, ask, catalog, compact, provider, retry, store, turn_primitives,
+};
 pub mod dispatch;
-// (Step A.3) RAISED from `pub(crate)`: the STAYING desktop
-// `commands/agents.rs` names `crate::agent::harness::launch::{override_layer,
-// resolve_agent_launch, resolve_launch, OverrideLayer, OverrideSource}`
-// — five items plus the module, all of which a package boundary would erase.
 pub mod launch;
 pub mod r#loop;
 pub mod prompt;
-pub mod provider;
-pub mod retry;
-pub mod store;
 pub mod tool_specs;
-pub mod turn_primitives;
 
 // `trust` is NOT declared here. The trait + `StaticTrustSource` live at the
 // crate root (`crate::trust`, moved in S5a); `SqliteTrustSource` stayed desktop

@@ -156,7 +156,7 @@ pub fn init(dir: Option<PathBuf>) {
 /// test cannot see" — the same reason the `unarmed_it_writes_nothing_anywhere`
 /// test inside this module needs it. A test must never be able to satisfy the
 /// unarmed pin while a lazy `dirs::data_dir()` writes into the developer's home.
-pub(crate) fn effective_dir() -> Option<PathBuf> {
+pub fn effective_dir() -> Option<PathBuf> {
     slot().lock().unwrap_or_else(|p| p.into_inner()).clone()
 }
 

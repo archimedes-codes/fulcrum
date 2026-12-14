@@ -617,6 +617,7 @@ dependencies = [
  "ddgs",
  "dirs",
  "dom_query",
+ "fulcrum-harness-core",
  "futures-util",
  "ipnet",
  "libc",
@@ -635,6 +636,28 @@ dependencies = [
  "url",
  "uuid",
  "walkdir",
+ "wiremock",
+]
+
+[[package]]
+name = "fulcrum-harness-core"
+version = "0.12.12"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "dirs",
+ "futures-util",
+ "rand 0.9.5",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "url",
+ "uuid",
  "wiremock",
 ]
 

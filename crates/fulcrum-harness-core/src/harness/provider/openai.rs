@@ -63,7 +63,7 @@ pub const EMPTY_CONTENT_SANITISE_PLACEHOLDER: &str =
 /// `"\n"`) is a legitimate chunk that providers really send between words, and
 /// dropping it would silently weld words and paragraphs together in the
 /// transcript. Only the placeholder is dropped; empty stays empty.
-pub(crate) fn content_is_the_sanitise_placeholder(text: &str) -> bool {
+pub fn content_is_the_sanitise_placeholder(text: &str) -> bool {
     let trimmed = text.trim();
     !trimmed.is_empty()
         && trimmed.replace(['*', '`'], "").trim() == EMPTY_CONTENT_SANITISE_PLACEHOLDER
@@ -1234,7 +1234,7 @@ mod tests {
     // making their fixtures shorter than the bound.
     use super::super::types::MAX_DEFECT_RAW_BYTES;
     use super::*;
-    use crate::tools::{ContentBlock, ImageRef};
+    use crate::core_types::{ContentBlock, ImageRef};
     // Test-only (the raw-server request counter): importing it at the module
     // head would be an unused import in the non-test build.
     use std::sync::atomic::AtomicU32;

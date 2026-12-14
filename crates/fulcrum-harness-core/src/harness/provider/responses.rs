@@ -1148,7 +1148,7 @@ mod tests {
     use super::super::test_util::{chat_message, collect, keys_of_names};
     use super::super::types::{ModelOptions, ToolSpec};
     use super::*;
-    use crate::tools::ImageRef;
+    use crate::core_types::ImageRef;
 
     // ── the OpenAI Responses wire (`event:`-tagged SSE, ADR 0024) ──────
 

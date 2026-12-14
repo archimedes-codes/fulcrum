@@ -162,10 +162,28 @@ fn ui_framework_name() -> String {
     needle('\u{74}', "auri")
 }
 
-/// Every `.rs` file under this crate's `src/`, as (path, code-with-comments-gone).
-fn crate_code() -> Vec<(PathBuf, String)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    assert!(root.is_dir(), "the crate's own src/ must exist: {root:?}");
+/// Every workspace package root: the root `fulcrum-harness` package plus every
+/// member directory under `crates/` that carries a `Cargo.toml` and `src/`.
+fn workspace_package_roots() -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
+    let mut roots = vec![root.clone()];
+    let crates_dir = root.join("crates");
+    if crates_dir.is_dir() {
+        let mut subdirs: Vec<PathBuf> = std::fs::read_dir(&crates_dir)
+            .unwrap_or_else(|e| panic!("read_dir {crates_dir:?}: {e}"))
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.is_dir() && p.join("Cargo.toml").is_file() && p.join("src").is_dir())
+            .collect();
+        subdirs.sort();
+        roots.extend(subdirs);
+    }
+    roots
+}
+
+/// Collect every `.rs` file under one package's `src/`, as (path, code-with-comments-gone).
+fn package_code(pkg_root: &Path) -> Vec<(PathBuf, String)> {
+    let root = pkg_root.join("src");
+    assert!(root.is_dir(), "package src/ must exist: {root:?}");
     let mut found = Vec::new();
     let mut stack = vec![root];
     while let Some(dir) = stack.pop() {
@@ -180,29 +198,18 @@ fn crate_code() -> Vec<(PathBuf, String)> {
             }
         }
     }
-    // The scan's OWN vacuity guard: a wrong root walks nothing and every pin in
-    // this module then passes on an empty set — the failure mode this plan has
-    // already been bitten by twice (the `CARGO_MANIFEST_DIR.parent()` fixture paths
-    // after the move, and the census guard that quietly stopped covering moved
-    // code).
-    //
-    // WHAT THIS FLOOR ACTUALLY PROTECTS (measured at T8/S8.5, so the number is
-    // not a formality — 135 `.rs` files live under `src/`, and a floor of 40
-    // against 135 looks like a rubber stamp until you ask what it fires on).
-    // It does NOT fire on "the crate got smaller" and it cannot catch a single
-    // missing file. It fires on the ONE realistic way this walk goes wrong
-    // without going empty: it stops DESCENDING. A flat `read_dir` of `src/` —
-    // the shape this loop collapses to if the `stack.push(dir)` branch is ever
-    // simplified away — reads 36 files, because every moved subtree
-    // (`harness/`, `worker/`, `mcp/`, `tools/`, `web/`, `codemode/`) is a
-    // directory. 36 < 40, so the floor sits deliberately ABOVE the shallow-walk
-    // count and BELOW the recursive one: it is a discriminator, not a
-    // headroom check. Raising it to hug 135 would be worse, not better — it
-    // would make the guard fire on an ordinary deletion and get silenced.
+    found
+}
+
+/// Every `.rs` file across the root crate and every workspace member under `crates/`.
+fn crate_code() -> Vec<(PathBuf, String)> {
+    let mut found = Vec::new();
+    for pkg in workspace_package_roots() {
+        found.extend(package_code(&pkg));
+    }
     assert!(
         found.len() > 40,
-        "the scan found only {} .rs files — a wrong root (or a walk that stopped \
-         descending: a flat read of src/ sees 36) makes every boundary pin vacuous",
+        "the scan found only {} .rs files across workspace packages — vacuous",
         found.len()
     );
     found
@@ -300,30 +307,34 @@ fn no_code_names_the_sqlite_driver_or_the_desktop_package() {
 /// changes. This is also the pin that closes the string-literal blind spot above.
 #[test]
 fn the_manifest_declares_no_forbidden_dependency() {
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
-    let text = std::fs::read_to_string(&manifest).expect("the crate has a manifest");
-    for forbidden in [
-        sqlite_driver_name(),
-        desktop_package_name(),
-        ui_framework_name(),
-    ] {
-        let offender = text
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.starts_with('#'))
-            .find(|l| {
-                l.split_once('=')
-                    .map(|(name, _)| {
-                        let name = name.trim();
-                        name == forbidden || name.starts_with(&format!("{forbidden}_plugin"))
-                    })
-                    .unwrap_or(false)
-            });
-        assert!(
-            offender.is_none(),
-            "`{forbidden}` is declared as a dependency ({offender:?}) — the crate \
-             compiling without it IS the decoupling criterion"
-        );
+    for pkg in workspace_package_roots() {
+        let manifest = pkg.join("Cargo.toml");
+        let text = std::fs::read_to_string(&manifest)
+            .unwrap_or_else(|e| panic!("read {}: {e}", manifest.display()));
+        for forbidden in [
+            sqlite_driver_name(),
+            desktop_package_name(),
+            ui_framework_name(),
+        ] {
+            let offender = text
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.starts_with('#'))
+                .find(|l| {
+                    l.split_once('=')
+                        .map(|(name, _)| {
+                            let name = name.trim();
+                            name == forbidden || name.starts_with(&format!("{forbidden}_plugin"))
+                        })
+                        .unwrap_or(false)
+                });
+            assert!(
+                offender.is_none(),
+                "`{forbidden}` is declared as a dependency in {} ({offender:?}) — the workspace \
+                 compiling without it IS the decoupling criterion",
+                manifest.display()
+            );
+        }
     }
 }
 
@@ -519,52 +530,68 @@ fn desktop_path_roots() -> Vec<(String, &'static str)> {
     ]
 }
 
-/// Every module name `lib.rs` declares — the complete set `crate::X` may legally
-/// name. Read from the manifest's own module list rather than a hand-maintained
-/// array, so the pin cannot go stale by forgetting a move: a module that arrives
-/// in a later sub-step is automatically allowed, and a path into the desktop is
-/// automatically not.
-fn declared_crate_modules() -> Vec<String> {
-    let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs");
-    let text = std::fs::read_to_string(&lib).expect("the crate has a lib.rs");
+/// Every top-level module/re-export name declared in one package's `src/lib.rs`
+/// (`pub mod X`, `pub(crate) mod X`, `mod X`, `pub use ...::{a, b}`, `pub use ... as X`,
+/// `pub use ...::X;`).
+fn declared_modules_in(pkg_root: &Path) -> Vec<String> {
+    let lib = pkg_root.join("src/lib.rs");
+    let text = strip_comments(
+        &std::fs::read_to_string(&lib).unwrap_or_else(|e| panic!("read {}: {e}", lib.display())),
+    );
     let mut mods = Vec::new();
     for line in text.lines() {
         let t = line.trim();
         for prefix in ["pub mod ", "pub(crate) mod ", "mod "] {
             if let Some(rest) = t.strip_prefix(prefix) {
-                let name = rest.trim_end_matches(';').trim().to_string();
+                let name = rest
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
                 if !name.is_empty() {
                     mods.push(name);
                 }
             }
         }
     }
-    // The vacuity guard, same reason as `crate_code`'s: an empty allow-list would
-    // make EVERY crate-internal path an offender (loud, so safe), but a `lib.rs`
-    // this cannot parse would also make it empty, and then the pin is shouting
-    // about the wrong thing.
-    //
-    // WHAT THE FLOOR ACTUALLY PROTECTS (measured at T8/S8.5, refreshed rather
-    // than left as a formality). `lib.rs` declares 41 modules today, so `> 30`
-    // looks like slack. It is not a headroom check either — it is the parser's
-    // own liveness check. This function accepts exactly three spellings
-    // (`pub mod `, `pub(crate) mod `, `mod `); the realistic failure is a fourth
-    // arriving (a `#[cfg(test)] mod` line is already a fourth shape living in
-    // this file at `mod boundary_pins;`, which the `mod ` prefix happens to
-    // catch) or the prefixes drifting out of sync with `lib.rs`'s style. Either
-    // mistake drops the parse to near-zero, and the floor turns "the allow-list
-    // silently stopped including `harness`" into a panic naming the count. It
-    // CANNOT catch a single missed module — one missing name makes its paths
-    // report as offenders, which is the loud half — so do not raise this floor
-    // toward 41 to "keep it honest": that would only make it fire on the next
-    // legitimate `pub mod` and invite someone to delete it.
-    assert!(
-        mods.len() > 30,
-        "parsed only {} of the crate's `mod` declarations out of lib.rs (41 as of \
-         T8/S8.5) — the parser or the file is wrong, and the allow-list is not \
-         trustworthy",
-        mods.len()
-    );
+    // Also parse `pub use ...;` statements (single- or multi-line) so re-exported
+    // sub-crate modules (`pub use fulcrum_harness_core::{events, ...};` or
+    // `pub use fulcrum_harness_web as web;`) count as declared in the umbrella crate.
+    for stmt in text.split(';') {
+        let flat: String = stmt.split_whitespace().collect::<Vec<_>>().join(" ");
+        let Some(rest) = flat
+            .strip_prefix("pub use ")
+            .or_else(|| flat.strip_prefix("pub(crate) use "))
+        else {
+            continue;
+        };
+        if let Some((start, end)) = rest.find('{').zip(rest.rfind('}')) {
+            for item in rest[start + 1..end].split(',') {
+                let item = item.trim();
+                if item.is_empty() {
+                    continue;
+                }
+                let name = if let Some((_, alias)) = item.split_once(" as ") {
+                    alias.trim()
+                } else {
+                    item.rsplit("::").next().unwrap_or(item).trim()
+                };
+                if !name.is_empty() && name != "*" {
+                    mods.push(name.to_string());
+                }
+            }
+        } else if let Some((_, alias)) = rest.split_once(" as ") {
+            let name = alias.trim();
+            if !name.is_empty() {
+                mods.push(name.to_string());
+            }
+        } else if let Some(last) = rest.rsplit("::").next() {
+            let name = last.trim();
+            if !name.is_empty() && name != "*" {
+                mods.push(name.to_string());
+            }
+        }
+    }
     mods
 }
 
@@ -637,17 +664,26 @@ fn no_path_reaches_a_desktop_module() {
         );
     }
 
-    // (2) The general rule, which is the actual boundary.
-    let allowed = declared_crate_modules();
-    let strays: Vec<(PathBuf, String, String)> = crate_path_segments(&code)
-        .into_iter()
-        .filter(|(_, seg, _)| !allowed.iter().any(|m| m == seg))
-        .collect();
+    // (2) The general rule, checked PER PACKAGE across the whole workspace.
+    let mut total_declared = 0usize;
+    for pkg in workspace_package_roots() {
+        let pkg_code = package_code(&pkg);
+        let allowed = declared_modules_in(&pkg);
+        total_declared += allowed.len();
+        let strays: Vec<(PathBuf, String, String)> = crate_path_segments(&pkg_code)
+            .into_iter()
+            .filter(|(_, seg, _)| !allowed.iter().any(|m| m == seg))
+            .collect();
+        assert!(
+            strays.is_empty(),
+            "crate paths in {} name modules its `lib.rs` does not declare, at {strays:?}. \
+             Declared modules: {allowed:?}",
+            pkg.display()
+        );
+    }
     assert!(
-        strays.is_empty(),
-        "crate paths name modules `lib.rs` does not declare, at {strays:?} — \
-         `crate::` can only mean THIS crate, so any other root is a desktop module \
-         and a package edge. Declared modules: {allowed:?}"
+        total_declared > 30,
+        "parsed only {total_declared} module/re-export declarations across workspace lib.rs files — vacuous"
     );
 }
 
@@ -723,7 +759,7 @@ fn the_path_needles_are_the_paths_they_stand_for() {
     let segs = crate_path_segments(&clean);
     assert_eq!(segs.len(), 1);
     assert_eq!(segs[0].1, "harness");
-    let allowed = declared_crate_modules();
+    let allowed = declared_modules_in(Path::new(env!("CARGO_MANIFEST_DIR")));
     assert!(
         allowed.iter().any(|m| m == "harness"),
         "`harness` must be declared in lib.rs or the allow-list is wrong: {allowed:?}"

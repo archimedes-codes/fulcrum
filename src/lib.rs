@@ -13,28 +13,17 @@
 //! shape this file was drafted with failed `cargo test` with
 //! `error: expected identifier, found <`.)
 
-// ── T5/S1 — the pure leaf modules (ADR 0091, `docs/roadmap/` T5 plan Step A) ──
-// Moved by `git mv` with every `mod`/`#[cfg(test)]` block verbatim; the desktop
-// reaches them through the re-export seam in `src-tauri/src/agent/mod.rs`.
-pub mod core_tool;
-pub mod core_types;
-pub mod debuglog;
-/// The ALWAYS-ON diagnostics channel — separate from `debuglog` because `debuglog`
-/// is the `ARCHIMEDES_DEBUG` protocol transcript (every `→`/`←` frame, prompts
-/// included) and must stay behind its opt-in switch. See the module docs.
-pub mod diagnostics;
-pub mod events;
+// Re-exports from `fulcrum-harness-core` (preserves 100% of existing desktop
+// module paths).
+pub use fulcrum_harness_core::{
+    catalog, clock, config_types, core_tool, core_types, debuglog, diagnostics, events, ids,
+    model_key, normalize, oauth_callback, persist, provider_auth, provider_headers,
+    provider_overflow, provider_types, store_rows, todo, types, wire,
+};
 pub mod fs_backend;
 pub mod hostenv;
-pub mod ids;
-// `#[cfg(test)]` for the reason in the module's own docs: `fulcrum-harness` has no
-// `tests/` directory yet (T5/Step D keeps every integration test in the desktop),
-// so an ungated copy would be `dead_code` in the plain lib build — which the
-// gate's `clippy --all-targets -- -D warnings` rejects.
 #[cfg(test)]
 pub mod test_support;
-pub mod todo;
-pub mod types;
 
 // ── T5/S2 — the `{tools, web, boundary}` cluster + its co-residents ──────────
 // `git mv`'d with every `mod`/`#[cfg(test)]` block verbatim. The cluster is ONE
@@ -79,64 +68,13 @@ pub mod web;
 // directory, and reads no settings file to do it.
 pub mod codemode;
 pub mod interactive;
-pub mod mcp;
-/// The one file that moved out of the desktop's `provider_auth/` directory
-/// BEFORE T7 did the rest of it. Named for what it IS — one file of that
-/// directory, not the directory — because when it moved (T5/S3) it was the ONLY
-/// part the crate needed, and the crate did not own `provider_auth`. That is no
-/// longer the reason for the name (T7/S7.1 owns six more files under
-/// `provider_auth`, above), but the name stays: renaming it would churn the
-/// desktop's `pub use ... as headers` alias and every
-/// `crate::agent::provider_auth::headers::{expand_map, validate_base_url}`
-/// spelling in `session/mod.rs`, `commands/settings.rs` and
-/// `tests/provider_headers.rs` for zero behavioural gain.
-pub mod provider_headers;
-
-/// `LaunchConfig` — the per-dispatch launch DTO, which moved ahead of the module
-/// it lives beside (`subagent.rs`, S5) because `interactive` (S3) imports it.
-/// Pure data; the E.1 wire-type pattern rather than a seam. See the module docs.
 pub mod launch_config;
+pub mod mcp;
 
-// ── T5/S4 — the seams, and the types they need in order to be DECLARED ──────
-// S4 moves no module bodies. It defines the crate's two traits (`seams`) and
-// moves the DATA they must name — which turned out to be more than the plan's
-// list, because a package boundary checks signatures rather than bodies:
-// `resolve_composed_model`'s signature drags `Model`/`ModelCatalog` (and their
-// `ModelKey`/`WireApi` references) across for E4, and `StartEnv`'s fields drag
-// `ChatMessage`, the config DTOs, `DisplayRow` and `AgentNameResolution` across
-// for E1/E3. None of it is S5 arriving early: `harness`'s loop, launch, dispatch,
-// prompt, providers and stores are all still desktop, and every file that moved
-// has ZERO production edges to them (measured, and recorded per module).
-//
-// `catalog` is a SPLIT, not a move — the data types here, the network discovery
-// desktop — the same shape §2c applied to `config.rs`.
-pub mod catalog;
-pub mod clock;
-pub mod config_types;
-pub mod model_key;
-pub mod provider_overflow;
-pub mod provider_types;
-pub mod seams;
-pub mod store_rows;
-pub mod subagent_types;
-// ── T5/S5a — the two production seams S5b's move depends on ─────────────────
-// `trust` is a SPLIT, not a move: the trait + the pure `StaticTrustSource`
-// are here, `SqliteTrustSource` stayed desktop (it holds a `storage::Db`,
-// which this crate must never name — `rusqlite` is not in its graph). The
-// desktop's `harness/trust.rs` implements the trait and re-exports both
-// spellings so every pre-S5a path resolves unchanged.
-//
-// `permission` is the module S2's scope named and S2's commit did not move
-// (`git show --name-status 27e367cd`: one rename, not two). It moves here
-// because `harness/loop.rs` and `harness/loop/gate.rs` name it and they move
-// in S5b, so it cannot stay desktop. Its production dependency on the
-// desktop was exactly ONE item — `harness::trust::TrustSource` — which is
-// why `trust` had to be split first. Its `Db`-backed tests relocated to
-// `src-tauri/tests/permission_gate_db.rs` (A.4: `#[cfg(test)]` does not
-// survive into an rlib, and the crate cannot reach `storage::Db` at all).
 pub mod permission;
+pub mod seams;
+pub mod subagent_types;
 pub mod trust;
-pub mod wire;
 pub mod worker_types;
 
 /// The crate's seam traits, re-exported at the root so the desktop can name them
@@ -185,35 +123,8 @@ mod source_lints;
 // holding `Arc<dyn Dispatcher>`. `boundary_pins::
 // no_code_reaches_a_desktop_module` is the proof, not this comment.
 pub mod harness;
-pub mod normalize;
-pub mod oauth_callback;
-pub mod persist;
-pub mod subagent;
-
-// ── T7 — the provider credential machinery (7 files + 3 free functions) ─────
-// S7.1 moved `store`, `key_helper`, `gcloud`, `cli_sso`, `litellm_oauth`, `oidc`
-// and the `mod.rs` trio (`gcloud_token_auth_enabled`, `resolve_bearer`,
-// `resolve_bearer_at`); S7.2 moved `budget.rs`. All by `git mv` into
-// `provider_auth/`. The desktop keeps TWO files of that directory — `refresh.rs`
-// (it holds `tauri::AppHandle` + `session::SessionManager`) and `headers.rs`
-// (moved early, in S3, as `provider_headers`, above) — and its
-// `agent/provider_auth/mod.rs` is a re-export shell that declares the staying
-// module and re-exports this one, so every desktop spelling resolves.
-//
-// `budget.rs` is the file that needed a SEAM rather than only a move: it re-read
-// the provider rows from `settings.json` on every poll tick. That read is now
-// [`provider_auth::budget::ProviderSource`], implemented desktop-side by the
-// shell's `SettingsProviderSource`, so the crate gets the ROWS and never the
-// FILE — and `BudgetPoller` no longer holds a settings directory at all. See
-// `seams`' module docs for why this seam was cancelled in S3 and correct now.
-//
-// `gcloud.rs:8` names `src-tauri/tests/provider_gcloud_adc.rs` in a `//!` line.
-// That is a DOC mention of a desktop TEST path, not a code edge: the crate never
-// names `tauri`, `rusqlite` or `archimedes_lib` here, and
-// `boundary_pins::no_code_names_the_desktop_ui_framework` strips comments
-// before it scans, which is what makes that line legal rather than lucky.
 pub mod key_helper_runner;
-pub mod provider_auth;
+pub mod subagent;
 
 // ── T8 — the Worker engine (S8.1 → S8.3, bottom-up on dependency) ───────────
 // S8.1 took the three files nothing else in `worker/` compiles without: the wire

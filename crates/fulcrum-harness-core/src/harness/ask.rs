@@ -537,7 +537,16 @@ fn question_context(r: &AskQuestionResult, index: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harness::r#loop::result_text;
+    fn result_text(result: &ToolResult) -> String {
+        result
+            .content
+            .iter()
+            .find_map(|b| match b {
+                ContentBlock::Text { text } => Some(text.clone()),
+                ContentBlock::Image { .. } => None,
+            })
+            .unwrap_or_default()
+    }
     use std::collections::HashMap;
     use std::sync::Mutex as StdMutex;
     use std::time::Duration;
@@ -1208,10 +1217,7 @@ mod tests {
     /// shape the app has learned to accept.
     #[test]
     fn the_ask_schema_does_not_forbid_the_bare_string_option_form() {
-        let spec = crate::harness::r#loop::tool_specs()
-            .into_iter()
-            .find(|t| t.name == "ask")
-            .expect("the `ask` tool is advertised");
+        let spec = ask_tool_spec();
         // .../properties/questions/items/properties/options/items
         let options = &spec.parameters["properties"]["questions"]["items"]["properties"]["options"];
         assert!(

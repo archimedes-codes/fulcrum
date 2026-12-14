@@ -9,6 +9,19 @@
 # exist here, so the childproc census PANICS with "the census resolved the wrong
 # root". The four layout witnesses in `childproc::tests` are what catch it.
 
+[workspace]
+resolver = "2"
+members = [
+    "crates/fulcrum-harness-core",
+]
+# `default-members` MUST explicitly include `"."` AND every sub-crate so bare
+# `cargo test` / `cargo clippy --all-targets` / `cargo tree -e features`
+# reaches every workspace member (see AGENTS.md).
+default-members = [
+    ".",
+    "crates/fulcrum-harness-core",
+]
+
 [package]
 name = "fulcrum-harness"
 version = "0.12.12"
@@ -77,6 +90,7 @@ path = "src/bin/fake_mcp_stdio_core.rs"
 # decoupling criterion; `rusqlite` stays out because `DbError` cannot move —
 # Step B-bis).
 [dependencies]
+fulcrum-harness-core = { version = "0.12.12", path = "crates/fulcrum-harness-core" }
 # `events.rs` (`RpcEvent`/`CompactionReason` derive), `ids.rs`, `todo.rs`,
 # `fs_backend.rs` (`FsError`'s serde tag), `boundary.rs`, `policy.rs`,
 # `skills.rs`/`agents.rs` (`SkillInfo`/`AgentDefinition` derive),
@@ -220,6 +234,7 @@ libc = "0.2"
 # `test-util` + `macros`/`rt` for `#[tokio::test]` (153 of them).
 # Test-build features only — resolver 2 keeps this out of the desktop's graph.
 [dev-dependencies]
+fulcrum-harness-core = { version = "0.12.12", path = "crates/fulcrum-harness-core", features = ["test-support"] }
 tempfile = "3"
 wiremock = "0.6"
 tokio = { version = "1", features = [

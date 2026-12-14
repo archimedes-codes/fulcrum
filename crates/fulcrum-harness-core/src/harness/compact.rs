@@ -205,7 +205,7 @@ impl Compactor {
 ///
 /// `pub(crate)` so the `AgentLoop`'s tests can reason about the same number
 /// the threshold uses (one source for both the trigger and the frame).
-pub(crate) fn estimate_context(messages: &[ChatMessage]) -> u64 {
+pub fn estimate_context(messages: &[ChatMessage]) -> u64 {
     messages
         .iter()
         .map(estimate_message_tokens)
@@ -390,7 +390,7 @@ use crate::harness::store::{role_str, Store};
 /// system prompt (a summary is CONVERSATION state, not prompt state: it
 /// must be foldable by the next compaction; only a non-summary leading
 /// `System` message is prompt state).
-pub(crate) const SUMMARY_PREFIX: &str = "Summary of previous conversation:";
+pub const SUMMARY_PREFIX: &str = "Summary of previous conversation:";
 
 /// A message is a compaction SUMMARY (a `System` message with the
 /// harness-generated `SUMMARY_PREFIX` text) — conversation state, never
@@ -402,7 +402,7 @@ pub fn is_compaction_summary(m: &ChatMessage) -> bool {
 /// The values the compaction reads (the former `AgentLoop` fields — passed
 /// explicitly so `compact.rs` stays free of `AgentLoop`, the same shape as
 /// dispatch.rs's `SubagentParent`).
-pub(crate) struct CompactionCtx<'a> {
+pub struct CompactionCtx<'a> {
     pub session_id: &'a str,
     pub model: &'a Model,
     pub provider: &'a dyn Provider,
@@ -429,7 +429,7 @@ pub(crate) struct CompactionCtx<'a> {
 /// `compaction_start` / `compaction_end` `RpcEvent` emission and the
 /// `context_usage_update` frame, both of which need the loop's emission
 /// pipeline).
-pub(crate) enum CompactionOutcome {
+pub enum CompactionOutcome {
     /// Nothing to summarize (`older` was empty): the transcript is
     /// UNCHANGED and the caller emits a non-aborted `compaction_end`.
     Skipped,
@@ -458,7 +458,7 @@ pub(crate) enum CompactionOutcome {
 /// system message is prompt state, not conversation, so it is excluded
 /// from the compaction target and re-prepended to the compacted
 /// transcript.
-pub(crate) async fn run_compaction(
+pub async fn run_compaction(
     ctx: &mut CompactionCtx<'_>,
     messages: &mut Vec<ChatMessage>,
     turn: &CancellationToken,

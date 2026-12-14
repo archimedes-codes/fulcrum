@@ -142,7 +142,7 @@ impl Store for NoopStore {
 }
 
 /// The denormalized `role` index (the `native_messages.role` column).
-pub(crate) fn role_str(role: ChatRole) -> &'static str {
+pub fn role_str(role: ChatRole) -> &'static str {
     match role {
         ChatRole::System => "system",
         ChatRole::User => "user",

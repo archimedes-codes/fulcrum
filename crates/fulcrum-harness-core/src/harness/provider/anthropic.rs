@@ -1249,7 +1249,7 @@ mod tests {
     use super::super::test_util::{chat_message, collect, keys_of_names};
     use super::super::types::{ChatMessage, ModelOptions, ToolSpec};
     use super::*;
-    use crate::tools::ImageRef;
+    use crate::core_types::ImageRef;
 
     /// Build an `AnthropicStream` over RAW byte chunks (the `&str`
     /// helper below cannot split a multi-byte codepoint mid-byte —

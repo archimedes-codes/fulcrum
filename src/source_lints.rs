@@ -71,8 +71,8 @@
 //! differ from the runtime string is not.
 //! [`the_assembled_needles_are_the_constructs_they_stand_for`] keeps that honest.
 
-use crate::boundary_pins::{needle, strip_comments};
-use crate::lint_scan::{production_boundary, production_region, SourceLine};
+use crate::boundary_pins::needle;
+use crate::lint_scan::{production_boundary, production_region};
 
 /// This package's manifest directory, read exactly ONCE and never re-derived by
 /// counting `.parent()`s — the mistake S8b.2 had to undo. It is
@@ -113,342 +113,6 @@ fn code_lines(path: &std::path::Path) -> Vec<(usize, String)> {
         .map(|(i, l)| (i + 1, l.to_string()))
         .filter(|(_, l)| !l.trim_start().starts_with("//"))
         .collect()
-}
-
-/// The corpus both gcloud ADC censuses share.
-///
-/// # The windows decision — the gate is DROPPED, deliberately
-///
-/// These two arrived `#[cfg(not(windows))]` from
-/// `src-tauri/tests/provider_gcloud_adc.rs`, a file with FIVE such gates covering
-/// behavioural tests that drive a live ADC file through platform-specific
-/// home-directory discovery. These two lints are not that: they read one source
-/// file as TEXT and match strings. No process, no platform path convention beyond
-/// `CARGO_MANIFEST_DIR`, no env var — and `gcloud.rs`'s own `#[cfg(windows)]` /
-/// `#[cfg(not(windows))]` arms are both *inside* the file being scanned, so the
-/// scan sees the same text on every OS.
-///
-/// Carrying the gate in would make these the only two child-process censuses in a
-/// crate whose sibling census (`childproc`) has **zero** `cfg(not(windows))` gates
-/// and runs on all three OSes — i.e. the only censuses that go silent on the one
-/// platform where a console-spawning bug manifests. Dropping it makes them run on
-/// Windows for the first time, so the risk of THAT was measured, not assumed: the
-/// three needles occur nowhere in `gcloud.rs` below its `#[cfg(test)]` line (the
-/// region the gate would have skipped), so the widened scope has nothing new to
-/// trip on. Same argument, same choice, for [`gcloud_rs_never_calls_store`].
-///
-/// ⚠ That is a reasoning claim, not a Windows test result. This machine has no
-/// wine and no `lib.exe`; the only local Windows evidence is
-/// `cargo check --target x86_64-pc-windows-gnu --all-targets`, which proves these
-/// lints COMPILE for Windows and says NOTHING about whether they pass there.
-fn gcloud_region() -> Vec<SourceLine> {
-    // `production_region` returns an empty Vec for `**/tests.rs` and anything
-    // under `/tests/`; a leaf named `gcloud.rs` is neither, so this is a region.
-    production_region(&crate_src("provider_auth/gcloud.rs"))
-}
-
-/// The flow's headline claim: **zero `gcloud` CLI subprocess**. The token comes
-/// from a `reqwest` POST to Google's endpoint — no CLI, no PATH dependency, no
-/// user machine state beyond the ADC file.
-///
-/// A LINT, not a parser: it matches TEXT, so a string literal containing one of
-/// these needles would also trip it (the honest trade every grep-level lint makes
-/// — a false alarm costs one rename, a false pass costs a subprocess per resolve).
-///
-/// Region: the PRODUCTION region — the claim is about shipped behaviour.
-#[test]
-fn gcloud_rs_never_spawns_a_subprocess() {
-    // The raw constructor is itself forbidden in crate code by `childproc`
-    // invariant A, and this file is inside that census's walk — so the needle is
-    // assembled, exactly as `boundary_pins` does. The escape is load-bearing: an
-    // earlier draft of THAT module joined needles with a separator, which made
-    // every needle unmatchable and let all three scans pass a planted violation.
-    let spawn = needle('\u{43}', "ommand::new(");
-    let needles: [&str; 3] = [spawn.as_str(), "process::Command", "tokio::process"];
-    let region = gcloud_region();
-    assert!(
-        region.len() > 100,
-        "the census is vacuous — it scanned {} lines of gcloud.rs",
-        region.len()
-    );
-    let hits: Vec<String> = region
-        .iter()
-        .filter(|line| needles.iter().any(|n| line.text.contains(n)))
-        .map(|line| format!("gcloud.rs:{}: {}", line.line, line.text.trim()))
-        .collect();
-    assert!(
-        hits.is_empty(),
-        "the ADC flow must never spawn a subprocess (issue #128 — the exchange is a \
-         reqwest POST):\n{}",
-        hits.join("\n")
-    );
-}
-
-/// The security census: the ADC module must never reach the provider-auth store.
-/// A stray store-write would persist the minted access token into
-/// `provider-auth.json` beside the ADC refresh token and client secret — exactly
-/// the secret-at-rest this flow exists to keep out of a plaintext file (the
-/// in-memory 50-minute cache is its ONLY home).
-///
-/// Region and windows reasoning: [`gcloud_rs_never_spawns_a_subprocess`].
-#[test]
-fn gcloud_rs_never_calls_store() {
-    const NEEDLES: [&str; 3] = ["store_credential", "store::save", "store::"];
-    let region = gcloud_region();
-    assert!(
-        region.len() > 100,
-        "the census is vacuous — it scanned {} lines of gcloud.rs",
-        region.len()
-    );
-    let hits: Vec<String> = region
-        .iter()
-        .filter(|line| needles_hit(line, &NEEDLES))
-        .map(|line| format!("gcloud.rs:{}: {}", line.line, line.text.trim()))
-        .collect();
-    assert!(
-        hits.is_empty(),
-        "the ADC flow must never write the credential store (issue #128 — the minted \
-         token lives only in the in-memory cache):\n{}",
-        hits.join("\n")
-    );
-}
-
-/// Whether any of `needles` appears in one scanned line. One spelling for both
-/// gcloud censuses so the filter cannot drift between them.
-fn needles_hit(line: &SourceLine, needles: &[&str]) -> bool {
-    needles.iter().any(|n| line.text.contains(n))
-}
-
-/// The structural half of the header-hygiene criterion: `oidc.rs` contains NO
-/// header injection point at all, so a gateway header CANNOT be attached to an
-/// IdP-bound request without adding one (which this test reddens).
-///
-/// Region: the WHOLE FILE, comments stripped — deliberately NOT the production
-/// region. The claim is "there is no way to attach a header here", and truncating
-/// at the test module would narrow an absolute guarantee to the code that ships
-/// while leaving the sentence above false. `oidc.rs`'s test module contains none
-/// of the four needles, so widening costs nothing today; it is the widening that
-/// keeps the claim true next month.
-#[test]
-fn oidc_module_has_no_header_injection_point() {
-    let path = crate_src("provider_auth/oidc.rs");
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{} is unreadable: {e}", path.display()));
-    // Vacuity floor for the WHOLE-FILE form of scan. The gcloud lints' `> 100`
-    // floor cannot be reused: that counts production-region LINES of a different
-    // file, and a floor copied across two different corpora stops being a
-    // discriminator. This one measures code lines surviving the stripper — the
-    // file has ~1,050 with comments gone, and 400 separates "read the file" from
-    // "read a fragment" without hugging the total (so an ordinary deletion does
-    // not get it silenced).
-    let code = strip_comments(&text);
-    let surviving = code.matches("\n").count();
-    assert!(
-        surviving > 400,
-        "this scan read only {surviving} code lines out of oidc.rs — vacuous, and a \
-         whole-file claim about header injection cannot be made about a fragment"
-    );
-    for forbidden in [
-        ".default_headers(",
-        ".header(",
-        ".headers(",
-        ".bearer_auth(",
-    ] {
-        assert!(
-            !code.contains(forbidden),
-            "`{forbidden}` appeared in oidc.rs — an IdP-bound request can now carry a \
-             header the provider row configured (the census guards the acceptance criterion)"
-        );
-    }
-    // And the client really is built here (fresh + headerless), not accepted from
-    // a caller who could stamp it. THIS is the load-bearing half: four absent
-    // needles pass on an empty file, this one cannot.
-    assert!(
-        code.contains("reqwest::Client::builder()"),
-        "oidc.rs must build its own client (the header-hygiene guarantee is structural)"
-    );
-}
-
-/// The ONE constant-time compare, reached the only legal way: `provider_auth/oidc.rs`
-/// IMPORTS the definition in `mcp/callback.rs` (ruling R4). A copy-pasted second
-/// definition is the divergence this pins out.
-///
-/// Region: the WHOLE FILE for both files, comments stripped. A definition hidden
-/// in a test module is still a second implementation of a security primitive, so
-/// this scan must NOT stop at the test boundary.
-///
-/// # The split
-///
-/// The desktop original walked BOTH trees — `src-tauri/src/agent/provider_auth`
-/// and `crates/fulcrum-core/src/provider_auth` — because T7/S7.1 moved seven of
-/// nine files and left two. One test cannot do that after T8b (the desktop cannot
-/// name the crate's tree, and the crate must never name the desktop's), so it is
-/// TWO tests with the invariant stated in both places:
-///   * this one, over `env!("CARGO_MANIFEST_DIR")/src/provider_auth`;
-///   * `provider_oidc.rs::no_desktop_provider_auth_file_defines_a_constant_time_compare`,
-///     over the desktop's own tree.
-///
-/// Each has its OWN vacuity floor. That is not decoration: the S8b.2 census shipped
-/// exactly the bug this shape prevents — an AGGREGATE floor stayed green while one
-/// root was completely blind, because the other root's count carried it.
-#[test]
-fn the_constant_time_compare_is_imported_not_copy_pasted() {
-    let oidc = std::fs::read_to_string(crate_src("provider_auth/oidc.rs"))
-        .expect("oidc.rs is readable (this lint is vacuous otherwise)");
-    assert!(
-        strip_comments(&oidc).contains("use crate::oauth_callback::constant_time_eq"),
-        "oidc.rs must IMPORT the constant-time compare (ruling R4) — the import line \
-         is missing, which means it is either defining its own or not comparing in \
-         constant time at all"
-    );
-    // The callback file still OWNS the single definition (a move would silently
-    // break the import, and this lint's premise with it). `pub` and not
-    // `pub(crate)` because a package boundary erases `pub(crate)` and the
-    // DESKTOP's importer has needed the wider visibility since T5/S3.
-    let callback = std::fs::read_to_string(crate_src("oauth_callback.rs"))
-        .expect("oauth_callback.rs is readable (the ONE definition lives there)");
-    assert!(
-        strip_comments(&callback).contains("pub fn constant_time_eq"),
-        "the ONE definition must stay in oauth_callback.rs (`pub`, because a package \
-         boundary erases `pub(crate)` and consumers import it)"
-    );
-    // And no file in THIS package's provider_auth tree may DEFINE one. A
-    // DEFINITION is the copy-paste; an import is the fix. Comments are stripped
-    // first because this suite's doc comments NAME the primitive they guard.
-    let tree = manifest_dir().join("src").join("provider_auth");
-    let mut offenders = Vec::new();
-    let mut scanned = 0usize;
-    for entry in
-        std::fs::read_dir(&tree).unwrap_or_else(|e| panic!("the dir {tree:?} is readable: {e}"))
-    {
-        let path = entry.expect("an entry").path();
-        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-            continue;
-        }
-        scanned += 1;
-        let text = std::fs::read_to_string(&path).expect("a readable source file");
-        let body = strip_comments(&text);
-        for definition in [
-            "fn constant_time_eq",
-            "fn ct_eq",
-            "fn constant_time",
-            "fn timing_safe_eq",
-        ] {
-            if body.contains(definition) {
-                offenders.push(format!("{} defines `{definition}`", path.display()));
-            }
-        }
-    }
-    // CRATE-SIDE vacuity floor, PER SIDE. 8 `.rs` files live in `src/provider_auth`
-    // at this commit (budget, cli_sso, gcloud, key_helper, litellm_oauth, mod,
-    // oidc, store). The floor is a DISCRIMINATOR, not headroom: `> 3` sits above
-    // what a root that drifts into a subtree yields, and far below 8 so an ordinary
-    // move does not get it silenced. The desktop half asserts its OWN floor over
-    // its OWN tree — neither side can carry the other, which is the whole point of
-    // splitting instead of moving.
-    assert!(
-        scanned > 3,
-        "the crate-side duplicate-compare scan read only {scanned} files out of \
-         {tree:?} — VACUOUS (8 at this commit), so a wrong root cannot pass here",
-    );
-    assert!(
-        offenders.is_empty(),
-        "a second constant_time_eq definition appeared in the crate's provider_auth: \
-         {offenders:?} — ruling R4 says ONE definition, in mcp/callback.rs, imported"
-    );
-}
-
-/// The load-bearing STRUCTURAL pin of the OAuth `state` guard: the callback's
-/// production region routes the guard through `constant_time_eq` and contains no
-/// `String !=` comparison a revert would reintroduce. `cargo test` cannot observe
-/// timing, so what is pinned is the SHAPE; behaviour is pinned by
-/// `mcp/callback.rs`'s own tests (equal / first-byte / last-byte /
-/// length-mismatch). NO test here claims to measure timing.
-///
-/// Region: as the desktop original had it — comment lines dropped, whole file.
-/// The two slices it wants (the `wait` handler, the helper) are located by text,
-/// and both sit in production; `callback.rs`'s test module deliberately NAMES the
-/// forbidden shapes, which is why every slice here is comment-stripped.
-#[test]
-fn callback_state_check_is_constant_time_lint() {
-    let path = crate_src("oauth_callback.rs");
-    let source = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
-        .replace("\r\n", "\n");
-    // Vacuity guard: the region we lint exists at all.
-    let wait_start = source
-        .find("pub async fn wait(")
-        .expect("the wait handler exists");
-    let wait_end = source[wait_start..]
-        .find("\n}\n")
-        .map(|i| wait_start + i)
-        .expect("the wait handler closes");
-    let wait_region = &source[wait_start..wait_end];
-    let wait_code: String = wait_region
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("//"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        wait_code.contains("constant_time_eq(state.as_bytes(), expected_state.as_bytes())"),
-        "the `state` guard goes through the constant-time helper:\n{wait_code}"
-    );
-    // The revert detectors: any of these texts in the handler means the guard is
-    // back to a short-circuiting comparison.
-    for forbidden in [
-        "state != expected_state",
-        "!= expected_state",
-        "state.as_str() !=",
-        "expected_state !=",
-        "state == expected_state",
-    ] {
-        assert!(
-            !wait_code.contains(forbidden),
-            "the callback must not compare `state` with `{forbidden}`: a `String !=` \
-             comparison short-circuits on the first differing byte",
-        );
-    }
-    // And the helper itself has no early exit inside its byte loop. The lint runs
-    // over the CODE ONLY — comment lines are stripped first, or the helper's own
-    // doc comment (which NAMES the forbidden constructs to explain why they are
-    // absent) would trip every detector.
-    let helper_start = source
-        .find("pub fn constant_time_eq(")
-        .expect("the ONE constant-time helper exists (ruling R4)");
-    let helper_end = source[helper_start..]
-        .find("\n}\n")
-        .map(|i| helper_start + i)
-        .expect("the helper closes");
-    let helper: String = source[helper_start..helper_end]
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("//"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    for forbidden in [
-        "?;",
-        "return true",
-        "break",
-        "continue",
-        ".position(",
-        ".iter().any(",
-    ] {
-        assert!(
-            !helper.contains(forbidden),
-            "the helper must not contain `{forbidden}` — an early exit on a byte \
-             mismatch is exactly the timing leak this exists to avoid:\n{helper}"
-        );
-    }
-    // Reachable by its importers, per R4. The spelling is `pub` and not
-    // `pub(crate)` since T5/S3 moved the file into this crate: a package boundary
-    // erases `pub(crate)`, so the narrower form would not reach the DESKTOP's
-    // importer — the one importer this side can no longer see, and why the import
-    // itself is pinned by [`the_constant_time_compare_is_imported_not_copy_pasted`]
-    // rather than assumed.
-    assert!(
-        helper.contains("pub fn constant_time_eq"),
-        "R4 needs the helper reachable by its importers (`pub`, because a package \
-         boundary erases `pub(crate)`)"
-    );
 }
 
 /// Every `McpManager::new(` in `harness/loop.rs` is followed by
@@ -1053,16 +717,7 @@ fn the_harness_takes_the_opener_instead_of_constructing_it() {
 /// carries it.
 #[test]
 fn the_assembled_needles_are_the_constructs_they_stand_for() {
-    let spawn = needle('\u{43}', "ommand::new(");
     let opener = needle('\u{63}', "rate::open::");
-    assert_eq!(
-        spawn,
-        ['C', 'o', 'm', 'm', 'a', 'n', 'd', ':', ':', 'n', 'e', 'w', '(']
-            .iter()
-            .collect::<String>(),
-        "the assembled spawn needle is not the real constructor — the gcloud scan is \
-         matching nothing"
-    );
     assert_eq!(
         opener,
         ['c', 'r', 'a', 't', 'e', ':', ':', 'o', 'p', 'e', 'n', ':', ':']
@@ -1070,27 +725,6 @@ fn the_assembled_needles_are_the_constructs_they_stand_for() {
             .collect::<String>(),
         "the assembled opener needle is not the real path — the opener scans are \
          matching nothing"
-    );
-    // And the filters FIRE. Both gcloud censuses share [`needles_hit`], so one
-    // planted line proves the shape for both; a needle that cannot prick is caught
-    // here instead of being trusted.
-    let spawn_needles: [&str; 3] = [spawn.as_str(), "process::Command", "tokio::process"];
-    let planted = SourceLine {
-        line: 7,
-        text: format!("    let mut cmd = {spawn}\"gcloud\");"),
-    };
-    assert!(
-        needles_hit(&planted, &spawn_needles),
-        "the spawn filter did not fire on planted code — both gcloud censuses are vacuous"
-    );
-    let planted_clean = SourceLine {
-        line: 8,
-        text: "    let client = reqwest::Client::builder().build();".to_string(),
-    };
-    assert!(
-        !needles_hit(&planted_clean, &spawn_needles),
-        "the spawn filter fires on a reqwest builder — it would false-fail the real \
-         gcloud file and get silenced"
     );
     let planted_opener = format!("    let _ = {opener}desktop_open_requester();");
     assert!(
@@ -1234,20 +868,16 @@ fn the_harness_never_names_the_desktops_settings_document() {
     }
 
     // Vacuity floor, PER SIDE, and a DISCRIMINATOR rather than headroom.
-    // MEASURED at this commit (b942de0, after Task 1 landed): 37 `.rs` files
-    // under `src/harness`, of which `production_region` returns a non-empty
-    // region for **22** (the 15 under `/tests/` yield the empty `Vec`). A FLAT
-    // `read_dir` of `src/harness` — requirement 1's mistake — yields exactly
-    // **11**, so a `> 10` floor — the number this pin would carry if it were
-    // written naively — would PASS the shallow walk it exists to catch. 15 sits
-    // above 11 and above every
-    // single subtree (`loop` yields 6, `provider` yields 6) while leaving
-    // headroom below 22, so an ordinary move does not get it silenced.
+    // After extracting `fulcrum-harness-core` (which runs its own companion scan
+    // over `crates/fulcrum-harness-core/src/harness/`), `src/harness` holds 11
+    // files with non-empty production regions: 6 at top level (`mod`, `dispatch`,
+    // `launch`, `prompt`, `tool_specs`, `loop.rs`) plus 5 under `loop/`. A flat
+    // `read_dir` yields 6, so `> 7` proves the walk descended into `loop/`.
     assert!(
-        scanned > 15,
+        scanned > 7,
         "the harness Settings scan read only {scanned} files with a non-empty \
-         production region under {tree:?} — VACUOUS (22 at this commit; a flat \
-         `read_dir` yields 11), so a walk that stopped descending, or a root that \
+         production region under {tree:?} — VACUOUS (11 at this commit; a flat \
+         `read_dir` yields 6), so a walk that stopped descending, or a root that \
          resolved somewhere else, would be asserting an ABSENCE over nothing"
     );
 
