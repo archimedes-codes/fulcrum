@@ -1,0 +1,41 @@
+[package]
+name = "fulcrum-harness-codemode"
+version = "0.12.12"
+edition = "2021"
+description = "Embedded QuickJS codemode sandbox and decoupled bridge for the Fulcrum agent harness (desktop only)"
+license = "MIT"
+repository = "https://github.com/archimedes-codes/fulcrum"
+keywords = ["ai", "agent", "harness", "quickjs", "sandbox"]
+categories = ["artificial-intelligence", "asynchronous"]
+
+[dependencies]
+fulcrum-harness-core = { version = "0.12.12", path = "../fulcrum-harness-core" }
+# FEATURES ARE LOAD-BEARING AND MUST STAY EXACTLY `futures` + `parallel`, with
+# `rust-alloc` / `allocator` OFF: `set_memory_limit` is documented as a no-op
+# under a custom allocator (rquickjs-core-0.14.0/src/runtime/async.rs:204-210),
+# which would turn the sandbox's 256 MiB cap into a comment. `parallel` is
+# required for `AsyncRuntime`/`AsyncContext` to be `Send + Sync` at all — without
+# it the crate's own `Send` assertion in `engine.rs` does not compile.
+# Policed workspace-wide by `scripts/check-rquickjs-allocator.sh`.
+rquickjs = { version = "0.14.0", features = ["futures", "parallel"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+futures-util = "0.3"
+tokio = { version = "1", features = [
+    "sync",
+    "macros",
+    "time",
+    "rt",
+] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+tokio = { version = "1", features = [
+    "sync",
+    "macros",
+    "time",
+    "rt",
+    "rt-multi-thread",
+    "test-util",
+] }

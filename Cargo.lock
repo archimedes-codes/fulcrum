@@ -617,6 +617,7 @@ dependencies = [
  "ddgs",
  "dirs",
  "dom_query",
+ "fulcrum-harness-codemode",
  "fulcrum-harness-core",
  "futures-util",
  "ipnet",
@@ -625,7 +626,6 @@ dependencies = [
  "rand 0.9.5",
  "regex",
  "reqwest",
- "rquickjs",
  "serde",
  "serde_json",
  "sha2",
@@ -637,6 +637,20 @@ dependencies = [
  "uuid",
  "walkdir",
  "wiremock",
+]
+
+[[package]]
+name = "fulcrum-harness-codemode"
+version = "0.12.12"
+dependencies = [
+ "fulcrum-harness-core",
+ "futures-util",
+ "rquickjs",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

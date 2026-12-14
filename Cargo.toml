@@ -13,6 +13,7 @@
 resolver = "2"
 members = [
     "crates/fulcrum-harness-core",
+    "crates/fulcrum-harness-codemode",
 ]
 # `default-members` MUST explicitly include `"."` AND every sub-crate so bare
 # `cargo test` / `cargo clippy --all-targets` / `cargo tree -e features`
@@ -20,6 +21,7 @@ members = [
 default-members = [
     ".",
     "crates/fulcrum-harness-core",
+    "crates/fulcrum-harness-codemode",
 ]
 
 [package]
@@ -91,6 +93,7 @@ path = "src/bin/fake_mcp_stdio_core.rs"
 # Step B-bis).
 [dependencies]
 fulcrum-harness-core = { version = "0.12.12", path = "crates/fulcrum-harness-core" }
+fulcrum-harness-codemode = { version = "0.12.12", path = "crates/fulcrum-harness-codemode" }
 # `events.rs` (`RpcEvent`/`CompactionReason` derive), `ids.rs`, `todo.rs`,
 # `fs_backend.rs` (`FsError`'s serde tag), `boundary.rs`, `policy.rs`,
 # `skills.rs`/`agents.rs` (`SkillInfo`/`AgentDefinition` derive),
@@ -201,25 +204,10 @@ rand = "0.9"
 # OAuth paths that needed them moved here — dropping those two manifest lines is
 # a separate cleanup, deliberately NOT taken inside a move commit.
 sha2 = "0.10"
-# The codemode QuickJS sandbox (`codemode/engine.rs`), moved with `codemode` in
-# T5/S3.
-#
-# FEATURES ARE LOAD-BEARING AND MUST STAY EXACTLY `futures` + `parallel`, with
-# `rust-alloc` / `allocator` OFF: `set_memory_limit` is documented as a no-op
-# under a custom allocator (rquickjs-core-0.14.0/src/runtime/async.rs:204-210),
-# which would turn the sandbox's 256 MiB cap into a comment. `parallel` is
-# required for `AsyncRuntime`/`AsyncContext` to be `Send + Sync` at all — without
-# it the crate's own `Send` assertion in `engine.rs` does not compile. The whole
-# history (including the measured note that the no-op is NOT reproducible on
-# 0.14.0 and that the feature stays off anyway, because the guarantee we rely on
-# is the one the crate PROMISES) lives in `src-tauri/Cargo.toml` above its own
-# entry; the same reasoning applies verbatim here and is not re-derived.
-#
-# The identical feature set on BOTH members is also what keeps feature
-# unification honest: `scripts/check-rquickjs-allocator.sh` resolves the ROOT
-# workspace graph, so a divergent feature on this member would poison the
-# desktop's cap through the workspace rather than through its own manifest.
-rquickjs = { version = "0.14.0", features = ["futures", "parallel"] }
+# `rquickjs` now lives exclusively in `crates/fulcrum-harness-codemode/Cargo.toml`
+# so mobile builds (`fulcrum-harness-core` + `fulcrum-harness-web`) never compile
+# QuickJS C code. `scripts/check-rquickjs-allocator.sh` still sees it across the
+# workspace graph via `default-members`.
 
 # `libc` on ALL unix, matching the desktop's own gate and for the same reason:
 # `childproc.rs`'s process-group kill (`kill(-(pid as i32), SIGKILL)`) and

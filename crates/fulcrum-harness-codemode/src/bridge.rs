@@ -17,12 +17,10 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::codemode::engine::{
-    race_turn, CodemodeEngine, EngineLimits, ScriptEnd, CODEMODE_MEMORY_LIMIT,
-};
-use crate::core_tool::{cancelled_tool_result, unknown_param_error};
-use crate::core_types::{ContentBlock, ToolResult};
-use crate::provider_types::{ToolCall, ToolSpec};
+use crate::engine::{race_turn, CodemodeEngine, EngineLimits, ScriptEnd, CODEMODE_MEMORY_LIMIT};
+use fulcrum_harness_core::core_tool::{cancelled_tool_result, unknown_param_error};
+use fulcrum_harness_core::core_types::{ContentBlock, ToolResult};
+use fulcrum_harness_core::provider_types::{ToolCall, ToolSpec};
 
 /// The script's wall-clock bound (spec §7.1's budget for one `codemode` call).
 const WALL_CLOCK: Duration = Duration::from_secs(300);
@@ -905,7 +903,7 @@ pub fn matches_query(query: &str, name: &str, description: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core_types::ImageRef;
+    use fulcrum_harness_core::core_types::ImageRef;
 
     #[test]
     fn the_nested_row_serializes_the_frozen_element_shape() {

@@ -66,7 +66,7 @@ pub mod web;
 // `budget.rs` moved, and with it the two `load_settings` edges that justified
 // the seam — so the crate now owns SEVEN of the desktop's nine files in that
 // directory, and reads no settings file to do it.
-pub mod codemode;
+pub use fulcrum_harness_codemode as codemode;
 pub mod interactive;
 pub mod launch_config;
 pub mod mcp;
