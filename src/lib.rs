@@ -1,20 +1,23 @@
-//! Fulcrum core — the agent engine extracted from `archimedes`'s `src-tauri/src/agent/`.
+//! `fulcrum-harness` — umbrella re-export crate for the full **Archimedes Desktop**
+//! agent harness.
 //!
-//! T5 moves bodies here in ordered, gate-green sub-steps; as each moves,
-//! `src-tauri/src/agent/mod.rs` re-exports it so the 20 outside-`agent/` files and
-//! 23 integration tests keep compiling unchanged:
+//! Composes the six workspace crates at their exact historical module paths so
+//! Archimedes Desktop compiles without source changes:
+//! - [`fulcrum_harness_core`] — in-process `CoreAgentLoop`, providers, `provider_auth`,
+//!   compaction, events, persistence, core tool traits *(desktop + mobile)*
+//! - [`fulcrum_harness_web`] — `web_search`, `fetch_content`, `get_search_content`
+//!   *(desktop + mobile)*
+//! - [`fulcrum_harness_coding`] — fs/shell tools, sandbox, `boundary`, `policy`,
+//!   `childproc`, `interactive`, `skills`/`agents`, `prompt`, `tool_specs` *(desktop)*
+//! - [`fulcrum_harness_codemode`] — QuickJS sandbox and decoupled bridge *(desktop)*
+//! - [`fulcrum_harness_mcp`] — MCP stdio/HTTP client and OAuth 2.1 *(desktop)*
+//! - [`fulcrum_harness_worker`] — stdio JSONL Supervisor↔Worker runtime, `subagent`,
+//!   and desktop `AgentLoop` *(desktop)*
 //!
-//! ```text
-//! pub use fulcrum_harness::<symbol>;
-//! ```
-//!
-//! (A fenced `text` block, not an indented one: rustdoc compiles an indented block in a
-//! doc comment as a doctest, and `<symbol>` is a placeholder, not Rust — the literal
-//! shape this file was drafted with failed `cargo test` with
-//! `error: expected identifier, found <`.)
+//! **Mobile apps (Android/iOS Chat & Mail)** should depend directly on
+//! `fulcrum-harness-core` (and optionally `fulcrum-harness-web`), never on this
+//! umbrella crate.
 
-// Re-exports from `fulcrum-harness-core` (preserves 100% of existing desktop
-// module paths).
 pub use fulcrum_harness_codemode as codemode;
 pub use fulcrum_harness_coding::{
     agents, boundary, childproc, definition_permission, fs_backend, hostenv, interactive,
@@ -22,145 +25,28 @@ pub use fulcrum_harness_coding::{
 };
 pub use fulcrum_harness_core::{
     catalog, clock, config_types, core_tool, core_types, debuglog, diagnostics, events, ids,
-    model_key, normalize, oauth_callback, persist, provider_auth, provider_headers,
-    provider_overflow, provider_types, store_rows, todo, types, wire,
+    model_key, normalize, oauth_callback, persist, provider_headers, provider_overflow,
+    provider_types, store_rows, todo, types, wire,
 };
 pub use fulcrum_harness_mcp as mcp;
 pub use fulcrum_harness_web as web;
-#[cfg(test)]
-pub mod test_support;
+pub use fulcrum_harness_worker::{
+    harness, run_worker, seams, subagent, subagent_types, worker, worker_types,
+};
 
-pub mod seams;
-pub mod subagent_types;
-pub mod worker_types;
+pub mod provider_auth;
 
-/// The crate's seam traits, re-exported at the root so the desktop can name them
-/// without reaching into the module (`fulcrum_harness::{Dispatcher, FulcrumPersistence,
-/// StoreError}`). `mcp::OpenRequester` is NOT here — it stayed beside its only
-/// consumer in S3, and moving its spelling now would churn three working call
-/// sites for nothing.
-/// The crate's boundary pins (Step C's `load_settings` grep, the §2c-bis pin, and
-/// the S4 gate's "no `tauri` reference" test). `#[cfg(test)]` because they are
-/// tests over the crate's own source and manifest — nothing at runtime needs them,
-/// and the module names the forbidden identifiers in its own scan strings.
-#[cfg(test)]
-mod boundary_pins;
-
-/// The ONE definition of "read the production region of a source file", shared by
-/// `childproc`'s census and the source-text lints in [`mod@source_lints`].
-/// `#[cfg(test)]` for the same reason as `boundary_pins`: it exists only to read
-/// source text from a test, and nothing at runtime needs it.
-#[cfg(test)]
-mod lint_scan;
-
-/// The source-text lints that moved INTO this crate in T8b/S8b.4, because a
-/// desktop-side `../crates/fulcrum-core/...` read cannot survive the crate
-/// becoming a git dependency (a cargo git checkout has no stable path).
-#[cfg(test)]
-mod source_lints;
-// ── T5/S5b — THE MOVE: the harness, and the three files that reference it ───
-//
-// `harness` is the last piece of the closure and it moves as ONE unit: `loop`
-// / `launch` / `dispatch` / `provider` / `prompt` / `tool_specs` / `catalog`
-// reference each other in a tight cycle (the S5 ruling: "moves as one"), and
-// `normalize` / `persist` / `subagent` ride with it because they reference
-// `harness` (`normalize.rs` imports `harness::store::DisplayRow`,
-// `subagent.rs` imports `harness::{Model, ModelKey}`) and are referenced by it.
-//
-// The two files the DESKTOP keeps beside this directory are the two that hold a
-// `storage::Db`: `harness/store.rs` (`SessionStore`) and `harness/trust.rs`
-// (`SqliteTrustSource`). Both implement crate traits and re-export the crate
-// halves, so `crate::agent::harness::store::SessionStore` and
-// `crate::agent::harness::trust::SqliteTrustSource` keep resolving — the S2
-// `web/render.rs` shape, one level down inside `harness`.
-//
-// After this step the crate has ZERO production edges to the desktop: the last
-// four (`config`, `storage`, `worker`, the stale `types` path) were closed by
-// moving the DTOs, splitting `Store`, taking `Arc<dyn FulcrumPersistence>` and
-// holding `Arc<dyn Dispatcher>`. `boundary_pins::
-// no_code_reaches_a_desktop_module` is the proof, not this comment.
-pub mod harness;
-pub mod subagent;
-
-// ── T8 — the Worker engine (S8.1 → S8.3, bottom-up on dependency) ───────────
-// S8.1 took the three files nothing else in `worker/` compiles without: the wire
-// vocabulary (`protocol`) and the two Worker-side trait implementations
-// (`store`'s `IpcStore`, `sink`'s `IpcEventSink`). S8.2 added the composition
-// point (`core` + `dispatch`) and moved `run_worker_inner` here with the two
-// injected seams — the browser opener and the crash panic hook — because
-// `open.rs` is `tauri` and `crashlog.rs` stays desktop (ADR 0091: the shape
-// crosses, the substance stays). S8.3 added the Supervisor-side half: `client`
-// and the WHOLE `manager/` directory (`mod`, `pump`, `registry`, `subagent_flow`,
-// `tests`) — `manager/mod.rs` declares `subagent_flow` and `pump`/`tests` import
-// it through `super::`, so the directory cannot be split across the boundary.
-//
-// Every `worker/` file is HERE now. The desktop keeps a re-export shell at
-// `src-tauri/src/agent/worker/mod.rs` (module aliases + the named surface), so
-// `session/mod.rs`, `lib.rs`, `commands/**`, `bin/fake_worker.rs` and the 11
-// integration targets that name `archimedes_lib::agent::worker::…` all resolve
-// with zero edits. S8.4 deleted the shell's last definition — the zero-argument
-// `run_worker_inner()` wrapper — so the shell is now PURELY re-exports, and the
-// desktop's `lib.rs::run_worker` calls `worker::run_worker` below directly,
-// supplying the two injected arguments itself. That hand-off (desktop → crate)
-// is the direction ADR 0091 allows; the reverse is what the boundary pins catch.
-//
-// `provider_auth` is no longer absent either — T7/S7.1 moved six of its files
-// (declared above, in the T7 block). `worker` is no longer absent: this line is
-// where it arrived.
-//
-// T8/S8.5 EXTRACTION RESULT (the dry-run T8b consumes). The crate was copied OUT
-// of the workspace and built as its own package: it COMPILES standalone,
-// `--all-targets` clean, and all 9 `boundary_pins` pass there — no `crate::`
-// path, no manifest line, and no `test_support` helper reaches the desktop. What
-// does NOT survive is TEST FIXTURES, not code.
-//
-// S8b.1 RE-MEASURED THE FAILURES (the numbers below are the S8b.1 run at
-// `eb8ac18b`: **0 compile errors, 1320 passed, 71 failed, 1 ignored** — S8.5
-// reported 1231/69 from a run that reached fewer targets, so the split is
-// restated from the re-measurement rather than transcribed):
-//   * 66 spawn `fake_worker` / `fake_mcp_stdio`, which were BINS OF THE DESKTOP
-//     PACKAGE (`src-tauri/src/bin/`) and so did not exist next to an extracted
-//     crate — `ENOENT` at the spawn, or the `is_file()` witness in the two
-//     fixture-path guards;
-//   * 4 are `childproc`'s census pins, which walk BOTH packages' `src/` trees on
-//     purpose (a one-root walk reports a clean bill for the half it never
-//     opened) and panic naming the missing root rather than scanning nothing;
-//   * 1 is `childproc::target_debug_dir_is_where_cargo_actually_builds`, which
-//     S8.5 did not separate out: the resolver itself assumed the crate is a
-//     workspace MEMBER (it walked the manifest up TWO levels), so in a standalone
-//     copy it named a directory no build writes. This one was NOT a fixture
-//     problem and renaming the bins did not fix it — S8b.1 had to move the
-//     resolver to `current_exe()`.
-// ALL 66 FIXTURE FAILURES ARE GONE (measured after S8b.1: 1387 passed, 4 failed).
-// The 4 that remain are the census pins, LEFT FAILING ON PURPOSE — that is
-// S8b.2's job, and a pin that quietly no-ops when its root is missing is the
-// fail-open this design exists to avoid. See `crate::fixtures` for where the two
-// bins live now and why the crate's carry a `_core` suffix.
-pub mod worker;
-
-// S8b.1 — the two process fixtures this crate's tests spawn, as LIB code (not
-// bins, not a dev-dep crate, not examples: every alternative was measured and
-// fails; see the module docs). The crate's `src/bin/fake_worker_core.rs` and
-// `src/bin/fake_mcp_stdio_core.rs` are 3-line shims over these bodies, and so
-// are the desktop's `src-tauri/src/bin/{fake_worker,fake_mcp_stdio}.rs` — one
-// body, four bins, and FOUR DISTINCT BIN NAMES so nothing collides on an output
-// filename in the shared `target/debug/`.
-//
-// NON-GATED ON PURPOSE: `#[cfg(test)]` does not survive into an rlib, so a bin
-// (a separate crate) could not reach a test-gated item. That is why this code
-// links into the desktop binary, and the size cost of it is measured and
-// reported rather than argued away. `#[doc(hidden)]` on both submodules keeps
-// them out of the public docs. This module is NOT the test-support module
-// below (`test_support`, `#[cfg(test)]`, in-process helpers) — the two stay
-// separate because one ships and one does not.
+/// Combined process-fixture bodies for Archimedes Desktop's `fake_worker` and
+/// `fake_mcp_stdio` test binaries.
 #[doc(hidden)]
-pub mod fixtures;
-
-// S8.4: the crate's Worker-mode entry, re-exported at the root so
-// `fulcrum_harness::run_worker()` is the literal spelling. Both parameter types
-// are crate types (`Arc<dyn crate::mcp::OpenRequester>` and
-// `Option<Arc<dyn Fn(PathBuf) + Send + Sync>>`), so the re-export keeps the
-// crate standalone — nothing desktop is named.
-pub use worker::run_worker;
+pub mod fixtures {
+    #[doc(hidden)]
+    pub use fulcrum_harness_mcp::fixtures::mcp_stdio;
+    #[doc(hidden)]
+    pub use fulcrum_harness_worker::fixtures::worker;
+}
 
 pub use seams::{Dispatcher, FulcrumPersistence, StoreError};
+
+#[cfg(test)]
+mod boundary_pins;

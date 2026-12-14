@@ -1,0 +1,58 @@
+[package]
+name = "fulcrum-harness-worker"
+version = "0.12.12"
+edition = "2021"
+description = "Out-of-process stdio JSONL Worker runtime, Supervisor manager, subagent orchestration, and full desktop AgentLoop for the Fulcrum agent harness (desktop only)"
+license = "MIT"
+repository = "https://github.com/archimedes-codes/fulcrum"
+keywords = ["ai", "agent", "harness", "worker", "subagent"]
+categories = ["artificial-intelligence", "asynchronous"]
+
+[[bin]]
+name = "fake_worker_core"
+path = "src/bin/fake_worker_core.rs"
+
+[dependencies]
+fulcrum-harness-core = { version = "0.12.12", path = "../fulcrum-harness-core" }
+fulcrum-harness-web = { version = "0.12.12", path = "../fulcrum-harness-web" }
+fulcrum-harness-coding = { version = "0.12.12", path = "../fulcrum-harness-coding" }
+fulcrum-harness-mcp = { version = "0.12.12", path = "../fulcrum-harness-mcp" }
+fulcrum-harness-codemode = { version = "0.12.12", path = "../fulcrum-harness-codemode" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+dirs = "6"
+thiserror = "2"
+tokio = { version = "1", features = [
+    "process",
+    "io-util",
+    "io-std",
+    "sync",
+    "macros",
+    "time",
+    "net",
+    "rt",
+] }
+tokio-util = "0.7"
+futures-util = "0.3"
+async-trait = "0.1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+fulcrum-harness-core = { version = "0.12.12", path = "../fulcrum-harness-core", features = ["test-support"] }
+tempfile = "3"
+wiremock = "0.6"
+tokio = { version = "1", features = [
+    "process",
+    "io-util",
+    "io-std",
+    "sync",
+    "macros",
+    "time",
+    "net",
+    "rt",
+    "rt-multi-thread",
+    "test-util",
+] }

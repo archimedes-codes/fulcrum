@@ -1,13 +1,9 @@
-# THE LAYOUT IS FORCED: `[package]` for `fulcrum-harness` stays at THIS root, with
-# `src/` and `tests/` beside it. Do NOT move them into a `fulcrum-harness/`
-# subdirectory, however idiomatic that looks. `src/childproc.rs`'s
-# `declaring_workspace_root` walks ANCESTORS ONLY, starting at
-# `manifest_dir().parent()`, so a `[workspace]` table sitting AT the manifest dir
-# is never examined; but a `[workspace]` one level ABOVE a moved
-# `fulcrum-harness/` would resolve `Layout::WorkspaceMember`, and `source_roots()`
-# then hardcodes `workspace_root.join("src-tauri").join("src")`, which does not
-# exist here, so the childproc census PANICS with "the census resolved the wrong
-# root". The four layout witnesses in `childproc::tests` are what catch it.
+# THE LAYOUT IS FORCED: `[package]` for the umbrella `fulcrum-harness` crate
+# stays at THIS workspace root, with its `src/` beside it, and the 6 sub-crates
+# under `crates/fulcrum-harness-*`. Do NOT put `"."` in `members` (cargo pulls
+# the root `[package]` in implicitly), and DO keep `"."` + every sub-crate in
+# `default-members` so bare `cargo test` / `cargo clippy --all-targets` /
+# `cargo tree -e features` reaches every member.
 
 [workspace]
 resolver = "2"
@@ -17,10 +13,8 @@ members = [
     "crates/fulcrum-harness-web",
     "crates/fulcrum-harness-coding",
     "crates/fulcrum-harness-mcp",
+    "crates/fulcrum-harness-worker",
 ]
-# `default-members` MUST explicitly include `"."` AND every sub-crate so bare
-# `cargo test` / `cargo clippy --all-targets` / `cargo tree -e features`
-# reaches every workspace member (see AGENTS.md).
 default-members = [
     ".",
     "crates/fulcrum-harness-core",
@@ -28,217 +22,42 @@ default-members = [
     "crates/fulcrum-harness-web",
     "crates/fulcrum-harness-coding",
     "crates/fulcrum-harness-mcp",
+    "crates/fulcrum-harness-worker",
 ]
 
 [package]
 name = "fulcrum-harness"
 version = "0.12.12"
 edition = "2021"
-description = "The Fulcrum agent harness — the tool loop, provider clients, tools, sandbox and MCP client; extracted from archimedes"
-# `license` is not decoration: crates.io shows it and `cargo publish` warns without
-# it, and it cannot be amended on a published version — only superseded by a new
-# one. The value must agree with the LICENSE file at the root (MIT, (c) 2026 Daniel
-# Cherubini); LICENSE is auto-included in the package, so the two ship together.
+description = "Umbrella Fulcrum agent harness crate — re-exports the full desktop coding harness (core, web, coding, codemode, mcp, worker)"
 license = "MIT"
 repository = "https://github.com/archimedes-codes/fulcrum"
-# Both lists are capped at 5 by crates.io, and category entries are validated
-# server-side against the taxonomy — a slug that is not in
-# `https://crates.io/api/v1/categories` fails the upload, and `--dry-run` never
-# reaches that check. These five slugs were checked against that endpoint.
 keywords = ["ai", "agent", "harness", "llm", "mcp"]
 categories = ["artificial-intelligence", "asynchronous", "network-programming", "api-bindings"]
-
-# What the published .crate does NOT carry. Each entry is inert to the shipped
-# crate, and each was checked rather than assumed:
-#   scripts/    the repo's own guards. Nothing in `src/` or `tests/` reads them at
-#               runtime (the only `scripts/` hits in engine source are string
-#               literals inside permission-rule tests), and the `childproc` census
-#               walks `src/` only, so excluding them cannot blind a guard.
-#   .github/    CI workflows; meaningless outside this repo.
-#   docs/roadmap/ planning documents that describe this repo's task history.
-#   AGENTS.md   contributor instructions.
-# `tests/` is DELIBERATELY STILL SHIPPED. `tests/fixture_bins.rs` is the build
-# contract: cargo only writes a package's binaries to the top of `target/debug/`
-# when it builds an integration-test target, and lib unit tests spawn the fixture
-# bins by path. Measured by deleting `tests/` from the extracted .crate: 8 lib
-# tests fail (`mcp::manager::tests::*`, `mcp::stdio::tests::*`,
-# `turn_lifecycle::*`). `docs/features/` stays too — README links into it.
 exclude = ["/scripts", "/.github", "/docs/roadmap", "/AGENTS.md"]
 
-# S8b.1 — the crate's OWN fixture binaries, so `cargo test` inside this package
-# (including a copy of it standing alone, which is the T8b condition) builds the
-# two process fixtures it spawns instead of reaching for bins owned by the
-# desktop package.
-#
-# Declared explicitly rather than left to `src/bin/` auto-discovery for two
-# reasons: the name is the whole design (`_core` — see below and
-# `src/fixtures/mod.rs` for the measured cargo#6313 output-filename collision
-# this avoids) and an explicit `[[bin]]` documents that these are fixtures, not
-# shipped executables. They are NOT feature-gated: a gated bin is not built
-# unless someone turns the feature on, and turning it on from the desktop's
-# normal dependency list would ship fixture code into the app anyway.
-#
-# The NAMES MUST NOT COLLIDE with the desktop's `fake_worker` /
-# `fake_mcp_stdio` bins, and the desktop's MUST keep their unsuffixed names
-# forever: `CARGO_BIN_EXE_<name>` is package-local, so the desktop's 7
-# integration tests can only resolve a bin of its own.
-[[bin]]
-name = "fake_worker_core"
-path = "src/bin/fake_worker_core.rs"
-
-# The dependencies the crate's sources actually name — nothing else. Adding a
-# dependency the crate does not use is a silent widening of what the engine is
-# allowed to reach for, so each line below is justified by a `grep`-able use in
-# `src/`, and `tauri` / `tauri_plugin_*` / `archimedes_lib` / `rusqlite` are
-# deliberately ABSENT (the crate compiling without them is the master roadmap's
-# decoupling criterion; `rusqlite` stays out because `DbError` cannot move —
-# Step B-bis).
 [dependencies]
 fulcrum-harness-core = { version = "0.12.12", path = "crates/fulcrum-harness-core" }
-fulcrum-harness-codemode = { version = "0.12.12", path = "crates/fulcrum-harness-codemode" }
 fulcrum-harness-web = { version = "0.12.12", path = "crates/fulcrum-harness-web" }
 fulcrum-harness-coding = { version = "0.12.12", path = "crates/fulcrum-harness-coding" }
+fulcrum-harness-codemode = { version = "0.12.12", path = "crates/fulcrum-harness-codemode" }
 fulcrum-harness-mcp = { version = "0.12.12", path = "crates/fulcrum-harness-mcp" }
-# `events.rs` (`RpcEvent`/`CompactionReason` derive), `ids.rs`, `todo.rs`,
-# `fs_backend.rs` (`FsError`'s serde tag), `boundary.rs`, `policy.rs`,
-# `skills.rs`/`agents.rs` (`SkillInfo`/`AgentDefinition` derive),
-# `web/config.rs` (`WebSettings`' serde — the DTO T5/S2 moved per plan §2c),
-# `web/providers/*` (the provider wire DTOs).
-serde = { version = "1", features = ["derive"] }
-# `events.rs` (`Value` is the event payload type), `ids.rs` + `todo.rs` (tests),
-# `tools/exec/*` (tool params/results are `serde_json::Value`),
-# `web/providers/*` (provider JSON), `harness`-adjacent tool specs.
-serde_json = "1"
-# `types.rs` + `ids.rs` (`mint_session_id`/`SessionId::mint`), `fs_backend.rs`
-# (tests), `test_support.rs` (the scratch-dir uuid), `tools/sandbox` +
-# `tools/exec/tests` (fixture dir names), `roots.rs` (tests).
-uuid = { version = "1", features = ["v4"] }
-# `debuglog.rs:50` (`dirs::data_dir()` — the supervisor log's base dir),
-# `skills.rs`/`agents.rs`/`roots.rs` (`home_dir()` — the harness's OWN
-# `$HOME/.agents` root, NOT the desktop's `settings.json`; T3's invariant is
-# about the desktop config file and this is a different config root). T7/S7.1
-# adds two more, both the SAME kind of platform dir and NEITHER the desktop
-# settings file: `provider_auth/store.rs:153` (`data_dir()` — the
-# `provider-auth.json` path, ruling R3) and `provider_auth/gcloud.rs:130`
-# (`home_dir()` — the Google ADC file, read-only).
-dirs = "6"
-# `fs_backend.rs:28` (`FsError`'s `thiserror::Error` derive),
-# `web/net.rs` (`NetError`'s `#[from] reqwest::Error`).
-thiserror = "2"
-# The engine spawns and confines children: `tools/exec/bash.rs` + `search.rs`
-# (`fd`/`rg`), `childproc.rs` (the one `Command` constructor),
-# `hostenv.rs` (`EnvPatch::apply` takes a `tokio::process::Command`),
-# `web/net.rs` (`tokio::net::TcpStream` for the DNS-rebind-safe connect),
-# `tools/exec/tests/bash.rs` (`tokio::runtime::Builder`). Feature set mirrors the
-# desktop's so feature unification keeps ONE copy of `tokio` in the graph.
-tokio = { version = "1", features = [
-    "process",
-    "io-util",
-    "io-std",
-    "sync",
-    "macros",
-    "time",
-    "net",
-    "rt",
-] }
-# `tools/types.rs` (`CancellationToken` on `ToolCtx`), `web/net.rs`,
-# `web/tools.rs` — the cancel handle every tool call carries. T7/S7.1 adds the
-# two OAuth flows' cancel handle (`provider_auth/litellm_oauth.rs:40`,
-# `provider_auth/oidc.rs:39`), which the desktop used to be the only holder of.
-tokio-util = "0.7"
-# The `exec_find` fallback when `fd` is not installed (walk the cwd tree):
-# `tools/exec/search.rs`.
-walkdir = "2"
-# base64 for the `read` tool's image content blocks (`tools/exec/fs_tools.rs`):
-# pi's `ImageContent` = `{type:"image", data, mimeType}`, `data` is base64.
-# T7/S7.1 adds two more justifications: the OAuth/OIDC PKCE encoders
-# (`provider_auth/litellm_oauth.rs`, `provider_auth/oidc.rs`) base64url-encode
-# the challenge and the random `state`/`nonce` with `URL_SAFE_NO_PAD`, and
-# `provider_auth/cli_sso.rs` base64url-DECODES a JWT payload to read its `exp`.
-base64 = "0.22"
-# The web subsystem's HTTP client (`web/net.rs`, `web/providers/*`). Same
-# feature choices as the desktop, for the same reason: `rustls-tls` with default
-# features OFF avoids a system-OpenSSL build dependency (and keeps `openssl-sys`
-# out of a crate meant to build anywhere), `stream` provides the `bytes_stream`
-# `web/net.rs:336` consumes, `json` the request bodies. T7/S7.1 adds the token
-# exchanges (`provider_auth/gcloud.rs`'s ADC refresh POST,
-# `provider_auth/oidc.rs`'s + `provider_auth/litellm_oauth.rs`'s token and
-# discovery requests) and `resolve_bearer_at`'s `&reqwest::Client` parameter —
-# all crate-side, none of them reading a file.
+fulcrum-harness-worker = { version = "0.12.12", path = "crates/fulcrum-harness-worker" }
+# Referenced in `src/provider_auth.rs`'s desktop-default wrapper signatures
+# (`&reqwest::Client`).
 reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls",
     "stream",
     "json",
 ] }
-# `url` — the web subsystem parses URLs for the SSRF checks (`web/net.rs`), the
-# extractors (`web/extract/*`) and the providers (`web/providers/*`). T7/S7.1
-# adds `provider_auth/litellm_oauth.rs:144` (validating a `base_url` before a
-# gateway header can attach to it) and `provider_auth/gcloud.rs`'s
-# `form_urlencoded` parse of the captured token POST (a test-side assertion).
-url = "2"
-# `BoxStream`/`StreamExt` for the streaming body reads (`web/net.rs:1`,
-# `web/providers/registry.rs:203` `try_join_all`).
-futures-util = "0.3"
-# The `#[async_trait]` on the Search provider trait and its six implementations
-# (`web/providers/*`).
-async-trait = "0.1"
-# `web` dependencies (`dom_query`, `ddgs`, `pdf-extract`, `ipnet`) now live in
-# `crates/fulcrum-harness-web/Cargo.toml`.
-regex = "1"
-# The cache-bust jitter in `web/cache.rs`. T7/S7.1 adds the PKCE `verifier` and
-# the OAuth `state`/`nonce` entropy (`provider_auth/oidc.rs`,
-# `provider_auth/litellm_oauth.rs`) — CSRF/anti-replay randomness, not jitter.
-rand = "0.9"
-# The MCP OAuth 2.1 client's PKCE S256 challenge (`mcp/oauth.rs:137`,
-# `sha2::Sha256::digest(verifier)`) — moved with `mcp` in T5/S3. T7/S7.1 adds the
-# provider OAuth/OIDC PKCE challenge (`provider_auth/oidc.rs`,
-# `provider_auth/litellm_oauth.rs`). Version matches the desktop's; note the
-# desktop's own `sha2`/`rand` lines are now UNUSED by its code (measured at this
-# commit: `grep -rn '\bsha2::\|\brand::' src-tauri/src` is empty) because the
-# OAuth paths that needed them moved here — dropping those two manifest lines is
-# a separate cleanup, deliberately NOT taken inside a move commit.
-sha2 = "0.10"
-# `rquickjs` now lives exclusively in `crates/fulcrum-harness-codemode/Cargo.toml`
-# so mobile builds (`fulcrum-harness-core` + `fulcrum-harness-web`) never compile
-# QuickJS C code. `scripts/check-rquickjs-allocator.sh` still sees it across the
-# workspace graph via `default-members`.
 
-# `libc` on ALL unix, matching the desktop's own gate and for the same reason:
-# `childproc.rs`'s process-group kill (`kill(-(pid as i32), SIGKILL)`) and
-# `setpgid` are `#[cfg(unix)]`, not Linux-only, and `tools/sandbox.rs`'s
-# `libc::stat` probe is `cfg(target_os = "linux")`.
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
-# The moved `#[cfg(test)]` blocks need more than the production graph:
-# `tempfile` (`roots.rs`'s walk-up fixtures), `wiremock` (the web subsystem's
-# canned HTTP providers — 38 uses across `web/*` tests), and `tokio`'s
-# `test-util` + `macros`/`rt` for `#[tokio::test]` (153 of them).
-# Test-build features only — resolver 2 keeps this out of the desktop's graph.
 [dev-dependencies]
 fulcrum-harness-core = { version = "0.12.12", path = "crates/fulcrum-harness-core", features = ["test-support"] }
-tempfile = "3"
-wiremock = "0.6"
-tokio = { version = "1", features = [
-    "process",
-    "io-util",
-    "io-std",
-    "sync",
-    "macros",
-    "time",
-    "net",
-    "rt",
-    "test-util",
-] }
+tokio = { version = "1", features = ["macros", "rt"] }
 
-# Copied verbatim from the desktop workspace root, where it lived while this
-# package was a member: cargo reads profiles from the WORKSPACE ROOT ONLY, so a
-# standalone build silently gets its defaults without this block. `lto` /
-# `codegen-units` / `opt-level` / `strip` are size and build-time; `panic` is the
-# ADR 0025 consequence and must never become `abort` — a Worker panic stays in the
-# Worker (the process dies, the app lives). Cargo's default is already `unwind`, so
-# omitting the line would not change behaviour; it is spelled out because the
-# intent must not be "optimised" away by someone chasing binary size.
+# Copied verbatim from the desktop workspace root: cargo reads profiles from
+# the WORKSPACE ROOT ONLY. `panic = "unwind"` is an ADR 0025 invariant — a
+# Worker panic stays in the Worker (the process dies, the app lives).
 [profile.release]
 codegen-units = 1
 lto = true

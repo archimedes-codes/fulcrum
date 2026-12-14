@@ -612,30 +612,14 @@ dependencies = [
 name = "fulcrum-harness"
 version = "0.12.12"
 dependencies = [
- "async-trait",
- "base64 0.22.1",
- "dirs",
  "fulcrum-harness-codemode",
  "fulcrum-harness-coding",
  "fulcrum-harness-core",
  "fulcrum-harness-mcp",
  "fulcrum-harness-web",
- "futures-util",
- "libc",
- "rand 0.9.5",
- "regex",
+ "fulcrum-harness-worker",
  "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror",
  "tokio",
- "tokio-util",
- "url",
- "uuid",
- "walkdir",
- "wiremock",
 ]
 
 [[package]]
@@ -738,6 +722,29 @@ dependencies = [
  "tokio",
  "tokio-util",
  "url",
+ "wiremock",
+]
+
+[[package]]
+name = "fulcrum-harness-worker"
+version = "0.12.12"
+dependencies = [
+ "async-trait",
+ "dirs",
+ "fulcrum-harness-codemode",
+ "fulcrum-harness-coding",
+ "fulcrum-harness-core",
+ "fulcrum-harness-mcp",
+ "fulcrum-harness-web",
+ "futures-util",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "uuid",
  "wiremock",
 ]
 
