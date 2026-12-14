@@ -10,6 +10,15 @@
 
 use std::time::Duration;
 
+/// The current wall-clock time in Unix epoch seconds (shared between OAuth
+/// token expiry computation and comparison across `provider_auth` and `mcp`).
+pub fn now_epoch_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
 /// How many times an ephemeral bind retries a port stolen in the probe/claim
 /// gap. Bounded: a number is only scarce if something is exhaustively stealing
 /// ephemeral ports, and that should surface as an `Err` rather than spin.

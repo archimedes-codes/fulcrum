@@ -95,7 +95,7 @@ pub struct McpServerInfo {
 pub fn server_infos(servers: &BTreeMap<String, ServerDef>) -> Vec<McpServerInfo> {
     servers
         .iter()
-        .filter(|(name, _)| crate::skills::is_mentionable_name(name))
+        .filter(|(name, _)| crate::core_types::is_mentionable_name(name))
         .map(|(name, def)| {
             let (kind, summary) = match def {
                 ServerDef::Http(h) => ("http".to_string(), h.url.clone()),

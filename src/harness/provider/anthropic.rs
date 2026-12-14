@@ -25,8 +25,8 @@ use super::types::{
     cost_usd_from_usage, parse_error_chunk, ChatRole, FinishReason, MessageContent, ModelRequest,
     Provider, ProviderError, ProviderEvent, ToolCall, ToolCallDelta, Usage,
 };
+use crate::core_types::ContentBlock;
 use crate::harness::WireApi;
-use crate::tools::ContentBlock;
 
 /// Map an Anthropic `stop_reason` to a [`FinishReason`].
 fn map_anthropic_stop_reason(reason: &str) -> FinishReason {

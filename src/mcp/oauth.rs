@@ -96,15 +96,10 @@ impl StoredAuth {
 ///   here). There is nothing salvageable to return.
 pub const TOKEN_EXPIRY_MARGIN_SECS: i64 = 60;
 
-/// The current wall-clock time in Unix epoch seconds (the same reading
-/// `parse_token_response` uses to turn `expires_in` into `expires_at` — one
-/// clock for both sides of the comparison).
-pub fn now_epoch_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
-}
+/// The current wall-clock time in Unix epoch seconds (re-exported from
+/// [`crate::oauth_callback::now_epoch_secs`] so `provider_auth` and `mcp`
+/// share one clock with zero cross-dependency).
+pub use crate::oauth_callback::now_epoch_secs;
 
 /// The `mcp-auth.json` path: the platform data dir the rest of the desktop
 /// uses (`dirs::data_dir()` — `$XDG_DATA_HOME` or `~/.local/share` on Linux,

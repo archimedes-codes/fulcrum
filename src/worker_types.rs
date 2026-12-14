@@ -568,30 +568,7 @@ impl StartEnv {
 
 // ── `StoreFrame` ────────────────────────────────────────────────────────────────
 
-/// The store-frame summary (Task 4's `TranscriptPersister` consumes it —
-/// the `Outbound` persistence frames in a single vocabulary).
-#[derive(Debug, Clone, PartialEq)]
-pub enum StoreFrame {
-    Insert {
-        session_id: String,
-        seq: u64,
-        role: String,
-        content_json: String,
-    },
-    Replace {
-        session_id: String,
-        rows: Vec<(u64, String, String)>,
-    },
-    Display {
-        session_id: String,
-        rows: Vec<crate::store_rows::DisplayRow>,
-    },
-    ContextUsage {
-        session_id: String,
-        used: u64,
-        window: u64,
-    },
-}
+pub use crate::store_rows::StoreFrame;
 
 // ── `SubagentDispatchWire` ──────────────────────────────────────────────────────
 

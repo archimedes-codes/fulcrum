@@ -176,29 +176,13 @@ impl SubagentDispatcher for MockDispatcher {
 // on `AgentLoop`; `loop.rs` keeps a thin wrapper that supplies its fields).
 // ---------------------------------------------------------------------------
 
-/// The `enabled_tools`-filter name for `name` (the `dispatch_subagent` →
-/// `subagent` alias — the model may emit either name for the same tool).
-pub(crate) fn effective_tool_name(name: &str) -> &str {
-    if name == "dispatch_subagent" {
-        "subagent"
-    } else {
-        name
-    }
-}
+pub(crate) use crate::core_tool::is_tool_enabled;
 
 /// Whether `name` is a `subagent` / `dispatch_subagent` tool call (the
 /// parallel-batch detection — the `dispatch_tool` `match` routes both to
 /// `dispatch_subagent`).
 pub(crate) fn is_subagent_call(name: &str) -> bool {
     name == "subagent" || name == "dispatch_subagent"
-}
-
-/// Whether `name` passes the `enabled_tools` filter (`None` = all enabled).
-pub(crate) fn is_tool_enabled(enabled_tools: Option<&[String]>, name: &str) -> bool {
-    match enabled_tools {
-        Some(tools) => tools.iter().any(|t| t == effective_tool_name(name)),
-        None => true,
-    }
 }
 
 /// Whether `tc` is a `subagent` call that PASSES the `enabled_tools`

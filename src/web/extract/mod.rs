@@ -1,5 +1,5 @@
-use crate::tools::exec::ToolCtx;
 use crate::web::net::{safe_fetch, FetchOpts};
+use crate::web::WebCtx;
 use url::Url;
 
 pub mod article;
@@ -26,7 +26,7 @@ pub struct ExtractedDoc {
     pub extractor: &'static str,
 }
 
-pub async fn extract(url: &str, mode: Mode, ctx: &ToolCtx) -> Result<ExtractedDoc, String> {
+pub async fn extract(url: &str, mode: Mode, ctx: &WebCtx) -> Result<ExtractedDoc, String> {
     let parsed_url = Url::parse(url).map_err(|e| format!("invalid url `{url}`: {e}"))?;
 
     // Raw mode check before GitHub, YouTube, or PDF routing

@@ -21,6 +21,7 @@
 // re-exports the MODULE (`crate::agent::harness::ask`), and a package boundary
 // erases `pub(crate)`. Nothing outside the crate names `ask`'s items today;
 // the module alias is what has to be visible.
+pub mod agent_loop;
 pub mod ask;
 pub mod catalog;
 pub mod compact;
@@ -36,6 +37,7 @@ pub mod provider;
 pub mod retry;
 pub mod store;
 pub mod tool_specs;
+pub mod turn_primitives;
 
 // `trust` is NOT declared here. The trait + `StaticTrustSource` live at the
 // crate root (`crate::trust`, moved in S5a); `SqliteTrustSource` stayed desktop
@@ -49,6 +51,7 @@ pub mod tool_specs;
 // had on the desktop — the S1 lesson (re-export the MODULE) applied inward.
 pub use crate::{model_key, wire};
 
+pub use agent_loop::{AgentLoopBuilder, AgentLoopHandles, CoreAgentLoop, CoreControlCmd};
 pub use catalog::{
     discover_models, merge_catalog, CompactionConfig, DiscoveredMeta, Model, ModelCatalog,
     ProviderDiscovery, DEFAULT_CONTEXT_WINDOW,

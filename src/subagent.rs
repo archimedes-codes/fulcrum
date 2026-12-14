@@ -20,9 +20,9 @@ use std::sync::Arc;
 
 use tokio::sync::{oneshot, watch};
 
+use crate::catalog::Model;
 use crate::events::EventSink;
-use crate::harness::Model;
-use crate::harness::ModelKey;
+use crate::model_key::ModelKey;
 use crate::seams::Dispatcher;
 use crate::types::mint_session_id;
 use crate::worker_types::SubagentDispatchWire;

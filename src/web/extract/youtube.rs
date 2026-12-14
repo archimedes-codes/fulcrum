@@ -6,9 +6,9 @@
 //! to the official oEmbed JSON endpoint, and ultimately to article HTML extraction.
 
 use super::ExtractedDoc;
-use crate::tools::exec::ToolCtx;
 use crate::web::extract::article;
 use crate::web::net::{safe_fetch, FetchOpts};
+use crate::web::WebCtx;
 use serde_json::Value;
 use url::Url;
 
@@ -35,7 +35,7 @@ pub fn extract_video_id(url_str: &str) -> Option<String> {
     None
 }
 
-pub async fn extract(url: &str, ctx: &ToolCtx) -> Result<ExtractedDoc, String> {
+pub async fn extract(url: &str, ctx: &WebCtx) -> Result<ExtractedDoc, String> {
     let video_id = extract_video_id(url);
     let opts = FetchOpts {
         proxy: ctx.web.proxy.clone(),
@@ -103,7 +103,7 @@ async fn try_extract_captions(
     watch_page: &str,
     url: &str,
     opts: &FetchOpts,
-    ctx: &ToolCtx,
+    ctx: &WebCtx,
 ) -> Option<ExtractedDoc> {
     let re = regex::Regex::new(r"ytInitialPlayerResponse\s*=\s*(\{.+?\});").ok()?;
     let caps = re.captures(watch_page)?;

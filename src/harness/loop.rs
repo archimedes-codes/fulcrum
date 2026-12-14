@@ -55,19 +55,10 @@ use crate::tools::ImageRef;
 use crate::tools::{ContentBlock, ToolResult};
 use crate::trust::TrustSource;
 
-/// A prompt to the loop (the `prompt_queue` item): the text + the image
-/// attachments (`ImageRef` — the pi `ImageContent` shape; the manager
-/// maps the wire `ImagePayload` onto it). An empty `images` is a
-/// text-only prompt (the common case).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PromptTurn {
-    pub text: String,
-    pub images: Vec<ImageRef>,
-}
-
-/// Disambiguation alias for `PromptTurn` (see CONTEXT.md: bare `prompt`
-/// refers to permission prompts). Kept for backward compatibility.
-pub type Prompt = PromptTurn;
+pub(crate) use crate::harness::turn_primitives::{
+    CompactionRan, CompactionTrigger, TurnControl, MAX_IDENTICAL_REFUSAL_RUNS,
+};
+pub use crate::harness::turn_primitives::{Prompt, PromptTurn};
 
 /// A control command to the loop (the `control_queue` item — the
 /// `set_config_option` native branch routes the model / thinking-level
@@ -104,90 +95,6 @@ pub enum ControlCmd {
         enabled_tools: Option<Vec<String>>,
         system_prompt: Option<String>,
     },
-}
-
-/// A compaction the loop must run before its next model call, and what to
-/// report it as (`reason` is a UI contract — ADR 0045, and [`CompactionReason`]
-/// is its vocabulary; `will_retry` is true only for overflow recovery, where
-/// the turn continues on the other side of the indicator with the SAME model
-/// call).
-///
-/// This replaced the `force_compact: bool` flag, which could carry the
-/// instruction "compact" but not the reason the mid-turn caller needed to
-/// report: an overflow recovery and a threshold check looked identical on the
-/// wire (and the flag never had a production caller until the overflow).
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct CompactionTrigger {
-    pub reason: CompactionReason,
-    pub will_retry: bool,
-}
-
-/// What [`AgentLoop::run_compaction`] decided, and therefore what the turn does
-/// next. The three-way shape exists because the two ways a compaction shrinks
-/// nothing are NOT the same fact: `Skipped` proves the kept tail alone is over
-/// the window (a second request cannot succeed), while `Failed` proves only
-/// that the summary call did not — a transient mechanism failure that says
-/// nothing about the turn's own request. Collapsing both into one boolean is
-/// what made an overflow recovery abandon a turn it should have re-issued
-/// (issue #90).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CompactionRan {
-    /// The older messages were replaced by a summary: the transcript shrank.
-    Compacted,
-    /// Nothing old enough to summarize (`older` empty) — the transcript is
-    /// unchanged and, for an overflow, a second request is provably doomed.
-    Skipped,
-    /// The summary call errored: the transcript is intact and the failure is
-    /// the SUMMARY's, not the turn's.
-    Failed,
-}
-
-/// The "compact before the next model call" state of ONE turn (finding 6).
-/// Its lifetime is ONE TURN, and [`TurnControl::enter_turn`] is the ONLY way
-/// to clear it — called from `begin_turn`, so a trigger a PREVIOUS turn
-/// queued can never survive into the next prompt.
-///
-/// Both producers set it and `continue` straight to the loop top, where the
-/// cancellation check runs FIRST, so a Stop that lands as the overflow is
-/// handled settles the turn (`settle_cancelled`) without ever taking the
-/// trigger — leaving it armed would make the NEXT prompt run the canceled
-/// turn's overflow recovery (and, when that compaction shrinks nothing, end
-/// the new turn as an error before its own model call). That used to be a
-/// `pub` field with a clear the turn had to remember to perform; it is now a
-/// private latch behind a method, so the invariant is enforced by the type
-/// instead of by a comment — the pin is
-/// `a_stale_overflow_trigger_does_not_hijack_the_next_turn`.
-///
-/// `CompactionRan` deliberately does NOT live here: it is a FUNCTION RESULT
-/// (returned by [`AgentLoop::run_compaction`], consumed by the overflow
-/// caller), not one-turn state that needs clearing — bending it into a field
-/// would change the live by-value flow for no invariant gained. This bundle
-/// owns the TRIGGER; the verdict stays the return value.
-#[derive(Default)]
-pub(crate) struct TurnControl {
-    force_compact: Option<CompactionTrigger>,
-}
-
-impl TurnControl {
-    /// The ONE clear: called at the top of every turn, dropping whatever a
-    /// previous turn left behind (see the struct doc — a Stop racing an
-    /// overflow recovery exits BEFORE the trigger is consumed).
-    fn enter_turn(&mut self) {
-        self.force_compact = None;
-    }
-
-    /// Queue a compaction for the next model call of THIS turn. The typed
-    /// entry point for every producer (both overflow sites — and the tests
-    /// that pre-arm a trigger), so a malformed trigger cannot be built.
-    fn arm(&mut self, reason: CompactionReason, will_retry: bool) {
-        self.force_compact = Some(CompactionTrigger { reason, will_retry });
-    }
-
-    /// Take the queued trigger, if any (the compaction check at the top of
-    /// the model-call loop; taking it is what makes it one-shot).
-    fn take(&mut self) -> Option<CompactionTrigger> {
-        self.force_compact.take()
-    }
 }
 
 /// The suite's `sudo_exec` state (the frame-free core's dependencies —
@@ -694,8 +601,6 @@ impl PermissionContext {
 /// themselves looping — runs to completion before the guard is consulted again.
 /// The bound is on the number of consecutive refused RUNS, not on the wall-clock
 /// cost of one batch and not on a total across a turn.
-const MAX_IDENTICAL_REFUSAL_RUNS: u32 = 3;
-
 /// The native agent loop (one tokio task per native session — spawned
 /// via `tokio::spawn(loop.run())`).
 pub struct AgentLoop {

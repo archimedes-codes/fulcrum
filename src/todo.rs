@@ -15,9 +15,18 @@
 //! string` wire shape.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
+
+use crate::core_tool::{CoreToolEntry, CoreToolExecutor, ScriptAccess, ToolContext};
+use crate::core_types::{ContentBlock, ToolResult};
+use crate::events::EventSink;
+use crate::provider_types::ToolSpec;
 
 /// A todo item's status (the wire casing is snake_case — the suite's
 /// `StringEnum(["pending", "in_progress", "completed"])`).
@@ -95,6 +104,214 @@ impl Default for TodoStore {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// The `manage_todo_list` tool schema (shared by mobile and desktop).
+pub fn manage_todo_list_spec() -> ToolSpec {
+    ToolSpec {
+        name: "manage_todo_list".into(),
+        description: "Manage a structured todo list (write / read).".into(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "operation": { "type": "string", "enum": ["write", "read"] },
+                "todoList": { "type": "array" }
+            },
+            "required": ["operation"]
+        }),
+    }
+}
+
+/// The `todo_update` core (method-aware — the host answers it in-process):
+/// apply `read` / `write` to the shared [`TodoStore`] and emit an
+/// `interactive-event` (`todos_update`).
+#[allow(clippy::too_many_arguments)]
+pub async fn todo_apply(
+    store: &TodoStore,
+    sid: &str,
+    source: &str,
+    params: &Value,
+    sink: &Arc<dyn EventSink>,
+    cancel: &CancellationToken,
+) -> ToolResult {
+    let operation = params
+        .get("operation")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+
+    if cancel.is_cancelled() {
+        return ToolResult {
+            content: vec![],
+            details: None,
+            is_error: true,
+        };
+    }
+
+    if operation == "read" {
+        let todos = store.get(sid);
+        let text = if todos.is_empty() {
+            "No todos. Use write operation to create a todo list.".to_string()
+        } else {
+            serde_json::to_string_pretty(&todos).unwrap_or_default()
+        };
+        return ToolResult {
+            content: vec![ContentBlock::Text { text }],
+            details: Some(json!({ "operation": "read", "todos": todos })),
+            is_error: false,
+        };
+    }
+    match params.get("todoList").and_then(Value::as_array) {
+        None => {
+            let current = store.get(sid);
+            ToolResult {
+                content: vec![ContentBlock::Text {
+                    text: "Error: todoList is required for write operation.".to_string(),
+                }],
+                details: Some(
+                    json!({ "operation": "write", "todos": current, "error": "todoList required" }),
+                ),
+                is_error: true,
+            }
+        }
+        Some(arr) => {
+            let valid_statuses = ["pending", "in_progress", "completed"];
+            let mut errors: Vec<String> = Vec::new();
+            let mut items: Vec<TodoItem> = Vec::new();
+            for (i, item) in arr.iter().enumerate() {
+                let prefix = format!("Item {}", i + 1);
+                if item.is_null() {
+                    errors.push(format!("{prefix}: undefined item"));
+                    continue;
+                }
+                let content = item.get("content").and_then(Value::as_str);
+                let status = item.get("status").and_then(Value::as_str);
+                if content.is_none_or(|c| c.trim().is_empty()) {
+                    errors.push(format!("{prefix}: missing or invalid 'content'"));
+                }
+                if !status.is_some_and(|s| valid_statuses.contains(&s)) {
+                    errors.push(format!(
+                        "{prefix}: 'status' must be one of: pending, in_progress, completed"
+                    ));
+                }
+                if item.get("description").is_some()
+                    && item.get("description").and_then(Value::as_str).is_none()
+                {
+                    errors.push(format!("{prefix}: 'description' must be a string"));
+                }
+                if let (Some(content), Some(status)) = (content, status) {
+                    items.push(TodoItem {
+                        content: content.to_string(),
+                        status: match status {
+                            "pending" => TodoStatus::Pending,
+                            "in_progress" => TodoStatus::InProgress,
+                            _ => TodoStatus::Completed,
+                        },
+                        description: item
+                            .get("description")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                    });
+                }
+            }
+            if !errors.is_empty() {
+                let text = format!(
+                    "Validation failed:\n{}",
+                    errors
+                        .iter()
+                        .map(|e| format!("  - {e}"))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                );
+                let current = store.get(sid);
+                ToolResult {
+                    content: vec![ContentBlock::Text { text }],
+                    details: Some(
+                        json!({ "operation": "write", "todos": current, "error": errors.join("; ") }),
+                    ),
+                    is_error: true,
+                }
+            } else {
+                let stored = store.set(sid, items.clone());
+                sink.emit(
+                    "interactive-event",
+                    json!({
+                        "sessionId": sid,
+                        "seq": 0,
+                        "event": "todos_update",
+                        "payload": { "source": source, "todos": stored }
+                    }),
+                );
+                let completed = stored
+                    .iter()
+                    .filter(|t| t.status == TodoStatus::Completed)
+                    .count();
+                let total = stored.len();
+                let mut message = format!(
+                    "Todos have been modified all. {completed}/{total} completed. Ensure that you continue to use the todo list to track your progress. Please proceed with the current tasks if applicable."
+                );
+                if stored.len() < 3 {
+                    message.push_str(
+                        "\n\nWarning: Small todo list (<3 items). This task might not need a todo list.",
+                    );
+                }
+                ToolResult {
+                    content: vec![ContentBlock::Text { text: message }],
+                    details: Some(json!({ "operation": "write", "todos": stored })),
+                    is_error: false,
+                }
+            }
+        }
+    }
+}
+
+struct ManageTodoListExecutor {
+    store: Arc<TodoStore>,
+    session_id: String,
+    source: String,
+    sink: Arc<dyn EventSink>,
+    session_cancel: CancellationToken,
+}
+
+impl CoreToolExecutor for ManageTodoListExecutor {
+    fn execute(
+        &self,
+        ctx: &ToolContext,
+        params: Value,
+    ) -> Pin<Box<dyn Future<Output = ToolResult> + Send>> {
+        let store = Arc::clone(&self.store);
+        let sid = self.session_id.clone();
+        let source = self.source.clone();
+        let sink = Arc::clone(&self.sink);
+        let session_cancel = self.session_cancel.clone();
+        let turn_cancel = ctx.cancel.clone();
+        Box::pin(async move {
+            tokio::select! {
+                r = todo_apply(&store, &sid, &source, &params, &sink, &session_cancel) => r,
+                _ = turn_cancel.cancelled() => crate::core_tool::cancelled_tool_result(),
+            }
+        })
+    }
+}
+
+/// Opt-in [`CoreToolEntry`] builder for `manage_todo_list` (for mobile /
+/// embedded hosts using `CoreAgentLoop`).
+pub fn manage_todo_list_tool(
+    store: Arc<TodoStore>,
+    session_id: impl Into<String>,
+    sink: Arc<dyn EventSink>,
+    session_cancel: CancellationToken,
+) -> CoreToolEntry {
+    CoreToolEntry::new(
+        manage_todo_list_spec(),
+        Arc::new(ManageTodoListExecutor {
+            store,
+            session_id: session_id.into(),
+            source: "native".to_string(),
+            sink,
+            session_cancel,
+        }),
+        ScriptAccess::Excluded("interactive"),
+    )
 }
 
 #[cfg(test)]

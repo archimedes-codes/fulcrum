@@ -63,7 +63,7 @@ use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot, Mutex as TokioMutex};
 
 use crate::provider_types::ToolSpec;
-use crate::tools::exec::{host_entries, HostTool, ToolEntry, ToolExecutor};
+use crate::tools::exec::{host_entries, HostTool, HostToolTransport, ToolEntry, ToolExecutor};
 use crate::tools::types::{ContentBlock, ToolCtx, ToolResult};
 use crate::worker::protocol::Outbound;
 
@@ -186,17 +186,32 @@ pub fn host_entries_attached(tools: Vec<ToolSpec>, channel: HostToolChannel) -> 
 ///
 /// `ctx` is used for exactly one thing — `ctx.cancel`, the TURN token this park races —
 /// and that single use is why the trait signature carries a `ToolCtx` at all.
+impl HostToolTransport for HostToolChannel {
+    fn call(
+        &self,
+        tool: String,
+        cancel: tokio_util::sync::CancellationToken,
+        params: serde_json::Value,
+    ) -> Pin<Box<dyn Future<Output = ToolResult> + Send>> {
+        call_host_tool_with_cancel(self.clone(), tool, cancel, params)
+    }
+}
+
 pub fn call_host_tool(
     channel: HostToolChannel,
     tool: String,
     ctx: &ToolCtx,
     params: serde_json::Value,
 ) -> Pin<Box<dyn Future<Output = ToolResult> + Send>> {
-    // Everything the boxed future needs is taken OUT of the borrow before it exists:
-    // `dyn Future + Send` is `+ 'static`, so it cannot hold the `&ToolCtx`. The token
-    // is a CLONE of the turn token (a `CancellationToken` clone observes the same
-    // cancellation), which is the whole reason the borrow can end here.
-    let turn = ctx.cancel.clone();
+    call_host_tool_with_cancel(channel, tool, ctx.cancel.clone(), params)
+}
+
+fn call_host_tool_with_cancel(
+    channel: HostToolChannel,
+    tool: String,
+    turn: tokio_util::sync::CancellationToken,
+    params: serde_json::Value,
+) -> Pin<Box<dyn Future<Output = ToolResult> + Send>> {
     Box::pin(async move {
         let request_id = mint_request_id();
         let (tx, rx) = oneshot::channel();

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use serde_json::Value;
 
-use crate::tools::ContentBlock;
+use crate::core_types::ContentBlock;
 
 /// A model request (the `AgentLoop`'s `complete()` argument, Task 6).
 #[derive(Debug, Clone)]

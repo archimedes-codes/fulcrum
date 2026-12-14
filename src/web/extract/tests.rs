@@ -3,34 +3,13 @@ use super::github;
 use super::pdf;
 use super::youtube;
 use super::{extract, Mode};
-use crate::tools::exec::ToolCtx;
-use std::path::PathBuf;
+use crate::web::WebCtx;
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-fn test_ctx() -> ToolCtx {
-    ToolCtx {
-        cwd: PathBuf::from("/tmp"),
-        cancel: CancellationToken::new(),
-        skill_roots: None,
-        boundary: vec![PathBuf::from("/tmp")],
-        file_policy: crate::policy::FilePolicy {
-            reads: crate::policy::AccessPolicy::Sandboxed,
-            writes: crate::policy::AccessPolicy::Sandboxed,
-            shell: crate::policy::AccessPolicy::Allow,
-            rules: Vec::new(),
-        },
-        protected: vec![],
-        // (T03) The two new `ToolCtx` fields (churn-only): no rules, no
-        // home — the hermetic value every direct fixture passes.
-        rules: Vec::new(),
-        home: None,
-        web: crate::web::config::WebConfig::default(),
-        render_requester: None,
-        // (B1) No event sink: emitting is a silent no-op here.
-        event_sink: None,
-    }
+fn test_ctx() -> WebCtx {
+    WebCtx::default()
 }
 
 #[test]

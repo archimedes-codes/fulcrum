@@ -42,7 +42,8 @@ use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 
-use super::resolve_bearer_at;
+use super::key_helper::{self, KeyHelperRunner};
+use super::resolve_bearer_at_with_runner;
 use super::store;
 use crate::debuglog;
 
@@ -651,6 +652,10 @@ pub struct BudgetPoller {
     /// The bearer each provider was last polled with, so a rotation can clear
     /// that provider's denials (a rotated key may hold new entitlements).
     bearers: HashMap<String, String>,
+    /// Optional `!command` key-helper runner (desktop injects `ChildprocKeyHelperRunner`;
+    /// mobile leaves `None`). When `None`, falls back to the process-wide default
+    /// runner if installed.
+    key_helper_runner: Option<Arc<dyn KeyHelperRunner>>,
 }
 
 impl std::fmt::Debug for BudgetPoller {
@@ -701,7 +706,20 @@ impl BudgetPoller {
             // should show a budget as soon as the loop's first wake happens).
             last_arm_millis: 0,
             bearers: HashMap::new(),
+            key_helper_runner: None,
         }
+    }
+
+    /// Attach an explicit [`KeyHelperRunner`] for `!command` api keys during
+    /// budget ticks (desktop injects `ChildprocKeyHelperRunner`; mobile omits).
+    pub fn with_key_helper_runner(mut self, runner: Arc<dyn KeyHelperRunner>) -> Self {
+        self.key_helper_runner = Some(runner);
+        self
+    }
+
+    /// The explicit key-helper runner attached to this poller, if any.
+    pub fn key_helper_runner(&self) -> Option<Arc<dyn KeyHelperRunner>> {
+        self.key_helper_runner.clone()
     }
 
     /// The provider rows this poller polls (the arm-time snapshot).
@@ -840,7 +858,7 @@ pub async fn run_budget_tick(
     execute_helpers: bool,
 ) {
     let now = store::now_epoch_millis();
-    let (providers, auth_file, mut memory) = {
+    let (providers, auth_file, mut memory, key_helper_runner) = {
         let Ok(mut guard) = poller.lock() else {
             return;
         };
@@ -871,6 +889,7 @@ pub async fn run_budget_tick(
             guard.providers().to_vec(),
             guard.auth_file().clone(),
             guard.denial_memory().clone(),
+            guard.key_helper_runner(),
         )
     };
 
@@ -899,12 +918,17 @@ pub async fn run_budget_tick(
         // `gcloud.rs:376` is literally `let _ = config_dir;` — the value is
         // discarded at the top of the function. `resolve_bearer_at`'s signature
         // is the thing that carries it, not this call site.
-        let bearer = match resolve_bearer_at(
+        let runner: Option<&dyn KeyHelperRunner> = match key_helper_runner.as_deref() {
+            Some(r) => Some(r),
+            None => key_helper::default_runner(),
+        };
+        let bearer = match resolve_bearer_at_with_runner(
             &provider,
             &auth_file,
             Path::new(""),
             client,
             execute_helpers,
+            runner,
         )
         .await
         {

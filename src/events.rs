@@ -54,6 +54,14 @@ pub trait EventSink: Send + Sync {
     fn emit(&self, event: &str, payload: Value);
 }
 
+/// Discard-only [`EventSink`] for headless hosts and tests (mirrors `NoopStore`).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoopEventSink;
+
+impl EventSink for NoopEventSink {
+    fn emit(&self, _event: &str, _payload: Value) {}
+}
+
 #[allow(non_camel_case_types)]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type")]

@@ -46,3 +46,14 @@ pub trait RenderRequester: Send + Sync {
         timeout_ms: u64,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<RenderedPage, String>> + Send>>;
 }
+
+/// Execution context for the web tools (`web_search`, `fetch_content`,
+/// `get_search_content`) and content extractors — strictly the web fields
+/// (`web`, `render_requester`, `cancel`), with zero filesystem/policy/coding
+/// coupling so `fulcrum-harness-web` works identically on Desktop and Mobile.
+#[derive(Clone, Default)]
+pub struct WebCtx {
+    pub web: config::WebConfig,
+    pub render_requester: Option<std::sync::Arc<dyn RenderRequester>>,
+    pub cancel: tokio_util::sync::CancellationToken,
+}

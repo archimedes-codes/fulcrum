@@ -147,23 +147,48 @@ read_lock_version() {
   ' "$lock"
 }
 
-# The names `[workspace] members = [...]` declares, one per line. Quoted entries,
-# stripped of commas and whitespace; `#` comments after the array are dropped.
+# The names `[workspace] members = [...]` declares, one per line. Supports both
+# single-line (`members = ["a", "b"]`) and multi-line arrays, section-aware so
+# only `[workspace]` is read, with `#` comments stripped per line.
 read_member_entries() {
   local manifest="$1"
   [[ -f "$manifest" ]] || return 2
   awk '
-    /^[[:space:]]*members[[:space:]]*=/ {
+    /^[[:space:]]*\[/ {
+      if (in_members) exit
+      section = $1
+      next
+    }
+    section == "[workspace]" && !in_members && /^[[:space:]]*members[[:space:]]*=/ {
       line = $0
       sub(/#.*/, "", line)
-      if (match(line, /\[[^]]*\]/)) {
-        inner = substr(line, RSTART + 1, RLENGTH - 2)
-        gsub(/"/, " ", inner)
-        gsub(/,/, " ", inner)
-        n = split(inner, parts, /[[:space:]]+/)
-        for (i = 1; i <= n; i++) if (parts[i] != "") print parts[i]
+      pos = index(line, "[")
+      if (pos == 0) next
+      buf = substr(line, pos + 1)
+      in_members = 1
+      if (index(buf, "]") > 0) {
+        sub(/\].*/, "", buf)
+        emit(buf)
+        exit
       }
-      exit
+      next
+    }
+    in_members {
+      line = $0
+      sub(/#.*/, "", line)
+      if (index(line, "]") > 0) {
+        sub(/\].*/, "", line)
+        buf = buf " " line
+        emit(buf)
+        exit
+      }
+      buf = buf " " line
+    }
+    function emit(inner,   parts, n, i) {
+      gsub(/"/, " ", inner)
+      gsub(/,/, " ", inner)
+      n = split(inner, parts, /[[:space:]]+/)
+      for (i = 1; i <= n; i++) if (parts[i] != "") print parts[i]
     }
   ' "$manifest"
 }
@@ -434,6 +459,44 @@ run_self_test() {
   '
   printf '\n[[package]]\nname = "extra"\nversion = "9.9.9"\n' >>"$third/Cargo.lock"
   expect_exit "a THIRD member nobody added to a list is still caught" 1 bash "$script" "$third"
+
+  # MULTI-LINE `members = [...]` (the layout a multi-crate workspace uses):
+  # every listed member is read across lines and a trailing mismatch fails.
+  local multiline="$self_test_root/multiline-members"
+  mkdir -p "$multiline/crates/a" "$multiline/crates/b"
+  cat >"$multiline/Cargo.toml" <<FIXTURE
+[workspace]
+resolver = "2"
+members = [
+    "crates/a", # comment on member line
+    "crates/b",
+]
+
+[package]
+name = "engine"
+version = "0.1.0"
+FIXTURE
+  printf '[package]\nname = "a"\nversion = "0.1.0"\n' >"$multiline/crates/a/Cargo.toml"
+  printf '[package]\nname = "b"\nversion = "0.2.0"\n' >"$multiline/crates/b/Cargo.toml"
+  cat >"$multiline/Cargo.lock" <<FIXTURE
+version = 3
+
+[[package]]
+name = "engine"
+version = "0.1.0"
+
+[[package]]
+name = "a"
+version = "0.1.0"
+
+[[package]]
+name = "b"
+version = "0.2.0"
+FIXTURE
+  expect_exit "multi-line members array catches a trailing member mismatch" 1 bash "$script" "$multiline"
+  printf '[package]\nname = "b"\nversion = "0.1.0"\n' >"$multiline/crates/b/Cargo.toml"
+  rewrite_file "$multiline/Cargo.lock" '/^version = "0.2.0"$/ { print "version = \"0.1.0\""; next } { print }'
+  expect_exit "multi-line members array passes when all members agree" 0 bash "$script" "$multiline"
 
   # THE DECOY. `[workspace.dependencies.<name>]` puts a line-start `version` in the
   # root manifest; a naive first-match grep would read whichever appears first and

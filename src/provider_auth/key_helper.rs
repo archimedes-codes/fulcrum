@@ -1,9 +1,11 @@
 //! `!command` key helpers (issue #129): an `api_key` starting with `!` names a
 //! helper PROGRAM whose stdout (trimmed) is the bearer token. NO shell, NO
-//! metacharacters, fail-closed (never dispatch through an interpreter). Lives
-//! in the crate so it may use `crate::childproc` — the crate's ONE
-//! sanctioned `tokio::process::Command` constructor (the `CREATE_NO_WINDOW`
-//! policy, ADR 0060 + the childproc census).
+//! metacharacters, fail-closed (never dispatch through an interpreter).
+//!
+//! Spawning is delegated through the [`KeyHelperRunner`] seam so
+//! `fulcrum-harness-core` stays free of subprocess crates on mobile, while
+//! desktop injects `ChildprocKeyHelperRunner` (which routes through the
+//! single-constructor `childproc` policy, ADR 0060).
 //!
 //! The execution contract, in order (every step fail-closed):
 //!
@@ -33,7 +35,47 @@
 //!   helper that could dispatch a string would have to name the dispatcher
 //!   first, which step 4 does refuse.
 
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::OnceLock;
 use std::time::Duration;
+
+/// Output returned by a [`KeyHelperRunner`]. Pure data so `fulcrum-harness-core`
+/// never depends on `tokio::process` or `childproc`.
+#[derive(Debug, Clone)]
+pub struct KeyHelperOutput {
+    pub success: bool,
+    pub status_display: String,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+/// Platform seam for spawning a validated `!command` key helper.
+///
+/// Desktop installs `ChildprocKeyHelperRunner` (which owns `CREATE_NO_WINDOW`
+/// and `closed_stdin`); mobile leaves this unset so `fulcrum-harness-core`
+/// stays 100% free of subprocess execution and `libc`.
+pub trait KeyHelperRunner: Send + Sync {
+    fn run_program(
+        &self,
+        program: &str,
+        args: &[String],
+        timeout: Duration,
+    ) -> Pin<Box<dyn Future<Output = Result<KeyHelperOutput, String>> + Send>>;
+}
+
+static DEFAULT_RUNNER: OnceLock<std::sync::Arc<dyn KeyHelperRunner>> = OnceLock::new();
+
+/// Install the process-wide default [`KeyHelperRunner`] used by [`run`] and
+/// [`super::resolve_bearer`] when no explicit runner is passed. Idempotent
+/// (`OnceLock`): subsequent calls are ignored.
+pub fn install_default_runner(runner: std::sync::Arc<dyn KeyHelperRunner>) {
+    let _ = DEFAULT_RUNNER.set(runner);
+}
+
+pub(crate) fn default_runner() -> Option<&'static dyn KeyHelperRunner> {
+    DEFAULT_RUNNER.get().map(|r| r.as_ref())
+}
 
 /// The helper must finish within 10 s (the spec's timeout).
 pub const HELPER_TIMEOUT: Duration = Duration::from_secs(10);
@@ -64,19 +106,41 @@ pub const REJECTED_INTERPRETERS: &[&str] = &[
     "csh",
 ];
 
-/// Run the helper named by the `!`-prefixed `api_key` (the leading `!` is
-/// stripped here). `Err` on any rejection, failure, timeout or empty output —
-/// NEVER on a successful output. The caller (`resolve_bearer`) maps `Err` to
-/// `None` + a `debuglog` line (the interface: resolution never errors at the
-/// boundary).
+/// Run the helper named by the `!`-prefixed `api_key` using the installed
+/// default [`KeyHelperRunner`]. Returns `Err` on any rejection, missing runner,
+/// failure, timeout, or empty output.
 pub async fn run(api_key: &str) -> Result<String, String> {
-    run_with_timeout(api_key, HELPER_TIMEOUT).await
+    run_with_optional_runner(api_key, HELPER_TIMEOUT, default_runner()).await
 }
 
-/// The deadline-taking core (so the timeout path is testable against a
-/// one-second budget instead of the production ten — same code path, 10x
-/// cheaper). Production only ever sees [`HELPER_TIMEOUT`].
-async fn run_with_timeout(api_key: &str, timeout: Duration) -> Result<String, String> {
+/// Run the helper with an explicit [`KeyHelperRunner`] under [`HELPER_TIMEOUT`].
+pub async fn run_with_runner(
+    api_key: &str,
+    runner: &dyn KeyHelperRunner,
+) -> Result<String, String> {
+    run_with_timeout_and_runner(api_key, HELPER_TIMEOUT, runner).await
+}
+
+/// Run the helper with an explicit [`KeyHelperRunner`] and deadline.
+///
+/// Preferred in callers that avoid process-global state (and for mobile/tests
+/// where `runner` can be a test stub).
+pub async fn run_with_timeout_and_runner(
+    api_key: &str,
+    timeout: Duration,
+    runner: &dyn KeyHelperRunner,
+) -> Result<String, String> {
+    run_with_optional_runner(api_key, timeout, Some(runner)).await
+}
+
+/// Shared implementation that validates steps 1–4 before consulting `runner`,
+/// so malformed or forbidden `!command` entries fail with the same rejection
+/// diagnostics on platforms where no subprocess runner is installed.
+pub async fn run_with_optional_runner(
+    api_key: &str,
+    timeout: Duration,
+    runner: Option<&dyn KeyHelperRunner>,
+) -> Result<String, String> {
     let remainder = api_key.strip_prefix('!').unwrap_or(api_key);
 
     // Step 1 — an empty (or whitespace-only) remainder names no program.
@@ -106,31 +170,14 @@ async fn run_with_timeout(api_key: &str, timeout: Duration) -> Result<String, St
     // Step 4 — the executed program only (see the module doc's second scope).
     reject_program(program)?;
 
-    // Step 5 — spawn, NO shell. `childproc::command` owns CREATE_NO_WINDOW
-    // (ADR 0060); `closed_stdin` means a stdin-reading helper (`cat`) sees EOF
-    // instead of blocking until the deadline. No `current_dir`, no env patch:
-    // the helper inherits the Supervisor environment, which is exactly where
-    // `VAULT_ADDR` / `VAULT_TOKEN` live.
-    let mut cmd = crate::childproc::command(program);
-    cmd.args(&tokens[1..]);
-    crate::childproc::closed_stdin(&mut cmd);
-    cmd.stdout(std::process::Stdio::piped());
-    cmd.stderr(std::process::Stdio::piped());
-    cmd.kill_on_drop(true); // the timeout's teeth — no orphan past the deadline
-
-    // Step 6 — run under the deadline. `kill_on_drop` reaps the child when the
-    // `Elapsed` branch drops the command.
-    let output = match tokio::time::timeout(timeout, cmd.output()).await {
-        Err(_elapsed) => {
-            return Err(format!(
-                "key helper '{}' timed out after {}s",
-                program,
-                timeout.as_secs()
-            ))
-        }
-        Ok(Err(e)) => return Err(format!("key helper '{program}' failed to start: {e}")),
-        Ok(Ok(output)) => output,
+    // Steps 5–6 — spawn via the injected runner under the deadline.
+    let Some(runner) = runner else {
+        return Err(
+            "key helper execution is not available on this platform (no KeyHelperRunner installed)"
+                .to_string(),
+        );
     };
+    let output = runner.run_program(program, &tokens[1..], timeout).await?;
 
     // Step 7 — the output, fail-closed.
     decode_output(program, output)
@@ -188,18 +235,21 @@ fn reject_program(program: &str) -> Result<(), String> {
 }
 
 /// Step 7: turn a finished child's output into the token, or into a diagnostic.
-fn decode_output(program: &str, output: std::process::Output) -> Result<String, String> {
-    if !output.status.success() {
+fn decode_output(program: &str, output: KeyHelperOutput) -> Result<String, String> {
+    if !output.success {
         // The exit status is the fact; the stderr is a bounded hint.
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stderr: String = stderr.chars().take(MAX_STDERR_DIAGNOSTIC_BYTES).collect();
         let stderr = stderr.trim();
         return Err(if stderr.is_empty() {
-            format!("key helper '{program}' exited with {}", output.status)
+            format!(
+                "key helper '{program}' exited with {}",
+                output.status_display
+            )
         } else {
             format!(
                 "key helper '{program}' exited with {}: {stderr}",
-                output.status
+                output.status_display
             )
         });
     }
@@ -209,15 +259,29 @@ fn decode_output(program: &str, output: std::process::Output) -> Result<String, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    // `ScratchDir` is used only by the `#[cfg(unix)]` tests below (every test
-    // that spawns a real helper), so the import is gated the same way — on
-    // Windows it would be an unused import.
-    #[cfg(unix)]
-    use crate::test_support::ScratchDir;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct StubRunner {
+        calls: Arc<AtomicUsize>,
+        result: Result<KeyHelperOutput, String>,
+    }
+
+    impl KeyHelperRunner for StubRunner {
+        fn run_program(
+            &self,
+            _program: &str,
+            _args: &[String],
+            _timeout: Duration,
+        ) -> Pin<Box<dyn Future<Output = Result<KeyHelperOutput, String>> + Send>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let res = self.result.clone();
+            Box::pin(async move { res })
+        }
+    }
 
     #[test]
     fn strips_the_bang_and_splits_argv_on_whitespace() {
-        // The pure splitter (step 3), cross-platform.
         assert_eq!(
             split_argv("vault read -field=token secret/litellm"),
             vec![
@@ -227,7 +291,6 @@ mod tests {
                 "secret/litellm".to_string()
             ]
         );
-        // Runs of whitespace (tabs included) collapse; leading/trailing drop.
         assert_eq!(
             split_argv("  echo\t\ttok   "),
             vec!["echo".to_string(), "tok".to_string()]
@@ -236,7 +299,6 @@ mod tests {
 
     #[test]
     fn trims_the_token_and_rejects_an_empty_or_oversized_one() {
-        // The pure trim (step 7's tail), cross-platform.
         assert_eq!(trim_token(b"  tok\n\r").unwrap(), "tok");
         assert!(trim_token(b"   \n").is_err(), "blank output is no token");
         assert!(trim_token(b"").is_err());
@@ -246,66 +308,48 @@ mod tests {
         assert!(trim_token(b"\xff\xfe").is_err(), "a token is UTF-8 text");
     }
 
-    #[cfg(unix)]
     #[tokio::test]
-    async fn rejects_each_shell_metacharacter() {
-        // Step 2 precedes the split AND the spawn, so nothing executes for any
-        // of these. The marker probe below proves the "never spawned" half.
-        let dir = ScratchDir::in_env_temp("-t2a-keyhelper", "metachar");
-        let marker = dir.path().join("marker");
-        let marker_path = marker.display().to_string();
+    async fn rejects_each_shell_metacharacter_before_calling_runner() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let runner = StubRunner {
+            calls: calls.clone(),
+            result: Ok(KeyHelperOutput {
+                success: true,
+                status_display: "0".into(),
+                stdout: b"tok\n".to_vec(),
+                stderr: Vec::new(),
+            }),
+        };
         for &ch in REJECTED_METACHARACTERS {
             let cmd = format!("!echo a{ch}b");
-            let err = run(&cmd).await.expect_err("{cmd} must be rejected");
+            let err = run_with_runner(&cmd, &runner)
+                .await
+                .expect_err("{cmd} must be rejected");
             assert!(
                 err.contains("metacharacter"),
                 "{cmd} must be rejected as a metacharacter: {err}"
             );
         }
-        // The glue probe: a bare `touch <marker>` (an ordinary argument, no
-        // metacharacters) is LEGAL argv — proving the splitter is not what
-        // blocks the two rejected shapes below.
-        assert_eq!(split_argv(&format!("touch {marker_path}")).len(), 2);
-        // `;` glued to the program name: Err at the scan, no file appears.
-        let glued_semicolon = format!("!touch;{marker_path}");
-        let err = run(&glued_semicolon)
-            .await
-            .expect_err("a `;` glued to the program name is rejected");
-        assert!(err.contains("metacharacter"), "{err}");
-        assert!(
-            !marker.exists(),
-            "the metacharacter scan must reject BEFORE spawning: {marker_path}"
-        );
-        // `<` glued to the program name: the SAME Err (the whole-remainder scan
-        // catches it before the split, so it never becomes argv).
-        let glued_redirect = format!("!touch<{marker_path}");
-        let err = run(&glued_redirect)
-            .await
-            .expect_err("a `<` glued to the program name is rejected");
-        assert!(err.contains("metacharacter"), "{err}");
-        assert!(
-            !marker.exists(),
-            "the metacharacter scan must reject BEFORE spawning: {marker_path}"
-        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]
     async fn rejects_cmd_and_bat_targets_by_extension() {
-        // Cross-platform: the extension rule is not Windows-gated.
         for cmd in [
             r"!C:\tools\helper.bat",
             "!helper.cmd",
             "!helper.BAT",
             r"!./bin/HELPER.cmd",
         ] {
-            let err = run(cmd).await.expect_err("{cmd} must be rejected");
+            let err = run_with_optional_runner(cmd, HELPER_TIMEOUT, None)
+                .await
+                .expect_err("{cmd} must be rejected");
             assert!(err.contains(".cmd/.bat"), "{cmd}: {err}");
         }
     }
 
     #[tokio::test]
     async fn rejects_shell_dispatcher_programs() {
-        // Cross-platform: the NAME rule is not gated either.
         for cmd in [
             "!cmd /c whoami",
             "!cmd.exe /c whoami",
@@ -316,147 +360,89 @@ mod tests {
             "!zsh -c x",
             "!wsl echo tok",
         ] {
-            let err = run(cmd).await.expect_err("{cmd} must be rejected");
+            let err = run_with_optional_runner(cmd, HELPER_TIMEOUT, None)
+                .await
+                .expect_err("{cmd} must be rejected");
             assert!(err.contains("dispatcher"), "{cmd}: {err}");
         }
     }
 
     #[tokio::test]
     async fn rejects_an_empty_or_bang_only_command() {
-        // Step 1's empty check.
         for cmd in ["!", "!   ", "!  \t "] {
-            let err = run(cmd).await.expect_err("{cmd} must be rejected");
+            let err = run_with_optional_runner(cmd, HELPER_TIMEOUT, None)
+                .await
+                .expect_err("{cmd} must be rejected");
             assert!(err.contains("empty command"), "{cmd}: {err}");
         }
     }
 
-    #[cfg(unix)]
     #[tokio::test]
-    async fn executes_a_bare_program_and_returns_trimmed_stdout() {
-        // `echo` is a real PATH program on Unix (the trailing newline is the
-        // trim's edge; the leading-trim edge is the pure `trim_token` unit).
-        assert_eq!(run("!echo tok").await.unwrap(), "tok");
-        // Arguments reach the program as argv, uninterpreted.
-        assert_eq!(run("!printf %s a-b").await.unwrap(), "a-b");
+    async fn without_a_runner_valid_helper_fails_closed_cleanly() {
+        let err = run_with_optional_runner("!echo tok", HELPER_TIMEOUT, None)
+            .await
+            .expect_err("no runner installed must fail closed");
+        assert!(err.contains("no KeyHelperRunner installed"), "{err}");
     }
 
-    /// The absolute path of a trivial exit-status program, per OS. BSD lineage
-    /// puts `true`/`false` in `/usr/bin` and Apple's `/bin` carries no such
-    /// entry, so the Linux spelling fails to spawn on macOS — the same trap
-    /// `interactive::sudo_exec` documents for `/bin/true`. An absolute path is
-    /// used deliberately (the fail-closed stance): the test must not depend on
-    /// whatever a hostile `PATH` resolves `true` to.
-    #[cfg(unix)]
-    fn exit_program(name: &str) -> String {
-        let dir = if cfg!(target_os = "macos") {
-            "/usr/bin"
-        } else {
-            "/bin"
+    #[tokio::test]
+    async fn runner_success_and_error_paths_decode_fail_closed() {
+        let ok_runner = StubRunner {
+            calls: Arc::new(AtomicUsize::new(0)),
+            result: Ok(KeyHelperOutput {
+                success: true,
+                status_display: "exit status: 0".into(),
+                stdout: b"  secret-token \n".to_vec(),
+                stderr: Vec::new(),
+            }),
         };
-        let path = format!("{dir}/{name}");
-        assert!(std::path::Path::new(&path).exists(), "{path} must exist");
-        path
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn fails_closed_on_empty_stdout() {
-        // `true` exits 0 with no output (the PATH `true` of a hostile PATH
-        // is not something a fail-closed test should trust).
-        let helper = format!("!{}", exit_program("true"));
-        let err = run(&helper).await.expect_err("no output is no token");
-        assert!(err.contains("no output"), "{err}");
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn reports_a_nonzero_exit() {
-        let helper = format!("!{}", exit_program("false"));
-        let err = run(&helper).await.expect_err("a failing helper is an Err");
-        assert!(err.contains("exited with"), "{err}");
-        // The exit status is named (the diagnostic contract).
-        assert!(err.contains("exit status"), "{err}");
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn reports_a_spawn_failure_for_an_unknown_program() {
-        let err = run("!definitely-not-a-real-key-helper-xyz")
-            .await
-            .expect_err("an unknown program is an Err");
-        assert!(err.contains("failed to start"), "{err}");
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn times_out_and_kills_the_child() {
-        // BOUND by design: `sleep 30` against a 1 s test-local deadline rather
-        // than the production 10 s one — the SAME code path (`Elapsed` → `Err`
-        // → `kill_on_drop` reaps the child), 10x cheaper. The production
-        // constant is asserted separately so the deadline itself stays pinned.
-        assert_eq!(HELPER_TIMEOUT, Duration::from_secs(10));
-        let started = std::time::Instant::now();
-        let err = run_with_timeout("!sleep 30", Duration::from_secs(1))
-            .await
-            .expect_err("a hung helper must time out");
-        let elapsed = started.elapsed();
-        assert!(err.contains("timed out"), "{err}");
-        assert!(
-            elapsed < Duration::from_secs(5),
-            "the deadline must have teeth (kill_on_drop reaps), not wait for the \
-             child to finish: {elapsed:?}"
+        assert_eq!(
+            run_with_runner("!vault read token", &ok_runner)
+                .await
+                .unwrap(),
+            "secret-token"
         );
-    }
+        assert_eq!(ok_runner.calls.load(Ordering::SeqCst), 1);
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_cmd_shaped_string_in_a_non_first_argument_position_is_not_the_target() {
-        // The step-4 boundary, pinned BOTH ways: the first token is the only
-        // thing extension/name rejection covers, because it is the only token
-        // the spawn executes.
-        assert_eq!(run("!echo helper.cmd").await.unwrap(), "helper.cmd");
-        assert_eq!(run("!echo cmd").await.unwrap(), "cmd");
-        // …while the same names in FIRST position are Err (test above).
-        assert!(run("!helper.cmd").await.is_err());
-        assert!(run("!cmd").await.is_err());
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_stdin_blocking_helper_sees_eof_instead_of_hanging() {
-        // `closed_stdin` is what makes `cat` (a stdin reader) terminate at once.
-        let started = std::time::Instant::now();
-        let err = run("!cat")
+        let nonzero = StubRunner {
+            calls: Arc::new(AtomicUsize::new(0)),
+            result: Ok(KeyHelperOutput {
+                success: false,
+                status_display: "exit status: 1".into(),
+                stdout: Vec::new(),
+                stderr: b"permission denied".to_vec(),
+            }),
+        };
+        let err = run_with_runner("!vault read token", &nonzero)
             .await
-            .expect_err("`cat` with closed stdin yields no token");
-        assert!(err.contains("no output"), "{err}");
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "closed stdin must EOF immediately, not hit the deadline: {:?}",
-            started.elapsed()
-        );
+            .expect_err("nonzero exit is an error");
+        assert!(err.contains("exit status: 1"), "{err}");
+        assert!(err.contains("permission denied"), "{err}");
     }
 
     #[test]
     fn the_census_shape_holds_no_shell_and_no_raw_command() {
-        // The invariant the plan's verification jumps grep for, asserted where
-        // it cannot rot: this module never names the raw `Command` constructor,
-        // never sets a creation flag, and never appends a shell tail. The
-        // forbidden spellings are BUILT here rather than written as literals, so
-        // the plan's whole-file grep for the raw constructor stays empty (the CI
-        // jump), not merely the code half.
+        // `key_helper.rs` lives in `fulcrum-harness-core` and must stay free
+        // of raw process constructors, creation flags, shell tails, and direct
+        // `tokio::process` / `childproc` edges — spawning is delegated via
+        // `KeyHelperRunner::run_program`.
         let src = include_str!("key_helper.rs");
-        // Only the CODE is scanned (the doc comment above names the shapes it
-        // forbids in prose).
-        let code = src.split("#[cfg(test)]").next().unwrap_or(src);
+        let region = src.split("#[cfg(test)]").next().unwrap_or(src);
+        let code: String = region
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
         let raw_ctor = format!("{}::{}", "Command", "new");
         let flags = format!("creation_{}", "flags");
         let no_window = format!("create_no_{}", "window");
         let shell_tail = format!("append_{}c", "cmd_");
-        assert!(!code.contains(&raw_ctor), "route through childproc");
-        assert!(!code.contains(&flags), "childproc owns the flags");
-        assert!(!code.contains(&no_window), "childproc owns the flags");
+        let tokio_proc = format!("tokio::{}", "process");
+        assert!(!code.contains(&raw_ctor), "no raw Command in core");
+        assert!(!code.contains(&flags), "no creation_flags in core");
+        assert!(!code.contains(&no_window), "no CREATE_NO_WINDOW in core");
         assert!(!code.contains(&shell_tail), "no shell-string shape here");
-        assert!(code.contains("childproc::command"));
+        assert!(!code.contains(&tokio_proc), "no tokio::process in core");
+        assert!(code.contains("runner.run_program("));
     }
 }

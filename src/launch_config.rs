@@ -96,3 +96,45 @@ pub struct LaunchConfig {
     /// in-memory shape differs (task05b reads it through `Option::as_deref()`).
     pub permission: Option<Box<crate::definition_permission::PermissionBlock>>,
 }
+
+/// Parse + validate the `dispatch_subagent` params: `task` (required,
+/// non-empty) + the optional `launch` config (`model` / `systemPrompt` /
+/// `tools` — `tools: []` is treated as `None`).
+pub fn dispatch_params(params: &serde_json::Value) -> Option<(String, LaunchConfig)> {
+    use serde_json::Value;
+    let task = params
+        .get("task")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if task.trim().is_empty() {
+        return None;
+    }
+    Some((
+        task.to_string(),
+        LaunchConfig {
+            system_prompt: params
+                .get("systemPrompt")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            model: params
+                .get("model")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            thinking: params
+                .get("thinking")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            frontmatter_thinking: None,
+            tools: params
+                .get("tools")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect::<Vec<_>>()
+                })
+                .filter(|v| !v.is_empty()),
+            permission: None,
+        },
+    ))
+}

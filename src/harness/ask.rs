@@ -6,6 +6,9 @@
 //! state — the flow takes the bridge, the sink, and the session id.
 
 use std::collections::HashSet;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -13,9 +16,95 @@ use serde_json::{json, Value};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
+use crate::core_tool::{CoreToolEntry, CoreToolExecutor, ScriptAccess, ToolContext};
+use crate::core_types::{interactive_key, ContentBlock, PendingInteractive, ToolResult};
 use crate::events::EventSink;
-use crate::interactive::{interactive_key, PendingInteractive};
-use crate::tools::{ContentBlock, ToolResult};
+use crate::provider_types::ToolSpec;
+
+/// The `ask` tool schema (shared by mobile and desktop).
+pub fn ask_tool_spec() -> ToolSpec {
+    ToolSpec {
+        name: "ask".into(),
+        description: "Ask the user a question (one or more, each with options).".into(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "questions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": { "type": "string" },
+                            "question": { "type": "string" },
+                            "options": {
+                                "type": "array",
+                                "items": {
+                                    "anyOf": [
+                                        { "type": "string" },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "label": { "type": "string" },
+                                                "description": { "type": "string" }
+                                            },
+                                            "required": ["label"]
+                                        }
+                                    ]
+                                }
+                            },
+                            "multi": { "type": "boolean" }
+                        },
+                        "required": ["id", "question", "options"]
+                    }
+                }
+            },
+            "required": ["questions"]
+        }),
+    }
+}
+
+struct AskToolExecutor {
+    pending_bridge: PendingInteractive,
+    sink: Arc<dyn EventSink>,
+    session_id: String,
+    seq: AtomicU64,
+}
+
+impl CoreToolExecutor for AskToolExecutor {
+    fn execute(
+        &self,
+        ctx: &ToolContext,
+        params: Value,
+    ) -> Pin<Box<dyn Future<Output = ToolResult> + Send>> {
+        let pending = self.pending_bridge.clone();
+        let sink = Arc::clone(&self.sink);
+        let session_id = self.session_id.clone();
+        let request_id = format!("ask-{}", self.seq.fetch_add(1, Ordering::SeqCst));
+        let turn = ctx.cancel.clone();
+        Box::pin(async move {
+            ask_flow(&pending, &sink, &session_id, &params, &request_id, &turn).await
+        })
+    }
+}
+
+/// Opt-in [`CoreToolEntry`] builder for `ask` (for mobile / embedded hosts
+/// using `CoreAgentLoop`).
+pub fn ask_tool(
+    pending_bridge: PendingInteractive,
+    sink: Arc<dyn EventSink>,
+    session_id: impl Into<String>,
+) -> CoreToolEntry {
+    CoreToolEntry::new(
+        ask_tool_spec(),
+        Arc::new(AskToolExecutor {
+            pending_bridge,
+            sink,
+            session_id: session_id.into(),
+            seq: AtomicU64::new(1),
+        }),
+        ScriptAccess::Excluded("interactive"),
+    )
+}
 
 /// The in-process `ask` flow (the `ask` interactive method's flow — a
 /// `pending_bridge` oneshot + `interactive-request` event): the user's
@@ -28,7 +117,7 @@ use crate::tools::{ContentBlock, ToolResult};
 /// `"User cancelled the question."` while the modal was still on screen,
 /// so stepping away for a coffee silently threw the question away and left
 /// a modal answering into the void.
-pub(crate) async fn ask_flow(
+pub async fn ask_flow(
     pending_bridge: &PendingInteractive,
     sink: &Arc<dyn EventSink>,
     session_id: &str,

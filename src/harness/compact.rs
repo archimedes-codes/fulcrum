@@ -18,9 +18,9 @@
 //! orchestrated by the `AgentLoop` (it owns the `Provider`); this type
 //! owns the thresholds + the message split.
 
+use crate::core_types::ContentBlock;
 use crate::harness::catalog::CompactionConfig;
 use crate::harness::provider::{ChatMessage, ChatRole, MessageContent, Usage};
-use crate::tools::ContentBlock;
 
 /// The context compactor.
 #[derive(Debug, Clone, PartialEq, Eq)]

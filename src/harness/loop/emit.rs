@@ -1,125 +1,15 @@
-use std::collections::HashMap;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
 use super::{AgentLoop, PermissionContext};
 use crate::events::{EventSink, RpcEvent};
-use crate::harness::provider::{ChatRole, FinishReason, ToolCall, Usage};
+use crate::harness::provider::{ChatRole, ToolCall};
 use crate::harness::store::role_str;
 use crate::harness::store::Store;
-use crate::normalize::{compute_display_rows, normalize, ThoughtState, TurnState};
-use crate::tools::ToolEventSink;
-
-/// The borrowed view of ONE emit pipeline's state (B1).
-///
-/// The extraction of `AgentLoop::emit`'s body needs eight pieces of state,
-/// which is past `clippy::too_many_arguments` as free parameters — so they
-/// travel as this view instead. BOTH owners of a pipeline hand one over:
-/// `AgentLoop::emit` borrows the loop's own fields, and `LoopEventSinkInner`
-/// borrows its owned copies. That is what makes "the same pipeline" a type
-/// fact rather than a comment.
-struct EmitPipeline<'a> {
-    session_id: &'a str,
-    sink: &'a Arc<dyn EventSink>,
-    store: &'a Arc<dyn Store>,
-    turn_state: &'a StdMutex<TurnState>,
-    text_acc: &'a StdMutex<HashMap<String, String>>,
-    tool_state: &'a StdMutex<HashMap<String, Value>>,
-    thought_state: &'a StdMutex<ThoughtState>,
-    events: &'a mpsc::UnboundedSender<RpcEvent>,
-}
-
-impl EmitPipeline<'_> {
-    /// Run the shared emit pipeline (B1): `RpcEvent` -> `normalize` -> one
-    /// `session-update` sink frame per update -> `compute_display_rows` ->
-    /// `Store::persist_display` -> `events.send`. Extracted VERBATIM from
-    /// `AgentLoop::emit` so the `LoopEventSink` handle runs the SAME pipeline
-    /// the loop does — a nested call's live rows land in the same display
-    /// table and the same raw-event channel BY CONSTRUCTION, not by a second
-    /// copy of the logic that can drift.
-    ///
-    /// The `AgentLoop::emit` settle-watch arm deliberately stays OUTSIDE this
-    /// method (it is the loop's own supervision concern, and the handle has no
-    /// settle channel).
-    fn run(&self, ev: RpcEvent) {
-        let updates = normalize(
-            &ev,
-            &mut self.turn_state.lock().unwrap_or_else(|p| p.into_inner()),
-        );
-        for u in &updates {
-            self.sink.emit(
-                "session-update",
-                json!({ "sessionId": self.session_id, "update": u }),
-            );
-            let rows = compute_display_rows(u, self.text_acc, self.tool_state, self.thought_state);
-            let _ = self.store.persist_display(self.session_id, &rows);
-        }
-        let _ = self.events.send(ev);
-    }
-}
-
-/// (B1) The `ToolEventSink` the loop attaches to every ctx it builds: an
-/// `Arc` inner so a CLONE of the ctx shares ONE sink (the bridge clones the
-/// ctx it was given).
-///
-/// Owns a FRESH `TurnState` + accumulators — deliberately NOT the loop's:
-/// nested-call ids (`<parentCallId>/<n>`) are minted by the bridge, never by
-/// this state, and `normalize`'s `tool_execution_update` arm mutates NO turn
-/// state (it returns a frame reading only `tool_call_id` / `partial_result`),
-/// so a desync between the two states is impossible; `compute_display_rows`'s
-/// `tool_call_update` arm works from an EMPTY map (it inserts, then
-/// `merge_json`s into the fresh entry).
-struct LoopEventSink {
-    inner: Arc<LoopEventSinkInner>,
-}
-
-struct LoopEventSinkInner {
-    session_id: String,
-    sink: Arc<dyn EventSink>,
-    store: Arc<dyn Store>,
-    events: mpsc::UnboundedSender<RpcEvent>,
-    turn_state: StdMutex<TurnState>,
-    text_acc: StdMutex<HashMap<String, String>>,
-    tool_state: StdMutex<HashMap<String, Value>>,
-    thought_state: StdMutex<ThoughtState>,
-}
-
-impl LoopEventSinkInner {
-    /// The same borrowed view `AgentLoop::emit` builds from its own fields —
-    /// one `run` body serves both owners.
-    fn pipeline(&self) -> EmitPipeline<'_> {
-        EmitPipeline {
-            session_id: &self.session_id,
-            sink: &self.sink,
-            store: &self.store,
-            turn_state: &self.turn_state,
-            text_acc: &self.text_acc,
-            tool_state: &self.tool_state,
-            thought_state: &self.thought_state,
-            events: &self.events,
-        }
-    }
-}
-
-impl ToolEventSink for LoopEventSink {
-    fn emit_tool_execution_update(
-        &self,
-        tool_call_id: String,
-        tool_name: String,
-        args: Value,
-        partial_result: Value,
-    ) {
-        self.inner.pipeline().run(RpcEvent::tool_execution_update {
-            tool_call_id,
-            tool_name,
-            args,
-            partial_result,
-        });
-    }
-}
+pub(super) use crate::harness::turn_primitives::{EmitPipeline, LoopEventSink, TurnAccumulator};
 
 impl PermissionContext {
     /// (B1) The ONE seeding step: `AgentLoop::new` calls this right after
@@ -134,18 +24,9 @@ impl PermissionContext {
         store: Arc<dyn Store>,
         events: mpsc::UnboundedSender<RpcEvent>,
     ) {
-        self.tool_event_sink = Some(Arc::new(LoopEventSink {
-            inner: Arc::new(LoopEventSinkInner {
-                session_id,
-                sink,
-                store,
-                events,
-                turn_state: StdMutex::new(TurnState::default()),
-                text_acc: StdMutex::new(HashMap::new()),
-                tool_state: StdMutex::new(HashMap::new()),
-                thought_state: StdMutex::new(ThoughtState::default()),
-            }),
-        }));
+        self.tool_event_sink = Some(Arc::new(LoopEventSink::new(
+            session_id, sink, store, events,
+        )));
     }
 }
 
@@ -283,22 +164,7 @@ impl AgentLoop {
     /// `AgentMessage` shape — `content` blocks: `text` / `thinking` /
     /// `toolCall` `{ id, name, arguments }`).
     pub(super) fn assistant_message_value(&self, acc: &TurnAccumulator) -> Value {
-        let mut content: Vec<Value> = Vec::new();
-        if !acc.text.is_empty() {
-            content.push(json!({ "type": "text", "text": acc.text }));
-        }
-        if !acc.thinking.is_empty() {
-            content.push(json!({ "type": "thinking", "thinking": acc.thinking }));
-        }
-        for tc in &acc.tool_calls {
-            content.push(json!({
-                "type": "toolCall",
-                "id": tc.id,
-                "name": tc.name,
-                "arguments": tc.arguments,
-            }));
-        }
-        json!({ "role": "assistant", "content": content })
+        acc.assistant_message_value()
     }
 
     /// Persist the LAST `messages` entry (idempotent upsert at its `seq`).
@@ -385,15 +251,7 @@ impl AgentLoop {
     /// the event channel to subscribers. That whitelist is the whole
     /// reason this struct's extra field is inert rather than a leak.)
     pub(super) fn normalized_for_display(&self, tc: &ToolCall) -> ToolCall {
-        if tc.name != "ask" {
-            return tc.clone();
-        }
-        ToolCall {
-            id: tc.id.clone(),
-            name: tc.name.clone(),
-            arguments: crate::harness::ask::normalize_ask_params(&tc.arguments),
-            defect: None,
-        }
+        crate::harness::turn_primitives::normalized_for_display(tc)
     }
 
     /// Emit one `RpcEvent`: through the EXISTING `normalize` +
@@ -438,48 +296,6 @@ impl AgentLoop {
         if matches!(ev, RpcEvent::agent_settled) {
             let n = self.settle_count.fetch_add(1, Ordering::SeqCst) + 1;
             let _ = self.settle_tx.send(n);
-        }
-    }
-}
-
-/// The per-model-call accumulator (the streamed `ProviderEvent`s -> the
-/// assistant message).
-#[derive(Default)]
-pub(super) struct TurnAccumulator {
-    pub(super) text: String,
-    pub(super) thinking: String,
-    pub(super) tool_calls: Vec<ToolCall>,
-    pub(super) usage: Option<Usage>,
-    pub(super) finish: Option<FinishReason>,
-    /// How many `ProviderEvent::ToolCallDelta`s this attempt streamed, whatever
-    /// became of them.
-    ///
-    /// The settle site (`loop.rs`, the `tool_calls.is_empty()` arm) can see the
-    /// RESULT of the stream — `acc.tool_calls`, the completed calls — and that
-    /// is not the same fact as what ARRIVED: a `ToolCall` is produced by the
-    /// wire's parser once it has assembled the fragments, so a parser that
-    /// drops an assembled call leaves `acc.tool_calls` empty while the stream
-    /// carried the call all along. Without this counter the two shapes — "the
-    /// model never called a tool" and "a tool call was streamed and something
-    /// between the delta and the accumulator lost it" — are indistinguishable
-    /// from where the diagnostic has to be written, and that distinction is the
-    /// only question the line answers.
-    ///
-    /// Incremented once per delta at the top of `consume_stream`'s
-    /// `ToolCallDelta` arm, so it counts arrivals, not outcomes.
-    pub(super) tool_call_deltas: usize,
-}
-
-impl TurnAccumulator {
-    /// The `message_update` `usage` field (REQUIRED on the wire — an
-    /// object; zeros until a `Usage` event arrives).
-    pub(super) fn usage_value(&self) -> Value {
-        match self.usage {
-            Some(u) => json!({
-                "inputTokens": u.input_tokens,
-                "outputTokens": u.output_tokens,
-            }),
-            None => json!({ "inputTokens": 0, "outputTokens": 0 }),
         }
     }
 }

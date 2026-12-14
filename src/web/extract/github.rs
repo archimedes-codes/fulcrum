@@ -1,7 +1,7 @@
 use super::ExtractedDoc;
-use crate::tools::exec::ToolCtx;
 use crate::web::extract::article;
 use crate::web::net::{safe_fetch, FetchOpts};
+use crate::web::WebCtx;
 use serde::Deserialize;
 use url::Url;
 
@@ -79,7 +79,7 @@ pub fn parse_github_url(url_str: &str) -> Option<GitHubTarget> {
     None
 }
 
-pub async fn extract(url: &str, ctx: &ToolCtx) -> Result<ExtractedDoc, String> {
+pub async fn extract(url: &str, ctx: &WebCtx) -> Result<ExtractedDoc, String> {
     let target = parse_github_url(url);
 
     match target {

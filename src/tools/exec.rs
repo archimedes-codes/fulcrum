@@ -23,8 +23,9 @@ pub use access::protected_refusal_text;
 // (ADR 0102 F1) The registry's public surface, re-exported alongside
 // `execute_tool` so a host composes a registry without reaching into `exec`.
 pub use registry::{
-    builtins, default_registry, host_entries, lookup, script_access, HostTool, NativeRun,
-    NativeTool, ScriptAccess, ToolEntry, ToolExecutor, BUILTIN_TOOLS, LOOP_INTERNAL_SCRIPT,
+    builtins, default_registry, host_entries, lookup, script_access, HostTool, HostToolTransport,
+    NativeRun, NativeTool, ScriptAccess, ToolEntry, ToolExecutor, BUILTIN_TOOLS,
+    LOOP_INTERNAL_SCRIPT,
 };
 
 #[cfg(test)]

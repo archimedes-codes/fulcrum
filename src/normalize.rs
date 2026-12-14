@@ -13,7 +13,7 @@ use std::sync::Mutex as StdMutex;
 use serde_json::{json, Value};
 
 use crate::events::RpcEvent;
-use crate::harness::store::DisplayRow;
+use crate::store_rows::DisplayRow;
 
 /// A cheap, `'static`-safe handle to the native `AgentLoop` task:
 /// `prompt_tx` / `control_tx` clone

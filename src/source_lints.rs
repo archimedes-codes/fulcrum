@@ -296,7 +296,7 @@ fn the_constant_time_compare_is_imported_not_copy_pasted() {
     let oidc = std::fs::read_to_string(crate_src("provider_auth/oidc.rs"))
         .expect("oidc.rs is readable (this lint is vacuous otherwise)");
     assert!(
-        strip_comments(&oidc).contains("use crate::mcp::callback::constant_time_eq"),
+        strip_comments(&oidc).contains("use crate::oauth_callback::constant_time_eq"),
         "oidc.rs must IMPORT the constant-time compare (ruling R4) — the import line \
          is missing, which means it is either defining its own or not comparing in \
          constant time at all"
@@ -305,12 +305,12 @@ fn the_constant_time_compare_is_imported_not_copy_pasted() {
     // break the import, and this lint's premise with it). `pub` and not
     // `pub(crate)` because a package boundary erases `pub(crate)` and the
     // DESKTOP's importer has needed the wider visibility since T5/S3.
-    let callback = std::fs::read_to_string(crate_src("mcp/callback.rs"))
-        .expect("mcp/callback.rs is readable (the ONE definition lives there)");
+    let callback = std::fs::read_to_string(crate_src("oauth_callback.rs"))
+        .expect("oauth_callback.rs is readable (the ONE definition lives there)");
     assert!(
         strip_comments(&callback).contains("pub fn constant_time_eq"),
-        "the ONE definition must stay in mcp/callback.rs (`pub`, because a package \
-         boundary erases `pub(crate)` and the desktop's provider_auth imports it)"
+        "the ONE definition must stay in oauth_callback.rs (`pub`, because a package \
+         boundary erases `pub(crate)` and consumers import it)"
     );
     // And no file in THIS package's provider_auth tree may DEFINE one. A
     // DEFINITION is the copy-paste; an import is the fix. Comments are stripped
@@ -371,7 +371,7 @@ fn the_constant_time_compare_is_imported_not_copy_pasted() {
 /// forbidden shapes, which is why every slice here is comment-stripped.
 #[test]
 fn callback_state_check_is_constant_time_lint() {
-    let path = crate_src("mcp/callback.rs");
+    let path = crate_src("oauth_callback.rs");
     let source = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
         .replace("\r\n", "\n");

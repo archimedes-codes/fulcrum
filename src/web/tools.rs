@@ -1,12 +1,18 @@
-use std::sync::Arc;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, RwLock};
 
 use serde_json::{json, Value};
 
-use crate::tools::exec::{ContentBlock, ToolCtx, ToolResult};
+use crate::core_tool::{CoreToolEntry, CoreToolExecutor, ScriptAccess, ToolContext};
+use crate::core_types::{ContentBlock, ToolResult};
+use crate::provider_types::ToolSpec;
 use crate::web::cache::{global_cache, StoredKind};
+use crate::web::config::WebConfig;
 use crate::web::extract::Mode;
 use crate::web::providers::registry::{all_providers, execute_search_with_providers};
 use crate::web::providers::types::{SearchOpts, SearchProvider};
+use crate::web::{RenderRequester, WebCtx};
 
 /// The parameter name the web tools' MODEL-VISIBLE prose calls the cache handle.
 ///
@@ -55,12 +61,12 @@ pub fn truncation_note(remaining: usize, response_id: &str) -> String {
     )
 }
 
-pub async fn exec_web_search(ctx: &ToolCtx, params: &Value) -> ToolResult {
+pub async fn exec_web_search(ctx: &WebCtx, params: &Value) -> ToolResult {
     exec_web_search_with_providers(ctx, params, &all_providers()).await
 }
 
 pub async fn exec_web_search_with_providers(
-    ctx: &ToolCtx,
+    ctx: &WebCtx,
     params: &Value,
     providers: &[Arc<dyn SearchProvider>],
 ) -> ToolResult {
@@ -197,7 +203,7 @@ pub async fn exec_web_search_with_providers(
     }
 }
 
-pub async fn exec_fetch_content(ctx: &ToolCtx, params: &Value) -> ToolResult {
+pub async fn exec_fetch_content(ctx: &WebCtx, params: &Value) -> ToolResult {
     let url = match params.get("url").and_then(Value::as_str) {
         Some(u) if !u.trim().is_empty() => u.trim(),
         _ => {
@@ -331,7 +337,7 @@ pub async fn exec_fetch_content(ctx: &ToolCtx, params: &Value) -> ToolResult {
     }
 }
 
-pub async fn exec_get_search_content(_ctx: &ToolCtx, params: &Value) -> ToolResult {
+pub async fn exec_get_search_content(_ctx: &WebCtx, params: &Value) -> ToolResult {
     let response_id = match params
         .get("response_id")
         .or_else(|| params.get("responseId"))
@@ -467,34 +473,181 @@ fn ceil_char_boundary(s: &str, mut idx: usize) -> usize {
     idx
 }
 
+/// Canonical `web_search` tool schema (shared by mobile and desktop).
+pub fn web_search_spec() -> ToolSpec {
+    ToolSpec {
+        name: "web_search".into(),
+        description: "Search the web using DuckDuckGo or configured search providers.".into(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "query": { "type": "string", "description": "Single search query string" },
+                "queries": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Multiple search queries executed concurrently"
+                },
+                "num_results": { "type": "number", "description": "Maximum number of results to return (1-20, default 5)" },
+                "numResults": { "type": "number", "description": "Alias for num_results" },
+                "provider": { "type": "string", "description": "Search provider to use (default: auto)" },
+                "recency_filter": { "type": "string", "description": "Time filter for results" },
+                "recencyFilter": { "type": "string", "description": "Alias for recency_filter" },
+                "domain_filter": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "List of domains to restrict results to"
+                },
+                "domainFilter": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Alias for domain_filter"
+                },
+                "proxy": { "type": "string", "description": "Proxy URL override for this search (defaults to the session proxy)" }
+            }
+        }),
+    }
+}
+
+/// Canonical `fetch_content` tool schema (shared by mobile and desktop).
+pub fn fetch_content_spec() -> ToolSpec {
+    ToolSpec {
+        name: "fetch_content".into(),
+        description: "Fetch web content from a URL and extract readable markdown or raw content."
+            .into(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "url": { "type": "string", "description": "URL to fetch and extract content from" },
+                "mode": {
+                    "type": "string",
+                    "enum": ["readable", "raw"],
+                    "description": "Extraction mode: readable (default, converted to Markdown) or raw (original body)"
+                },
+                "max_chars": {
+                    "type": "number",
+                    "description": "Maximum characters to return in head (default 20,000, clamp 200..=200,000)"
+                },
+                "maxChars": { "type": "number", "description": "Alias for max_chars" }
+            },
+            "required": ["url"]
+        }),
+    }
+}
+
+/// Canonical `get_search_content` tool schema (shared by mobile and desktop).
+pub fn get_search_content_spec() -> ToolSpec {
+    ToolSpec {
+        name: "get_search_content".into(),
+        description: "Get cached search content or full document from a previous fetch/search by response_id.".into(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "response_id": { "type": "string", "description": "Response ID returned by web_search or fetch_content" },
+                "responseId": { "type": "string", "description": "Alias for response_id" },
+                "offset": { "type": "number", "description": "Character offset to start reading from (default 0)" },
+                "limit": { "type": "number", "description": "Maximum characters to read (capped at 20,000)" },
+                "find_text": { "type": "string", "description": "Substring to search for in cached content" },
+                "findText": { "type": "string", "description": "Alias for find_text" }
+            },
+            "required": ["response_id"]
+        }),
+    }
+}
+
+/// All three web tool schemas in canonical order (`web_search`, `fetch_content`,
+/// `get_search_content`).
+pub fn web_tool_specs() -> Vec<ToolSpec> {
+    vec![
+        web_search_spec(),
+        fetch_content_spec(),
+        get_search_content_spec(),
+    ]
+}
+
+#[derive(Clone, Copy)]
+enum WebToolKind {
+    Search,
+    Fetch,
+    GetCached,
+}
+
+struct WebToolExecutor {
+    kind: WebToolKind,
+    config: Arc<RwLock<WebConfig>>,
+    render_requester: Option<Arc<dyn RenderRequester>>,
+}
+
+impl CoreToolExecutor for WebToolExecutor {
+    fn execute(
+        &self,
+        ctx: &ToolContext,
+        params: Value,
+    ) -> Pin<Box<dyn Future<Output = ToolResult> + Send>> {
+        let kind = self.kind;
+        let web = self
+            .config
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let wctx = WebCtx {
+            web,
+            render_requester: self.render_requester.clone(),
+            cancel: ctx.cancel.clone(),
+        };
+        Box::pin(async move {
+            match kind {
+                WebToolKind::Search => exec_web_search(&wctx, &params).await,
+                WebToolKind::Fetch => exec_fetch_content(&wctx, &params).await,
+                WebToolKind::GetCached => exec_get_search_content(&wctx, &params).await,
+            }
+        })
+    }
+}
+
+/// Build the three web tools (`web_search`, `fetch_content`,
+/// `get_search_content`) as [`CoreToolEntry`] values ready to register with an
+/// in-process `CoreAgentLoop` (e.g. Archimedes Mobile Chat/Mail).
+pub fn web_tools(
+    config: Arc<RwLock<WebConfig>>,
+    render_requester: Option<Arc<dyn RenderRequester>>,
+) -> Vec<CoreToolEntry> {
+    vec![
+        CoreToolEntry::new(
+            web_search_spec(),
+            Arc::new(WebToolExecutor {
+                kind: WebToolKind::Search,
+                config: Arc::clone(&config),
+                render_requester: render_requester.clone(),
+            }),
+            ScriptAccess::Allowed,
+        ),
+        CoreToolEntry::new(
+            fetch_content_spec(),
+            Arc::new(WebToolExecutor {
+                kind: WebToolKind::Fetch,
+                config: Arc::clone(&config),
+                render_requester: render_requester.clone(),
+            }),
+            ScriptAccess::Allowed,
+        ),
+        CoreToolEntry::new(
+            get_search_content_spec(),
+            Arc::new(WebToolExecutor {
+                kind: WebToolKind::GetCached,
+                config,
+                render_requester,
+            }),
+            ScriptAccess::Allowed,
+        ),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-    use tokio_util::sync::CancellationToken;
 
-    fn test_ctx() -> ToolCtx {
-        ToolCtx {
-            cwd: PathBuf::from("/tmp"),
-            cancel: CancellationToken::new(),
-            skill_roots: None,
-            boundary: vec![PathBuf::from("/tmp")],
-            file_policy: crate::policy::FilePolicy {
-                reads: crate::policy::AccessPolicy::Sandboxed,
-                writes: crate::policy::AccessPolicy::Sandboxed,
-                shell: crate::policy::AccessPolicy::Allow,
-                rules: Vec::new(),
-            },
-            protected: vec![],
-            // (T03) The two new `ToolCtx` fields (churn-only): no rules, no
-            // home — the hermetic value every direct fixture passes.
-            rules: Vec::new(),
-            home: None,
-            web: crate::web::config::WebConfig::default(),
-            render_requester: None,
-            // (B1) No event sink: emitting is a silent no-op here.
-            event_sink: None,
-        }
+    fn test_ctx() -> WebCtx {
+        WebCtx::default()
     }
 
     #[tokio::test]

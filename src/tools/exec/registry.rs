@@ -56,6 +56,7 @@ use serde_json::Value;
 // never been there. The cross-module import is new for THIS module tree and is
 // deliberate: an entry pairs a spec with the executor that answers it, and the
 // spec type is the provider-facing one the model request carries.
+pub use crate::core_tool::ScriptAccess;
 use crate::provider_types::ToolSpec;
 use crate::tools::types::{ToolCtx, ToolResult};
 
@@ -123,39 +124,16 @@ pub trait ToolExecutor: Send + Sync {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ToolResult> + Send>>;
 }
 
-/// Whether a codemode script may reach a tool.
-///
-/// Replaces `EXCLUDED_FROM_SCRIPT`'s hard-coded 6-name list (the const that lived
-/// in `loop/codemode.rs`). A name-level field is the right shape for five of the
-/// six reasons — but NOT for the sixth case, which is why `mcp`'s
-/// `action: "auth"` refusal STAYS an argument-level special case in
-/// `codemode::interactive_args`: the interactivity is in one of `mcp`'s actions,
-/// and no name-level field can express "this name, except when…".
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ScriptAccess {
-    /// A script may call it AND discover it (it appears in `ALL_TOOLS`, gets a
-    /// `tools.<name>` global, and answers `describeTool` / `searchTools`).
-    Allowed,
-    /// A script may neither call it nor discover it.
-    ///
-    /// ## The payload is DEAD DATA TODAY, and that is deliberate (H11)
-    ///
-    /// `"interactive"` / `"recursive"` are never read: every consumer matches the
-    /// variant and binds `_`, exactly as the const's second tuple element was
-    /// `_` before this change. It is kept because it is the ONLY record of WHY a
-    /// name is excluded — and once F2 hands host tools over the wire, a host will
-    /// be able to exclude a name for a reason the engine has never seen. Do NOT
-    /// invent a user-visible sentence from it without a test pinning that
-    /// sentence; there is no consumer to keep honest yet.
-    Excluded(&'static str),
-}
-
-impl ScriptAccess {
-    /// Whether a script may reach this tool. The one predicate every consumer
-    /// uses, so a fourth consumer cannot get the polarity backwards.
-    pub fn is_callable(&self) -> bool {
-        matches!(self, ScriptAccess::Allowed)
-    }
+/// Transport seam for a wired [`HostTool`]: decouples the coding/registry layer
+/// from `worker::host_tools` so `fulcrum-harness-coding` never depends on
+/// `fulcrum-harness-worker`.
+pub trait HostToolTransport: Send + Sync {
+    fn call(
+        &self,
+        tool: String,
+        cancel: tokio_util::sync::CancellationToken,
+        params: Value,
+    ) -> Pin<Box<dyn Future<Output = ToolResult> + Send>>;
 }
 
 /// One tool: what the model is told it is, what answers it, and whether a script
@@ -273,33 +251,26 @@ pub struct HostTool {
     /// executor exists per spec, and `ToolCtx` has no notion of the call being made
     /// (nor should it — it is the frozen permission bundle, not a dispatch envelope).
     name: String,
-    /// The channel this tool speaks on, or `None` for the DETACHED entry
-    /// [`host_entries`] builds. `Clone` is derived and it SHARES the pending map and
-    /// the outbound sender — the same reason every other handle in this crate is an
-    /// `Arc` or a clonable sender.
-    channel: Option<crate::worker::host_tools::HostToolChannel>,
+    /// The transport this tool speaks on, or `None` for the DETACHED entry
+    /// [`host_entries`] builds.
+    transport: Option<Arc<dyn HostToolTransport>>,
 }
 
 impl HostTool {
-    /// The DETACHED executor: host specs with no Worker channel. Answers the loud
+    /// The DETACHED executor: host specs with no transport. Answers the loud
     /// refusal; never parks. This is what [`host_entries`] builds.
     pub fn detached(name: impl Into<String>) -> Self {
         HostTool {
             name: name.into(),
-            channel: None,
+            transport: None,
         }
     }
 
-    /// The WIRED executor: frames every call over `channel`. Built by
-    /// [`host_entries_attached`](crate::worker::host_tools::host_entries_attached),
-    /// the only place that has a Worker's outbound sender and pending map to hand it.
-    pub fn attached(
-        name: impl Into<String>,
-        channel: crate::worker::host_tools::HostToolChannel,
-    ) -> Self {
+    /// The WIRED executor: frames every call over `transport`.
+    pub fn attached(name: impl Into<String>, transport: impl HostToolTransport + 'static) -> Self {
         HostTool {
             name: name.into(),
-            channel: Some(channel),
+            transport: Some(Arc::new(transport)),
         }
     }
 
@@ -315,17 +286,8 @@ impl ToolExecutor for HostTool {
         ctx: &ToolCtx,
         params: Value,
     ) -> Pin<Box<dyn Future<Output = ToolResult> + Send>> {
-        match self.channel.as_ref() {
-            // The park. `ctx` goes in because the turn token it carries is what the
-            // park races; the boxed future this returns is `'static`, so the borrow
-            // ends here (the token is CLONED out of it — a clone observes the same
-            // cancellation).
-            Some(channel) => crate::worker::host_tools::call_host_tool(
-                channel.clone(),
-                self.name.clone(),
-                ctx,
-                params,
-            ),
+        match self.transport.as_ref() {
+            Some(transport) => transport.call(self.name.clone(), ctx.cancel.clone(), params),
             None => {
                 // The DETACHED refusal. A host tool with no channel is an advertised
                 // tool nobody can serve, and the honest answer to that is a `fail` that
@@ -544,6 +506,33 @@ pub fn host_entries(tools: Vec<ToolSpec>) -> Vec<ToolEntry> {
 /// NOT here and never will be — see the module doc's bound — and the seven
 /// board/artifact verbs are not here either, because their executor is the host's
 /// (see [`builtins`]).
+async fn exec_web_search_ctx(ctx: &ToolCtx, params: &Value) -> ToolResult {
+    let wctx = crate::web::WebCtx {
+        web: ctx.web.clone(),
+        render_requester: ctx.render_requester.clone(),
+        cancel: ctx.cancel.clone(),
+    };
+    crate::web::tools::exec_web_search(&wctx, params).await
+}
+
+async fn exec_fetch_content_ctx(ctx: &ToolCtx, params: &Value) -> ToolResult {
+    let wctx = crate::web::WebCtx {
+        web: ctx.web.clone(),
+        render_requester: ctx.render_requester.clone(),
+        cancel: ctx.cancel.clone(),
+    };
+    crate::web::tools::exec_fetch_content(&wctx, params).await
+}
+
+async fn exec_get_search_content_ctx(ctx: &ToolCtx, params: &Value) -> ToolResult {
+    let wctx = crate::web::WebCtx {
+        web: ctx.web.clone(),
+        render_requester: ctx.render_requester.clone(),
+        cancel: ctx.cancel.clone(),
+    };
+    crate::web::tools::exec_get_search_content(&wctx, params).await
+}
+
 pub const BUILTIN_TOOLS: &[(&str, NativeRun)] = &[
     ("bash", native!(crate::tools::exec::bash::exec_bash)),
     ("read", native!(crate::tools::exec::fs_tools::exec_read)),
@@ -560,15 +549,9 @@ pub const BUILTIN_TOOLS: &[(&str, NativeRun)] = &[
         "read_skill",
         native!(crate::tools::exec::skills::exec_read_skill),
     ),
-    ("web_search", native!(crate::web::tools::exec_web_search)),
-    (
-        "fetch_content",
-        native!(crate::web::tools::exec_fetch_content),
-    ),
-    (
-        "get_search_content",
-        native!(crate::web::tools::exec_get_search_content),
-    ),
+    ("web_search", native!(exec_web_search_ctx)),
+    ("fetch_content", native!(exec_fetch_content_ctx)),
+    ("get_search_content", native!(exec_get_search_content_ctx)),
 ];
 
 /// The seven loop-internal tools and their script reach.

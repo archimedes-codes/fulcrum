@@ -25,7 +25,7 @@ use super::types::{
     cost_usd_from_usage, parse_error_chunk, ChatRole, FinishReason, MessageContent, ModelRequest,
     Provider, ProviderError, ProviderEvent, ToolCall, ToolCallDelta, Usage,
 };
-use crate::tools::ContentBlock;
+use crate::core_types::ContentBlock;
 
 /// The accumulated per-item tool-call state for the OpenAI Responses
 /// wire (a `function_call` output item: the `id` + `name` arrive at

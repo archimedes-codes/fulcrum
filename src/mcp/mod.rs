@@ -3,7 +3,7 @@
 //! transports, OAuth 2.1 (discovery + DCR + PKCE + refresh), the server
 //! manager, and the `mcp` proxy tool handler.
 
-pub mod callback;
+pub use crate::oauth_callback as callback;
 pub mod config;
 pub mod http;
 pub mod manager;

@@ -16,6 +16,8 @@
 // ── T5/S1 — the pure leaf modules (ADR 0091, `docs/roadmap/` T5 plan Step A) ──
 // Moved by `git mv` with every `mod`/`#[cfg(test)]` block verbatim; the desktop
 // reaches them through the re-export seam in `src-tauri/src/agent/mod.rs`.
+pub mod core_tool;
+pub mod core_types;
 pub mod debuglog;
 /// The ALWAYS-ON diagnostics channel — separate from `debuglog` because `debuglog`
 /// is the `ARCHIMEDES_DEBUG` protocol transcript (every `→`/`←` frame, prompts
@@ -184,6 +186,7 @@ mod source_lints;
 // no_code_reaches_a_desktop_module` is the proof, not this comment.
 pub mod harness;
 pub mod normalize;
+pub mod oauth_callback;
 pub mod persist;
 pub mod subagent;
 
@@ -209,6 +212,7 @@ pub mod subagent;
 // names `tauri`, `rusqlite` or `archimedes_lib` here, and
 // `boundary_pins::no_code_names_the_desktop_ui_framework` strips comments
 // before it scans, which is what makes that line legal rather than lucky.
+pub mod key_helper_runner;
 pub mod provider_auth;
 
 // ── T8 — the Worker engine (S8.1 → S8.3, bottom-up on dependency) ───────────

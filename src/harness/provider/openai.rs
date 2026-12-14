@@ -24,7 +24,7 @@ use super::types::{
     MessageContent, ModelRequest, Provider, ProviderError, ProviderEvent, ToolCall, ToolCallDelta,
     Usage, WireToolCall,
 };
-use crate::tools::ContentBlock;
+use crate::core_types::ContentBlock;
 
 // ── (issue #122) the shared sanitisation-placeholder vocabulary ───────────
 //

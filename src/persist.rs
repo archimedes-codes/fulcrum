@@ -67,8 +67,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use serde_json::Value;
 
 use crate::seams::FulcrumPersistence;
-use crate::store_rows::SessionInfo;
-use crate::worker_types::StoreFrame;
+use crate::store_rows::{SessionInfo, StoreFrame};
 
 /// The Supervisor's sole-writer transcript persister (ADR 0025). Applies
 /// the Worker's store frames to SQLite (idempotent upserts) and ensures

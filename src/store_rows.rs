@@ -239,3 +239,30 @@ pub struct DisplayRow {
     pub payload_json: serde_json::Value,
     pub created_at: i64,
 }
+
+// ── `StoreFrame` ──────────────────────────────────────────────────────────────
+
+/// The store-frame summary (`TranscriptPersister` consumes it — the persistence
+/// frames in a single vocabulary).
+#[derive(Debug, Clone, PartialEq)]
+pub enum StoreFrame {
+    Insert {
+        session_id: String,
+        seq: u64,
+        role: String,
+        content_json: String,
+    },
+    Replace {
+        session_id: String,
+        rows: Vec<(u64, String, String)>,
+    },
+    Display {
+        session_id: String,
+        rows: Vec<DisplayRow>,
+    },
+    ContextUsage {
+        session_id: String,
+        used: u64,
+        window: u64,
+    },
+}

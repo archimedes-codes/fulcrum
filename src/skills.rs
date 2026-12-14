@@ -613,25 +613,7 @@ pub(crate) fn is_tag_safe_name(name: &str) -> bool {
 /// other moves with it, and both sides carry tests for the same name set
 /// (`scout` / `fast-recon` / mixed case in; `has space`, `a_b`, `a.b`,
 /// `café`, `a--b`, `-lead`, `trail-` out).
-pub fn is_mentionable_name(name: &str) -> bool {
-    let mut expect_segment = true; // a segment is due (start, or after a `-`)
-    for c in name.chars() {
-        if c == '-' {
-            if expect_segment {
-                return false; // leading `-`, or `--`
-            }
-            expect_segment = true;
-            continue;
-        }
-        if !c.is_ascii_alphanumeric() {
-            return false; // space, `_`, `.`, `"`, a control char, …
-        }
-        expect_segment = false;
-    }
-    // Must end on a segment (a trailing `-` matches no token), and must not
-    // be empty.
-    !expect_segment
-}
+pub use crate::core_types::is_mentionable_name;
 
 /// A trailing `#` comment ends an inline frontmatter value, the way pi's `yaml`
 /// ends a plain scalar at one (`name: a # note` is `a` to pi, not `a # note`).

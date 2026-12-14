@@ -63,7 +63,7 @@ pub use budget::{
     ProviderSource, TeamBudget, UserBudget, BUDGET_POLL_INTERVAL_MILLIS,
 };
 pub use gcloud::{adc_file_path, describe_error, parse_adc, token as gcloud_token, AdcCredential};
-pub use key_helper::run as run_key_helper;
+pub use key_helper::{run as run_key_helper, KeyHelperOutput, KeyHelperRunner};
 pub use oidc::{authenticate_oidc, credential_from_session, OidcSession};
 // T5's login surface (issue #126): the PKCE DCR orchestrator + the legacy CLI
 // SSO device flow. `ProviderLoginStep`/`TeamDto` are declared in
@@ -150,6 +150,29 @@ pub async fn resolve_bearer_at(
     client: &reqwest::Client,
     execute_helpers: bool,
 ) -> Option<String> {
+    resolve_bearer_at_with_runner(
+        provider,
+        auth_file,
+        config_dir,
+        client,
+        execute_helpers,
+        key_helper::default_runner(),
+    )
+    .await
+}
+
+/// Path-taking core with an explicit optional [`KeyHelperRunner`].
+///
+/// Desktop passes `Some(&ChildprocKeyHelperRunner)` (or installs the default
+/// runner via [`key_helper::install_default_runner`]); mobile passes `None`.
+pub async fn resolve_bearer_at_with_runner(
+    provider: &crate::config_types::ProviderConfig,
+    auth_file: &Path,
+    config_dir: &Path,
+    client: &reqwest::Client,
+    execute_helpers: bool,
+    key_helper_runner: Option<&dyn KeyHelperRunner>,
+) -> Option<String> {
     // `client` and `config_dir` are both live now (the `gcloud_adc` flow uses
     // them; T5/T6 will use `client` for a synchronous refresh before serving an
     // expiring token). No parameter is left unnamed.
@@ -216,7 +239,13 @@ pub async fn resolve_bearer_at(
             if !execute_helpers {
                 None
             } else {
-                match key_helper::run(&provider.api_key).await {
+                match key_helper::run_with_optional_runner(
+                    &provider.api_key,
+                    key_helper::HELPER_TIMEOUT,
+                    key_helper_runner,
+                )
+                .await
+                {
                     Ok(token) => Some(token),
                     Err(e) => {
                         crate::debuglog::log(&format!(
