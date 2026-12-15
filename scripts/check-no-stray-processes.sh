@@ -392,7 +392,7 @@ refuse_self_test_only_env_seams() {
 # shares a 15-char comm, and `fake_worker` vs `fake_worker_core` never collide there
 # (only `fake_worker_corruptor` does). Adding names is cheap; a name nothing builds is
 # not, which is why the floor below exists.
-MATCH_IMAGES=()
+MATCH_IMAGES=(fake_worker fake_worker_core fake_mcp_stdio fake_mcp_stdio_core)
 MATCH_IMAGES_WINDOWS=(fake_worker.exe fake_worker_core.exe fake_mcp_stdio.exe fake_mcp_stdio_core.exe)
 
 # ---------------------------------------------------------------------------
