@@ -4,21 +4,13 @@
 # under a `tests/` directory; the production ledger is scripts/file-size-baseline.txt.
 # The test class is gated AND seeded at the same 1000 (ADR 0112), so at this threshold
 # an exemption would be indistinguishable from a grandfathered entry and none applies.
-5543	src/store/sessions.test.ts
-3328	src-tauri/src/agent/session/tests/mod.rs
-2496	src-tauri/tests/worker_e2e.rs
-2089	src/components/settings/SettingsPage.test.tsx
-1911	src/App.test.tsx
-1760	src/components/ChatStream.test.tsx
+3320	src/store/sessions.test.ts
+3285	src-tauri/src/agent/session/tests/mod.rs
+2053	src/components/settings/SettingsPage.test.tsx
+1780	src-tauri/tests/worker_e2e.rs
 1559	src/lib/paletteCompleteness.test.ts
-1487	src-tauri/tests/ipc.rs
-1448	src/components/SpacesList.test.tsx
-1395	src/lib/skills.test.ts
-1342	src/components/chat/MessageList.scroll.test.tsx
-1328	src/components/ChatStreamMentionPicker.test.tsx
-1241	src/components/ChatStreamDirectoryCompletion.test.tsx
+1443	src-tauri/tests/ipc.rs
+1179	src/lib/skills.test.ts
 1152	src-tauri/src/storage/db/tests/sessions.rs
+1140	src-tauri/src/storage/batching/tests/mod.rs
 1109	src-tauri/tests/provider_oauth_flow.rs
-1151	src-tauri/src/storage/batching/tests/mod.rs
-1072	src/store/tasks.test.ts
-1051	src/components/SidePane.test.tsx

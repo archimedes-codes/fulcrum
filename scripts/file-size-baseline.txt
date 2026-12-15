@@ -5,22 +5,16 @@
 # ratcheted", and the hard 800-line gate still applies to them. Inline Rust
 # `#[cfg(test)] mod tests` ARE counted — that is what makes this ratchet undodgeable.
 2007	src-tauri/src/agent/session/naming.rs
-1525	src-tauri/src/agent/session/mod.rs
-1372	src/store/sessions.ts
-1301	src-tauri/src/config.rs
-1203	src-tauri/src/commands/settings.rs
+1502	src-tauri/src/agent/session/mod.rs
+1285	src-tauri/src/config.rs
+1201	src-tauri/src/commands/settings.rs
 1168	src-tauri/src/commands/agents.rs
-1141	src-tauri/src/agent/session/router.rs
+1120	src-tauri/src/agent/session/router.rs
 1086	src-tauri/src/agent/errors.rs
-909	src-tauri/src/commands/tray.rs
-866	src-tauri/src/agent/provider_auth/refresh.rs
+905	src-tauri/src/commands/tray.rs
+881	src/store/sessions.ts
 797	src-tauri/src/commands/skill_remotes.rs
-796	src-tauri/src/lib.rs
-771	src/components/chat/MessageList.tsx
-750	src-tauri/src/mail/service.rs
-745	src-tauri/src/agent/session/chat_session.rs
-743	src-tauri/src/mail/sync.rs
-737	src/components/settings/EmailSection.tsx
-735	src-tauri/src/commands/tasks.rs
-711	src/App.tsx
+752	src-tauri/src/lib.rs
+729	src/lib/fulcrum-film/scene.ts
+715	src-tauri/src/mail/sync.rs
 704	src/store/mail.ts
