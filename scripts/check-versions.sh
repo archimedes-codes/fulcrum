@@ -29,6 +29,23 @@
 # named archimedes-*" would be red on a tree that is not broken.
 #
 # Usage: check-versions.sh [repo-root] [--tag vX.Y.Z]   (root default: .)
+#
+# ⚠ DURABLE LESSON FOR WHOEVER EDITS THE COMMENTS IN THIS FILE NEXT: three review
+# rounds in a row have produced the same defect here — a comment naming the right
+# VERDICT and the wrong MECHANISM. Round 1 said 11e reddened because "the caret
+# comparison catches it by accident"; round 2 said the caret branch "extracts
+# `want_major="^0"`"; both are false, because `pin_of` rewrites a caret to `*`
+# before the branch test and the `*` arm skips the comparison, so no caret ever
+# reaches that code. Every verdict those comments reached was correct; every
+# mechanism they named was invented.
+#
+# So: DO NOT WRITE A SENTENCE ABOUT HOW THIS GUARD WORKS UNTIL YOU HAVE READ THE
+# FUNCTION THAT DOES IT. If you cannot verify a mechanism by reading the code
+# path, describe the OBSERVABLE BEHAVIOUR instead — "exits 0", "prints this",
+# "is silent" — and leave the internals out. An observable claim can be checked
+# by running the script on a fixture; an invented mechanism cannot be checked at
+# all, and it is the kind of error that survives review because it sounds
+# plausible and points at a real function name.
 
 set -euo pipefail
 
@@ -307,17 +324,41 @@ harness_family_scan() {
 }
 
 # Emits `pin|<name>|<requirement>` for every `archimedes-codes-harness*`
-# requirement in a manifest dependency table, in the manifest OWN notation:
-# `=0.12.12` for an exact pin, `^0.12` for a caret, `*` for a path or table form
-# this scanner will not guess at.
+# requirement in a manifest dependency table, in the manifest OWN notation — with
+# ONE normalisation, and it is the normalisation that matters:
 #
-# THE `=` IS PART OF THE VALUE, AND IT IS NOT DECORATION. An exact pin and a caret
-# are compared by different rules (assertion 3: an exact pin exactly, a caret on
-# `major.minor` only), and the form is the only thing in the record that says which
-# rule applies — so this function must not normalise it away. It used to strip the
-# leading `=`, which left every exact pin indistinguishable from a caret
-# requirement and made a patch-level pin drift pass. `check-versions.test.sh` case
-# 11g is the fixture that catches it.
+#   * `=0.12.12` is returned WHOLE, `=` included: the exact-pin form;
+#   * a bare `0.12.12` is returned as written;
+#   * EVERYTHING ELSE IS RETURNED AS `*` — and that includes a CARET. `^0.12.13`
+#     never leaves this function as `^0.12.13`; `pin_of`'s last test is "does the
+#     requirement start with a digit?", a `^` does not, so it returns `*`. Measured
+#     on this function: `=0.12.12`→`=0.12.12`, `0.12.12`→`0.12.12`, and
+#     `^0.12.13`, `^0.12`, `~1.2` and `>=1.0, <2.0` ALL →`*`.
+#
+# So `*` carries TWO different meanings and nothing downstream can tell them
+# apart: a form this scanner will not guess at (a path or table dependency, which
+# is what the `*` arm's comment in assertion 3 is written for), and a requirement
+# this scanner DID see but has no rule for. The second meaning is the one to
+# remember, because it is why no caret is ever compared — see assertion 3.
+#
+# THE `=` IS PART OF THE VALUE, AND IT IS NOT DECORATION. An exact pin and a bare
+# requirement are compared by different rules (assertion 3: an exact pin exactly,
+# anything else on `major.minor`), and the form is the only thing in the record
+# that says which rule applies — so this function must not normalise it away. It
+# used to strip the leading `=`, which left every exact pin indistinguishable from
+# a bare requirement and made a patch-level pin drift pass.
+# `check-versions.test.sh` case 11g is the fixture that catches it.
+#
+# ⚠ GAP, RECORDED NOT FIXED: a caret requirement is UNCOMPARABLE here, not
+# "compared on major.minor". `pin_of` turns it into `*`, assertion 3's `*` arm
+# skips it, so `^99.0.0` against a lock at `0.12.12` is silent. The `major.minor`
+# comparison below the `=` arm is unreachable for every shape cargo actually
+# writes for a caret; it is live only for a bare requirement with no `=` and no
+# `^`. Fixing it means teaching `pin_of` to pass `^` through and giving the
+# comparison a rule for it — a behaviour change, deliberately out of scope for a
+# comment pass. Do not read any comment in this file as saying the caret path is
+# covered. 11h's fixture comment in `check-versions.test.sh` is the place a
+# reader looks for the caret rule, so it carries the same correction.
 #
 # The table test is written as a bracket-expression literal for the optional
 # quote, never as `\"?`: inside the single-quoted awk program below, a
@@ -604,9 +645,19 @@ check_engine_versions_agree() {
   # Teeth this guard never had. The manifest requirement and the resolved version
   # are two statements about the same package and nothing else in the repo
   # compares them: a `cargo update` that moves a pin, or a hand-edited lock,
-  # leaves the manifest claiming a version the build does not use. Exact pins are
-  # compared exactly; a caret requirement only has to agree on its major.minor,
-  # because that is all it claims.
+  # leaves the manifest claiming a version the build does not use. An exact pin is
+  # compared exactly; a requirement in any OTHER form is compared on its
+  # `major.minor`, because that is all it claims.
+  #
+  # ⚠ "ANY OTHER FORM" IS NOT "A CARET", AND THE DIFFERENCE IS A GAP IN THIS GUARD.
+  # `harness_manifest_pins` normalises a caret to `*` before this loop ever sees it
+  # (`pin_of`'s "does it start with a digit?" test), and the `*` arm below then
+  # skips the comparison. So a caret requirement is not compared on `major.minor` —
+  # it is not compared AT ALL. Measured: `^0.13.0` and `^0.13.12` over a lock
+  # resolving `0.12.12` both print "versions match" and exit 0. The `major.minor`
+  # comparison at the foot of this loop is reachable only for a bare requirement
+  # with no `=` and no `^`, which is not a shape cargo writes for a caret pin.
+  # Recorded, not fixed: closing it is a behaviour change.
   local -a mismatch=()
   if [[ -f "$manifest" ]]; then
     local pins
@@ -624,9 +675,21 @@ check_engine_versions_agree() {
         continue
       fi
       if [[ "$pin" == \** ]]; then
-        # Path or table form: the lock is the only witness, so agreement is
-        # vacuous. Assertion 1 registry test is what catches a package that
-        # resolved from the tree instead.
+        # ⚠ THIS ARM IS REACHED BY TWO DIFFERENT SHAPES, AND ONLY ONE OF THEM IS
+        # "path or table form". `pin_of` returns `*` both for a dependency this
+        # scanner will not guess at (a path or table value) AND for every caret,
+        # because a `^` is not a digit. So this arm's original claim — "path or
+        # table form: the lock is the only witness" — is true of one caller and
+        # false of the other, and the second one is the common case.
+        #
+        # The CONSEQUENCE, stated plainly because it is a gap and not a design:
+        # skipping here means a caret requirement is UNCOMPARABLE against the
+        # lock. Measured, `^0.13.0` over a lock at `0.12.12` — a different MAJOR —
+        # prints "versions match" and exits 0, and so does `^0.13.12`. Assertion 3
+        # therefore judges ONLY the exact (`=`) pins in this manifest.
+        # Assertion 1 registry test is what catches a package that resolved from
+        # the tree instead, and it is the only other rule with any teeth over a
+        # caret pin. Recorded, not fixed.
         continue
       fi
       if [[ "$pin" == =* ]]; then
@@ -634,24 +697,37 @@ check_engine_versions_agree() {
         #
         # `pin_of` used to STRIP the leading `=` before returning, which left this
         # branch testing for a character the string no longer had: `[[ "$pin" == *=*
-        # ]]` was false for all six exact pins, so every one of them fell into the
-        # caret branch below and was compared on `major.minor` ONLY. Measured:
+        # ]]` was false for all six exact pins, so every one of them fell through
+        # to the `else` branch at the foot of this loop and was compared on
+        # `major.minor` ONLY. Measured:
         # `=0.12.13` in the manifest against `0.12.12` in the lock printed
-        # "versions match" and exited 0 — a patch-level pin drift sailed through the
-        # one assertion whose whole job is to catch a pin nobody bumped. The existing
-        # fixture could not see it, and NOT for the reason this sentence used to
-        # name. It was not that 11e's `=0.13.0` tripped the CARET comparison:
-        # measured, a caret form against a lock of another MAJOR (`^0.13.0` over
-        # `0.12.12`) prints "versions match" and exits 0 on BOTH this script and the
-        # pre-fix one, because the caret branch extracts `want_major="^0"` — the `^`
-        # is never stripped — so `13 != 12` is never compared and that branch cannot
-        # refuse ANYTHING. What reddened 11e was the exact-string comparison below
-        # once the `=` was kept: `0.13.0 != 0.12.12`, so the case passed as a side
-        # effect of the same fix, and the caret branch was not involved in its
-        # passing at all. Which leaves the caret branch itself UNTESTED for
-        # refusal: it can only ever agree, in either direction. So the stated
-        # contract was stronger than the implementation, in the direction that
-        # matters.
+        # "versions match" and exited 0 on `31916a5`'s script — a patch-level pin
+        # drift sailed through the one assertion whose whole job is to catch a pin
+        # nobody bumped. The existing fixture could not see it, and NOT for the
+        # reason this sentence used to name. It was not that 11e's `=0.13.0`
+        # tripped any caret comparison: measured, a caret form against a lock of
+        # another MAJOR (`^0.13.0` over `0.12.12`) prints "versions match" and
+        # exits 0 on BOTH this script and `31916a5`'s — but NOT because of
+        # anything the `else` branch does. The caret never reaches that branch:
+        # `pin_of` has already turned `^0.13.0` into `*` (its `if (req !~ /^[0-9]/)
+        # return "*"` test), so the `*` arm above skips the comparison before any
+        # major/minor is extracted. The `want_major="^0"` explanation this comment
+        # used to give describes code the caret never runs.
+        #
+        # And 11e was NOT reddened by the exact-string comparison either — that is
+        # the second half of the wrong mechanism. Measured, 11e's shape (`=0.13.0`
+        # against `0.12.12`) exits 1 on `31916a5`'s script too, via the `else`
+        # branch's major/minor comparison: `0.13 != 0.12` is a MAJOR-level
+        # disagreement and that branch does catch one. What 11e could never see is
+        # a PATCH-level drift, which keeps the same M.m and differs only below the
+        # point that branch looks at — so it stays green there and reddens only
+        # once the `=` is kept and this arm compares the string. No caret-handling
+        # code was involved on either side of that.
+        #
+        # Which leaves the `else` branch's major/minor comparison UNTESTED for
+        # refusal by any shape cargo writes for a caret, since only a bare
+        # requirement reaches it. So the stated contract was stronger than the
+        # implementation, in the direction that matters.
         #
         # The leading `=` is now KEPT and this tests the FORM first.
         local want="${pin#=}"

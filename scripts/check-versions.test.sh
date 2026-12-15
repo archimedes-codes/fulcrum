@@ -388,20 +388,23 @@ assert_contains "the umbrella case names the umbrella" "archimedes-codes-harness
 assert_contains "the umbrella case says why" "UMBRELLA" "$output"
 
 # 11g. An EXACT pin drifted by ONE PATCH -> exit 1. This is the case assertion 3
-#      claims to cover and did not: its own comment says "exact pins are compared
-#      exactly; a caret requirement only has to agree on its major.minor", but
-#      `pin_of` stripped the leading `=` before returning it, so
+#      claims to cover and did not: its own comment says "an exact pin is compared
+#      exactly; a requirement in any other form is compared on its major.minor",
+#      but `pin_of` stripped the leading `=` before returning it, so
 #      `[[ "$pin" == *=* ]]` was false for ALL SIX exact pins and every one of them
-#      fell into the caret branch and was compared on `major.minor` only.
+#      fell into the `else` branch (the major/minor comparison) and was compared on
+#      `major.minor` only.
 #      `=0.12.13` against a lock resolving `0.12.12` printed "versions match" and
 #      exited 0. A guard whose stated contract was stronger than its
 #      implementation, in the one direction the contract existed for.
 #
-#      ⚠ 11e CANNOT see this. It moves a pin to `=0.13.0` — a different MAJOR — so
-#      the caret comparison catches it by accident and the case looks like it is
+#      ⚠ 11e CANNOT see this, and NOT for the reason this comment used to give. It
+#      moves a pin to `=0.13.0` — a different MAJOR — which the major/minor branch
+#      DOES catch, so 11e is green on `31916a5`'s script too and looks like it is
 #      exercising the exact-pin rule. It is not. That is why this fixture exists
 #      separately rather than as an edit to 11e: a patch-level move is the only
-#      shape that tells the two branches apart.
+#      shape that tells the two branches apart. (Measured against `31916a5`:
+#      11e exits 1 via `0.13 != 0.12`; 11g exits 0 because `0.12 == 0.12`.)
 root="$tmp_root/harness-exact-pin-patch-drifts"
 make_lock_fixture "$root" "1.2.3" "0.12.12"
 sed 's/"=0\.12\.12"/"=0.12.13"/' "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
@@ -414,23 +417,42 @@ assert_contains "the patch drift names the resolved version" "0.12.12" "$output"
 assert_contains "the patch drift says an exact pin is compared exactly" "compared exactly" "$output"
 
 # 11h. A CARET requirement whose patch disagrees with the lock -> exit 0. The
-#      control for 11g, and the half of assertion 3 that is correct: a caret
-#      claims `major.minor` and nothing finer, so `^0.12.13` against a lock at
-#      `0.12.12` AGREES. Without this case the only way to make 11g pass is to
+#      control for 11g. WITHOUT this case the only way to make 11g pass is to
 #      compare every requirement exactly, which would redden a tree that moved a
 #      caret pin's patch on purpose.
 #
 #      ⚠ IT DOES NOT PIN THE BRANCHING, which this case's comment used to claim.
-#      Both stay green either way: measured, 11h exits 0 on the PRE-fix script too,
+#      Both stay green either way: measured, 11h exits 0 on `31916a5`'s script too,
 #      so it cannot tell the two branches apart — and cannot in principle, because
 #      the pre- and post-fix caret branches are the same code. What it pins is the
 #      caret branch's LENIENCY surviving the change: that a stricter exact-pin rule
 #      did not leak into the caret path. 11g is the mutation-sensitive fixture;
-#      11h is the control that says the change stayed inside its lane.
+#      11h is the control that says the change stayed inside its lane. ("Pre-fix"
+#      here means `31916a5`; see the sensitivity table under case 11j for why the
+#      baseline SHA has to be named.)
+#
+#      ⚠⚠ AND THE "LENIENT CARET RULE" THIS CASE IS NAMED FOR DOES NOT EXIST AS
+#      CODE. This comment used to say a caret "claims major.minor and nothing
+#      finer, so `^0.12.13` against a lock at `0.12.12` AGREES" — as though some
+#      comparison ran and passed. Measured: `pin_of` rewrites `^0.12.13` to `*`
+#      before assertion 3 sees it, and assertion 3's `*` arm skips the comparison
+#      entirely, so NOTHING is compared. 11h is green because the caret pin is
+#      UNCOMPARABLE, not because a lenient rule agreed with it. Proof that no
+#      rule ran: `^0.13.0` and `^0.13.12` over a lock at `0.12.12` — different
+#      MAJOR, different MINOR — also exit 0. A lenient major/minor rule would
+#      refuse both.
+#
+#      So this fixture's honest value is narrower than its name: it pins that a
+#      caret pin does NOT redden the guard, which is the behaviour a reader should
+#      expect — but it does so by way of a gap, not a rule. It is NOT evidence
+#      that assertion 3 handles carets correctly, and it must not be cited that
+#      way. The gap is recorded in `check-versions.sh` at `pin_of` and at
+#      assertion 3's `*` arm; closing it is a behaviour change and is out of scope
+#      here.
 root="$tmp_root/harness-caret-patch-agrees"
 make_lock_fixture "$root" "1.2.3" "0.12.12"
 # `^` rather than `=` on one pin only, so the family still agrees on 0.12 and the
-# caret branch is the only rule that can judge it.
+# caret path is the only one whose treatment of this pin is in question.
 sed 's/"=0\.12\.12"/"^0.12.13"/' "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
   mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
 run_check "$root"
@@ -443,9 +465,12 @@ assert_contains "the caret control still reports the app version" "versions matc
 #      declaring the umbrella in `src-tauri/Cargo.toml` fell through to assertion 3
 #      and was reported as version disagreement: the right verdict for the wrong
 #      reason, sending an operator chasing a compat-shim regression to a message
-#      about versions. Measured against the pre-fix script this shape exited 0 with
-#      only a "stale entry" note, because the lock's own block is what the guard saw
-#      and nothing resolved to it.
+#      about versions. Measured against `31916a5`'s script (the commit BEFORE the
+#      one that added this assertion's manifest-only branch) this shape exited 0
+#      with only a "stale entry" note, because the lock's own block is what the
+#      guard saw and nothing resolved to it. THREE assertions redden against that
+#      baseline, and zero against `5a5c9e2` or `a5f8309` — see the sensitivity
+#      table under case 11j.
 #
 #      ⚠ 11f is the resolved half of the same rule (the app's dependency list names
 #      the umbrella, so a requirement line carries it). This is the manifest half,
@@ -473,22 +498,43 @@ assert_contains "the manifest-only umbrella says it came from the manifest" "man
 #      Assertion 1 decides judged-vs-stale against `${req_names[@]}` PLUS
 #      `${manifest_req_names[@]}`, so a crate the manifest still pins stays JUDGED
 #      even when the lock's app block stops naming it — the count floor then still
-#      sees six, and there is no floor refusal to misdiagnose. What the omission
-#      DOES cost is assertion 3: with no `req|` line, that crate's lock version has
-#      nothing to be compared against and the manifest↔lock comparison silently
-#      skips it. A lock that drifted `core` alone under a `=0.12.12` pin therefore
-#      exits 0 here. That is a real hole in this guard and it is recorded, not
-#      fixed: the manifest-side lookup at assertion 3 matches on NAME and never
-#      asks whether a resolved requirement carries it.
+#      sees six, and there is no floor refusal to misdiagnose. That half is correct
+#      and is what this fixture proves.
+#
+#      ⚠⚠ THE SECOND HALF OF THIS PARAGRAPH WAS FALSE AND IS REMOVED. It used to
+#      say the omission "DOES cost assertion 3: with no `req|` line, that crate's
+#      lock version has nothing to be compared against and the manifest↔lock
+#      comparison silently skips it", and drew the conclusion "a lock that drifted
+#      `core` alone under a `=0.12.12` pin therefore exits 0 here". Measured, that
+#      conclusion is wrong, and the sentence before it misreads the code:
+#      assertion 3 resolves each manifest pin against `${judged[@]}` — the
+#      `[[package]]` BLOCKS, by name — and never consults the app block's
+#      `dependencies` list. So the omitted dependency line is IRRELEVANT to
+#      assertion 3: `core` is still judged (via the manifest name), its block is
+#      still in `${judged[@]}`, and the manifest pin is still compared against
+#      that block's version. Isolated both ways: with the line omitted and `core`'s
+#      block drifted to `0.13.0` under a `=0.12.12` pin, the guard exits 1; with
+#      the line PRESENT and the same drift, it exits 1 identically, via assertion 2
+#      ("the engine family does not agree on ONE version"). The omission changes
+#      nothing assertion 3 or 2 can see.
+#
+#      So there is NO "recorded, not fixed" hole here, and the previous sentence
+#      that justified recording one was the only justification there was. What the
+#      omission DOES cost is narrower and real: `core` stops appearing in
+#      `${req_names[@]}`, so assertion 1's "something resolves to it" evidence for
+#      that crate now comes from the manifest alone rather than from both witnesses.
+#      That is a weakening of assertion 1's evidence, not a silent skip in
+#      assertion 3, and it is not a refusal this guard loses.
 #
 #      MUTATION-PROVED, and the mutation is the one this shape is about: with
 #      assertion 1's judged loop narrowed to `${req_names[@]}` alone — the manifest
 #      names dropped — this fixture goes RED with exit 1 and the count floor saying
 #      "resolves 5 archimedes-codes-harness* package(s) … refusing to pass on a set
 #      this small", which is precisely the misdiagnosis nit B names. It is NOT
-#      sensitive to the 5a5c9e2 pre-fix script (both are green there: that change
-#      touched assertion 3's pin comparison, not this), so its proof is this
-#      mutation and not the revert.
+#      sensitive to the `31916a5` pre-fix script either (measured: 11j is green on
+#      `31916a5`, `5a5c9e2` and `a5f8309` alike — all three changes touched
+#      assertion 3's pin comparison or the umbrella header, not assertion 1), so
+#      its proof is this mutation and not any revert.
 #
 #      ⚠ WHAT IS UNTESTED HERE, SAID PLAINLY: nit B's original claim — that an
 #      `--offline` / `--locked` lock produced a FLOOR-REFUSAL message that
@@ -507,6 +553,48 @@ assert_contains "the manifest-only umbrella says it came from the manifest" "man
 #      and not a `[[package]]` block at all, so it never exercised the shape named
 #      above and its "staying right is pinned rather than assumed" argument did not
 #      apply to it.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+# FIXTURE SENSITIVITY, WITH THE BASELINE SHA NAMED — because "pre-fix" is
+# ambiguous and the two readings INVERT the table.
+#
+# This file has three fixtures whose value is measured by running them against an
+# OLDER `check-versions.sh`. There are two plausible baselines and they do not
+# agree:
+#
+#   * `31916a5` — the commit before `5a5c9e2`, i.e. before the exact-pin fix and
+#     before the umbrella manifest-only branch. Against THIS baseline the table
+#     below is exactly right.
+#   * `5a5c9e2` — the commit `a5f8309` re-reviews. It ALREADY CONTAINS BOTH FIXES,
+#     so against this baseline nothing is sensitive and the table reads backwards.
+#
+# Every count below was measured by checking out that SHA's
+# `scripts/check-versions.sh` and running these fixtures against it with the
+# assertions in this file. "n failures" = n assertions in that case's block
+# redden.
+#
+#   baseline `31916a5`:
+#     11e  exit 1, 0 failures   (green — `0.13 != 0.12` is caught by the
+#                               major/minor branch, so it proves nothing here)
+#     11g  exit 0, 5 failures   SENSITIVE — this is the exact-pin fix's proof
+#     11h  exit 0, 0 failures   control, green by design
+#     11i  exit 0, 3 failures   SENSITIVE — the umbrella manifest-only branch
+#     11j  exit 0, 0 failures   NOT sensitive to any revert (see below)
+#
+#   baseline `5a5c9e2`: 0 failures for all five. Both fixes are already in it,
+#     so it is not a usable baseline for any of these claims.
+#
+#   baseline `a5f8309` (this tree): 0 failures for all five — the suite is green.
+#
+# So the accurate one-line statement is: 11g and 11i are sensitive to a revert of
+# `5a5c9e2` (measured against `31916a5`: 5 and 3 failures, all in those two
+# cases); 11h is a control and sensitive to nothing by design; 11j is NOT
+# sensitive to either revert and is proved only by the mutation named above.
+#
+# 11j's mutation, restated with the same precision: narrowing assertion 1's judged
+# loop to `${req_names[@]}` alone makes 11j go RED (exit 1, count floor "resolves
+# 5 …"), and no baseline revert does. A mutation that reddens the fixture and a
+# revert that does not are different claims, and only the first one is true here.
 root="$tmp_root/harness-unresolved-harness-block"
 make_lock_fixture "$root" "1.2.3" "0.12.12"
 # Drop the app block's resolved-dependency line for `core` and leave `core`'s own

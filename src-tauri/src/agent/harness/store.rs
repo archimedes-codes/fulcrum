@@ -7,7 +7,7 @@
 //! `store` exists in that crate, so `archimedes_codes_harness_core::store` does
 //! not resolve), and `archimedes-codes-harness-worker` re-exports them
 //! (`worker/src/harness/mod.rs:6-8`). That re-export is why this file, and the
-//! `store` re-export at the foot of the alias block in `harness/mod.rs:97`, spell
+//! `store` re-export inside the alias block in `harness/mod.rs:95-97`, spell
 //! those paths `_worker` rather than `_core`: `_core` owns the declaration but
 //! carries only PART of what the block re-exports, so one owner for the WHOLE
 //! block is what keeps every import list intact. The ⚠ owner note over that block
@@ -390,7 +390,7 @@ mod tests {
             before, "sqlite error: Query returned no rows",
             "the desktop's own spelling, unchanged (this is the half no test could see \
              before: what the string WAS). The sentence is rusqlite's own `Display` for \
-             `QueryReturnedNoRows`, spelled as it prints — `errors.rs:963` uses the same \
+             `QueryReturnedNoRows`, spelled as it prints — `errors.rs:1149-1158` uses the same \
              variant but only pins the `sqlite error: ` prefix, so it never had to spell \
              the rest out."
         );
