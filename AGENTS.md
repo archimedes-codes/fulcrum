@@ -397,6 +397,11 @@ No. Claim the Session done so the card advances and a fresh Session picks it up 
 card's artifacts. Recorded after card #9's `specify` run (engine → crates.io cutover);
 the ask itself is the part that was redundant, not the plan.
 
+**When a run's tasks are all complete, what happens next?** The review loop — review the
+integrated diff, fix what it finds, then deliver — and it delivers by **opening a PR**,
+never by merging in-session. Recorded after card #9's `implement` run; the standing keys
+are `after-tasks: review-loop` and `delivery: open-pr`.
+
 ## ADR archive: condense in place, slug-preserved
 
 ADRs live in `docs/decisions/` as `NNNN-slug.md` with a `status:` frontmatter.
