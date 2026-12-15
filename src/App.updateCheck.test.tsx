@@ -74,6 +74,12 @@ vi.mock("./lib/tauri", async () => {
     listenMailAccountStatus: ok(() => {}),
     listenMailOutboxUpdated: ok(() => {}),
     listenMailDraftReady: ok(() => {}),
+    // `useMailNewMailAlert`, mounted at the `App` root beside `MailEventBridge`.
+    // Same rule, and it is the reason this line is here and not a "fix" inside the
+    // hook: the hook's own test mocks `../lib/tauri` by ITS module path, which does
+    // not cover this file, so mounting it here with no entry below is exactly the
+    // un-mocked `listen*` the comment above warns about.
+    listenMailNewMail: ok(() => {}),
     attentionArm: ok(undefined),
     attentionDisarm: ok(undefined),
     externalOpen: ok(undefined),

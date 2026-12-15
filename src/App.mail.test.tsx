@@ -74,6 +74,12 @@ vi.mock("./lib/tauri", async () => {
     listenMailAccountStatus: ok(() => {}),
     listenMailOutboxUpdated: ok(() => {}),
     listenMailDraftReady: ok(() => {}),
+    // `useMailNewMailAlert`, mounted at the `App` root beside `MailEventBridge`.
+    // Same rule as the four above: this factory spreads `importActual`, so an
+    // un-mocked `listen*` reaches the REAL `listen()` and prints an unhandled
+    // rejection per test here. The hook's own test file mocks `../lib/tauri` by
+    // ITS module path, which does not cover this one.
+    listenMailNewMail: ok(() => {}),
     getWindowState: ok({
       isTiled: false,
       isMaximized: false,
