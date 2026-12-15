@@ -105,7 +105,10 @@ pub enum MigrationOutcome {
     /// One or both files were copied and verified. Carries the verified provider /
     /// server key counts so the log line names a NUMBER rather than a bool: "2
     /// credentials migrated" is actionable in a support paste, "migrated" is not.
-    Migrated { provider_credentials: usize, mcp_servers: usize },
+    Migrated {
+        provider_credentials: usize,
+        mcp_servers: usize,
+    },
 }
 
 /// Copy the stranded `v0.1.0`-era credential files into the directory the pinned
@@ -185,26 +188,25 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
                 &current_provider,
                 &loaded,
             );
-            if saved.is_err() {
-                // The writer failed, so this file is reported as NOT migrated and the
-                // OTHER file still proceeds — a failed provider copy must not cost a
-                // user their MCP authorisations.
-                diagnostics::record(&format!(
-                    "credential migration: provider-auth.json was not copied ({}), the old file \
-                     is untouched and the migration can run again",
-                    saved.unwrap_err()
-                ));
-            } else {
+            match saved {
                 // The key sets, re-read from disk — see the module header for why this
                 // is the only non-vacuous check available.
-                match verify_provider_copy(&legacy_provider, &current_provider) {
+                Ok(()) => match verify_provider_copy(&legacy_provider, &current_provider) {
                     Some(keys) => provider_credentials = keys,
                     None => diagnostics::record(
                         "credential migration: provider-auth.json could not be verified after \
                          copying (the re-read provider ids differ from the source's — treat the \
                          new copy as suspect), the old file is untouched",
                     ),
-                }
+                },
+                // The writer failed, so this file is reported as NOT migrated and the
+                // OTHER file still proceeds — a failed provider copy must not cost a
+                // user their MCP authorisations.
+                Err(e) => diagnostics::record(&format!(
+                    "credential migration: provider-auth.json was not copied ({}), the old file \
+                     is untouched and the migration can run again",
+                    e
+                )),
             }
         }
     }
@@ -225,21 +227,20 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
         } else {
             let saved =
                 archimedes_codes_harness_mcp::oauth::save_credentials(&current_mcp, &loaded);
-            if saved.is_err() {
-                diagnostics::record(&format!(
-                    "credential migration: mcp-auth.json was not copied ({}), the old file is \
-                     untouched and the migration can run again",
-                    saved.unwrap_err()
-                ));
-            } else {
-                match verify_mcp_copy(&legacy_mcp, &current_mcp) {
+            match saved {
+                Ok(()) => match verify_mcp_copy(&legacy_mcp, &current_mcp) {
                     Some(keys) => mcp_servers = keys,
                     None => diagnostics::record(
                         "credential migration: mcp-auth.json could not be verified after copying \
                          (the re-read server names differ from the source's — treat the new copy \
                          as suspect), the old file is untouched",
                     ),
-                }
+                },
+                Err(e) => diagnostics::record(&format!(
+                    "credential migration: mcp-auth.json was not copied ({}), the old file is \
+                     untouched and the migration can run again",
+                    e
+                )),
             }
         }
     }
@@ -250,7 +251,10 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
     // build with "variants `AlreadyPresent` and `Migrated` are never constructed",
     // and CI runs `cargo clippy --all-targets -- -D warnings` at zero warnings. The
     // counts are what the log line in the startup entry names.
-    MigrationOutcome::Migrated { provider_credentials, mcp_servers }
+    MigrationOutcome::Migrated {
+        provider_credentials,
+        mcp_servers,
+    }
 }
 
 /// The startup entry: runs the migration and logs the outcome. Never fails.
@@ -292,7 +296,10 @@ pub fn migrate_stranded_credentials_at_startup(app_data_dir: &Path) {
                 "credential migration: nothing to do (no stranded credential files were found)",
             );
         }
-        MigrationOutcome::Migrated { provider_credentials, mcp_servers } => {
+        MigrationOutcome::Migrated {
+            provider_credentials,
+            mcp_servers,
+        } => {
             diagnostics::record(&format!(
                 "credential migration: copied {} provider credential(s) and {} MCP \
                  server authorisation(s) into {}",
@@ -429,7 +436,10 @@ mod tests {
 
         assert_eq!(
             outcome,
-            MigrationOutcome::Migrated { provider_credentials: 1, mcp_servers: 0 },
+            MigrationOutcome::Migrated {
+                provider_credentials: 1,
+                mcp_servers: 0
+            },
             "one provider credential and no MCP servers were migrated"
         );
         let destination = current.join(PROVIDER_JSON);
@@ -517,7 +527,10 @@ mod tests {
 
         assert_eq!(
             outcome,
-            MigrationOutcome::Migrated { provider_credentials: 0, mcp_servers: 1 },
+            MigrationOutcome::Migrated {
+                provider_credentials: 0,
+                mcp_servers: 1
+            },
             "the MCP side migrated on its own, with no provider credential"
         );
         assert_eq!(
@@ -565,7 +578,10 @@ mod tests {
 
         assert_eq!(
             outcome,
-            MigrationOutcome::Migrated { provider_credentials: 1, mcp_servers: 0 },
+            MigrationOutcome::Migrated {
+                provider_credentials: 1,
+                mcp_servers: 0
+            },
             "the file migrated, so the modes below are the migrated file's"
         );
         let file_mode = std::fs::metadata(current.join(PROVIDER_JSON))
@@ -604,7 +620,11 @@ mod tests {
         let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "empty");
         let current = legacy.path().join("current");
         // Unparseable bytes: `load` answers an empty store, with no `Err` to inspect.
-        plant(legacy.path(), PROVIDER_JSON, "{ this is not json at all, and it is a credential ");
+        plant(
+            legacy.path(),
+            PROVIDER_JSON,
+            "{ this is not json at all, and it is a credential ",
+        );
         // The other half of the same guard: a well-formed document holding no
         // credentials. Same outcome, same reason.
         plant(legacy.path(), MCP_JSON, r#"{"version":1,"providers":{}}"#);
@@ -613,7 +633,10 @@ mod tests {
 
         assert_eq!(
             outcome,
-            MigrationOutcome::Migrated { provider_credentials: 0, mcp_servers: 0 },
+            MigrationOutcome::Migrated {
+                provider_credentials: 0,
+                mcp_servers: 0
+            },
             "the run reports the zero counts it verified rather than claiming a copy"
         );
         assert!(
