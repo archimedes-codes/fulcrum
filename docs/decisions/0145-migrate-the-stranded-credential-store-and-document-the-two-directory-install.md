@@ -132,7 +132,9 @@ little would be lost. The one-test figure is a fact about coverage, not about co
 cost is entirely in the silent-loss direction above, and no test counts silent losses.
 
 The precedent runs the same way: **`6640bc7` already performed this rename in the other
-direction** — `archimedes/` → `fulcrum/`, 243 files, including both of this repo's
+direction** — `archimedes/` → `fulcrum/`, **245 files** (MEASURED: `git show --shortstat
+6640bc7`; the commit's own body says 243, a figure its own diff contradicts, so this
+line carries the measurement, not the quote), including both of this repo's
 `dirs::{config,data}_dir().join(…)` resolutions **and** the vendored engine's `store.rs`
 — as an explicit **"new start, no migration"** ("Anyone with an old install starts fresh
 and re-syncs their mail from the provider"). The identity split was a deliberate clean
@@ -148,23 +150,37 @@ writer's own code:
 
 - **Under `<data_dir>/fulcrum/`** (`lib.rs:836`'s `app_data_dir`, plus the two
   re-resolutions at `lib.rs:465,474` and `mail/auth/secret_store.rs:124`):
-  `fulcrum.db`, `mail.db`, `mail-blobs/`, `settings.json`, `email-auth.json`,
-  `crash-*.log`, `diagnostics.log`. (`settings.json` is under `<config_dir>/fulcrum/` —
-  `lib.rs:831` — and the data-directory listing above carries the rest. The other
+  `fulcrum.db`, `mail.db`, `mail-blobs/`, `email-auth.json`, `diagnostics.log`, and
+  `crash-*.log` — which today are **supervisor-only**: the Supervisor's hook writes
+  `crash-<ts>-supervisor-<pid>.log` here (`lib.rs:465`), while the Workers' hook is
+  handed `<data_dir>/archimedes/` (`worker/worker/mod.rs:122-123`'s
+  `hook(base.join("archimedes"))`), so worker-shaped `crash-*.log` files land under
+  `archimedes/` instead. (`settings.json` is NOT under this directory — it
+  belongs to `<config_dir>/fulcrum/`, `lib.rs:831`; `config.rs:87-88` joins it onto
+  `config_dir`, so the data-directory listing above carries the rest. The other
   on-demand creations under `app_data_dir` — `mail-workspace/` (`mail/service.rs:112`)
   and `skill-remotes/` (`lib.rs:259-260`) — exist once those features run; the list above
   is the durable-state set the move would destroy.)
 - **Under `<data_dir>/archimedes/`** (the engine's own, every name hardcoded in the
   published crates): `provider-auth.json` (`store.rs:152-157`), `mcp-auth.json`
-  (`oauth.rs:111-116`), `supervisor.log` (`debuglog.rs:42-54`, armed by `lib.rs:476`'s
-  `init_from_env`).
+  (`oauth.rs:111-116`), `supervisor.log` (written by `debuglog.rs:78-123`'s
+  `append_to`, which appends and rotates the file; its directory resolved by
+  `init_from_env` at `debuglog.rs:42-54`, armed by `lib.rs:476`), and `crash-*.log` —
+  the Worker-shaped files, written by the Worker's crash hook, which the crate hands
+  `base.join("archimedes")` (`worker/worker/mod.rs:122-123`).
 
 One more measured fact that ends the "just move everything to one place" instinct from the
 other side: **the engine calls no `dirs::config_dir()` at all** — every `config_dir` hit
 in its six crates' `src/` is a doc comment or a discarded parameter (the one surviving
 parameter is `gcloud.rs:375-376`, a literal `let _ = config_dir;`) — so there is no
-`~/.config/archimedes/` occupant to list. The engine's footprint is exactly the three
-files above, under the data directory, and nothing else.
+`~/.config/archimedes/` occupant to list. The engine's footprint is exactly the names
+above — the three it resolves itself plus the worker crash logs written into the
+directory its own crate hands the desktop's hook — under the data directory, and
+nothing else. And the `fulcrum/` list carries the same asymmetry from the other
+side: worker-shaped `crash-*.log` files lived under `fulcrum/` only while the vendored
+worker handed the hook `.join("fulcrum")` (`6640bc7`); `v0.1.0`'s vendored worker
+already handed it `.join("archimedes")` (`crates/…/worker/src/worker/mod.rs:122-123`),
+the same split the published crates carry.
 
 ## 6. Why the engine is not parameterized instead
 
@@ -199,18 +215,34 @@ endpoint, and `gh`'s homedir support carries a "remove in v2" note. **Retirement
 condition: once no supported release resolves `<data_dir>/fulcrum/` as a credential
 location — i.e. once every release in the field is ≥ the release that ships this
 migration — the migration module and its call site can be deleted in one commit.** Until
-then the old-path read remains reachable, which is the whole point of point 4 keeping the
+then the old-path copy remains reachable — the module reads the old path exactly at
+copy time and never again after that — which is the whole point of point 4 keeping the
 old file: the stranded cohort and any future downgrade both keep a document to read.
 
 ## Honest limits
 
 - **No migration has been executed against a real stranded install in writing this ADR.**
-  The break is verified at source level (point 1's diffs) and by the existing test pin,
-  but the eager-copy behaviour itself is specified here and owned by the code card that
-  lands it.
+  The break is verified at source level (point 1's diffs) and by the existing test pin;
+  the eager-copy behaviour has since landed as
+  `src-tauri/src/agent/provider_auth/migrate.rs` on this branch, with its properties
+  covered by that module's tests — the one thing still unexecuted is the copy against a
+  real stranded install's bytes.
 - **The occupant lists are measured from each writer's code at this HEAD,** not from a
   runtime directory census on a specific machine; a machine with the sibling archimedes
   app installed will show the same `archimedes/` occupants plus whatever that app writes.
 - **The one-test figure covers this repo's checks only.** No guard script asserts the
   layout, which means an incorrect *future* change to either directory would also go
   uncaught — the lists above are the durable record of what each directory must hold.
+- **A whole-document parse failure can silently drop entries, and verification will not
+  see it.** `store::load`'s salvage (`store.rs:196-238`) parses a whole-document failure
+  entry-by-entry, DROPS every entry that fails deserialization, and logs the drops to
+  `debuglog` only. The migration loads through that same loader, so a legacy document
+  with one malformed entry yields n−1 credentials, the copy publishes the n−1 it
+  received, and verification compares n−1 against n−1 — success. "Verified" therefore
+  means "the engine sees the same keys the source loaded to", **not** "every credential
+  arrived"; the source-side drop leaves no record outside `debuglog`. The limit is
+  bounded, not open-ended: `save` serializes only the entries `load` returned, so the
+  destination holds the same n−1 set as valid JSON — no salvage needed there, and the
+  engine reads the same n−1 — and the user simply re-authenticates the dropped provider.
+  The drop is real, and this is the place that says so rather than leaving the next
+  reader to discover it.
