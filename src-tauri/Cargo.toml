@@ -1,6 +1,6 @@
 [package]
 name = "fulcrum"
-version = "0.21.0"
+version = "0.1.0"
 license = "MIT"
 description = "Fulcrum — an agentic email client"
 authors = ["you"]

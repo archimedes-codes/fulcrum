@@ -140,10 +140,10 @@ if ! conf_version="$(read_version "$conf_file")"; then exit 1; fi
 # elsewhere. Fewer than two version-bearing members is a refusal, not a pass.
 #
 # The app's OWN version (package.json / src-tauri / tauri.conf.json) is a
-# SEPARATE line and is deliberately NOT compared to the engine's: the app is at
-# 0.21.0 and the engine family carries its own numbering from when it was a
-# published crate. Comparing them would force two unrelated version histories to
-# move together.
+# SEPARATE line and is deliberately NOT compared to the engine's: the app is on
+# its own first-release line (0.1.0) and the engine family carries its own
+# numbering from when it was a published crate. Comparing them would force two
+# unrelated version histories to move together.
 check_engine_versions_agree() {
   local root_manifest="$repo_root/Cargo.toml"
 
@@ -189,9 +189,9 @@ check_engine_versions_agree() {
   while IFS= read -r member; do
     [[ -z "$member" ]] && continue
     # ONLY the engine family. The app (`src-tauri`) carries its own version line
-    # (0.21.0) that has nothing to do with the engine's, and comparing them would
-    # force two unrelated histories to move together — which is exactly what the
-    # comment above this function says it must not do.
+    # (0.1.0, its own first release) that has nothing to do with the engine's, and
+    # comparing them would force two unrelated histories to move together — which
+    # is exactly what the comment above this function says it must not do.
     if [[ "$member" != crates/* ]]; then
       continue
     fi
