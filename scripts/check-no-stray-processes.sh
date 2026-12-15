@@ -518,13 +518,27 @@ repo_bin_manifests() {
 # names that are not declared anywhere (so the refusal can name them instead of just
 # failing).
 check_bin_floor() {
-  # ONE argument: the newline-joined manifest list `repo_bin_manifests` produced. Split
-  # on whitespace rather than passed as an array, because the caller holds it as a
-  # string (bash 3.1 has no `mapfile`) and no manifest path in this repo contains a
-  # space — a path that grew one would read as two manifests, neither readable, which
-  # `declared_bin_names` reports instead of swallowing.
-  local manifests="$1" image names="" undeclared=""
-  names="$(declared_bin_names $manifests)" || names=""
+  # ONE argument: the newline-joined manifest list `repo_bin_manifests` produced, read
+  # back ONE LINE AT A TIME and handed to the extractor quoted. The line split is what
+  # bash 3.1 forces (no `mapfile` — see the note in `refuse_phantom_match_images`), but
+  # an UNQUOTED expansion of that list is a word split on every space as well as every
+  # newline, and a checkout whose path holds a space then arrives at `declared_bin_names`
+  # as two unreadable fragments. The measured consequence is not a cosmetic one: at
+  # `/tmp/sp ace` the floor answered `BIN_FLOOR_OK=0` with all four watched images
+  # reported undeclared, which exits 2 and refuses a VALID checkout — the guard failing
+  # on the machine it is supposed to protect, for a reason that has nothing to do with
+  # the process table. `while IFS= read -r` also swallows the trailing empty line the
+  # command substitution strips, so a manifest whose NAME contains a space still survives
+  # as one path.
+  local manifests="$1" image name got names="" undeclared=""
+  while IFS= read -r name; do
+    [[ -n "$name" ]] || continue
+    # ACCUMULATE, and reset `got` per manifest rather than per list: a manifest that
+    # cannot be read must not discard what the readable ones declared, which is the
+    # same rule the extractor's own `|| names=""` states.
+    got="$(declared_bin_names "$name")" || got=""
+    names="${names:+$names$'\n'}$got"
+  done <<<"$manifests"
   for image in "${MATCH_IMAGES[@]}"; do
     if printf '%s\n' "$names" | grep -qxF -- "$image"; then
       BIN_FLOOR_OK=1
@@ -564,8 +578,9 @@ refuse_phantom_match_images() {
   # Newline-joined rather than `mapfile -t`: this script claims to run on bash 3.1 (the
   # macOS runner's shell — see the skip-ledger loop, which avoids a bash-4 spelling for
   # the same reason) and `mapfile` is bash 4. One manifest per line is all the floor
-  # needs: the names are read back by `check_bin_floor`, which splits the list on
-  # whitespace and compares each element exactly, so nothing here is ever globbed.
+  # needs: `check_bin_floor` reads the list back a LINE at a time and compares each
+  # element exactly, so nothing here is ever globbed or word-split — which is what lets
+  # a checkout whose PATH contains a space still be read correctly.
   manifests="$(repo_bin_manifests "$repo_root")"
   if (( ${#MATCH_IMAGES[@]} == 0 )); then
     {
@@ -4246,13 +4261,41 @@ PYEOF
     printf 'FAIL W  no manifest was found under the repo root — the floor has nothing to read\n'
     self_test_failures=$((self_test_failures + 1))
   else
-    local w_real_names="" w_missing="" w_image w_expected_undeclared=""
-    w_real_names="$(declared_bin_names $w_real)"
+    local w_real_names="" w_image
+    local w_manifest="" w_found=""
+    # Read the list back a LINE at a time, quoted — the same shape `check_bin_floor`
+    # now uses. An unquoted expansion here word-splits on spaces too, so a checkout
+    # whose PATH holds one would feed the extractor two unreadable fragments and this
+    # case would report the repo's own bins as missing.
+    while IFS= read -r w_manifest; do
+      [[ -n "$w_manifest" ]] || continue
+      w_found="$(declared_bin_names "$w_manifest")" || w_found=""
+      w_real_names="${w_real_names:+$w_real_names$'\n'}$w_found"
+    done <<<"$w_real"
+    # (b)'s expected list, built INDEPENDENTLY of the floor: for every watched image,
+    # ask the extractor directly whether ANY manifest declares it. This is the
+    # comparison the case exists to make, and it must not be the same expression the
+    # code under test computes — an earlier version built `w_missing` and
+    # `w_expected_undeclared` from one `if` body, so the two were identical by
+    # construction, the assertion could not fail, and `BIN_FLOOR_UNDECLARED` was never
+    # read here at all. A guard that grades its own answer is the shape this repo's
+    # "prove they can fail" rule exists to forbid.
+    local w_expected_undeclared="" w_declared_somewhere=0
     for w_image in "${MATCH_IMAGES[@]}"; do
-      if ! printf '%s\n' "$w_real_names" | grep -qxF -- "$w_image"; then
-        w_missing="${w_missing:+$w_missing }$w_image"
-        w_expected_undeclared="${w_expected_undeclared:+$w_expected_undeclared }$w_image"
+      if printf '%s\n' "$w_real_names" | grep -qxF -- "$w_image"; then
+        continue
       fi
+      # Double-check against the extractor rather than trusting the loop above, so a
+      # regression in HOW the list was read cannot make the expectation agree with it.
+      w_declared_somewhere=0
+      while IFS= read -r w_manifest; do
+        [[ -n "$w_manifest" ]] || continue
+        if declared_bin_names "$w_manifest" 2>/dev/null | grep -qxF -- "$w_image"; then
+          w_declared_somewhere=1
+          break
+        fi
+      done <<<"$w_real"
+      (( w_declared_somewhere )) || w_expected_undeclared="${w_expected_undeclared:+$w_expected_undeclared }$w_image"
     done
     # THE TWO DIRECTIONS, because a floor that only checks one of them can be green
     # over a watch list nothing in the tree builds. (a) The names this repo's own
@@ -4270,10 +4313,25 @@ PYEOF
       printf 'FAIL W  src-tauri declares bins the extractor did not find: %s\n' "$w_built"
       self_test_failures=$((self_test_failures + 1))
     fi
-    if [[ "$w_missing" == "$w_expected_undeclared" ]]; then
-      printf 'ok   W  and the names nothing here builds are the ones the floor reports: %s\n' "$w_missing"
+    # (b), graded through the REAL floor: run it on the REAL list and compare its
+    # `BIN_FLOOR_UNDECLARED` with the independently built expectation. In a subshell,
+    # because `check_bin_floor` writes the two globals it answers with.
+    local w_floor_verdict=""
+    w_floor_verdict="$(
+      MATCH_IMAGES=("${MATCH_IMAGES[@]}")
+      BIN_FLOOR_OK=0
+      check_bin_floor "$(printf '%s\n' "$w_real")"
+      printf '%s %s\n' "$BIN_FLOOR_OK" "$BIN_FLOOR_UNDECLARED"
+    )"
+    local w_floor_ok="${w_floor_verdict%% *}" w_reported_undeclared="${w_floor_verdict#* }"
+    if [[ "$w_floor_ok" != 1 ]]; then
+      printf 'FAIL W  the floor rejected the real manifest set (ok=%s) — this repo declares bins\n' "${w_floor_ok:-?}"
+      self_test_failures=$((self_test_failures + 1))
+    elif [[ "$w_reported_undeclared" == "$w_expected_undeclared" ]]; then
+      printf 'ok   W  and the names nothing here builds are the ones the floor reports: %s\n' "$w_reported_undeclared"
     else
-      printf 'FAIL W  the undeclared set is %s, expected %s\n' "$w_missing" "$w_expected_undeclared"
+      printf 'FAIL W  the floor reported undeclared=%s, independently expected %s\n' \
+        "${w_reported_undeclared:-<empty>}" "${w_expected_undeclared:-<empty>}"
       self_test_failures=$((self_test_failures + 1))
     fi
   fi

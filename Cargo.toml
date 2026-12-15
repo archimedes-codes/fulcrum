@@ -29,15 +29,40 @@ default-members = ["src-tauri"]
 # there: cargo warns "profiles for the non root package will be ignored" for a
 # member-level `[profile]` table, so a member-local copy would be silently dead.
 #
-# ⚠ This profile governs THE APP'S BUILD ONLY, and that is a narrowing to state
-# rather than a footnote. An earlier version of this comment claimed it was
-# "load-bearing for MORE than the app" because the engine's Worker crate was a
-# member of this workspace and cargo reads profiles from the workspace root only.
-# That was true while the engine was vendored under `crates/`, and it is FALSE now:
-# a dependency's profile is never taken from the consumer's manifest, so the
-# published `archimedes-codes-harness-*` crates are compiled under whatever profile
-# the `archimedes` repo's own workspace applies, and nothing in this file reaches
-# them.
+# ⚠ The narrowing is REAL but it is NARROWER THAN "THE APP'S BUILD ONLY", and both
+# halves of that have to be right or the comment misleads in the direction that
+# matters. An earlier version claimed this profile was "load-bearing for MORE than
+# the app" because the engine's Worker crate was a member of this workspace and
+# cargo reads profiles from the workspace root only. That was true while the engine
+# was vendored under `crates/`, and the member half is FALSE now: a workspace member
+# is built from its own manifest, and a `[profile]` table there is ignored.
+#
+# WHAT IS TRUE INSTEAD — measured against THIS workspace, not inferred. A dependency's
+# profile comes from the profile table of the manifest that STARTED THE BUILD (the
+# workspace root), and it reaches dependencies. The old wording claimed a dependency's
+# profile is "never taken from the consumer's manifest" and that the engine crates
+# compile "under whatever profile the `archimedes` workspace applies"; both are wrong,
+# because `archimedes` builds nothing here — this repo builds them, from this manifest.
+# `cargo clean -p` one of the six pins, then `cargo build --release -v`, read per rustc
+# invocation:
+#
+#     archimedes_codes_harness_core    => -C codegen-units=1 -C opt-level=3 -C strip=symbols
+#     archimedes_codes_harness_worker  => -C codegen-units=1 -C opt-level=3 -C strip=symbols
+#     fulcrum_lib                      => -C codegen-units=1 -C opt-level=3 -C strip=symbols
+#     fulcrum (bin)                    => -C codegen-units=1 -C lto -C opt-level=3 -C strip=symbols
+#
+# Every engine crate takes the CONSUMER root's settings, so editing this block changes
+# how the engine is compiled and therefore how it runs. Two settings are genuinely
+# app-only, for two different reasons, and neither is a matter of taste:
+#
+#   * `lto` reaches the BINARIES only. Cargo cannot enable LTO for a dependency's
+#     non-final unit, and the six crates are libraries here — the engine's Worker is a
+#     separate process spawned at runtime, not a unit linked into this binary.
+#   * `panic` reaches whatever this manifest says, but the app only ever builds with
+#     `unwind`: setting `panic = "abort"` in a probe workspace propagated `-C
+#     panic=abort` to the dependency AND to the binary with no warning, so a reader
+#     who sees `unwind` should read it as this manifest's choice, not as something
+#     cargo forced. (Do not "simplify" it to `abort` — see the ADR 0025 note below.)
 #
 # `panic = "unwind"` stays (the ADR 0025 consequence), for the reason that actually
 # survives. The Supervisor and the Worker are TWO OS PROCESSES speaking JSONL over

@@ -151,9 +151,19 @@ manifest that is not a package the two would agree anyway.
 The `[profile.release]` block stays in the ROOT manifest for the same reason it
 always did: cargo reads profiles from the workspace root only, and moving it into
 `src-tauri/Cargo.toml` draws "profiles for the non root package will be ignored".
-But it now governs **the app's build only**. A dependency's profile is never taken
-from the consumer's manifest, so nothing here reaches the six engine crates — they
-compile under whatever profile the `archimedes` workspace applies.
+**But it is not confined to the app either.** A dependency's profile comes from the
+profile table of the manifest that started the build, and it reaches dependencies:
+measured by `cargo clean -p`-ing one of the six pins and re-running `cargo build
+--release -v`, every `archimedes-codes-harness-*` unit compiles with **this**
+manifest's `-C codegen-units=1 -C opt-level=3 -C strip=symbols`. Editing this block
+changes how the engine is compiled. Two settings are app-only, for two reasons:
+`lto` reaches only the final binaries (cargo will not LTO a dependency's library
+unit, and the engine's Worker is a separate process, not a unit linked into this
+binary), and `panic` is this manifest's own choice — a probe with `panic = "abort"`
+propagated `-C panic=abort` to the dependency and the binary alike with no warning,
+so nothing forces `unwind` on you here. The `archimedes` workspace applies to nothing
+in this build: it builds nothing, and this repo builds the six crates from this
+manifest.
 
 ### `coding-tools`: the gate that is NOT selectable, and why that matters
 
