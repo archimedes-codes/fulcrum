@@ -747,6 +747,7 @@ pub fn run() {
             commands::update::check_update,
             commands::update::install_update,
             commands::update::relaunch_app,
+            commands::mail::notify::mail_notify_new_mail,
             commands::mail::accounts::mail_list_accounts,
             commands::mail::accounts::mail_list_identities,
             commands::mail::accounts::mail_connect_fastmail_oauth,

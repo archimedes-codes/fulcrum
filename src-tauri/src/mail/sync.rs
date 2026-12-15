@@ -16,7 +16,7 @@ use crate::mail::error::MailError;
 use crate::mail::jmap::MAX_INBOX_BOOTSTRAP_THREADS;
 use crate::mail::provider::{ChangeSignal, MailProvider, SyncChangesOutcome, SyncDelta};
 use crate::mail::sanitize::sanitize_email_html;
-use crate::mail::service::{MailService, EVENT_OUTBOX_UPDATED, EVENT_SYNC_UPDATED};
+use crate::mail::service::{MailService, EVENT_NEW_MAIL, EVENT_OUTBOX_UPDATED, EVENT_SYNC_UPDATED};
 use crate::mail::types::{
     AccountSyncStatus, MailMessage, MailSettings, OutboxEntry, OutboxStatus, RawMailMessage,
 };
@@ -140,6 +140,54 @@ impl MailService {
                 "syncedAt": synced_at,
             }),
         );
+
+        // NEW MAIL, counted from `received_at` rather than from `upserted_count`.
+        //
+        // ORDER MATTERS: this runs AFTER the delta and the messages are committed,
+        // so the watermark sees exactly what this sync wrote and nothing from the
+        // next one. It also runs AFTER `set_and_emit_status`, so an alert cannot
+        // claim mail arrived before the status says the sync finished.
+        //
+        // `Ok(None)` is the silent case and is NOT an error: it means the watermark
+        // was seeded (a fresh install, or a `mail.db` upgraded by
+        // `ensure_new_mail_watermark_column`) or there is no sync_state row yet.
+        // Alerting on either would announce a mailbox the user has not seen change.
+        //
+        // A failure here is logged and swallowed rather than propagated: the sync
+        // itself succeeded, and failing it over an alert would turn a cosmetic
+        // problem into a mailbox that will not sync.
+        match self.db().count_and_advance_new_mail_watermark(account_id) {
+            Ok(Some(count)) if count > 0 => {
+                self.sink().emit(
+                    EVENT_NEW_MAIL,
+                    json!({
+                        "accountId": account_id,
+                        "count": count,
+                        "syncedAt": synced_at,
+                    }),
+                );
+                // NO CUE IS EMITTED FROM HERE, AND THAT IS A DELIBERATE OMITSION.
+                //
+                // The preset and the mute switch both live in the APP's `Settings`
+                // (`attention_alert_sound`, `attention_alerts_enabled`), while this
+                // runs against `MailSettings` — a different struct over a different
+                // table. Threading a config handle into `MailService` for one string
+                // would couple the mail store to the settings file, and copying the
+                // id into `mail.db` would give the person two switches that can
+                // disagree about whether mail makes noise.
+                //
+                // So this event carries the ARRIVAL and nothing else, and the
+                // renderer decides what to play — where the app's settings, the
+                // focus state, and `lib/alertSound.ts`'s preset map already live.
+                // See `MailEventBridge` for the listener.
+            }
+            Ok(_) => {}
+            Err(err) => {
+                crate::agent::debuglog::log(&format!(
+                    "new-mail watermark could not be read for {account_id}: {err}"
+                ));
+            }
+        }
         Ok(())
     }
 

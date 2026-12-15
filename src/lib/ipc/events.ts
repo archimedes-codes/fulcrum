@@ -76,6 +76,12 @@ export const IPC_EVENTS = {
   mailAccountStatus: "mail:account-status",
   mailOutboxUpdated: "mail:outbox-updated",
   mailDraftReady: "mail:draft-ready",
+  /** NEW MAIL ARRIVED. Distinct from `mailSyncUpdated`, whose `upsertedMessages`
+   *  is an UPSERT count: a delta sync that re-writes 40 known messages reports 40.
+   *  Rust counts `received_at` against a per-account watermark and emits this only
+   *  when messages actually arrived, so `count` here is honest. See
+   *  `mail/service.rs`'s `EVENT_NEW_MAIL`. */
+  mailNewMail: "mail:new-mail",
 } as const;
 
 /** The union of every event name above. */

@@ -64,6 +64,7 @@ const TAURI_EVENT_NAMES = [
   "attention-alert-sound",
   "update://progress",
   "mail:sync-updated",
+  "mail:new-mail",
   "mail:account-status",
   "mail:outbox-updated",
   "mail:draft-ready",
@@ -85,6 +86,7 @@ describe("IPC_EVENTS — the Tauri event names (wire values, exact)", () => {
     ["attentionAlertClicked", "attention-alert-clicked"],
     ["attentionAlertSound", "attention-alert-sound"],
     ["mailSyncUpdated", "mail:sync-updated"],
+    ["mailNewMail", "mail:new-mail"],
     ["mailAccountStatus", "mail:account-status"],
     ["mailOutboxUpdated", "mail:outbox-updated"],
     ["mailDraftReady", "mail:draft-ready"],
@@ -156,7 +158,7 @@ describe("the exported types describe the wire names", () => {
     const interactive: InteractiveEventName[] = Object.values(
       INTERACTIVE_EVENTS,
     );
-    expect(names).toHaveLength(19);
+    expect(names).toHaveLength(20);
     expect(interactive).toHaveLength(5);
   });
 });

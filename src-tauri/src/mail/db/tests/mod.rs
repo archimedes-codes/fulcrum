@@ -637,3 +637,241 @@ fn late_with_no_headers() -> MailMessage {
     late.references = vec![];
     late
 }
+
+// ---------------------------------------------------------------------------
+// THE NEW-MAIL WATERMARK.
+//
+// These cases exist because `upsertedMessages` cannot answer "did new mail
+// arrive": a delta sync that re-writes 40 known messages reports 40, and
+// `ON CONFLICT DO UPDATE` leaves `changes()` unable to separate the two. So the
+// watermark counts `received_at` instead, and the behaviour that matters is what
+// happens on the calls where the watermark is ABSENT — that is the fresh install
+// and the upgraded `mail.db`, and getting it wrong means one alert per existing
+// message the first time someone runs the new build.
+// ---------------------------------------------------------------------------
+
+/// Seed a sync_state row with an explicit watermark. `None` writes NULL, which is
+/// the "never counted" sentinel and NOT the same as 0.
+fn seed_watermark(db: &MailDb, account_id: &str, watermark: Option<i64>) {
+    let conn = db.lock_conn();
+    conn.execute(
+        "INSERT INTO mail_sync_state (
+            account_id, mailbox_state, thread_state, email_state, updated_at_ms,
+            new_mail_watermark_ms
+         ) VALUES (?1, 'mb', 'th', 'em', 1000, ?2)
+         ON CONFLICT(account_id) DO UPDATE SET new_mail_watermark_ms = excluded.new_mail_watermark_ms",
+        rusqlite::params![account_id, watermark],
+    )
+    .expect("seed watermark");
+}
+
+fn read_watermark(db: &MailDb, account_id: &str) -> Option<Option<i64>> {
+    let conn = db.lock_conn();
+    conn.query_row(
+        "SELECT new_mail_watermark_ms FROM mail_sync_state WHERE account_id = ?1",
+        rusqlite::params![account_id],
+        |row| row.get::<_, Option<i64>>(0),
+    )
+    .ok()
+}
+
+#[test]
+fn a_null_watermark_seeds_from_the_mailbox_and_reports_nothing() {
+    // THE ALERT-STORM CASE. An existing `mail.db` upgraded by
+    // `ensure_new_mail_watermark_column` has rows with a NULL watermark and a full
+    // mailbox. If this call reported the mailbox's contents as new, the first sync
+    // after upgrading would alert once per message — and `COALESCE(…, 0)` on the
+    // read path is exactly how that would happen.
+    let db = MailDb::open_in_memory().expect("in-memory db");
+    seed_account(&db, "acc_1");
+    seed_watermark(&db, "acc_1", None);
+    db.upsert_messages_and_rebuild_threads(
+        "acc_1",
+        &[
+            sample_msg("m1", "th1", 1_000, "old one", "body"),
+            sample_msg("m2", "th2", 2_000, "older two", "body"),
+            sample_msg("m3", "th3", 3_000, "newest", "body"),
+        ],
+    )
+    .expect("seed messages");
+
+    let reported = db
+        .count_and_advance_new_mail_watermark("acc_1")
+        .expect("watermark call");
+
+    // ⚠ `None`, NOT `Some(3)`. The whole mailbox was already there.
+    assert_eq!(
+        reported, None,
+        "the seeding call must report nothing, or every existing message alerts"
+    );
+    // And the watermark is now the newest `received_at`, so the NEXT call has a
+    // baseline to compare against.
+    assert_eq!(read_watermark(&db, "acc_1"), Some(Some(3_000)));
+}
+
+#[test]
+fn a_set_watermark_counts_only_what_arrived_after_it() {
+    let db = MailDb::open_in_memory().expect("in-memory db");
+    seed_account(&db, "acc_1");
+    seed_watermark(&db, "acc_1", Some(2_000));
+    db.upsert_messages_and_rebuild_threads(
+        "acc_1",
+        &[
+            sample_msg("m1", "th1", 1_000, "before", "body"),
+            sample_msg("m2", "th2", 2_000, "AT the watermark", "body"),
+            sample_msg("m3", "th3", 3_000, "after", "body"),
+        ],
+    )
+    .expect("seed messages");
+
+    let reported = db
+        .count_and_advance_new_mail_watermark("acc_1")
+        .expect("watermark call");
+
+    // STRICTLY greater: a message dated exactly AT the watermark is not new, or a
+    // re-sync of the boundary message would alert on every sync.
+    assert_eq!(reported, Some(1));
+    // The watermark advanced to the newest seen.
+    assert_eq!(read_watermark(&db, "acc_1"), Some(Some(3_000)));
+}
+
+#[test]
+fn re_syncing_known_mail_reports_zero_and_is_not_an_arrival() {
+    // THE OTHER HALF OF THE REASON THE WATERMARK EXISTS. A background re-sync that
+    // re-writes every message must be silent; this is what `upsertedMessages`
+    // gets wrong.
+    let db = MailDb::open_in_memory().expect("in-memory db");
+    seed_account(&db, "acc_1");
+    seed_watermark(&db, "acc_1", Some(1_000));
+    db.upsert_messages_and_rebuild_threads(
+        "acc_1",
+        &[sample_msg("m1", "th1", 1_000, "known", "body")],
+    )
+    .expect("seed messages");
+
+    // Upsert the SAME message again — an update, not an arrival.
+    db.upsert_messages_and_rebuild_threads(
+        "acc_1",
+        &[sample_msg("m1", "th1", 1_000, "known, rewritten", "body")],
+    )
+    .expect("re-upsert");
+
+    let reported = db
+        .count_and_advance_new_mail_watermark("acc_1")
+        .expect("watermark call");
+
+    assert_eq!(
+        reported,
+        Some(0),
+        "a re-sync of known mail must not read as new mail"
+    );
+}
+
+#[test]
+fn no_sync_state_row_at_all_reports_nothing_rather_than_alerting_on_an_empty_mailbox() {
+    // A brand-new account: `set_sync_state` has not run, so there is no row to read
+    // a watermark from. Returning `Some(0)` here would be indistinguishable from
+    // "synced, nothing new" and would let a later real arrival be swallowed;
+    // returning the mailbox count would alert on a mailbox nobody has seen.
+    let db = MailDb::open_in_memory().expect("in-memory db");
+    seed_account(&db, "acc_1");
+    db.upsert_messages_and_rebuild_threads(
+        "acc_1",
+        &[sample_msg("m1", "th1", 1_000, "arrived", "body")],
+    )
+    .expect("seed messages");
+
+    let reported = db
+        .count_and_advance_new_mail_watermark("acc_1")
+        .expect("watermark call on a missing row");
+
+    assert_eq!(reported, None, "no row means nothing counted yet");
+}
+
+#[test]
+fn two_arrivals_after_a_seed_are_counted_once_and_then_never_again() {
+    // The sequence a user actually experiences: upgrade, sync (silent seed), mail
+    // arrives, sync (one alert), sync again (silent).
+    let db = MailDb::open_in_memory().expect("in-memory db");
+    seed_account(&db, "acc_1");
+    seed_watermark(&db, "acc_1", None);
+    db.upsert_messages_and_rebuild_threads(
+        "acc_1",
+        &[sample_msg("m1", "th1", 1_000, "existing", "body")],
+    )
+    .expect("seed");
+
+    assert_eq!(
+        db.count_and_advance_new_mail_watermark("acc_1").unwrap(),
+        None,
+        "the seed is silent"
+    );
+
+    db.upsert_messages_and_rebuild_threads(
+        "acc_1",
+        &[
+            sample_msg("m2", "th2", 5_000, "new a", "body"),
+            sample_msg("m3", "th3", 6_000, "new b", "body"),
+        ],
+    )
+    .expect("two arrivals");
+
+    assert_eq!(
+        db.count_and_advance_new_mail_watermark("acc_1").unwrap(),
+        Some(2),
+        "both arrivals are reported together"
+    );
+
+    assert_eq!(
+        db.count_and_advance_new_mail_watermark("acc_1").unwrap(),
+        Some(0),
+        "and the next sync of the same two is silent — the watermark moved"
+    );
+}
+
+#[test]
+fn the_migration_adds_the_column_to_a_database_made_before_it_existed() {
+    // THE UPGRADE PATH. A `mail.db` written by the previous build has a
+    // `mail_sync_state` with five columns; `CREATE TABLE IF NOT EXISTS` is a no-op
+    // against it, so the column only ever arrives through the ALTER.
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("legacy.db");
+
+    {
+        let conn = rusqlite::Connection::open(&path).expect("open");
+        conn.execute_batch(
+            "CREATE TABLE mail_sync_state (
+                account_id TEXT PRIMARY KEY,
+                mailbox_state TEXT NOT NULL,
+                thread_state TEXT NOT NULL,
+                email_state TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+             );",
+        )
+        .expect("legacy schema");
+    }
+
+    // Opening through MailDb runs the migration.
+    let db = MailDb::open(&path).expect("open legacy db");
+    // SCOPED: `lock_conn` hands out a guard over the connection the `MailDb` owns,
+    // so reading `cols` and then re-opening `path` in the same scope moves out of a
+    // borrowed value (E0505). The block ends the borrow first.
+    let cols: Vec<String> = {
+        let conn = db.lock_conn();
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(mail_sync_state)")
+            .expect("pragma");
+        stmt.query_map([], |row| row.get::<_, String>(1))
+            .expect("map")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect")
+    };
+    assert!(
+        cols.iter().any(|c| c == "new_mail_watermark_ms"),
+        "the ALTER must add the column, found {cols:?}"
+    );
+
+    // And it is idempotent: a second open must not fail on the existing column.
+    drop(db);
+    let _again = MailDb::open(&path).expect("reopen after migration");
+}

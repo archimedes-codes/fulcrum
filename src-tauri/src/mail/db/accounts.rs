@@ -293,6 +293,104 @@ impl MailDb {
         Ok(())
     }
 
+    /// Count messages NEWER than this account's new-mail watermark, then advance
+    /// the watermark to the newest `received_at` seen. Returns `None` on the call
+    /// that SEEDED the watermark, which is the difference between "the mailbox was
+    /// backfilled" and "mail arrived".
+    ///
+    /// WHY THE WATERMARK LIVES HERE RATHER THAN IN THE UPSEET COUNT: `sync` emits
+    /// `upsertedMessages`, and an upsert is not an arrival. A delta sync that
+    /// re-writes 40 already-known messages reports 40, and `ON CONFLICT DO UPDATE`
+    /// means `changes()` cannot separate the two either — so the upsert count
+    /// cannot answer "did new mail arrive", and alerting on it would chime on
+    /// every background re-sync. `received_at` is the provider's own statement
+    /// about when the message arrived, which is the question actually being asked.
+    ///
+    /// THE NULL CASE IS THE ONE THAT MATTERS. A `NULL` watermark means this
+    /// account has never been counted — a fresh install, or an existing `mail.db`
+    /// upgraded by [`crate::mail::db::ensure_new_mail_watermark_column`]. Seeding
+    /// from the mailbox and returning `None` is what keeps the first sync after
+    /// that upgrade from alerting once per existing message. ⚠ `COALESCE(watermark,
+    /// 0)` anywhere on this path turns a silent seed into an alert storm.
+    ///
+    /// `received_at IS NULL` rows are excluded rather than counted: a message the
+    /// provider did not date cannot be placed against the watermark, and treating
+    /// it as infinitely old would suppress every later arrival that does have a
+    /// date. They stay uncounted, which is the honest answer.
+    pub fn count_and_advance_new_mail_watermark(
+        &self,
+        account_id: &str,
+    ) -> Result<Option<i64>, MailError> {
+        let conn = self.lock_conn();
+
+        let previous: Option<Option<i64>> = conn
+            .query_row(
+                "SELECT new_mail_watermark_ms FROM mail_sync_state WHERE account_id = ?1",
+                params![account_id],
+                |row| row.get::<_, Option<i64>>(0),
+            )
+            .optional()
+            .map_err(db_err)?;
+
+        // No row at all: nothing to count against, and nothing to advance. The
+        // caller's `set_sync_state` creates the row; this returns `None` so that
+        // sync does not alert on a mailbox it has not yet seen.
+        //
+        // ⚠ `previous` is `Option<Option<i64>>` and BOTH levels mean something:
+        // outer = a sync_state row exists, inner = the watermark has been set.
+        // Destructuring only the outer level and then calling `.flatten()` on what
+        // is already an `Option<i64>` does not compile (E0599), which is the
+        // compiler catching exactly the confusion this nesting exists to prevent.
+        // The newest `received_at` in the mailbox, whether or not it is newer than
+        // the watermark — the seed case below needs it too.
+        let newest: Option<i64> = conn
+            .query_row(
+                "SELECT MAX(received_at) FROM mail_messages WHERE account_id = ?1",
+                params![account_id],
+                |row| row.get::<_, Option<i64>>(0),
+            )
+            .map_err(db_err)?;
+
+        // ⚠ THE SEED, and the reason this returns `Option` rather than `i64`.
+        // A NULL watermark means "never counted" — a fresh install, or a `mail.db`
+        // upgraded by `ensure_new_mail_watermark_column`. Establish the watermark
+        // from the mailbox and report NOTHING: alerting here would fire once per
+        // existing message on the first sync after the upgrade.
+        let Some(watermark) = previous.flatten() else {
+            if let Some(newest) = newest {
+                conn.execute(
+                    "UPDATE mail_sync_state SET new_mail_watermark_ms = ?2
+                     WHERE account_id = ?1",
+                    params![account_id, newest],
+                )
+                .map_err(db_err)?;
+            }
+            return Ok(None);
+        };
+
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM mail_messages
+                 WHERE account_id = ?1 AND received_at IS NOT NULL AND received_at > ?2",
+                params![account_id, watermark],
+                |row| row.get(0),
+            )
+            .map_err(db_err)?;
+
+        // Advance to the newest seen, which is >= watermark by construction. Done
+        // in the same locked connection as the count, so a second caller cannot
+        // read the same window and report the same arrivals twice.
+        let advanced = newest.unwrap_or(watermark).max(watermark);
+        conn.execute(
+            "UPDATE mail_sync_state SET new_mail_watermark_ms = ?2
+             WHERE account_id = ?1",
+            params![account_id, advanced],
+        )
+        .map_err(db_err)?;
+
+        Ok(Some(count))
+    }
+
     pub fn get_settings(&self) -> Result<MailSettings, MailError> {
         let conn = self.lock_conn();
         let raw: Option<String> = conn

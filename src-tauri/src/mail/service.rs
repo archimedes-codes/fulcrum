@@ -43,6 +43,15 @@ pub const EVENT_SYNC_UPDATED: &str = "mail:sync-updated";
 pub const EVENT_ACCOUNT_STATUS: &str = "mail:account-status";
 pub const EVENT_OUTBOX_UPDATED: &str = "mail:outbox-updated";
 pub const EVENT_DRAFT_READY: &str = "mail:draft-ready";
+/// NEW MAIL ARRIVED — the one event that means an arrival rather than a change.
+///
+/// DELIBERATELY DISTINCT FROM `mail:sync-updated`, whose `upsertedMessages` is an
+/// UPSERT count: a delta sync that re-writes 40 already-known messages reports 40,
+/// and `ON CONFLICT DO UPDATE` leaves `changes()` unable to tell an arrival from a
+/// rewrite. Alerting on that count would chime on every background re-sync.
+/// `mail:new-mail` is emitted only when `received_at` proves messages arrived, so
+/// its payload count is honest and a listener can alert on it directly.
+pub const EVENT_NEW_MAIL: &str = "mail:new-mail";
 
 const OAUTH_FLOW_TIMEOUT: Duration = Duration::from_secs(300);
 /// How long `shutdown()` waits for tracked sync tasks to finish before aborting

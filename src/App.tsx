@@ -41,6 +41,7 @@ import type { AppView } from "./lib/appView";
 import { useAttentionAlert } from "./hooks/useAttentionAlert";
 import { useAttentionAlertClick } from "./hooks/useAttentionAlertClick";
 import { useAttentionAlertSound } from "./hooks/useAttentionAlertSound";
+import { useMailNewMailAlert } from "./hooks/useMailNewMailAlert";
 import { useAppShortcuts } from "./hooks/useAppShortcuts";
 import {
   getAutoCheck,
@@ -68,6 +69,13 @@ function App() {
   // listener below — mounted with the app, not with the workspace, which the
   // Settings view UNMOUNTS.
   useAttentionAlertSound();
+
+  // NEW MAIL: the cue and the banner. App-scoped for the same reason as the two
+  // hooks above — mail arrives while the person is in Settings or on another
+  // mode, and a listener inside the mail view would miss most of it, which is the
+  // whole case an alert exists for. Shares the Attention alert's mute switch, so
+  // one toggle governs both rather than two that can disagree.
+  useMailNewMailAlert();
 
   // The ⌘J chord (the Mail Assistant sidecar). App-scoped for the reason the
   // two hooks above are: the pane that used to own this listener unmounts while

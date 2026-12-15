@@ -2138,11 +2138,7 @@ mod tests {
         // 17, measured on THIS asset. The figure this replaced was 11, which
         // belonged to the pixel-art placeholder that used to ship here — not the
         // app's mark at all — so the column was a fact about the wrong image.
-        assert_eq!(
-            stroke % 36,
-            17,
-            "the topmost opaque pixel is on the mark"
-        );
+        assert_eq!(stroke % 36, 17, "the topmost opaque pixel is on the mark");
         let stroke_px = &rgba[stroke * 4..stroke * 4 + 4];
         assert_eq!(stroke_px[3], 255, "the glyph's stroke must be opaque");
         assert!(

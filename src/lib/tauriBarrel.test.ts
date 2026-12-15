@@ -300,6 +300,7 @@ const TAURI_PUBLIC_API = [
   "MailSpaceLink",
   "MailSpaceLinkSource",
   "MailSpaceLinkState",
+  "MailNewMailPayload",
   "MailSyncUpdatedPayload",
   "MailThreadDetail",
   "MailThreadSummary",
@@ -399,6 +400,7 @@ const TAURI_PUBLIC_API = [
   "listenMailAccountStatus",
   "listenMailDraftReady",
   "listenMailOutboxUpdated",
+  "listenMailNewMail",
   "listenMailSyncUpdated",
   "listenPermissionRequest",
   "listenSessionClosed",
@@ -434,6 +436,7 @@ const TAURI_PUBLIC_API = [
   "mailSearch",
   "mailStartSession",
   "mailSummarizeThread",
+  "mailNotifyNewMail",
   "mailSyncNow",
   "mailTranslateMessage",
   "mailUploadAttachment",
@@ -509,6 +512,7 @@ const TAURI_RUNTIME_API = [
   "listenMailAccountStatus",
   "listenMailDraftReady",
   "listenMailOutboxUpdated",
+  "listenMailNewMail",
   "listenMailSyncUpdated",
   "listenPermissionRequest",
   "listenSessionClosed",
@@ -544,6 +548,7 @@ const TAURI_RUNTIME_API = [
   "mailSearch",
   "mailStartSession",
   "mailSummarizeThread",
+  "mailNotifyNewMail",
   "mailSyncNow",
   "mailTranslateMessage",
   "mailUploadAttachment",
@@ -1214,7 +1219,12 @@ describe("the scanner actually reads the tree", () => {
     // button through the real action. NO mocker is REMOVED, and neither file adds a
     // name to the barrel's pinned API list — it consumes three wrappers that have
     // existed since the split.
-    expect(mockers).toHaveLength(51);
+    // And 51 → 52 for new-mail alerts: `src/hooks/useMailNewMailAlert.test.ts`
+    // mocks the barrel for the same reason the boot files above do — the SUBJECT
+    // IS THE BARREL CONSUMER. It drives `listenMailNewMail` (to emit an arrival)
+    // and `mailNotifyNewMail` (to pin that a failed banner still plays the cue),
+    // and a `vi.mock` of a subpath would not reach either.
+    expect(mockers).toHaveLength(52);
     expect(
       mockers.filter((f) =>
         /vi\.importActual/.test(sweep.listed(f) ?? ""),

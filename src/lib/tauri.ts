@@ -268,6 +268,7 @@ export type {
   MailPreviewAction,
   MailSettings,
   DownloadedAttachment,
+  MailNewMailPayload,
   MailSyncUpdatedPayload,
   MailAccountStatusPayload,
   MailOutboxUpdatedPayload,
@@ -391,6 +392,7 @@ export {
   mailConnectFastmailOauth,
   mailConnectApiToken,
   mailDisconnectAccount,
+  mailNotifyNewMail,
   mailSyncNow,
   mailGetSettings,
   mailSaveSettings,
@@ -440,6 +442,7 @@ export {
   // clip. A RUNTIME value, so it enters both pinned API lists in
   // `tauriBarrel.test.ts`, as the wrapper above does.
   listenAttentionAlertSound,
+  listenMailNewMail,
   listenMailSyncUpdated,
   listenMailAccountStatus,
   listenMailOutboxUpdated,

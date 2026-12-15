@@ -9,6 +9,7 @@
 pub mod accounts;
 pub mod ai;
 pub mod messages;
+pub mod notify;
 
 #[cfg(test)]
 mod tests;

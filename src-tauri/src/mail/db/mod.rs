@@ -148,6 +148,12 @@ CREATE TABLE IF NOT EXISTS mail_sync_state (
     thread_state TEXT NOT NULL,
     email_state TEXT NOT NULL,
     updated_at_ms INTEGER NOT NULL,
+    -- THE HIGHEST `received_at` SEEN FOR THIS ACCOUNT — the new-mail watermark.
+    -- NULL means "never counted", which is NOT the same as 0: a NULL row must not
+    -- be read as "every message is new", or the first sync after this column
+    -- lands would alert on the entire mailbox. The writer treats NULL as
+    -- "seed silently, do not alert"; see `count_and_advance_new_mail_watermark`.
+    new_mail_watermark_ms INTEGER,
     FOREIGN KEY (account_id) REFERENCES mail_accounts(id) ON DELETE CASCADE
 );
 
@@ -248,6 +254,43 @@ fn init_schema(conn: &Connection) -> Result<(), MailError> {
     conn.execute_batch(SCHEMA_SQL).map_err(db_err)?;
     ensure_session_url_column(conn)?;
     ensure_message_threading_columns(conn)?;
+    ensure_new_mail_watermark_column(conn)?;
+    Ok(())
+}
+
+/// Add `mail_sync_state.new_mail_watermark_ms` to a database created before it
+/// existed, following the `PRAGMA table_info`-then-`ALTER TABLE` pattern of
+/// [`ensure_message_threading_columns`].
+///
+/// DELIBERATELY NULLABLE, AND THAT IS THE WHOLE SAFETY STORY. `CREATE TABLE IF
+/// NOT EXISTS` cannot add a column to a table that already exists, so this is the
+/// only way an existing `mail.db` gets one. A `NOT NULL DEFAULT 0` here would mean
+/// "everything arrived at epoch zero", and the first delta sync would then count
+/// the entire mailbox as new mail — one alert per existing message on the first
+/// run after upgrading.
+///
+/// NULL is instead the sentinel for "never counted": the writer seeds the
+/// watermark from the mailbox WITHOUT alerting, so the first sync after the
+/// upgrade is silent and the second one is honest. ⚠ That is only true while the
+/// reader distinguishes NULL from 0 — a `COALESCE(…, 0)` anywhere on that path
+/// reintroduces the alert storm this column exists to avoid.
+fn ensure_new_mail_watermark_column(conn: &Connection) -> Result<(), MailError> {
+    let cols = {
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(mail_sync_state)")
+            .map_err(db_err)?;
+        let names = stmt
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(db_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_err)?;
+        names
+    };
+    if cols.iter().any(|c| c == "new_mail_watermark_ms") {
+        return Ok(());
+    }
+    conn.execute_batch("ALTER TABLE mail_sync_state ADD COLUMN new_mail_watermark_ms INTEGER;")
+        .map_err(db_err)?;
     Ok(())
 }
 

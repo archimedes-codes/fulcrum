@@ -262,6 +262,22 @@ export interface MailSyncUpdatedPayload {
   mutatedIds?: string[];
 }
 
+/** `mail:new-mail` — NEW MAIL ARRIVED, counted from `received_at`.
+ *
+ *  NOT the same question as `MailSyncUpdatedPayload.upsertedMessages`, which is an
+ *  UPSERT count and so reports a background re-sync of 40 known messages as 40.
+ *  Rust compares `received_at` against a per-account watermark
+ *  (`mail_sync_state.new_mail_watermark_ms`) and emits this only on real arrivals,
+ *  so `count` is the number to alert on. The seeding call — a fresh install, or a
+ *  `mail.db` upgraded before the watermark column existed — emits nothing at all,
+ *  which is what keeps the first sync after upgrading from alerting once per
+ *  existing message. */
+export interface MailNewMailPayload {
+  accountId: string;
+  count: number;
+  syncedAt: number;
+}
+
 export interface MailAccountStatusPayload {
   accountId: string;
   status?: AccountSyncStatus;

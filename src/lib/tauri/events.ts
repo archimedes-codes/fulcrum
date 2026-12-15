@@ -32,6 +32,7 @@ import type {
   MailAccountStatusPayload,
   MailDraftReadyPayload,
   MailOutboxUpdatedPayload,
+  MailNewMailPayload,
   MailSyncUpdatedPayload,
 } from "./mailTypes";
 
@@ -184,6 +185,14 @@ export function listenMailSyncUpdated(
   callback: (payload: MailSyncUpdatedPayload) => void,
 ): Promise<UnlistenFn> {
   return listen<MailSyncUpdatedPayload>(IPC_EVENTS.mailSyncUpdated, (event) =>
+    callback(event.payload),
+  );
+}
+
+export function listenMailNewMail(
+  callback: (payload: MailNewMailPayload) => void,
+): Promise<UnlistenFn> {
+  return listen<MailNewMailPayload>(IPC_EVENTS.mailNewMail, (event) =>
     callback(event.payload),
   );
 }
