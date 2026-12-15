@@ -11,7 +11,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "icon": "tauri icon && node -e \"require('fs').copyFileSync('app-icon.png','public/app-icon.png')\"",
+    "icon": "tauri icon && node -e \"const fs=require('fs');fs.copyFileSync('app-icon.png','public/app-icon.png');fs.copyFileSync('app-icon.png','public/app-icon-large.png')\"",
     "test": "vitest run"
   },
   "//deps": "`@xyflow/react` + `@dagrejs/dagre` are in `dependencies` and NOT `devDependencies`, because the Workflows canvas RUNTIME-imports both (`<ReactFlow>` renders, `dagre` lays it out) \u2014 they ship in the bundle. `shiki` sits in `devDependencies` while `AgentMarkdown.tsx` and `CodemodeCard.tsx` runtime-import it, which is a MISCLASSIFICATION already in this repo and is deliberately NOT the precedent to copy. Both are MIT; xyflow's peer is `react >=18` (this repo is on 19) and it needs `zustand@5`, already present.",

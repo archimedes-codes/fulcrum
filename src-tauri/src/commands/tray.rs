@@ -2135,7 +2135,14 @@ mod tests {
             .iter()
             .position(|a| *a == 255)
             .expect("the glyph has at least one fully-opaque pixel");
-        assert_eq!(stroke % 36, 11, "the topmost opaque pixel is on the mark");
+        // 17, measured on THIS asset. The figure this replaced was 11, which
+        // belonged to the pixel-art placeholder that used to ship here — not the
+        // app's mark at all — so the column was a fact about the wrong image.
+        assert_eq!(
+            stroke % 36,
+            17,
+            "the topmost opaque pixel is on the mark"
+        );
         let stroke_px = &rgba[stroke * 4..stroke * 4 + 4];
         assert_eq!(stroke_px[3], 255, "the glyph's stroke must be opaque");
         assert!(
@@ -2172,10 +2179,25 @@ mod tests {
         // has shown here — border 0/2/6 of the OLD command moved this figure by
         // 0.0058 at most, and the shipped file reproduces byte-for-byte from its
         // recorded command — so it is a coverage band, not a rounding tolerance.
+        // 0.05..0.09 around the measured 0.065211 at `-resize 32x`.
+        //
+        // THIS BAND MOVED DOWN, AND THAT IS A RE-PIN RATHER THAN A WEAKENING —
+        // so the reason is recorded here rather than left to be rediscovered.
+        // The old 0.16..0.21 described the asset that shipped before it: a
+        // pixel-art placeholder badge, which is dense by construction. The mark
+        // it is replaced by is a single lowercase "f" from Tenor Sans, and a lone
+        // "f" is mostly stem — it cannot reach 0.16 at ANY size. Measured at
+        // `-resize {30,32,33,34,35}x`: mean alpha 0.0574 / 0.0652 / 0.0692 /
+        // 0.0737 / 0.0777. Forcing the old band would have meant inflating the
+        // glyph until it filled the canvas, which is exactly the clipped,
+        // edge-to-edge mark the margin assertions below exist to reject.
+        //
+        // The band is still narrow (±0.015 around the figure) and still rejects a
+        // blank canvas, an opaque square, and a mark grown to fill the box.
         assert!(
-            (0.16..0.21).contains(&mean_alpha),
-            "the canvas's mean alpha should be ~0.184 (the measured \
-             `alpha_mean`), found {mean_alpha:.4}"
+            (0.05..0.09).contains(&mean_alpha),
+            "the canvas's mean alpha should be ~0.065 (the measured `alpha_mean` \
+             for a lone Tenor Sans \"f\"), found {mean_alpha:.4}"
         );
         let inked = alpha.iter().filter(|a| **a > 0).count();
         let fraction = inked as f64 / (36.0 * 36.0);
@@ -2187,9 +2209,12 @@ mod tests {
         // RANGE, not the mean-alpha band above, is what rejects a wider mark: 32x
         // clears the 0.21 mean-alpha ceiling by 0.006 and so passes that assertion,
         // and is caught only here.
+        // 0.10..0.16 around the measured 0.122685. Same reason as the mean-alpha
+        // band above: 0.283951 was the PLACEHOLDER's footprint. A lone "f" at
+        // `-resize 32x` inks 12.3 % of the canvas.
         assert!(
-            (0.15..0.30).contains(&fraction),
-            "the glyph's anti-aliased footprint should be ~28 % of the canvas, \
+            (0.10..0.16).contains(&fraction),
+            "the glyph's anti-aliased footprint should be ~12 % of the canvas, \
              found {fraction:.3}"
         );
 
