@@ -267,6 +267,11 @@ to crates.io as `fulcrum-harness` (0.12.12, now orphaned — crates.io supports
 neither rename nor delete). It moved into this repo as workspace members and was
 renamed with the org prefix. `fulcrum` is now this app.
 
+**Once a plan is vetted and attached to its card, do you ask again before advancing it?**
+No. Claim the Session done so the card advances and a fresh Session picks it up from the
+card's artifacts. Recorded after card #9's `specify` run (engine → crates.io cutover);
+the ask itself is the part that was redundant, not the plan.
+
 ## ADR archive: condense in place, slug-preserved
 
 ADRs live in `docs/decisions/` as `NNNN-slug.md` with a `status:` frontmatter.
