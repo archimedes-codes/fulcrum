@@ -412,6 +412,18 @@ integrated diff, fix what it finds, then deliver — and it delivers by **openin
 never by merging in-session. Recorded after card #9's `implement` run; the standing keys
 are `after-tasks: review-loop` and `delivery: open-pr`.
 
+**So does `delivery: open-pr` mean a PR is never merged?** No — the two keys govern
+different sessions, and reading them as one key is what forces an unnecessary ask.
+`delivery: open-pr` binds the session that **wrote** the work: it opens the PR and stops.
+`merge-mode: pr-then-merge` binds the session that was **asked to land it** (`finish`): the PR
+is the deliverable, so merging it is the deliverable being completed, not a second delivery
+being invented. The prohibition is on an implement session collapsing "deliver" into
+"open-and-merge" in one breath; it is not a standing ban on merging a green PR. Recorded after
+card #9's `finish` run, where the two readings collided over PR #62.
+
+`merge-mode: pr-then-merge` is the repo's value. A PR exists → validate and merge it; no PR
+exists → still ask, because that is a different situation, not the same one.
+
 ## ADR archive: condense in place, slug-preserved
 
 ADRs live in `docs/decisions/` as `NNNN-slug.md` with a `status:` frontmatter.
