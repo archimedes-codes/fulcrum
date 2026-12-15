@@ -40,7 +40,7 @@ function isParentBusy(parentSessionId: string): boolean {
  * Deliver a follow-up prompt authored in a subagent's view to its parent
  * session.
  *
- * Subagent workers in `fulcrum-harness` close on settle and return their result
+ * Subagent workers in `archimedes-codes-harness-worker` close on settle and return
  * to the parent session, so follow-ups route through the parent addressed to
  * `@<agentName>`:
  * - If the parent is currently busy, enqueue into the parent's prompt queue so

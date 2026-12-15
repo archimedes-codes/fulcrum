@@ -74,7 +74,7 @@ export const isInteractivePause = (
  *
  * The field names mirror the `manage_todo_list` wire shape. The engine crate's
  * own type for that shape keeps the old spelling — `pub struct TodoItem` at
- * `fulcrum-harness` `src/todo.rs:38` — and is NOT renamed here: it is frozen by
+ * `archimedes-codes-harness-core` `src/todo.rs:38` — and is NOT renamed here: it is frozen by
  * ADR 0093 alongside the tool name and the two wire strings.
  */
 export interface ChecklistItem {

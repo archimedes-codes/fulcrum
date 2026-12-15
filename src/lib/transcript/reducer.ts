@@ -40,8 +40,8 @@ function readStartedAt(v: unknown): number | undefined {
  *
  * The wire has no "this call ended" frame type. `tool_execution_end` and a partial
  * `tool_execution_update` arrive as the SAME `tool_call_update` session-update,
- * distinguished only by `status` (`normalize.rs` in fulcrum-harness stamps no timing key on
- * either), so the status is the only discriminator available. `in_progress` is the running
+ * distinguished only by `status` (`normalize.rs` in `archimedes-codes-harness-core` stamps no
+ * timing key on either), so the status is the only discriminator available. `in_progress` is the
  * case and must NOT record an end: `mapStatus` already maps it to the still-open `pending`,
  * and this predicate is the same question asked of the raw wire value.
  *
