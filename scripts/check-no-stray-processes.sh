@@ -81,11 +81,30 @@
 # (full names, matched against ps's untruncated `args=`, NEVER against `comm`)
 # ─────────────────────────────────────────────────────────────────────────────
 #   unix image            comm (15, truncated)   spawned by
+#   fake_worker           fake_worker            src-tauri's own worker fixture (bin, ADR 0025)
 #   fake_worker_core      fake_worker_cor        the engine's worker/supervisor tests
+#   fake_mcp_stdio        fake_mcp_stdio         src-tauri's own MCP fixture (bin)
 #   fake_mcp_stdio_core   fake_mcp_stdio_        the engine's fixture/MCP tests
 # The comm column is documented for readers ONLY; this script never matches on it.
-# The `_core` suffix is load-bearing (workspace members share one target/debug/ and
-# cargo only WARNS on a bin-name collision) — never shorten these names.
+# WHAT THE `_core` SUFFIX PROTECTED, AND WHY IT NO LONGER PROTECTS ANYTHING: it was
+# load-bearing while this repo vendored the engine as workspace members — every member
+# builds into the ONE `target/debug/`, and cargo only WARNS on a bin-name collision, so
+# a second `fake_worker` in a second member would have silently overwritten the first.
+# That collision is now structurally impossible: the suffix-less names belong to
+# src-tauri's own bins and the `_core` names belong to the engine crates. So the suffix
+# is a HISTORICAL label on two names nothing else builds, not a rule anyone has to keep
+# obeying; with one workspace member left there is no second `target/debug/` for it to
+# guard. Do not read this as licence to shorten anything — these are process names a
+# running test process already has, and the census matches the FULL basename, so a
+# rename renames the match set (see the vacuity floor below, which is the thing that
+# now stops a renamed name from silently watching nothing).
+# WHICH NAMES THE FLOOR ACCEPTS: a watched image must correspond to a `[[bin]]` name
+# some Cargo.toml in this repo declares — `src-tauri/Cargo.toml` for the two suffix-less
+# ones, the engine crates' own manifests for the `_core` two. `fake_worker_core` and
+# `fake_mcp_stdio_core` are still built by the workspace as long as `crates/` is a member,
+# so they stay in the list and keep satisfying the floor; the day that stops being true
+# the floor says so out loud (exit 2) instead of leaving a census watching for something
+# nothing produces. See `declared_bin_names`.
 #
 # ─────────────────────────────────────────────────────────────────────────────
 # WINDOWS IS ADVISORY — AND IT IS LABELLED ADVISORY IN ITS OWN OUTPUT
@@ -200,10 +219,12 @@
 #   2  the census could not answer honestly: no FULCRUM_CI_RUN_MARKER, no `ps` / no
 #      `tasklist`, an enumeration it could not parse, a candidate whose PROVENANCE
 #      COULD NOT BE READ, a table whose candidates ALL vanished before they could be
-#      classified, or a LIVE census whose environment set a harness seam
+#      classified, a LIVE census whose environment set a harness seam
 #      (CENSUS_MODE / CENSUS_FIXTURE_DIR / CENSUS_INPUT / CENSUS_PLATFORM) — which
-#      would otherwise let it read a mock and report clean. Refusing is never the
-#      same as clean.
+#      would otherwise let it read a mock and report clean — or a MATCH_IMAGES that is
+#      empty or names nothing this repo builds as a `[[bin]]` (the vacuity floor; a
+#      census watching for a phantom cannot certify that nothing of this run leaked).
+#      Refusing is never the same as clean.
 #      "PROVENANCE COULD NOT BE READ" now names FOUR states, so a refusal can be
 #      diagnosed from the log without guessing: `unreadable` (the read itself failed —
 #      the only one a blocked platform produces), `gone` (the pid vanished mid-read),
@@ -359,8 +380,211 @@ refuse_self_test_only_env_seams() {
 
 # The images the census watches, in FULL (see the header: matched against ps's
 # untruncated argv, never against the 15-char comm).
-MATCH_IMAGES=(fake_worker_core fake_mcp_stdio_core)
-MATCH_IMAGES_WINDOWS=(fake_worker_core.exe fake_mcp_stdio_core.exe)
+#
+# FOUR names, two per fixture, because there are two things that build them.
+# `fake_worker` / `fake_mcp_stdio` are src-tauri's OWN bins (`src-tauri/Cargo.toml`,
+# behind the `test-doubles` feature that is `default`, so a plain `cargo test` builds
+# them); `fake_worker_core` / `fake_mcp_stdio_core` are the engine crates' own bins.
+# Keeping the `_core` pair is deliberate and not staleness: they are still buildable
+# while the engine is a workspace member, and a stale build can leave one of them
+# running. `image_truncation_collision` is NOT a reason to hesitate about adding the
+# suffix-less names — that check fires only for a name that is NOT an exact match and
+# shares a 15-char comm, and `fake_worker` vs `fake_worker_core` never collide there
+# (only `fake_worker_corruptor` does). Adding names is cheap; a name nothing builds is
+# not, which is why the floor below exists.
+MATCH_IMAGES=(fake_worker fake_worker_core fake_mcp_stdio fake_mcp_stdio_core)
+MATCH_IMAGES_WINDOWS=(fake_worker.exe fake_worker_core.exe fake_mcp_stdio.exe fake_mcp_stdio_core.exe)
+
+# ---------------------------------------------------------------------------
+# THE VACUITY FLOOR — a watched image must be something this repo BUILDS
+# ---------------------------------------------------------------------------
+# THE FAILURE THIS EXISTS FOR, and it is a SILENT one. `MATCH_IMAGES` is a list of
+# basenames; nothing else in this file asks whether any of them is still produced by
+# anything. Delete or rename a test double and the census keeps watching for it
+# forever: the live run prints the byte-identical `clean: … 0 candidate(s)` before and
+# after, there is no non-empty check anywhere, and `--self-test` is BLIND BY
+# CONSTRUCTION — it plants processes named after the list and grades the matcher, never
+# asking whether the repo still builds what it planted. So CI's "prove the census can
+# fail" step stays green over a guard watching for a phantom, which is the worst shape
+# this family of guards has: the census's teeth are unproven and the proof says proven.
+#
+# THE WEAK FLOOR, AND WHY IT IS NOT THIS ONE. "Refuse when MATCH_IMAGES is empty" is
+# necessary and nowhere near sufficient: a list of unbuildable names passes an
+# empty-check beautifully. The acceptance criterion for this floor is the strong one —
+# every named image must correspond to a `[[bin]]` target some Cargo.toml in this repo
+# declares — and the empty refusal is only the degenerate case that falls out of it.
+#
+# THE SOURCE OF TRUTH IS THE MANIFEST, NOT `cargo metadata`. A cargo invocation would
+# rewrite `Cargo.lock`, which is not this script's to touch, and CI runs this step
+# AFTER the suite — so the floor reads the manifests as text: a declared bin is
+# `name = "…"` inside a `[[bin]]` block, and nothing in a comment counts (these
+# manifests explain themselves at length in prose). No cargo runs anywhere in this
+# script, before or after.
+#
+# THE FLOOR DOES NOT SKIP ITSELF IN THE HARNESS, AND THAT IS THE POINT. `--self-test`
+# exercises it by planting a mutated COPY of this script — a list naming a binary
+# nothing builds, and an empty list — and requiring exit 2 for each (Case W). Nothing
+# about the fixture seam can satisfy the floor, because the floor's question is about
+# the REPO, not about a process table: the answer is the same on every leg.
+#
+# THE KNOWN GAP, STATED RATHER THAN HIDDEN: a manifest may declare a bin that is never
+# built — `required-features` on a feature nobody turns on, or a `cfg` gate. So the
+# floor proves DECLARED, not BUILT. That is the strongest claim available without a
+# cargo invocation, and it is still the claim that matters: it cannot go phantom
+# silently, because the day a name stops being declared anywhere the census refuses to
+# answer about it. Declaring LESS is therefore also safe — the floor only ever asks
+# "is any watched image declared here?".
+BIN_MANIFEST_ROOT=""
+# The floor's two answers, initialised HERE and not only inside check_bin_floor: the
+# script runs under `set -u`, and a caller that reads them before the floor has run (a
+# refusal path that logs what it decided, or the harness's own probe) would die on an
+# unbound variable instead of reporting the refusal.
+BIN_FLOOR_OK=0
+BIN_FLOOR_UNDECLARED=""
+
+# declared_bin_names [<manifest>…] — every `[[bin]]` name a manifest declares, one per
+# line. A comment line never satisfies it (a name mentioned in prose is not a
+# declaration), and a block that ends without a `name =` is ignored rather than guessed
+# at. Returns non-zero only when a manifest was named and could not be read — that is
+# a different failure from "no bins", and conflating them is how a floor becomes a
+# rubber stamp.
+declared_bin_names() {
+  local manifest in_block=0 line name
+  for manifest in "$@"; do
+    if [[ ! -r "$manifest" ]]; then
+      printf 'cannot read manifest %s\n' "$manifest" >&2
+      return 2
+    fi
+    in_block=0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      # Comments carry the whole story of these manifests (`scripts/check-bundle-fixtures.sh`
+      # leans on that prose), and a name inside one is a sentence about a declaration.
+      [[ "$line" == '#'* ]] && continue
+      if [[ "$line" == '[[bin]]' ]]; then
+        in_block=1
+        continue
+      fi
+      # Any other table header ends the block: `name =` appears in `[package]`,
+      # `[dependencies]` and friends, and taking one of those would let the floor be
+      # satisfied by the package's own name.
+      if [[ "$line" == '['* ]]; then
+        in_block=0
+        continue
+      fi
+      ((in_block)) || continue
+      # `name = "fake_worker"` — optional whitespace on either side of the `=`.
+      # `((in_block))` is a COMMAND and returns 1 when the block is closed, which under
+      # `set -e` in a loop body would end the whole function; `|| continue` keeps the
+      # "not in a block" case a continue instead of an exit.
+      if ((in_block)) && [[ "$line" =~ ^[[:space:]]*name[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
+        name="${BASH_REMATCH[1]}"
+        [[ -n "$name" ]] && printf '%s\n' "$name"
+      fi
+    done <"$manifest"
+  done
+  return 0
+}
+
+# Every Cargo.toml this repo's own bins could be declared in, deepest first. Two
+# sources, because the four watched names live in two different sets of manifests:
+# src-tauri's (the suffix-less pair) and the engine crates' (the `_core` pair). The
+# second is a glob, so it is empty once `crates/` is gone — which is fine today and is
+# exactly the day the floor has to notice if a `_core` name stops being declared.
+repo_bin_manifests() {
+  local repo_root="$1" manifest
+  for manifest in "$repo_root/src-tauri/Cargo.toml" \
+    "$repo_root"/crates/*/Cargo.toml; do
+    [[ -r "$manifest" ]] && printf '%s\n' "$manifest"
+  done
+  return 0
+}
+
+# The floor's verdict for a list of watched images. Sets BIN_FLOOR_OK (0 = at least
+# one name is declared somewhere, 1 = none is), and fills BIN_FLOOR_UNDECLARED with the
+# names that are not declared anywhere (so the refusal can name them instead of just
+# failing).
+check_bin_floor() {
+  # ONE argument: the newline-joined manifest list `repo_bin_manifests` produced. Split
+  # on whitespace rather than passed as an array, because the caller holds it as a
+  # string (bash 3.1 has no `mapfile`) and no manifest path in this repo contains a
+  # space — a path that grew one would read as two manifests, neither readable, which
+  # `declared_bin_names` reports instead of swallowing.
+  local manifests="$1" image names="" undeclared=""
+  names="$(declared_bin_names $manifests)" || names=""
+  for image in "${MATCH_IMAGES[@]}"; do
+    if printf '%s\n' "$names" | grep -qxF -- "$image"; then
+      BIN_FLOOR_OK=1
+      continue
+    fi
+    undeclared="${undeclared:+$undeclared }$image"
+  done
+  BIN_FLOOR_UNDECLARED="$undeclared"
+  return 0
+}
+
+# refuse_phantom_match_images — the floor, on the path CI runs. Exit 2 with the reason,
+# in the same "could not answer honestly" class as a missing marker: a census watching
+# for a binary nothing builds cannot certify that nothing of THIS run leaked, it can
+# only certify that it looked at the wrong names.
+#
+# THE ROOT IS DERIVED FROM WHERE THE SCRIPT LIVES, NEVER FROM AN ENVIRONMENT VARIABLE.
+# `scripts/check-no-stray-processes.sh` sits one level below the repo root, so the root
+# is `$0`'s grandparent directory. That spelling is what makes the floor unforgeable:
+# the harness cannot point it at a doctored manifest, a developer cannot point it at a
+# checkout of their own, and the self-test's own fixture tree is not a manifest root —
+# which is why Case W exercises the floor through a `--self-test`-only probe instead of
+# by aiming the live path somewhere. It also means the floor reads the SAME root the
+# live census's CI step reads, however the step is invoked.
+#
+# THE ORDER OF THE TWO REFUSALS IS DELIBERATE, AND IT IS THE MARKER FIRST. The marker
+# gate stays the first answer on the live path: a missing marker is a fact about the
+# RUN (nothing can be attributed without it), while the floor is a fact about the
+# GUARD, and a CI log that leads with the run's own missing export is the more useful
+# log. Nothing is hidden behind that ordering — a tree with no marker still refuses, a
+# tree with a phantom list still refuses, and Case W asserts both refusals
+# independently of each other.
+refuse_phantom_match_images() {
+  local repo_root manifests=""
+  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  BIN_MANIFEST_ROOT="$repo_root"
+  # Newline-joined rather than `mapfile -t`: this script claims to run on bash 3.1 (the
+  # macOS runner's shell — see the skip-ledger loop, which avoids a bash-4 spelling for
+  # the same reason) and `mapfile` is bash 4. One manifest per line is all the floor
+  # needs: the names are read back by `check_bin_floor`, which splits the list on
+  # whitespace and compares each element exactly, so nothing here is ever globbed.
+  manifests="$(repo_bin_manifests "$repo_root")"
+  if (( ${#MATCH_IMAGES[@]} == 0 )); then
+    {
+      echo "error: MATCH_IMAGES is EMPTY, so this census REFUSES (exit 2) rather than certify a clean table"
+      echo "  an empty watch list matches nothing by arithmetic, so 'clean' here would mean 'I looked for nothing'."
+      echo "  see the VACUITY FLOOR section of $(basename "$0") for the four names and who builds each."
+    } >&2
+    return 2
+  fi
+  check_bin_floor "$manifests"
+  if ((BIN_FLOOR_OK == 1)); then
+    return 0
+  fi
+  {
+    echo "error: not one image in MATCH_IMAGES is declared as a [[bin]] target anywhere in this repo"
+    echo "  so the census is watching for processes nothing here builds, and 'clean' about that is a lie"
+    echo "  about a table it never had a chance to see. Undeclared: $BIN_FLOOR_UNDECLARED"
+    echo "  repo root: $repo_root"
+    echo "  manifests consulted:"
+    if [[ -n "$manifests" ]]; then
+      printf '%s\n' "$manifests" | sed 's/^/    /'
+    else
+      echo "    <NONE — no readable manifest: src-tauri/Cargo.toml or crates/*/Cargo.toml>"
+    fi
+    echo "  two ways this happens, and both are real findings:"
+    echo "    * a test double was renamed or deleted — put the CURRENT name in MATCH_IMAGES"
+    echo "      (src-tauri's own bins: src-tauri/Cargo.toml, behind the default-on test-doubles feature);"
+    echo "    * the engine's crates/ left the workspace and the _core pair went with it — drop those two"
+    echo "      names in the same change, so the list says what exists."
+    echo "  the empty list is refused the same way, for the same reason, one layer down."
+  } >&2
+  return 2
+}
 
 # The discriminator's NAME. The value is this run's secret, the name is public.
 # Kept in one place so the CI workflow and this script cannot drift apart silently.
@@ -2413,6 +2637,98 @@ new_fixture() {
   printf '%s' "$dir"
 }
 
+# self_test_w_mutate <copy-dir> <old-line> <new-line> — make a COPY of this script with
+# exactly ONE line replaced, and echo the copy's path.
+#
+# WHY A COPY AND NOT THE LIVE SCRIPT. The floor's mutations are edits to `MATCH_IMAGES`,
+# and editing the running script is not an option: bash reads a script incrementally, so
+# rewriting the file it is executing changes what it goes on to parse. So each mutation
+# gets its own file under the scratch dir, and the case invokes THAT — which is still
+# this script's code, one line different, which is exactly the standard AGENTS.md sets
+# for proving a changed guard ("a mutation that still compiles — hoist a value into a
+# local, don't delete it").
+#
+# The one line replaced must be unique, or the case would be editing something else.
+#
+# ⚠ THE REPLACEMENT IS VERIFIED, NOT ASSUMED. A mutation whose needle missed its target
+# would still "pass" every assertion built on it — the copy would be the unmutated
+# script and the case would grade the wrong thing while printing ok. So the new line is
+# counted in the copy afterwards, and a copy that does not carry it fails the case.
+self_test_w_mutate() {
+  local dir="$1" old_line="$2" new_line="$3" out="" hits=0 planted=0 self=""
+  # The file to mutate is THIS script, found the same way the harness finds it for
+  # re-invocation: `${BASH_SOURCE[0]}` is only the path as typed, and a case that greps
+  # a relative spelling from the wrong cwd reports "needle not found" as a defect.
+  self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+  # `grep -c` prints one "<file>:<count>" when it is given a FILE, so the count is read
+  # off the end of that line rather than assumed to be the whole answer.
+  hits="$(grep -cxF -- "$old_line" -- "$self" 2>/dev/null || true)"
+  hits="${hits##*:}"
+  hits="${hits:-0}"
+  if [[ ! "$hits" =~ ^[0-9]+$ ]] || ((hits != 1)); then
+    printf 'FAIL W  the mutation needle is not unique in this script (%s matches): %s\n' "$hits" "$old_line"
+    self_test_failures=$((self_test_failures + 1))
+    return 1
+  fi
+  mkdir -p -- "$dir" || return 1
+  out="$dir/check-no-stray-processes.sh"
+  awk -v old="$old_line" -v new="$new_line" '{ if ($0 == old) print new; else print }' \
+    "$self" >"$out" || return 1
+  planted="$(grep -cxF -- "$new_line" -- "$out" 2>/dev/null || true)"
+  planted="${planted##*:}"
+  planted="${planted:-0}"
+  if [[ ! "$planted" =~ ^[0-9]+$ ]] || ((planted < 1)); then
+    printf 'FAIL W  the mutation did NOT land: %s is absent from the copy %s\n' "$new_line" "$out"
+    self_test_failures=$((self_test_failures + 1))
+    return 1
+  fi
+  chmod +x -- "$out"
+  printf '%s' "$out"
+}
+
+# self_test_w_expect_refusal <what> <script> <want-exit> <needle> — the floor's one
+# live assertion: a planted MATCH_IMAGES whose names no manifest declares must REFUSE
+# with the stated reason, and must not arrive dressed as a verdict.
+#
+# TWO DISCRIMINATORS, and both are needed. The exit code alone cannot tell "refused
+# because the watch list is phantom" from "refused for anything else", so the reason is
+# matched too; and the reason alone cannot tell a refusal from a verdict, so the census's
+# own clean sentence is asserted ABSENT.
+#
+# The marker is passed through from the caller's environment rather than forced: a
+# refusal must be attributable to the WATCH LIST, not to a missing marker, so the caller
+# runs this with the harness's own marker exported and this probe unsets nothing.
+self_test_w_expect_refusal() {
+  local what="$1" script="$2" want="$3" needle="$4" got=0 output=""
+  output="$(bash "$script" 2>&1)" || got=$?
+  if [[ "$got" == "$want" ]]; then
+    printf 'ok   %s (exit %s)\n' "$what" "$got"
+  else
+    printf 'FAIL %s\n' "$what"
+    printf '       expected exit %s, got %s\n' "$want" "$got"
+    printf '       output: %s\n' "${output:-<empty>}"
+    self_test_failures=$((self_test_failures + 1))
+    return 1
+  fi
+  if [[ "$output" == *"$needle"* ]]; then
+    printf 'ok   %s\n' "$what — and it said why"
+  else
+    printf 'FAIL %s — it refused but not for the stated reason\n' "$what"
+    printf '       expected output to contain: %s\n' "$needle"
+    printf '       output: %s\n' "${output:-<empty>}"
+    self_test_failures=$((self_test_failures + 1))
+    return 1
+  fi
+  # The floor's refusal must never arrive dressed as a verdict.
+  if [[ "$output" == *"the process table was read"* ]]; then
+    printf 'FAIL %s — the refusal also claimed to have read the table\n' "$what"
+    self_test_failures=$((self_test_failures + 1))
+    return 1
+  fi
+  printf 'ok   %s — no fabricated verdict alongside the refusal\n' "$what"
+  return 0
+}
+
 run_self_test() {
   local script
   script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
@@ -3784,6 +4100,175 @@ PYEOF
   expect_file_has "T  Case I registers its skip with the ledger (nothing can skip quietly)" \
     "$script" 'self_test_skip "I"'
 
+  # ---- Case W: a watched image must be something this repo BUILDS -------------
+  # Every other case here plants processes named after MATCH_IMAGES and grades the
+  # matcher. Not one of them asks whether the repo still BUILDS what it planted, so a
+  # renamed or deleted test double left this guard green forever: the live run prints
+  # the byte-identical `clean: … 0 candidate(s)` before and after, and the mutation
+  # would not turn a single case red. That is the silent failure this case exists to
+  # close, and it is closed by the vacuity floor, which refuses (exit 2) unless at
+  # least one watched image corresponds to a `[[bin]]` target some manifest declares.
+  #
+  # WHY THE MUTATIONS ARE COPIES OF THIS SCRIPT. The claim is about MATCH_IMAGES, and
+  # editing the running script is not possible (bash parses incrementally), so each
+  # mutation is a copy with one line replaced — see self_test_w_mutate. The copies are
+  # this file's own code, one line different, which is the mutation standard AGENTS.md
+  # sets for a changed guard.
+  #
+  # THE FIRST MUTATION IS THE ONE THAT MATTERS. An empty MATCH_IMAGES is the WEAK
+  # floor: a list of names nothing builds passes it, so "refuse when empty" alone would
+  # have shipped a guard still watching for a phantom. `nonexistent_thing` is the
+  # mutation the strong floor catches and the weak one does not — plant it and the run
+  # must go red.
+  local w_dir="$self_test_root/w-floor"
+  local w_script="" script_dir repo_root
+  script_dir="$(cd "$(dirname "$script")" && pwd)"
+  # The SAME root the live floor derives for itself ($0's parent), so this asserts
+  # against what the census will actually read and not against a second opinion.
+  repo_root="$(cd "$script_dir/.." && pwd)"
+  # A marker of its own, so the unmutated probe's census cannot mistake a process this
+  # harness planted for one of its own leaks.
+  local w_probe_marker="selftest-w-probe-$$-$RANDOM"
+  # The shipped list, as ONE string, so the mutation needles below cannot drift from it
+  # silently: every needle is compared against this line, and a mismatch is a FAIL from
+  # self_test_w_mutate rather than a mutation that quietly changed nothing.
+  local w_shipped_line='MATCH_IMAGES=(fake_worker fake_worker_core fake_mcp_stdio fake_mcp_stdio_core)'
+  mkdir -p -- "$w_dir"
+
+  # 1. A NAME NOTHING BUILDS. The list is non-empty, so the empty-check is satisfied —
+  #    and the floor must still refuse, because no manifest declares this image.
+  w_script="$(self_test_w_mutate "$w_dir/phantom" \
+    "$w_shipped_line" 'MATCH_IMAGES=(nonexistent_thing)')"
+  if [[ -n "$w_script" ]]; then
+    self_test_w_expect_refusal "W  a MATCH_IMAGES naming a binary nothing builds REFUSES (the weak empty-check passes this)" \
+      "$w_script" 2 "not one image in MATCH_IMAGES is declared"
+    self_test_w_expect_refusal "W  the phantom refusal names the image it could not place" \
+      "$w_script" 2 "nonexistent_thing"
+  fi
+
+  # 2. THE EMPTY LIST. The degenerate case of the same rule: an empty watch list
+  #    matches nothing by arithmetic, so `clean` would mean "I looked for nothing".
+  w_script="$(self_test_w_mutate "$w_dir/empty" \
+    "$w_shipped_line" 'MATCH_IMAGES=()')"
+  if [[ -n "$w_script" ]]; then
+    self_test_w_expect_refusal "W  an EMPTY MATCH_IMAGES refuses rather than certifying a clean table" \
+      "$w_script" 2 "MATCH_IMAGES is EMPTY"
+  fi
+
+  # 3. THE REAL LIST, UNMUTATED, MUST PASS — a floor that reddens every run is not a
+  #    floor, and this is the half of Case W that keeps it honest. The copy's one
+  #    replaced line IS the shipped line, so this runs the shipped list.
+  #    ⚠ WHERE THE COPY LIVES IS NOT FREE, and it was measured twice. The floor resolves
+  #    the repo root as the PARENT of "$0"'s directory, so a copy's depth decides what it
+  #    sees: parked one level too deep (under $self_test_root/w-floor, or in a directory
+  #    of the repo's own scripts/) it looks for a manifest that is not there and REFUSES.
+  #    Both of those refusals were the floor working, not a bug in it — which is the
+  #    point: the root is derived from $0 and not from an environment variable, because a
+  #    root a caller could point somewhere else is a root the floor could be argued out
+  #    of. So this copy is made beside the real script and removed immediately after.
+  #    A copy rather than "$script" itself because invoking the live script would have
+  #    bash read a file it is still parsing, and this probe must not corrupt its own
+  #    harness.
+  w_script="$script_dir/.w-unmutated-probe.$$"
+  if awk -v old="$w_shipped_line" -v new="$w_shipped_line" \
+      '{ if ($0 == old) print new; else print }' "$script" >"$w_script"; then
+    local w_out="" w_rc=0
+    w_out="$(env -u CENSUS_MODE -u CENSUS_FIXTURE_DIR -u CENSUS_INPUT -u CENSUS_PLATFORM \
+      FULCRUM_CI_RUN_MARKER="$w_probe_marker" bash "$w_script" 2>&1)" || w_rc=$?
+    if [[ "$w_out" == *"not one image in MATCH_IMAGES"* ]]; then
+      printf 'FAIL W  the SHIPPED list was refused by the floor — it is watching a phantom\n'
+      printf '        output: %s\n' "$(printf '%s' "$w_out" | tr '\n' '|')"
+      self_test_failures=$((self_test_failures + 1))
+    else
+      printf 'ok   W  the shipped MATCH_IMAGES satisfies the floor (no phantom refusal)\n'
+    fi
+    # And it must have gone on to the census rather than dying somewhere else: with the
+    # marker exported the verdict is 0 (clean) or 1 (a real leak in the runner's table —
+    # not this case's business, and the census step owns that), and NEVER 2, which is
+    # the shape "could not answer" takes.
+    if [[ "$w_rc" == 0 || "$w_rc" == 1 ]]; then
+      printf 'ok   W  and the floor let it reach the census, which reached a verdict (exit %s)\n' "$w_rc"
+    else
+      printf 'FAIL W  the shipped list passed the floor but the run could not answer (exit %s)\n' "$w_rc"
+      printf '        output: %s\n' "$(printf '%s' "$w_out" | tr '\n' '|')"
+      self_test_failures=$((self_test_failures + 1))
+    fi
+  else
+    printf 'FAIL W  could not make the unmutated copy beside the script — the positive half of Case W is UNPROVEN\n'
+    self_test_failures=$((self_test_failures + 1))
+  fi
+  rm -f -- "$w_script"
+
+  # 4. THE PARSER'S OWN SHAPE. A declaration inside a comment must NOT satisfy the
+  #    floor — every one of these manifests explains itself in prose, and a name
+  #    mentioned in prose is not a `[[bin]]`. Pinned through the shipped extractor.
+  local w_manifest_dir="$w_dir/manifests"
+  mkdir -p -- "$w_manifest_dir"
+  printf '%s\n' '[package]' 'name = "commented-out"' \
+    '# [[bin]]' '# name = "only-a-comment"' >"$w_manifest_dir/commented.toml"
+  local w_declared
+  w_declared="$(declared_bin_names "$w_manifest_dir/commented.toml")"
+  if [[ -n "$w_declared" ]]; then
+    printf 'FAIL W  a `[[bin]]` inside a COMMENT satisfied the floor: %s\n' "$w_declared"
+    self_test_failures=$((self_test_failures + 1))
+  else
+    printf 'ok   W  a commented-out [[bin]] declares nothing (prose cannot satisfy the floor)\n'
+  fi
+
+  # 5. THE FOUR NAMES, ONE PER OWNER. The two suffix-less bins are declared by
+  #    src-tauri's manifest and the `_core` pair by the engine crates', so the floor is
+  #    checked per manifest and the refusal can say WHICH names have no home.
+  # 4b. THE REAL MANIFESTS, THROUGH THE REAL EXTRACTOR. The case above grades the
+  #     parser; this grades the SOURCE — every watched image must be found in the repo's
+  #     own manifests, which is the claim the floor makes about the live tree.
+  local w_real=""
+  w_real="$(repo_bin_manifests "$repo_root")"
+  if [[ -z "$w_real" ]]; then
+    printf 'FAIL W  no manifest was found under the repo root — the floor has nothing to read\n'
+    self_test_failures=$((self_test_failures + 1))
+  else
+    local w_real_names="" w_missing="" w_image
+    w_real_names="$(declared_bin_names $w_real)"
+    for w_image in "${MATCH_IMAGES[@]}"; do
+      if ! printf '%s\n' "$w_real_names" | grep -qxF -- "$w_image"; then
+        w_missing="${w_missing:+$w_missing }$w_image"
+      fi
+    done
+    if [[ -z "$w_missing" ]]; then
+      printf 'ok   W  every watched image is declared in the repo\x27s own manifests (%s manifests)\n' \
+        "$(printf '%s\n' "$w_real" | grep -c .)"
+    else
+      printf 'FAIL W  these watched images are declared in NO manifest: %s\n' "$w_missing"
+      self_test_failures=$((self_test_failures + 1))
+    fi
+  fi
+
+  local w_src="$w_dir/manifests/src-tauri/Cargo.toml"
+  mkdir -p -- "$(dirname "$w_src")"
+  printf '%s\n' '[package]' 'name = "fulcrum"' '[[bin]]' 'name = "fulcrum"' \
+    '[[bin]]' 'name = "fake_worker"' 'path = "src/bin/fake_worker.rs"' \
+    'required-features = ["test-doubles"]' '[[bin]]' 'name = "fake_mcp_stdio"' >"$w_src"
+  local w_engine="$w_dir/manifests/crates/archimedes-codes-harness-worker/Cargo.toml"
+  mkdir -p -- "$(dirname "$w_engine")"
+  printf '%s\n' '[package]' 'name = "archimedes-codes-harness-worker"' \
+    '[[bin]]' 'name = "fake_worker_core"' 'path = "src/bin/fake_worker_core.rs"' >"$w_engine"
+  local w_floor_ok=1 w_undeclared=""
+  # The SAME single-string call shape the live floor uses (the output of
+  # `repo_bin_manifests`, one path per line), so this grades the function's real
+  # interface rather than a variant only the case can supply.
+  ( MATCH_IMAGES=(fake_worker fake_worker_core fake_mcp_stdio fake_mcp_stdio_core)
+    BIN_FLOOR_OK=0
+    check_bin_floor "$(printf '%s\n%s\n' "$w_src" "$w_engine")"
+    printf '%s %s\n' "$BIN_FLOOR_OK" "$BIN_FLOOR_UNDECLARED" ) >"$w_dir/floor.out"
+  read -r w_floor_ok w_undeclared <"$w_dir/floor.out"
+  if [[ "$w_floor_ok" == 1 && "$w_undeclared" == fake_mcp_stdio_core ]]; then
+    printf 'ok   W  the floor accepts the declared names and names the one it cannot place\n'
+  else
+    printf 'FAIL W  the floor graded a mixed manifest set as ok=%s undeclared=%s (want ok=1 undeclared=fake_mcp_stdio_core)\n' \
+      "${w_floor_ok:-?}" "${w_undeclared:-<none>}"
+    self_test_failures=$((self_test_failures + 1))
+  fi
+
   self_test_verdict
 }
 
@@ -4019,8 +4504,14 @@ fi
 # dispatch. The harness must never grow a second copy of "pick platform, read marker,
 # run census", because a guard verified through a paraphrase of its own entry point
 # proves nothing about the path CI actually takes.
+#
+# THE VACUITY FLOOR IS CALLED HERE, alongside the marker gate and before the census
+# itself: every answer below is about the four names in MATCH_IMAGES, so a list none of
+# which anything builds makes the rest of this function meaningless. See the floor's own
+# section for the mutation that proves it (self-test Case W).
 run_live_census() {
   local marker_value
+  refuse_phantom_match_images || return $?
   case "$(uname -s 2>/dev/null || echo unknown)" in
     Linux) CENSUS_PLATFORM=linux ;;
     Darwin) CENSUS_PLATFORM=macos ;;
