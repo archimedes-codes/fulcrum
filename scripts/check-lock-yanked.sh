@@ -22,7 +22,7 @@
 #   cargo metadata --locked ......... exit 0   MISSES IT
 #   cargo package --list ............ exit 0   MISSES IT (no yank line at all)
 #   cargo update --offline --workspace  exit 0   MISSES IT, rewrites 9 lines
-#   cargo publish -p fulcrum-harness --dry-run ... REPORTS IT, exit 0
+#   cargo publish -p <the engine crate, in the repo that owns it> --dry-run ... REPORTS IT, exit 0
 #
 # So `--locked` in CI — the obvious hardening, and the one this repo was going to
 # add for this reason — would NOT have caught it. `--locked` asserts the lock
@@ -252,8 +252,13 @@ read_yanked_flag() {
 # behind it would go unchecked.
 #
 # Measured on this checkout: the lock distinguishes the two cases without needing
-# any manifest at all. Both workspace members carry NO `source` line, and all 291
-# third-party blocks carry one. `source` is therefore the field that actually means
+# any manifest at all. Of its blocks, exactly ONE carries NO `source` line — `fulcrum`
+# itself, the workspace's own package — and all 747 third-party blocks carry one,
+# including the six `archimedes-codes-harness-*` engine crates that became registry
+# dependencies when the vendored `crates/` tree was deleted. (Before that swap the
+# numbers were the other way round: eight blocks without a `source`, the seven engine
+# blocks plus `fulcrum`, because a path dep has no registry source to record.)
+# `source` is therefore the field that actually means
 # "this came from a registry", and keying on it removes the manifest read, the
 # member list, and the collision, in one move.
 #

@@ -6,6 +6,24 @@
 //! Item 8 — the COMPLETION-wire assertion (`completion_sends_expanded_custom_headers_on_each_wire`) — is
 //! T2b's addition to this file (plan §2i / ruling R7): T2a ships the discovery
 //! half only, so nothing here claims the completion wire.
+//!
+//! ⚠ THIS FILE INSTALLS THE KEY-HELPER RUNNER ITSELF, and the reason is that the
+//! install used to be a side effect it could not see. `resolve_bearer_at` used to
+//! resolve through the engine's umbrella `provider_auth` facade, whose wrapper
+//! called `ensure_default_key_helper_runner()` before delegating — so a test that
+//! called `resolve_bearer_at` got a runner for free. The desktop now consumes the
+//! engine as six owner-named crates and reaches CORE's `resolve_bearer_at`, which
+//! installs NOTHING; the desktop installs the runner at its OWN resolve entry
+//! (`agent/provider_auth/desktop_runner.rs`), which this file never calls through.
+//! So `key_helper_bearer_reaches_the_resolve_boundary` reddened with
+//! `left: None` — the documented silent degrade, arrived at from the test side.
+//!
+//! The install here is ONE line at the top of the one test that needs it, and it
+//! is NOT a guard replacement: it does not prove the runner is installed, because
+//! `install_default_runner` is first-wins and this test would pass on a tree where
+//! the desktop never installs it at all. What proves that is a FRESH-PROCESS test
+//! with no explicit install in it. Read
+//! `src/agent/provider_auth/desktop_runner.rs`'s header before touching either.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -88,6 +106,13 @@ fn provider(id: &str, api_key: &str) -> ProviderConfig {
 #[cfg(unix)]
 #[tokio::test]
 async fn key_helper_bearer_reaches_the_resolve_boundary() {
+    // See this file's header: the umbrella used to install the runner on every
+    // `resolve_bearer_at` call, and the desktop's own install is on ITS resolve
+    // entry, which this test does not go through. First-wins, so the line is a
+    // no-op if anything already installed — which is exactly why it proves nothing
+    // about the desktop's install and only keeps THIS test's premise true.
+    provider_auth::install_desktop_key_helper_runner();
+
     let dir = ScratchDir::in_env_temp("-t2a-headers-it", "resolve");
     let auth_file = dir.join("provider-auth.json");
     let client = reqwest::Client::new();

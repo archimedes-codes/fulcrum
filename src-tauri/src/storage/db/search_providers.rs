@@ -5,7 +5,7 @@
 //! territory — its substance acts on host-owned state (the person's API key and
 //! proxy setting) and on nothing the engine confines — so the next one ships on the
 //! desktop side, and a desktop-side provider CANNOT carry its key on `WebSettings`:
-//! that type is still `archimedes_codes_harness::web::config::WebSettings` (re-exported at
+//! that type is still `archimedes_codes_harness_web::config::WebSettings` (re-exported at
 //! `src-tauri/src/config.rs:47`), and a new field on it is a breaking change to a
 //! plain `pub struct` — the crate release this whole route exists to avoid. SQLite
 //! is the carrier, and it costs nothing elsewhere: the verb that will need the key
@@ -18,7 +18,7 @@
 //! gets a new sibling, and `tests/` grows the mirror child.
 //!
 //! WHY THE RESOLUTION ORDER IS NOT HERE. The crate's own layering — each credential
-//! in `archimedes-codes-harness`'s `WebConfig::from_web_settings` is `non_empty_env(…)`
+//! in `archimedes-codes-harness-web`'s `WebConfig::from_web_settings` is `non_empty_env(…)`
 //! `.or_else(…)` over the settings block (env-first throughout, unchanged
 //! 0.8.0 → the pinned 0.10.0) — resolves **env first, then the
 //! stored value**, and the eventual consumer must match it. This file does NOT
@@ -42,7 +42,7 @@
 //! not by the DTO. The repo's rule is that a column nothing reads is a column nothing
 //! keeps honest, so it is gone, and with it went the private `now_secs` it existed to
 //! feed: that helper hand-rolled `SystemTime::now().duration_since(UNIX_EPOCH)` in a
-//! unit whose `mod.rs` imports `archimedes_codes_harness::clock::now_ms` precisely so there is
+//! unit whose `mod.rs` imports `archimedes_codes_harness_core::clock::now_ms` precisely so there is
 //! NO second clock body to drift. Dropping the column removes the drift by removing the
 //! body, which is the better of the two fixes the finding offered. "It is gone" is true
 //! of `SCHEMA` and NOT of every database, though: `CREATE TABLE IF NOT EXISTS` leaves an

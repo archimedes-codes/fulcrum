@@ -3,7 +3,7 @@
 //! ADR 0121 put a Search provider on the Client side — its substance acts on
 //! host-owned state (the person's API key, the proxy setting) and on nothing the
 //! engine confines — and because `WebSettings` is still
-//! `archimedes_codes_harness::web::config::WebSettings`, the key could not ride the settings
+//! `archimedes_codes_harness_web::config::WebSettings`, the key could not ride the settings
 //! document. [`crate::storage::db::search_providers`] is the carrier (Task 1);
 //! `agent/host_tools/exec/search.rs` is the consumer (Task 4, the
 //! `specstream_search` verb). This module is the middle: the door a person uses to

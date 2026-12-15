@@ -14,8 +14,8 @@
 //! the IPC layer (`commands`) both depend on it, never the other way.
 //!
 //! (app-owns-settings) The four WIRE types are here as re-exports — `ProviderConfig`,
-//! `OidcConfig` and `AgentOverrideFields` from `archimedes_codes_harness::config_types` (the lower
-//! `pub use` below) and `WebSettings` from `archimedes_codes_harness::web::config` (the upper one)
+//! `OidcConfig` and `AgentOverrideFields` from `archimedes_codes_harness_core::config_types` (the lower
+//! `pub use` below) and `WebSettings` from `archimedes_codes_harness_web::config` (the upper one)
 //! — because each is embedded in a type the crate must own: `StartEnv.providers` and
 //! `DesktopConfig.providers` are a `Vec<ProviderConfig>` (`worker_types.rs:225`, `:418`),
 //! both `agent_overrides` fields are a `HashMap<String, AgentOverrideFields>` (`:203`,
@@ -38,7 +38,7 @@ use crate::agent::policy::AccessRule;
 /// block). Every field is optional; an unset key means "this Search provider
 /// is not available" (or, for `defaultProvider`/`proxy`, "auto"/"none").
 ///
-/// (Fulcrum T5/S2) This DTO lives in `archimedes-codes-harness` now — the §2c config SPLIT:
+/// (Fulcrum T5/S2) This DTO lives in `archimedes-codes-harness-core` now — §2c SPLIT:
 /// the value types move, `load_settings` stays, because `load_settings` IS the
 /// T3 disk boundary and moving it would put the desktop's settings loader inside
 /// the engine. The crate needs the TYPE because `web::config::WebConfig::
@@ -46,7 +46,7 @@ use crate::agent::policy::AccessRule;
 /// Supervisor's `test_search_provider` both use — takes it. Pure serde data,
 /// zero desktop logic, so the re-export below keeps `crate::config::WebSettings`
 /// resolving for all 20 pre-existing call sites with no edits.
-pub use archimedes_codes_harness::web::config::WebSettings;
+pub use archimedes_codes_harness_web::config::WebSettings;
 
 /// The four §2c types that are STILL in the crate. `WebSettings` moved in S2;
 /// `ProviderConfig`, `AgentOverrideFields` and `OidcConfig` in S4, and they stay because
@@ -76,7 +76,9 @@ pub use archimedes_codes_harness::web::config::WebSettings;
 /// failure mode is STILL live for these four and is what `tests/fulcrum_seams.rs`'s
 /// identity fns pin. It is NOT live for `Settings`: one declaration is one type by
 /// construction, so those fns no longer name it — see that test's docblock for why.
-pub use archimedes_codes_harness::config_types::{AgentOverrideFields, OidcConfig, ProviderConfig};
+pub use archimedes_codes_harness_core::config_types::{
+    AgentOverrideFields, OidcConfig, ProviderConfig,
+};
 mod settings_types;
 pub use settings_types::{
     ChatFilePolicy, ChatSettings, ExternalHarnessConfig, FontSettings, LinuxSettings, Settings,

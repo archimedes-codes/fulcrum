@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use archimedes_codes_harness::mcp::callback::constant_time_eq;
+use archimedes_codes_harness_mcp::callback::constant_time_eq;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;

@@ -47,27 +47,35 @@
 //! # Why a SECOND scanner exists, and why it must not be "consolidated"
 //!
 //! `is_comment` / `production_boundary` / `production_region` below are a small
-//! re-derivation of the crate's `archimedes_codes_harness::lint_scan`. That is deliberate, and
-//! it is NOT the drift `lint_scan` was written to prevent.
+//! re-derivation of the engine's own source-text scanner (the one
+//! `childproc`'s census shares). THAT MODULE IS NOT CITABLE FROM HERE AND HAS NO
+//! REPLACEMENT PATH: it is `#[cfg(any(test, feature = "test-support"))]`
+//! (`archimedes-codes-harness-core`'s `src/lib.rs:40-41`) and this manifest requests
+//! NEITHER — src-tauri has its own `src/test_support.rs` — so the name is
+//! deliberately dropped from this prose rather than repathed. Do not "find the new
+//! path".
 //!
-//! `lint_scan` is `#[cfg(test)]` (`fulcrum`'s `lib.rs:157`), and **`#[cfg(test)]`
-//! does not survive into a dependency** — a test in this package cannot import it,
-//! full stop. The alternative was to widen the crate's public surface to export a
-//! source-text scanner so a DESKTOP test could reach it, which (a) puts the
+//! Two separate reasons make it unreachable, and they are NOT one reason: the
+//! **feature** gate above is what a manifest request could lift, while the scanner's
+//! sibling (`source_lints`) is `#[cfg(test)] mod` — a **privacy** fact, and
+//! **`#[cfg(test)]` does not survive into a dependency** at all, so no feature
+//! request would ever make that one reachable. A test in this package cannot import
+//! either, full stop. The alternative was to widen the engine's public surface to
+//! export a source-text scanner so a DESKTOP test could reach it, which (a) puts the
 //! desktop's test tooling inside the engine crate, inverting who owns what, and
 //! (b) makes a public API out of something whose only consumer is one test across
 //! a repo boundary. So: a local copy, ~40 lines, minimal, and pinned by
 //! [`both_filters_are_load_bearing_and_each_has_a_live_witness_in_this_tree`] plus
 //! [`the_needle_fires_on_planted_code`] so a divergence here is loud.
 //!
-//! `lint_scan` exists to stop a THIRD definition of "read the production region"
-//! appearing INSIDE one crate, where they can silently disagree. These two live in
-//! different packages, in different repos, with different scopes and different
-//! needles — the crate's reads crate sources and knows `SELF = childproc.rs`;
-//! this one knows `src-tauri/src` and has no `SELF` at all, because the sanctioned
-//! constructor is no longer desktop code. "Consolidating" them would require the
-//! crate to own the desktop's paths, and would break BOTH census scopes to save
-//! forty lines. If you are here to deduplicate: don't.
+//! The engine's scanner exists to stop a THIRD definition of "read the production
+//! region" appearing INSIDE one crate, where they can silently disagree. These two
+//! live in different packages, in different repos, with different scopes and
+//! different needles — the engine's reads its own sources and knows
+//! `SELF = childproc.rs`; this one knows `src-tauri/src` and has no `SELF` at all,
+//! because the sanctioned constructor is no longer desktop code. "Consolidating"
+//! them would require the engine to own the desktop's paths, and would break BOTH
+//! census scopes to save forty lines. If you are here to deduplicate: don't.
 
 use std::path::{Path, PathBuf};
 
@@ -91,7 +99,7 @@ struct SourceLine {
 }
 
 /// Whether a trimmed line is COMMENT text, which the census ignores. Mirrors the
-/// crate's `lint_scan::is_comment` — including the `*` prefix, which covers
+/// engine's own comment-line filter — including the `*` prefix, which covers
 /// block-comment continuation lines. Not cosmetic: `update.rs` carries two `///`
 /// lines that NAME `Command::new(` while describing Tauri's unflagged spawn, so a
 /// rule that counted prose would be a permanent false positive.
@@ -233,7 +241,7 @@ fn violation_message(offenders: &[String]) -> String {
          repo ships to, and one no Linux run will ever show. Build the child through \
          `crate::agent::childproc::command_std(path)` (or `command`/`command_tokio` for \
          the async paths), which owns the flag; `childproc` is re-exported from \
-         `archimedes_codes_harness` by `agent/mod.rs`."
+         `archimedes-codes-harness-coding` by `agent/mod.rs`."
     )
 }
 

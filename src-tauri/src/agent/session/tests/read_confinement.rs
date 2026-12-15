@@ -24,7 +24,7 @@
 //! cannot follow a `read` out of the workspace.
 //!
 //! WHY A CHILD FILE AND NOT the inline `tests/mod.rs` region: that file is
-//! ledgered at 3326 code lines and has three lines of slack, so these pins do
+//! ledgered at 3286 code lines with ZERO slack, so these pins do
 //! not fit inline. `scripts/check-file-size.sh` counts a whole file including
 //! its inline `#[cfg(test)]` region, so the only way to land them without a
 //! ledger `--update` is ADR 0113's shape — a mirror child beside the `mod`

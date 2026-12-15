@@ -773,7 +773,9 @@ is the failure an engine-side swap of the emission order would ship",
 
   describe("the tool call's START instant", () => {
     // The engine stamps `tool_started_at` on the announce frame ONLY; the settle frame carries
-    // none (fulcrum-harness 0.12.4, `normalize`'s tool-call announce arms). These five tests pin
+    // none (`archimedes-codes-harness` 0.12.4, `normalize`'s tool-call announce
+    // arms — a HISTORICAL citation: ONE crate then, today six, `normalize` living in
+    // `archimedes-codes-harness-core`). These five tests pin
     // the desktop's side of that contract: carry it live, carry it through the batch twin, and
     // read it back off disk — plus the two ways it must be refused rather than defaulted.
 
@@ -901,10 +903,13 @@ is the failure an engine-side swap of the emission order would ship",
   });
 
   describe("the tool call's END instant", () => {
+    // THE 0.12.4 FIGURE ABOVE IS HISTORICAL — the engine was ONE crate then,
+    // published as `archimedes-codes-harness`; today it is six, `normalize` living
+    // in `archimedes-codes-harness-core`.
     // WHY THIS EXISTS, and why `startedAt` above does not cover it. The START is the engine's
     // `tool_started_at`, so the desktop only has to CARRY it. The END has no wire field at all:
     // `tool_execution_end` is `{ sessionUpdate, toolCallId, status, rawOutput }` and carries no
-    // timing key (fulcrum-harness 0.12.4 `normalize`), and the desktop's `at` is stamped at the
+    // timing key (`archimedes-codes-harness-core` `normalize`), and the desktop's `at` is stamped at the
     // ANNOUNCE and never re-stamped by the settle — so on the LIVE path a row knows when a call
     // began and nowhere records when it finished. A group whose members all announce close
     // together and run long therefore had no end to measure to, and the Worked header printed the

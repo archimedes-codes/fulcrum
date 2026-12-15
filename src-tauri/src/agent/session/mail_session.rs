@@ -1,6 +1,6 @@
 //! Isolated Mail Sessions running in `<app_data_dir>/mail-workspace/` (ADR 0132).
 //!
-//! Mail Sessions reuse the existing `archimedes-codes-harness` Worker process with:
+//! Mail Sessions reuse the existing `archimedes-codes-harness-worker` process with:
 //! - a dedicated canonical `cwd` (`mail_service.mail_workspace_dir()`),
 //! - a Mail-specific system prompt on `StartMode::Fresh` treating
 //!   `<untrusted_email_content>` strictly as untrusted data and enforcing

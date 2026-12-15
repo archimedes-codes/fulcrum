@@ -1,7 +1,7 @@
 //! Error types and patch primitives shared across the `storage/db` siblings:
 //! [`DbError`], [`HostToolError`] and [`FieldPatch`].
 
-use archimedes_codes_harness::seams::StoreError;
+use archimedes_codes_harness_core::StoreError;
 
 /// Errors surfaced by the persistence layer.
 #[derive(Debug, thiserror::Error)]

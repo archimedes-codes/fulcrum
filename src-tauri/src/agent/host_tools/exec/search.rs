@@ -8,7 +8,7 @@
 //! is a Host tool. The mechanism is already in place and this file is its proof: the
 //! Supervisor is the only process with the [`Db`], so the key is a SQLite read, and
 //! the crate's hardened fetcher is reachable from here through the desktop's re-export
-//! at `agent/web.rs` (`pub use archimedes_codes_harness::web::{cache, config, net, providers,
+//! at `agent/web.rs` (`pub use archimedes_codes_harness_web::{cache, config, net, providers,
 //! tools}`), which means this verb inherits the SSRF blocklist, the DNS-rebind
 //! `resolve_to_addrs` pinning, the 5 MB / 15 s / 10 s bounds, and
 //! `strip_cross_origin_headers`' credential removal on a cross-origin hop — without
@@ -80,7 +80,7 @@
 //! # The proxy: two legs of the crate's ladder, and why the third is missing
 //!
 //! The crate resolves a web proxy as `HTTPS_PROXY` → `HTTP_PROXY` → `settings.proxy`
-//! — the `proxy` arm of `archimedes-codes-harness`'s `WebConfig::from_web_settings`, cited by
+//! — the `proxy` arm of `archimedes-codes-harness-web`'s `WebConfig::from_web_settings`, cited by
 //! symbol because that ladder is unchanged from 0.8.0 through the pinned 0.10.0.
 //! This file implements the FIRST TWO and not the third, and the third is not
 //! laziness: `exec::run` carries no
@@ -437,7 +437,7 @@ fn missing_count(key: &str) -> HostToolError {
 
 /// The two env legs of the crate's proxy ladder — `HTTPS_PROXY` then `HTTP_PROXY`,
 /// the order and the empty-means-absent rule copied from the `proxy` arm of
-/// `archimedes-codes-harness`'s `WebConfig::from_web_settings` (unchanged 0.8.0 → 0.10.0).
+/// `archimedes-codes-harness-web`'s `WebConfig::from_web_settings` (unchanged 0.8.0 → 0.10.0).
 ///
 /// The module header states why the third leg (`settings.web.proxy`) is absent and why
 /// omitting this function entirely would be worse than omitting the third: `safe_fetch`
@@ -683,7 +683,7 @@ mod tests {
     }
 
     /// The ladder's ORDER and its empty-means-absent rule — the crate's, in the
-    /// `proxy` arm of `archimedes-codes-harness`'s `WebConfig::from_web_settings` (unchanged
+    /// `proxy` arm of `archimedes-codes-harness-web`'s `WebConfig::from_web_settings` (unchanged
     /// 0.8.0 → the pinned 0.10.0), reproduced and pinned.
     ///
     /// `HTTPS_PROXY` wins when both are set (the crate's order), a whitespace-only

@@ -3,7 +3,7 @@
 //! `push_config_update` (in `router.rs`) loops every live session and hands each
 //! Worker the five live-reload fields. Three of them (file policy, web, agent
 //! overrides) are already computed there. This module owns the TWO the frame
-//! gained in `archimedes-codes-harness` 0.12.9 — the tool allowlist and the rendered
+//! gained in `archimedes-codes-harness-worker` 0.12.9 — the tool allowlist and the rendered
 //! prompt — because both need per-session derivation that has nothing to do with
 //! routing.
 //!

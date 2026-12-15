@@ -31,8 +31,8 @@
 //! [`space_key`] is NOT part of that move and survives untouched — it was never a
 //! trait item, it just happened to live here. Six subjects outside this file call it.
 
-use archimedes_codes_harness::clock::now_ms;
-use archimedes_codes_harness::seams::{FulcrumPersistence, StoreError};
+use archimedes_codes_harness_core::clock::now_ms;
+use archimedes_codes_harness_worker::seams::{FulcrumPersistence, StoreError};
 
 use crate::types::SessionInfo;
 
@@ -142,7 +142,7 @@ impl FulcrumPersistence for Db {
     // warnings on this file were reporting.
     //
     // The right answer is to delete the two items from `FulcrumPersistence`
-    // (`crates/archimedes-codes-harness-core/src/seams.rs`), and that is NOT this
+    // (`archimedes-codes-harness-core`'s `src/seams.rs`), and that is NOT this
     // change to make: the trait is the crate's public surface, `BatchingPersistence`
     // implements it too, and the Worker's `set_space_trusted` relay is the only
     // caller. Until that happens the honest body is the one that says so at runtime

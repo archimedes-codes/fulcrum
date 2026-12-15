@@ -1,4 +1,4 @@
-//! A Worker's OWN diagnostics reach the `FULCRUM_DEBUG` log.
+//! A Worker's OWN diagnostics reach the `ARCHIMEDES_DEBUG` log.
 //!
 //! A Worker reports its failures on stderr — `bad inbound line`,
 //! `prompt send failed`, a panic. While `WorkerHandle::spawn` piped stderr

@@ -1,6 +1,6 @@
 //! The settings DOCUMENT's two value types: `Settings` and `FontSettings`.
 //!
-//! WHY THESE LIVE HERE AND NOT IN `archimedes-codes-harness`. They used to. S5b moved them into
+//! WHY THESE LIVE HERE AND NOT IN `archimedes-codes-harness-coding`. They used to. S5b moved them into
 //! the crate for ONE production reason — `harness/launch.rs` named `Settings` outside any
 //! `#[cfg(test)]` block (`override_layer` took `Option<&Settings>`, `packaged_settings`
 //! built one) — and a crate file cannot name a desktop type. ADR 0122 then measured that
@@ -47,7 +47,7 @@
 
 use std::collections::HashMap;
 
-use archimedes_codes_harness::policy::{AccessPolicy, FilePolicy};
+use archimedes_codes_harness_coding::policy::{AccessPolicy, FilePolicy};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -200,7 +200,7 @@ impl ChatSettings {
     /// Effective `FilePolicy` sent to a Chat Worker for the given live tool set.
     ///
     /// `reads` always uses `self.file_policy.reads` because read tools are
-    /// always enabled. For `writes` and `shell`, `archimedes-codes-harness` evaluates the
+    /// always enabled. For `writes` and `shell`, `archimedes-codes-harness-coding` evaluates the
     /// pre-dispatch `FilePolicy` gate BEFORE `is_tool_enabled`, so a confined
     /// tier (`Ask` / `Sandboxed`) on a verb the Worker does NOT advertise would
     /// block waiting on a permission prompt (or hang in tests) for a disabled

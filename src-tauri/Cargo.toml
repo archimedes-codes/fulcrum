@@ -74,7 +74,12 @@ tauri-build = { version = "2", features = [] }
 # WHY NOT MOVE THE FIXTURES OUT OF THIS PACKAGE. `CARGO_BIN_EXE_<name>` is
 # package-local — a test in a dependent crate cannot resolve it — which is the
 # recorded reason `bin/fake_worker.rs` stays here (see its module header, and
-# `harness_dispatch_native.rs`). A sibling workspace crate would break all 7.
+# `harness_dispatch_native.rs`). The sibling-crate escape this sentence used to
+# point at is GONE: the engine is consumed from crates.io as six registry
+# dependencies, so there is no workspace sibling to move a fixture into. (The
+# "all 7" figure above is also stale — re-count it before trusting it — because
+# the fresh-process key-helper pin adds an integration target that takes a
+# `ScratchDir`. Both figures move with that pin, not with this dependency swap.)
 # ---------------------------------------------------------------------------
 
 [[bin]]
@@ -94,26 +99,68 @@ default = ["test-doubles"]
 test-doubles = []
 
 [dependencies]
-# THE ENGINE LIVES IN THIS REPO. It used to be a crates.io registry pin
-# (`archimedes-codes-harness = "0.12.12"`), published from `archimedes-codes/fulcrum`; the
-# engine has since MOVED IN as workspace members under `crates/archimedes-codes-*`
-# and been renamed with the org prefix. So this is a PATH dependency, and the
-# version number no longer selects anything — cargo resolves it by path.
+# THE ENGINE COMES FROM CRATES.IO, ONE CRATE PER CALL SITE. Six registry
+# dependencies, each pinned exactly, replacing the single path dep on the
+# `archimedes-codes-harness` UMBRELLA — a meta-crate that re-exported all six
+# sub-crates behind one name so this app could name a module without knowing
+# which crate owns it. That indirection is what is being removed: every call
+# site now names the sub-crate that DECLARES the module it reaches into.
 #
-# The name `archimedes-codes-harness` is the UMBRELLA: it re-exports the six
-# sub-crates (core, web, coding, codemode, mcp, worker) behind one name, which is
-# why the ~160 `archimedes_codes_harness::*` call sites in `src/` needed no edits
-# when the engine was split and renamed.
+# ⚠ PINNED EXACTLY WITH `=`, AND THAT IS **NOT** THIS MANIFEST'S CONVENTION.
+# Four plugins below carry a bare caret and `tauri-plugin-updater = "2.14.0"`
+# is one too; `=` is used on only two of ~15 deps today. Say so rather than
+# implying the pin follows house style: it does not, and the reason below is
+# the one THIS move creates. The six crates depend on each other by
+# `version = "0.12.12"` + `path` (see
+# `crates/archimedes-codes-harness-worker/Cargo.toml:16-20`), and once the
+# vendored tree is gone those path edges are registry-only — so an unpoliced
+# caret on a requirement would let a transitive `^0.12.12` resolve to a
+# different patch than the one this manifest asked for. Every `=0.12.12`
+# requirement here is a SUPERSET of the transitive `^0.12.12`, so resolution
+# should yield exactly ONE version of each crate.
+# ⚠ That last clause is INFERENCE FROM THE GRAPH, not a measurement: the probe's
+# lockfile showed one version of each at one version of the world. The proof is
+# the lockfile itself — `grep -c 'name = "archimedes-codes-harness-' Cargo.lock`
+# must be 6 with one block each, plus a `source` + `checksum` line per block.
 #
-# The dependency direction is unchanged and still one-way: the desktop depends on
-# the engine, and the engine NEVER depends on `fulcrum_lib` — that edge is the
-# package cycle T5's ruling severs, and `crates/archimedes-codes-harness-coding`'s
-# `childproc` census plus the `boundary` pins police it.
+# ⚠ THE `coding-tools` GATE IS NOT CONSUMABLE FROM THE REGISTRY, AND THAT IS
+# NOT AN OPTION THIS MANIFEST DECLINED. `crates/archimedes-codes-harness-coding`
+# carries `default = ["coding-tools"]` and gates `BUILTIN_TOOLS` on it, so the
+# vendored copy could be built mail-only with `default-features = false`. The
+# PUBLISHED 0.12.12 has **no `[features]` table at all** — measured:
+# `cargo add --features coding-tools` against it fails with "package probe
+# depends on archimedes-codes-harness-coding with feature coding-tools but
+# archimedes-codes-harness-coding does not have that feature", and
+# `grep -rn coding-tools` over the tarball's `src/` returns nothing. So the six
+# lines below deliberately pass NO `default-features` flag: today's build has the
+# gate ON, leaving the defaults alone preserves behaviour exactly, and the
+# mail-only build stays impossible until the engine is republished with the gate.
+# Whether the gate was dropped deliberately or left behind is not determinable
+# from either repo.
 #
-# A PATH dep inside one workspace also means the two cannot be built at two
-# different versions at once, so there is no second version line to keep in step
-# (the reason the engine's own daemon dep deliberately omitted a version field).
-archimedes-codes-harness = { path = "../crates/archimedes-codes-harness" }
+# ⚠ CORE'S `test-support` FEATURE IS ALSO NOT REQUESTED, AND FOR TWO DIFFERENT
+# REASONS that must not be recorded as one. `src-tauri` has its own
+# `src/test_support.rs`, so the helper surface is redundant — and separately, two
+# module citations have NO valid replacement path anywhere, because each is
+# unreachable for a different kind of reason:
+#   * `lint_scan` is `#[cfg(any(test, feature = "test-support"))] pub mod`
+#     (`core/src/lib.rs:40-41`) — a **FEATURE** fact. Not requesting the feature
+#     is what makes it unreachable.
+#   * `source_lints` is `#[cfg(test)] mod source_lints;` (`core/src/lib.rs:46`) —
+#     a **PRIVACY** fact. `#[cfg(test)]` does not survive into a dependency, so
+#     no feature request would make it reachable.
+# Those citations were dropped from the call sites rather than repathed, and they
+# must not be re-added by "finding the new path" — there is none.
+#
+# The dependency direction is unchanged and still one-way: the desktop depends
+# on the engine, and the engine NEVER depends on `fulcrum_lib` — that edge is
+# the package cycle T5's ruling severs.
+archimedes-codes-harness-core = "=0.12.12"
+archimedes-codes-harness-web = "=0.12.12"
+archimedes-codes-harness-coding = "=0.12.12"
+archimedes-codes-harness-codemode = "=0.12.12"
+archimedes-codes-harness-mcp = "=0.12.12"
+archimedes-codes-harness-worker = "=0.12.12"
 # `tray-icon` is the feature that compiles `tauri::tray` in at all
 # (`commands/tray.rs`). It is a FEATURE of `tauri`, not a new crate: the
 # `tray-icon` crate is already in the graph through tauri's own dependency, so

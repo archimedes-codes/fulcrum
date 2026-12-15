@@ -1218,14 +1218,14 @@ async fn an_answer_chunk_is_never_logged_after_the_settle_that_follows_it_in_cau
     impl Drop for ClearDiagnosticsOnExit {
         fn drop(&mut self) {
             // Clear the global FIRST; `self.0` removes the dir after this returns.
-            archimedes_codes_harness::diagnostics::init(None);
+            archimedes_codes_harness_core::diagnostics::init(None);
         }
     }
     let diag_dir = temp_dir();
     // A CLONE for the `StartEnv` (the guard keeps the original so the dir
     // outlives the child, and `ScratchDir` is not `Clone`, so the path is).
     let diag_arming_dir = diag_dir.path().to_path_buf();
-    archimedes_codes_harness::diagnostics::init(Some(diag_dir.path().to_path_buf()));
+    archimedes_codes_harness_core::diagnostics::init(Some(diag_dir.path().to_path_buf()));
     let _clear_diag = ClearDiagnosticsOnExit(diag_dir);
 
     // ── The `HOME` isolation (the `test_support` `ENV_LOCK` pattern) ─────────
@@ -1436,7 +1436,7 @@ async fn an_answer_chunk_is_never_logged_after_the_settle_that_follows_it_in_cau
     // was recorded at all; that is a distinct answer from "the file exists and
     // holds no lag line", and the two are reported separately so an unarmed run
     // can never be mistaken for a run that witnessed no lag.
-    let diag_path = diag_arming_dir.join(archimedes_codes_harness::diagnostics::FILE_NAME);
+    let diag_path = diag_arming_dir.join(archimedes_codes_harness_core::diagnostics::FILE_NAME);
     let diag_text = std::fs::read_to_string(&diag_path).ok();
     let lag_lines: Vec<String> = match &diag_text {
         Some(t) => t

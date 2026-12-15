@@ -3,107 +3,122 @@
 # so a local override can never be committed. To use this: `cp
 # .cargo/config.toml.example .cargo/config.toml`, then adjust the path.
 #
-# WHAT IT IS FOR. `src-tauri/Cargo.toml` depends on `fulcrum-harness` as a
-# crates.io VERSION PIN on the published crate, and the crate's sources are
-# NOT in this checkout (they live in https://github.com/archimedes-codes/fulcrum
-# and are published FROM there). So editing the engine means editing a file you
-# cannot see from here. If you are working on the desktop AND the engine at the
-# same time, this redirects the CRATES.IO source at a sibling checkout, so
-# `cargo build` compiles YOUR engine code and a change you make there shows up in
-# the desktop's build immediately.
+# WHAT IT IS FOR. `src-tauri/Cargo.toml` depends on the agent engine as SIX crates.io
+# EXACT PINS (`archimedes-codes-harness-core`, `-web`, `-coding`, `-codemode`, `-mcp`
+# and `-worker`, each `=0.12.12` today), and the engine's sources are NOT in this
+# checkout — they are published FROM https://github.com/archimedes-codes/archimedes.
+# So editing the engine means editing a file you cannot see from here. If you are
+# working on the desktop AND the engine at the same time, this redirects the CRATES.IO
+# source at a sibling checkout, so `cargo build` compiles YOUR engine code and a
+# change you make there shows up in the desktop's build immediately.
+#
+# ⚠️ THE PATCH KEY IS A CRATE NAME, AND THERE ARE NOW SIX OF THEM — THE OLD FILE
+# NAMED ONE. There was a time when `src-tauri` depended on a single umbrella crate
+# and this template patched that one name. Both halves are gone: the umbrella is
+# not a dependency (and is absent from `Cargo.lock` on purpose — a lock that
+# resolves to it is refused by `scripts/check-versions.sh`), and a patch naming it
+# would be an error, not a no-op. A patch that names SOME of the six still applies
+# to those and leaves the rest published, so a half-done patch builds a mixed
+# engine — the worst of the three states below, and the one no warning mentions.
+# Patch ALL SIX or none.
 #
 # ⚠️ THE TABLE NAME CHANGED WHEN THE DEPENDENCY DID, AND THE OLD NAME IS NOW THE
 # SILENT FAILURE. The table names the SOURCE being overridden, and the source is
-# no longer a git URL — it is the registry's canonical source id, `crates-io`.
-# So the table is `[patch.crates-io]`. There is NO URL to match any more, and any
-# instruction to spell `[patch."https://github.com/archimedes-codes/fulcrum"]`
-# character-for-character is dead: obey it today and cargo does NOT fail. It
-# prints `warning: patch … was not used in the crate graph`, exits 0, and builds
-# the PUBLISHED crate while you edit your own tree — the exact shape this file
-# exists to prevent. Measured on this tree: that stale git-URL table exited 0 and
-# cargo added
+# not a git URL — it is the registry's canonical source id, `crates-io`. So the
+# table is `[patch.crates-io]`. There is NO URL to match any more, and any
+# instruction to spell `[patch."https://github.com/archimedes-codes/archimedes"]`
+# character-for-character is dead: obey it today and cargo does NOT fail. It prints
+# `warning: patch … was not used in the crate graph`, exits 0, and builds the
+# PUBLISHED crates while you edit your own tree — the exact shape this file exists
+# to prevent. Measured on this tree: a stale git-URL table exited 0 and cargo added
 #     [[patch.unused]]
-#     name = "fulcrum-harness"
-#     version = "0.1.0"
+#     name = "archimedes-codes-harness-core"
+#     version = "0.12.12"
 # to `Cargo.lock`. THAT STANZA IS THE TELL — `grep patch.unused Cargo.lock` after
-# any patch experiment. Cargo even appends `help: perhaps you meant one of the
-# following: crates-io`, which is the cheapest fix in the file to miss.
+# any patch experiment, and it must be EMPTY for all six names. Cargo even appends
+# `help: perhaps you meant one of the following: crates-io`, which is the cheapest
+# fix in the file to miss.
 #
 # THE POLARITY FLIPPED, SO HERE ARE ALL THREE STALE SHAPES, MEASURED. Two of them
 # are loud and one is not; the one that is not is the one to fear.
 #
-#   | your config                                        | exit | cargo says      |
-#   |----------------------------------------------------|------|-----------------|
-#   | `[patch."https://…/fulcrum"] fulcrum-harness = {…}` |  0   | `warning: patch … was not used in the crate graph` + a `[[patch.unused]]` stanza in `Cargo.lock` |
-#   | `[patch.crates-io] fulcrum-core = {…}` (old key)     | 101  | `error: patch location … does not contain packages matching \`fulcrum-core\`` |
-#   | `[patch.crates-io] fulcrum-harness = {…}` (correct)  |  0   | nothing — it applies |
+#   | your config                                          | exit | cargo says      |
+#   |------------------------------------------------------|------|-----------------|
+#   | `[patch."https://…/archimedes"] archimedes-codes-harness-core = {…}` |  0 | `warning: patch … was not used in the crate graph` + a `[[patch.unused]]` stanza in `Cargo.lock` |
+#   | `[patch.crates-io] archimedes-harness-core = {…}` (pre-swap key) | 101 | `error: patch location … does not contain packages matching \`archimedes-harness-core\`` |
+#   | `[patch.crates-io] archimedes-codes-harness-core = {…}` (correct)   |  0  | nothing — it applies |
 #
 # So a stale KEY under the right table fails loudly, and a stale TABLE with the
 # right key passes silently. If you kept a `.cargo/config.toml` from before the
-# rename, assume the silent row until you have checked.
+# swap, assume the silent row until you have checked all six names.
 #
 # WHY `[patch]` AND NOT `[paths]`. Cargo's older `[paths]` override is deprecated.
 # The reason this file used to give for preferring `[patch]` — that `[paths]` only
 # rewrites PATH dependencies and "silently does nothing to a pinned git dep" — was
 # true of a GIT source and is FALSE of the registry source this is now: measured,
-# `[paths]` DOES override a registry dep (`cargo metadata` reports
-# `source: None` with a `[paths]` entry pointing at the sibling, exactly as
-# `[patch]` does). So `[patch]` is not chosen because `[paths]` cannot do the job.
-# It is chosen because it is what cargo documents for overriding a registry
-# source, because it is SCOPED to the one named source rather than being a bare
-# list of directories that applies wherever a name matches, and because this repo
-# already ships it. Do not re-argue this from `[paths]`'s limits.
+# `[paths]` DOES override a registry dep (`cargo metadata` reports `source: None`
+# with a `[paths]` entry pointing at the sibling, exactly as `[patch]` does). So
+# `[patch]` is not chosen because `[paths]` cannot do the job. It is chosen because
+# it is what cargo documents for overriding a registry source, because it is SCOPED
+# to the one named source rather than being a bare list of directories that applies
+# wherever a name matches, and because this repo already ships it. Do not re-argue
+# this from `[paths]`'s limits.
 #
-# ⚠️ THE SIBLING CHECKOUT MUST CARRY A VERSION THAT SATISFIES THE REQUIREMENT.
-# This half survives the switch of source and it is still the SILENT one: the
-# requirement the manifest carries is a CARET requirement (`^` the pinned
-# version), so `[patch]` only applies if the patched manifest satisfies it. Point
-# it at a checkout on any version outside the requirement — a pre-bump `0.0.x`, or
-# a `0.2.0` you have not adopted — and cargo
-# prints
-#     warning: patch `fulcrum-harness v0.9.0 (/path/to/fulcrum)` was not used in the crate graph
-# and then BUILDS THE PUBLISHED CRATE ANYWAY — exit 0, no error, and your engine
-# edits are simply not in the binary. Measured on this tree with a stand-in
-# sibling at `0.9.0`: exit 0, exactly that warning, and a `[[patch.unused]]`
-# stanza for `fulcrum-harness v0.9.0` in `Cargo.lock`. The warning is not
-# informational, it is the whole failure — read it. Fix: check the sibling out at
-# a commit whose `Cargo.toml` carries a satisfying `version`, or carry one while
-# you work there.
+# ⚠️ THE SIBLING CHECKOUT MUST CARRY A VERSION THAT SATISFIES THE REQUIREMENT, AND
+# THE REQUIREMENT IS NOW AN EXACT ONE. This half is SILENT, and the pin makes it
+# narrower than it used to be: the manifest carries `=0.12.12` (an EXACT pin, not a
+# caret range), so the sibling's own `Cargo.toml` must say that same version to be
+# patched in — any other version, including `0.12.13` you have not adopted and
+# `0.12.11` you have not rolled back to, prints
+#     warning: patch `archimedes-codes-harness-core v0.9.0 (/path/to/archimedes)` was not used in the crate graph
+# and then BUILDS THE PUBLISHED CRATES ANYWAY — exit 0, no error, and your engine
+# edits are simply not in the binary. Measured on this tree with a stand-in sibling
+# at `0.9.0`: exit 0, exactly that warning, and a `[[patch.unused]]` stanza for
+# `archimedes-codes-harness-core v0.9.0` in `Cargo.lock`. The warning is not
+# informational, it is the whole failure — read it. Fix: check the sibling out at a
+# commit whose `Cargo.toml` carries the pinned version in all six crates, or bump
+# the six pins in `src-tauri/Cargo.toml` while you work there (and put them back
+# before you commit — the pin is what CI builds).
 #
 # ⚠️ THIS FILE IS FOR LOCAL WORK ONLY — NEVER COMMIT THE LIVE VERSION.
-# A committed patch would (a) break every other machine, which has no `../fulcrum`
+# A committed patch would (a) break every other machine, which has no `../archimedes`
 # directory, with `error: patch location \`<path>\` does not contain packages
-# matching \`fulcrum-harness\`` (exit 101 — measured both for a path that does not
-# exist and for one that exists but is not a crate; the OLD sentence this file
-# used to quote, `failed to load source for dependency`, is what a bad GIT source
-# printed and it no longer prints), and (b) defeat the pin: the build would use
-# whatever that tree happens to hold instead of the published, checksummed
-# release. That is the exact failure this pin exists to prevent, so `.gitignore`
-# ignores `.cargo/config.toml` and the pin stays the only thing that reaches CI.
+# matching \`archimedes-codes-harness-core\`` (exit 101 — measured both for a path
+# that does not exist and for one that exists but is not a crate; the OLD sentence
+# this file used to quote, `failed to load source for dependency`, is what a bad
+# GIT source printed and it no longer prints), and (b) defeat the pin: the build
+# would use whatever that tree happens to hold instead of the published,
+# checksummed release. That is the exact failure this pin exists to prevent, so
+# `.gitignore` ignores `.cargo/config.toml` and the pin stays the only thing that
+# reaches CI.
 #
-# HOW TO TELL IT IS ACTUALLY WORKING. `cargo tree -i fulcrum-harness` prints the
-# patched source as a PATH, e.g. (write `vX.Y.Z` for whatever the pin carries
-# today — the number is not the tell, the suffix is)
-#     fulcrum-harness vX.Y.Z (/path/to/fulcrum)
+# HOW TO TELL IT IS ACTUALLY WORKING. `cargo tree -i <crate>` prints the patched
+# source as a PATH, e.g. (write the pinned version, not a remembered one — the
+# number is not the tell, the SUFFIX is)
+#     archimedes-codes-harness-core v0.12.12 (/path/to/archimedes)
 # and when the patch is NOT in effect it prints that SAME version bare
-#     fulcrum-harness vX.Y.Z
-# with NO source suffix at all — that is how a registry dep prints unpatched, so
-# do not go looking for a URL there (the old instruction to expect the
-# `git+https://…?tag=…` form died with the git source). Machine-checkable
-# version: `cargo metadata`'s `source` field for the package is `null` when
-# patched and `"registry+https://github.com/rust-lang/crates.io-index"` when not.
-# Both measured on this tree.
+#     archimedes-codes-harness-core v0.12.12
+# with NO source suffix at all — that is how a registry dep prints unpatched, so do
+# not go looking for a URL there (the old instruction to expect the
+# `git+https://…?tag=…` form died with the git source). Run it for all six:
+# `cargo tree -i archimedes-codes-harness-core`, `-worker`, `-coding`, `-codemode`,
+# `-mcp`, `-web`. Machine-checkable version: `cargo metadata`'s `source` field for
+# each of the six is `null` when patched and
+# `"registry+https://github.com/rust-lang/crates.io-index"` when not. Both
+# measured on this tree.
 #
 # A SECOND CLEANUP, AND IT NOW APPLIES IN BOTH DIRECTIONS. When the patch DOES
-# apply, cargo rewrites `Cargo.lock`: it drops the package's `source` and
-# `checksum` lines (measured — exactly those two lines and nothing else). When the
-# patch merely FAILS to apply, cargo still rewrites `Cargo.lock`, adding the
-# `[[patch.unused]]` stanza above. So `git checkout Cargo.lock` after deleting
-# `.cargo/config.toml` is required in BOTH directions now, not only the
-# successful one. Verify with `cargo tree -i fulcrum-harness`: it must print the
-# bare `fulcrum-harness vX.Y.Z` again, with NO PATH suffix, and `grep
-# patch.unused Cargo.lock` must be empty, before you commit anything. Remember
-# the lock IS tracked and the config is not.
+# apply, cargo rewrites `Cargo.lock`: it drops the package's `source` and `checksum`
+# lines (measured — exactly those two lines and nothing else). When the patch merely
+# FAILS to apply, cargo still rewrites `Cargo.lock`, adding the `[[patch.unused]]`
+# stanza above. So `git checkout Cargo.lock` after deleting `.cargo/config.toml` is
+# required in BOTH directions now, not only the successful one — and it matters more
+# than before, because `scripts/check-versions.sh` REFUSES a lock in which any
+# engine package has no `source` line: that is precisely the shape a left-behind
+# patch writes. Verify with `cargo tree -i` for each of the six: every one must
+# print the bare `archimedes-codes-harness-<x> v0.12.12` again, with NO PATH suffix,
+# and `grep patch.unused Cargo.lock` must be empty, before you commit anything.
+# Remember the lock IS tracked and the config is not.
 #
 # HOW TO UNDO IT: delete `.cargo/config.toml`, then `git checkout Cargo.lock`.
 #
@@ -111,8 +126,13 @@
 # (a space, no dot) is NOT valid TOML and cargo dies with
 # `could not parse TOML configuration … unclosed table, expected ']'` — measured,
 # exit 101, and it is a hard failure of EVERY cargo command in the repo, not a
-# silent no-op. The dotted form is what cargo documents: the string after the dot
-# is a KEY of the `[patch]` table naming the source being overridden.
+# silent no-op. The dotted form is what cargo documents: the string after the dot is
+# a KEY of the `[patch]` table naming the source being overridden.
 
 [patch.crates-io]
-fulcrum-harness = { path = "../fulcrum" }
+archimedes-codes-harness-core = { path = "../archimedes/crates/archimedes-codes-harness-core" }
+archimedes-codes-harness-web = { path = "../archimedes/crates/archimedes-codes-harness-web" }
+archimedes-codes-harness-coding = { path = "../archimedes/crates/archimedes-codes-harness-coding" }
+archimedes-codes-harness-codemode = { path = "../archimedes/crates/archimedes-codes-harness-codemode" }
+archimedes-codes-harness-mcp = { path = "../archimedes/crates/archimedes-codes-harness-mcp" }
+archimedes-codes-harness-worker = { path = "../archimedes/crates/archimedes-codes-harness-worker" }

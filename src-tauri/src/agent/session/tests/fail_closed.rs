@@ -13,7 +13,7 @@
 //! hidden", it is "the read told us nothing and we answered as though it had",
 //! and every narrowed Session in the tenant then renders in the Spaces sidebar.
 //!
-//! WHY THESE THREE AND A FOURTH FILE. `tests/mod.rs` is ledgered at 3326 code
+//! WHY THESE THREE AND A FOURTH FILE. `tests/mod.rs` is ledgered at 3286 code
 //! lines with ZERO headroom (ADR 0112's ratchet), so this lands as ADR 0113's
 //! mirror child — the shape `parent_link.rs`, `file_policy.rs`,
 //! `chat_isolation.rs`, `read_confinement.rs` and `scratchpad_isolation.rs`

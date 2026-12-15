@@ -14,7 +14,7 @@
 
 use rusqlite::params;
 
-use archimedes_codes_harness::clock::now_ms;
+use archimedes_codes_harness_core::clock::now_ms;
 
 use super::rows::{message_row_from, MESSAGE_COLUMNS};
 use super::{Db, DbError, MessageRow};

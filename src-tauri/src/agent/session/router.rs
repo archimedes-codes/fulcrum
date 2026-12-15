@@ -922,7 +922,8 @@ pub(super) mod tests {
     /// The desktop half of the fix, and the first construction site
     /// `StopReason::MaxTurnRequests` has ever had. The engine emits
     /// `turn_capped` BEFORE `turn_end` / `agent_settled` on the same pipe (a run
-    /// of identical refused tool batches — since `archimedes-codes-harness 0.5.1` that run
+    /// of identical refused tool batches — since `archimedes-codes-harness` 0.5.1 (a
+    /// HISTORICAL citation — one crate then, now six; the frame is the worker's) that run
     /// is the ONLY producer of this frame, the per-prompt round bound being
     /// deleted with ADR 0116), `route_event` stashes it, `resolve_turn` maps it.
     /// The bug this pins is the SAME silent one #190 fixed for `length`: with no

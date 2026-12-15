@@ -193,22 +193,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "archimedes-codes-harness"
-version = "0.12.12"
-dependencies = [
- "archimedes-codes-harness-codemode",
- "archimedes-codes-harness-coding",
- "archimedes-codes-harness-core",
- "archimedes-codes-harness-mcp",
- "archimedes-codes-harness-web",
- "archimedes-codes-harness-worker",
- "reqwest 0.12.28",
- "tokio",
-]
-
-[[package]]
 name = "archimedes-codes-harness-codemode"
 version = "0.12.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c013f47a858310e8a4d1aff96616151bd8ce3c38b2b948dc0d74fd17ea44225"
 dependencies = [
  "archimedes-codes-harness-core",
  "futures-util",
@@ -223,6 +211,8 @@ dependencies = [
 [[package]]
 name = "archimedes-codes-harness-coding"
 version = "0.12.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "019cfd461a1abcc1f9f176f92b05666b7d0a0cc8f5bf6b5256954f1a24cdab00"
 dependencies = [
  "archimedes-codes-harness-core",
  "archimedes-codes-harness-web",
@@ -234,7 +224,6 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
- "tempfile",
  "thiserror 2.0.20",
  "tokio",
  "tokio-util",
@@ -245,6 +234,8 @@ dependencies = [
 [[package]]
 name = "archimedes-codes-harness-core"
 version = "0.12.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ea070c47317de9ff8fcf7b166562899c7f2e76d05f29b33df45f52b72931bd37"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -255,18 +246,18 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tempfile",
  "thiserror 2.0.20",
  "tokio",
  "tokio-util",
  "url",
  "uuid",
- "wiremock",
 ]
 
 [[package]]
 name = "archimedes-codes-harness-mcp"
 version = "0.12.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4d78d1932cb0c1f3635dac20faf56753d7d09c4612890dadbe9fe18a46219318"
 dependencies = [
  "archimedes-codes-harness-coding",
  "archimedes-codes-harness-core",
@@ -278,17 +269,17 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tempfile",
  "thiserror 2.0.20",
  "tokio",
  "tokio-util",
  "url",
- "wiremock",
 ]
 
 [[package]]
 name = "archimedes-codes-harness-web"
 version = "0.12.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "601c53e9549333d5191cf46419e44b3b81483ac22225eed730a1521e610b56ff"
 dependencies = [
  "archimedes-codes-harness-core",
  "async-trait",
@@ -306,12 +297,13 @@ dependencies = [
  "tokio",
  "tokio-util",
  "url",
- "wiremock",
 ]
 
 [[package]]
 name = "archimedes-codes-harness-worker"
 version = "0.12.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "409d7ac688cff58627c79d63abe8ae9b38fd4d408226b570ac682cb8b336bf70"
 dependencies = [
  "archimedes-codes-harness-codemode",
  "archimedes-codes-harness-coding",
@@ -324,12 +316,10 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
- "tempfile",
  "thiserror 2.0.20",
  "tokio",
  "tokio-util",
  "uuid",
- "wiremock",
 ]
 
 [[package]]
@@ -1837,7 +1827,12 @@ version = "0.1.0"
 dependencies = [
  "ammonia",
  "arboard",
- "archimedes-codes-harness",
+ "archimedes-codes-harness-codemode",
+ "archimedes-codes-harness-coding",
+ "archimedes-codes-harness-core",
+ "archimedes-codes-harness-mcp",
+ "archimedes-codes-harness-web",
+ "archimedes-codes-harness-worker",
  "async-trait",
  "base64 0.22.1",
  "chrono",

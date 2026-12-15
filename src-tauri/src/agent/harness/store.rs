@@ -2,15 +2,32 @@
 //! the move (T5/S5b, the S5b RULING's BLOCKER 2).
 //!
 //! `Store` (the trait), `NoopStore`, `role_str` and the `DisplayRow` re-export
-//! moved to `crates/fulcrum-core/src/harness/store.rs`, because the crate's own
-//! `AgentLoop` / `compact.rs` / `loop/emit.rs` name them and a crate file cannot
-//! name a desktop module. What stayed HERE is the one implementation that holds
-//! a `storage::Db`:
+//! left the desktop: `archimedes-codes-harness-core` DECLARES them
+//! (`core/src/harness/mod.rs:9` declares the `store` module — no top-level
+//! `store` exists in that crate, so `archimedes_codes_harness_core::store` does
+//! not resolve), and `archimedes-codes-harness-worker` re-exports them
+//! (`worker/src/harness/mod.rs:6-8`). That re-export is why this file, and the
+//! `store` re-export inside the alias block in `harness/mod.rs:95-97`, spell
+//! those paths `_worker` rather than `_core`: `_core` owns the declaration but
+//! carries only PART of what the block re-exports, so one owner for the WHOLE
+//! block is what keeps every import list intact. The ⚠ owner note over that block
+//! (`harness/mod.rs:50-57`) is the argument in full — `_core` alone breaks
+//! `dispatch`/`launch`/`r#loop`/`SudoDeps`, `_coding` alone breaks
+//! `store`/`catalog`/`provider` — and it is pointed at rather than half-argued
+//! here, because the half of it that fits in one sentence is the half that
+//! misleads. See it also for the hazard this sentence used to get half-right:
+//! worker declares a DIFFERENT `store` module of its own
+//! (`worker/src/worker/mod.rs:34`, holding `IpcStore`), and both
+//! `…_worker::harness::store` and `…_worker::worker::store` compile, so nothing
+//! tells you which one you meant. They left because the engine's own `AgentLoop`
+//! / `compact.rs` / `loop/emit.rs` name them, and a crate file cannot name a
+//! desktop module. What stayed HERE is the one implementation that holds a
+//! `storage::Db`:
 //!
 //!   * `rusqlite` is not in the crate's dependency graph — `DbError` wraps
 //!     `rusqlite::Error` and therefore cannot move (Step B-bis), so nothing that
 //!     touches a `Db` can cross the boundary;
-//!   * reaching `crate::storage` from the crate would be the `archimedes-codes-harness →
+//!   * reaching `crate::storage` from the engine would be the `archimedes-codes-harness-* →
 //!     fulcrum_lib` edge that IS the package cycle T5 exists to sever.
 //!
 //! So the desktop implements the crate's trait, exactly as `web/render.rs`
@@ -52,7 +69,7 @@
 
 use std::sync::Arc;
 
-use archimedes_codes_harness::StoreError;
+use archimedes_codes_harness_core::StoreError;
 
 use crate::agent::harness::provider::ChatMessage;
 use crate::storage::{Db, DbError};
@@ -66,7 +83,7 @@ use crate::storage::{Db, DbError};
 // (`loop/emit.rs`, `compact.rs`) moved with the crate, so nothing on the desktop
 // names it — the A.3 rule is that the STAYING desktop's names decide what gets
 // raised, and it names none.
-pub use archimedes_codes_harness::harness::store::{DisplayRow, NoopStore, Store};
+pub use archimedes_codes_harness_worker::harness::store::{DisplayRow, NoopStore, Store};
 
 /// The native session store (the provider transcript on the shared `Db`).
 ///
@@ -345,7 +362,7 @@ mod tests {
     /// rumour: it pins the mapping, including the lossy `Sqlite → Io` arm.
     #[test]
     fn a_sqlite_error_maps_to_store_error_io_and_keeps_its_sentence() {
-        use archimedes_codes_harness::StoreError;
+        use archimedes_codes_harness_core::StoreError;
 
         // The real way to get a SQLite error out of `SessionStore`: a
         // transcript row whose `content_json` is not a `ChatMessage` is the
@@ -373,7 +390,7 @@ mod tests {
             before, "sqlite error: Query returned no rows",
             "the desktop's own spelling, unchanged (this is the half no test could see \
              before: what the string WAS). The sentence is rusqlite's own `Display` for \
-             `QueryReturnedNoRows`, spelled as it prints — `errors.rs:963` uses the same \
+             `QueryReturnedNoRows`, spelled as it prints — `errors.rs:1149-1158` uses the same \
              variant but only pins the `sqlite error: ` prefix, so it never had to spell \
              the rest out."
         );

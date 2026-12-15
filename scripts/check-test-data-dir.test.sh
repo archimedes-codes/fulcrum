@@ -158,9 +158,9 @@ assert_contains "the empty-argument error says what it needs" "usage" "$output"
 # 9. THE DIAGNOSTICS LEAK — the reason this guard was widened. `diagnostics.log`
 #    sits in the SAME directory as `supervisor.log` and `fulcrum.db`, but it
 #    is NOT a legitimate neighbour of a test run the way case 2's files are:
-#    `debuglog` is env-gated, so a suite that never sets `FULCRUM_DEBUG` never
+#    `debuglog` is env-gated, so a suite that never sets `ARCHIMEDES_DEBUG` never
 #    writes `supervisor.log`, while `diagnostics` is ALWAYS ON once armed. Since
-#    fulcrum-harness 0.4.2 the desktop arms the Worker's channel from the `start`
+#    since engine harness 0.4.2 the desktop arms the Worker's channel from the `start`
 #    envelope (`StartEnv::diagnostics_dir`), so a test that starts a real session
 #    over the production wiring writes `diagnostics.log` into whatever
 #    `dirs::data_dir()` resolves to — the user's real `~/.local/share/fulcrum/`

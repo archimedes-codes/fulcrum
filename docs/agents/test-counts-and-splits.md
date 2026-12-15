@@ -14,7 +14,9 @@ the time it was next read. Run the instrument; do not trust a number.
 disagrees point in opposite directions.** Measured on one file
 (**external** — `crates/fulcrum-core/src/worker/manager/tests/mod.rs`, in the in-tree
 `fulcrum-core` crate before it was extracted to its own repo at **`820baf6b`** (2026-11-05); that path
-does not exist in this checkout and cannot be re-run here. The in-repo equivalent to take the three
+does not exist in this checkout and cannot be re-run here — the package it named is
+`archimedes-codes-harness-core` on crates.io today, so the file is read out of the published
+crate's sources at the pinned version, not from a path. The in-repo equivalent to take the three
 instruments to is `src-tauri/src/agent/session/tests/mod.rs`): a loose grep for
 `#[test` over-counted, an anchored `^\s*#\[test\]$` grep under-counted, and
 `cargo test -- --list` agreed with the exact-form attribute count. The loose grep

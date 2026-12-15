@@ -11,7 +11,10 @@
 //! THE IDLE GATE IS THREE CONDITIONS, NOT ONE — and that is a correction to part 6 of the design
 //! of record, which states the gate as `SessionManager::session_count() == 0` and asserts that
 //! this "means no session has a `live` slice, so no child can be running". The crate refutes that
-//! sentence at `archimedes-codes-harness-0.6.0/src/worker/manager/mod.rs:369-372`. See [`Liveness`]. T4
+//! sentence at `archimedes-codes-harness-worker`'s `worker/manager/mod.rs:369-372` (measured
+//! off the published `archimedes-codes-harness-0.6.0` tarball — a HISTORICAL citation: the
+//! engine was ONE crate then, so that path really did carry the umbrella prefix.
+//! Today the crate is `archimedes-codes-harness-worker`). See [`Liveness`]. T4
 //! (ADR 0118 — NOT 0117, which is a different decision about reply addressing) must record the
 //! three conditions and mark part 6's one-condition claim superseded.
 

@@ -51,7 +51,7 @@ use crate::commands::key_focus::{
     focus_probe_trace, grab_webview_key_focus, key_focus_grab_needed, KeyFocusTrigger,
 };
 use crate::storage::Db;
-use archimedes_codes_harness::seams::FulcrumPersistence;
+use archimedes_codes_harness_core::seams::FulcrumPersistence;
 
 /// The provider-credential refresher's start seam: a factory turns the deps
 /// into a live [`SupervisorRefresher`], or into `None` (no loop). A FUNCTION
@@ -290,7 +290,7 @@ fn init_dir_deps_with_mail<R: tauri::Runtime>(
     // delivery failure (no notification server on this desktop session) is
     // silently swallowed — the alert is a courtesy, never an error to surface.
     // That promise is to the USER and stands unchanged; what changes is that the
-    // `FULCRUM_DEBUG` log now hears the `Display` of the failure instead of
+    // `ARCHIMEDES_DEBUG` log now hears the `Display` of the failure instead of
     // nothing, which is the difference between "we tried and the OS said no" and
     // "we never tried".
     //
@@ -396,7 +396,7 @@ fn init_dir_deps_with_mail<R: tauri::Runtime>(
 }
 
 /// The Worker mode (ADR 0025): the thin desktop shim over the crate's Worker
-/// entry (`archimedes_codes_harness::worker::run_worker`, which builds the tokio runtime and
+/// entry (`archimedes_codes_harness_worker::worker::run_worker`, which builds the tokio runtime and
 /// runs the stdio JSONL `run_worker_inner`). Checked BEFORE Tauri init in `main`
 /// — the Tauri runtime never starts in a Worker.
 ///
@@ -420,8 +420,16 @@ fn init_dir_deps_with_mail<R: tauri::Runtime>(
 ///
 /// The signature stays parameterless — `fulcrum_lib::run_worker()` is
 /// `main.rs`'s contract for the `--worker` flag, and `main.rs` is untouched.
+///
+/// ⚠ THIS ENTRY POINT GETS NO KEY-HELPER INSTALL, and that is deliberate, not an
+/// oversight — the eager install of `run()` beside `debuglog::init_from_env()`
+/// deliberately does NOT come here. Nothing in the Worker resolves a bearer today
+/// (the `EffectiveCatalog` snapshot is pushed to the Worker; resolution stays on
+/// the Supervisor), so there is no live gap. If a Worker ever DOES resolve one,
+/// give it the install here, deliberately — see `run()` for the reasoning and for
+/// what the seam would have to carry.
 pub fn run_worker() {
-    archimedes_codes_harness::worker::run_worker(
+    archimedes_codes_harness_worker::worker::run_worker(
         crate::open::desktop_open_requester(),
         Some(std::sync::Arc::new(|dir: std::path::PathBuf| {
             crate::agent::crashlog::install_panic_hook("worker", dir)
@@ -441,7 +449,7 @@ pub fn run() {
     // (it IS the app — the `release` profile's `panic = "unwind"` only
     // protects the WORKERS), but a `crash-<ts>-supervisor-<pid>.log` now
     // exists; the live Workers exit cleanly on the stdin EOF (the
-    // `worker_smoke` test's EOF case). The `FULCRUM_DEBUG` init
+    // `worker_smoke` test's EOF case). The `ARCHIMEDES_DEBUG` init
     // reads the var ONCE (the cached check — `log` is a free no-op when
     // unset).
     //
@@ -466,6 +474,39 @@ pub fn run() {
         diagnostics::init(Some(base.join("fulcrum")));
     }
     debuglog::init_from_env();
+    // THE EAGER KEY-HELPER INSTALL — the startup half of a two-line pair whose
+    // reasoning is written down in FULL in `session/mod.rs`'s lazy install (the
+    // backstop beside `resolve_with`), which is why this comment is short:
+    // `src-tauri/src/lib.rs` is at ZERO size-ratchet headroom and the whole
+    // argument cannot fit in it.
+    //
+    // Read `session/mod.rs`'s `⚠ THE KEY-HELPER INSTALL` for why the runner has to
+    // be installed at all, why BOTH installs are deliberate (the engine's installer
+    // is FIRST-WINS and discards its `Result`, so neither can displace the other),
+    // and why this one is the load-bearing half: `BudgetPoller` takes its runner
+    // from its own guard and falls back to `key_helper::default_runner()`
+    // (`core/src/provider_auth/budget.rs:921-924`), a plain read of the lock, and
+    // `BudgetPoller::with_key_helper_runner` has ZERO callers repo-wide — so that
+    // fallback is not one of two paths, it is the ONLY path, and the two
+    // `run_budget_tick` callers (`provider_auth/refresh.rs:624`,
+    // `commands/settings.rs:760`) never pass through the resolve site's lazy one.
+    //
+    // ⚠ THIS IS `run()` AND NOT `run_worker()` (`:423`, a SEPARATE entry point), and
+    // `run_worker()` GETS NO INSTALL ON PURPOSE — nothing in the Worker resolves a
+    // bearer today, so it is a fact about today rather than an oversight;
+    // `run_worker`'s own doc comment says the same, and neither absence should be
+    // "fixed" by reflex.
+    //
+    // ⚠ THE PIN for this line lives in `tests/key_helper_desktop.rs`, in its own
+    // fresh-process binary with no install in it. It is a SOURCE-TEXT pin, and the
+    // reason is measured rather than argued: no test process ever calls `run()`, so
+    // a behavioural assertion CANNOT see this line at all. Measured: a behavioural
+    // pin in that file — resolve a `!echo` row directly, no install anywhere in it —
+    // FAILED with `left: None` on an UNMUTATED tree, with this call present.
+    // The behavioural half of the proof is that `tests/provider_headers.rs`'s
+    // premise (core installs nothing on the resolve path) still holds; see that
+    // file's header for what it can and cannot attribute.
+    provider_auth::install_desktop_key_helper_runner();
     // The navigation guard (ADR 0051 Task 3): a navigation to anything that is
     // not the app's OWN page is refused, so an anchor nobody wrote a handler
     // for cannot replace this frameless window (no back, no reload). It is a
@@ -1167,7 +1208,7 @@ mod tests {
 
     /// A live path is handed through untouched. This is every healthy start —
     /// installed builds, and the AppImage case whose `/tmp/.mount_*` path the env
-    /// scrub in `archimedes_codes_harness::hostenv` depends on.
+    /// scrub in `archimedes_codes_harness_coding::hostenv` depends on.
     #[test]
     fn a_live_exe_path_is_returned_unchanged() {
         let this = std::env::current_exe().expect("a test binary has a path");

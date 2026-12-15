@@ -21,7 +21,7 @@
 
 use std::collections::HashSet;
 
-use archimedes_codes_harness::clock::now_ms;
+use archimedes_codes_harness_core::clock::now_ms;
 use rusqlite::params;
 
 use super::seams::space_key;
@@ -138,7 +138,11 @@ impl Db {
             "INSERT INTO scratchpad_sessions (session_id, space_path, created_at)
              VALUES (?1, ?2, ?3)
              ON CONFLICT(session_id) DO UPDATE SET space_path = excluded.space_path",
-            rusqlite::params![session_id, key, archimedes_codes_harness::clock::now_ms()],
+            rusqlite::params![
+                session_id,
+                key,
+                archimedes_codes_harness_core::clock::now_ms()
+            ],
         )?;
         tx.commit()?;
         Ok(others)

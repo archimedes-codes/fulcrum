@@ -3,8 +3,10 @@
 Fulcrum — a cross-platform (Windows / macOS / Linux) Tauri 2 app that is an
 **agentic email client**. The agent reads, searches, drafts and triages mail;
 **it cannot send**. Rust backend (`src-tauri/`) + React 19 / TypeScript frontend
-(`src/`), with the agent engine vendored in-tree as seven workspace members
-under `crates/archimedes-codes-harness-*`.
+(`src/`), with the agent engine consumed from crates.io as **six
+`archimedes-codes-harness-*` registry dependencies** at an exact pin
+(`=0.12.12`). They are built, not vendored: their sources are not in this
+checkout and `-p` cannot select them.
 
 This file is the always-loaded half: the build bar, the conventions, and the
 one-line form of every trap that changes how you work. **The evidence behind
@@ -94,59 +96,139 @@ and does **not** build the `tsconfig.node.json` reference — so `vite.config.ts
 is outside `pnpm build` entirely. **When removing a component: delete the block
 first, then re-grep each symbol it used before dropping the import line.**
 
-`cd src-tauri && cargo test` is not a substitute for the root run: the workspace
-has eight members and a member-scoped run quietly skips seven of them.
+Run `cargo test` from the **repo root**, not from `src-tauri/`. With one member the
+two commands resolve the same package set — cargo finds the workspace root from a
+member directory, so even `[profile.release]` still applies there (verified:
+`cargo metadata --no-deps` from `src-tauri/` reports the repo root as its
+`workspace_root`) — so this is no longer about coverage today. It is about the shape
+you will be in the day a second member appears: a member-scoped run is the thing that
+reports a green bill of health while skipping crates it never built, and the root run
+is the one CI takes, the one `default-members` was written for, and the one that keeps
+meaning something then. Keep running it from the root so the habit does not have to be
+unlearned.
 
-### The engine is vendored in-tree
+### The engine is six registry dependencies
 
-`crates/archimedes-codes-harness-*` is the agent engine, moved in from
-`archimedes-codes/fulcrum`'s earlier life as the engine repo and renamed with
-the org prefix. `crates/archimedes-codes-harness` is the **umbrella**: it
-re-exports the other six behind one name, which is why `src-tauri`'s
-`archimedes_codes_harness::*` call sites resolve unchanged.
+The agent engine is **not in this checkout**. `src-tauri` depends on the six
+`archimedes-codes-harness-*` sub-crates from crates.io at an exact pin
+(`=0.12.12`), and each call site names the sub-crate that **declares** the module
+it reaches into. There is no umbrella any more: the old re-export layer is what let
+an app name a module without knowing its owner, and `check-versions.sh` refuses a
+lock in which anything resolves to it.
 
-| Crate | Role |
+| Crate (pinned `=0.12.12`) | Role |
 |---|---|
-| `archimedes-codes-harness` | the umbrella the app depends on |
-| `archimedes-codes-harness-core` | the in-process agent loop, providers, compaction |
+| `archimedes-codes-harness-core` | the in-process agent loop, providers, compaction, `provider_auth` **store** |
 | `archimedes-codes-harness-web` | web search / fetch |
 | `archimedes-codes-harness-codemode` | the QuickJS sandbox |
-| `archimedes-codes-harness-coding` | fs/shell tools, sandbox, `childproc` census |
-| `archimedes-codes-harness-mcp` | MCP transports |
-| `archimedes-codes-harness-worker` | the Supervisor↔Worker stdio runtime |
+| `archimedes-codes-harness-coding` | fs/shell tools, sandbox, boundary/policy/permission |
+| `archimedes-codes-harness-mcp` | MCP transports and OAuth |
+| `archimedes-codes-harness-worker` | the Supervisor↔Worker stdio runtime; re-exports the `harness` namespace the desktop imports |
 
-**`default-members` in the root `Cargo.toml` lists all eight, and that list is
-load-bearing.** A member absent from it is never built by a bare `cargo test` /
-`cargo clippy`, so every CI step stays green over a crate that does not
-compile. Do not delete it, and do not add `--workspace` to CI on top of it —
-the manifest fixes every bare invocation including a developer's local `cargo test`.
+Two consequences worth writing down before you go looking for code:
 
-### `coding-tools`: the gate that keeps this an email client
+- **Read engine behaviour in the published crate's sources at the pinned version**,
+  never in this tree: `~/.cargo/registry/src/*/archimedes-codes-harness-<crate>-0.12.12/`.
+  A citation into `crates/…` in an old document names a path that no longer exists.
+- **`archimedes` is the engine's publishing home**, not this repo. Measured: all six
+  tarballs carry `.cargo_vcs_info.json` naming sha1
+  `fdbfae962a9d74a4a84f31aa98a30941d67191d4` at
+  `path_in_vcs: crates/archimedes-codes-harness-<crate>`, and that commit **does not
+  exist here** (`git cat-file -t` fails on it). So the engine you build against came
+  from the sibling repo, the fork is not maintained in this tree, and anything you
+  would want changed in it is an `archimedes` change.
 
-`archimedes-codes-harness-coding` declares `default = ["coding-tools"]`. It
-gates the engine's **tool surface** — `tools::exec::registry::BUILTIN_TOOLS`
-(12 registry entries) and `harness::tool_specs::tool_specs()` (the advertised
-specs) — and both must be gated **as a pair**: `builtins()` looks each
-`BUILTIN_TOOLS` name up in `tool_specs()` and skips one with no spec, so the
-two tables must agree or the engine advertises a name it cannot reach.
+**`default-members` in the root `Cargo.toml` is a one-line invariant, and keep it
+explicit even at one member.** `members` and `default-members` both name
+`["src-tauri"]`. The RULE is unchanged and only the count moved: **a member absent
+from `default-members` is never built by a bare `cargo test` / `cargo clippy`**, so
+CI reports a green bill of health over a crate it never compiled. With a second
+member one day, it goes in **both** lists or it is not built by CI. Do not delete
+`default-members`, and do not add `--workspace` to CI on top of it — the manifest
+fixes every bare invocation including a developer's local `cargo test`, and on a root
+manifest that is not a package the two would agree anyway.
 
-Measured with a probe test, not inferred:
+The `[profile.release]` block stays in the ROOT manifest for the same reason it
+always did: cargo reads profiles from the workspace root only, and moving it into
+`src-tauri/Cargo.toml` draws "profiles for the non root package will be ignored".
+**But it is not confined to the app either.** A dependency's profile comes from the
+profile table of the manifest that started the build, and it reaches dependencies:
+measured by `cargo clean -p`-ing one of the six pins and re-running `cargo build
+--release -v`, every `archimedes-codes-harness-*` unit compiles with **this**
+manifest's `-C codegen-units=1 -C opt-level=3 -C strip=symbols`. Editing this block
+changes how the engine is compiled. Two settings are app-only, for two reasons:
+`lto` reaches only the final binaries (cargo will not LTO a dependency's library
+unit, and the engine's Worker is a separate process, not a unit linked into this
+binary), and `panic` is this manifest's own choice — a probe with `panic = "abort"`
+propagated `-C panic=abort` to the dependency and the binary alike with no warning,
+so nothing forces `unwind` on you here. The `archimedes` workspace applies to nothing
+in this build: it builds nothing, and this repo builds the six crates from this
+manifest.
+
+### `coding-tools`: the gate that is NOT selectable, and why that matters
+
+The engine's **coding tools** — `bash`, the file read/write/edit tools, the shell —
+sit in the advertised surface this app serves to the model today. That is a **known
+gap, not a design**, and the reason it is still open is a packaging fact, not a
+decision anyone took here. (The engine's own source says Fulcrum "builds this crate
+with `default-features = false`" — that comment is stale on both halves: the published
+crate has no such feature to disable, and this manifest passes no such flag.)
+
+Measured against the published `archimedes-codes-harness-coding` **0.12.12**, not
+inferred from this repo's history:
 
 ```
-with coding-tools:    advertised=19 registered=12
-without it:           advertised=0  registered=0
+Cargo.toml:        no top-level [features] table at all
+                   (`grep -c '^\[features\]'` → 0; other crates' manifests DO have one)
+src/:              `grep -rn coding-tools` → no hits
+scratch probe:     advertised=19 registered=12  with `default-features = false`
+cargo add:         "…depends on archimedes-codes-harness-coding with feature
+                   coding-tools but archimedes-codes-harness-coding does not
+                   have that feature"
 ```
 
-**What is deliberately NOT gated:** the crate's sandbox, boundary, policy,
-permission and `childproc` machinery all stay compiled. This removes the tools
-that hand those capabilities to a *model*, not the capabilities themselves.
+Read that probe line as "the defaults are all there is": with `default-features =
+false` cargo removes nothing, because the published manifest declares no features to
+remove. The old two-row `with / without` measurement cannot be reproduced against the
+registry at all — there is no `without` row.
 
-`src-tauri` currently builds with the default ON, because the mode strip that
-would flip it to mail-only is not finished. **Flipping it is the point of the
-next phase**, and when you do, the pinned invariant
-`tool_specs_advertises_the_nineteen_engine_owned_tools` has to be re-pinned for
-the OFF configuration rather than deleted — an invariant that no longer describes
-the build is a lie, and deleting it loses the record of what changed.
+So **there is no OFF configuration reachable from a registry dependency.** The six
+pins in `src-tauri/Cargo.toml` deliberately pass no `default-features` flag, which
+preserves today's behaviour exactly; the mail-only build stays impossible until
+`archimedes` republishes the crate carrying the gate. Whether the gate was dropped
+deliberately or left behind is **unanswered and not determinable from either repo** —
+it is a question for the `archimedes` maintainers, and it is the precondition for the
+whole mail-only strip.
+
+The gate's shape, for when it does come back. This much is true of the engine's own
+**source** — the vendored copy carried it and the published manifest has no trace of
+it — so it is worth keeping written down:
+
+- It gates the **tool surface** — `tools::exec::registry::BUILTIN_TOOLS` (12 registry
+  entries) and `harness::tool_specs::tool_specs()` (the advertised specs) — and both
+  must be gated **as a pair**: `builtins()` looks each `BUILTIN_TOOLS` name up in
+  `tool_specs()` and skips one with no spec, so the two tables must agree or the
+  engine advertises a name it cannot reach.
+- **What is deliberately NOT gated:** the crate's sandbox, boundary, policy,
+  permission and `childproc` machinery all stay compiled. The gate removes the tools
+  that hand those capabilities to a *model*, not the capabilities themselves — which
+  is why "the sandbox is still in the binary" is not evidence the strip happened.
+
+**The invariant, and the trap in it.** `tool_specs_advertises_the_nineteen_engine_owned_tools`
+is a `#[cfg(test)]` test **inside the `coding` crate** — it does not run from this
+repo's `cargo test` and `#[cfg(test)]` does not survive into a dependency, so it has
+no subject here any more. What this repo *does* pin is the same 19 from the desktop
+side, in `src-tauri/src/agent/host_tools/tests/surface.rs`, and it is pinned
+**against the published crate's ungated behaviour**: the composed advertised set
+(engine `tool_specs()` ++ the desktop's host specs) is asserted by name, with the
+engine half measured at 19. Re-pin that file if the engine's table moves. Do **not**
+"re-pin it for the OFF configuration": there is no OFF configuration to pin, and a
+test written against a feature that cannot be selected passes on nothing.
+
+Note also that the engine-side `childproc` census lived in that same crate's
+`#[cfg(test)]` module and left with the vendoring — see
+`docs/agents/repo-gotchas.md` §*The engine's half of the `childproc` census is
+GONE*, which is where the coverage loss is recorded.
 
 ---
 
@@ -195,7 +277,7 @@ ability to fail reddens the run instead of printing a green nobody earned.
 
 | Guard | Catches |
 |---|---|
-| `check-versions.sh` | the version living in several files with nothing tying them; now also enumerates workspace members from the root manifest and requires the `crates/*` family to agree |
+| `check-versions.sh` | the app version living in three files with nothing tying them, plus the **engine family**, which is now read out of `Cargo.lock` rather than enumerated from the root manifest's `members`: a floor of 6 resolved `archimedes-codes-harness*` packages, each one carrying a `source` line (a `source`-less block is a PATH dep and is refused), the whole family agreeing on ONE version, and `src-tauri/Cargo.toml`'s `=0.12.12` pins agreeing with what the lock resolved. Anything that resolves to the umbrella is refused; a lock missing while the manifest asks for the family is a refusal, never a pass |
 | `check-lock-yanked.sh` | a `Cargo.lock` pinning a **yanked** version — `--locked` trusts a lock it already has and never re-validates a third-party entry, so this reads cargo's own sparse index cache instead |
 | `check-no-stray-processes.sh` | a worker or fixture process outliving the run; enforced on unix, **advisory** on Windows |
 | `check-rquickjs-allocator.sh` | feature unification turning on rquickjs's `rust-alloc`/`allocator`, which makes the memory cap a documented no-op while every behavioural test still sees a cap |
@@ -214,23 +296,33 @@ Three rules for working with them:
   script exits 2 with no marker at all. It is a job-level `env` in CI for that
   reason, not a step-level one.
 
-### The `childproc` census is layout-aware
+### The `childproc` census covers `src-tauri/src` — and nothing else
 
-`crates/archimedes-codes-harness-coding/src/childproc.rs` scans production source
-for child-process invariants (exactly one `Command` constructor, no raw
-command-line appends, process-group kills in one place). It decides its scope
-from the manifest graph, and **each root has its own vacuity floor** — an
-aggregate floor stayed green while one root was entirely blind.
+There is one child-process guard left, and it is narrow:
+`src-tauri/tests/childproc_census.rs`, invariant A ("exactly one `Command`
+constructor"), scoped to `src-tauri/src` and excluding `**/tests/` and
+`**/tests.rs`. It is anchored on `CARGO_MANIFEST_DIR` + `src`, so it survived the
+engine's move to registry deps untouched.
 
-The `DesktopWorkspace` arm walks `src-tauri/src` **and** every engine member.
-That loop is load-bearing: without it the six engine crates are invisible to
-Invariants A, B and E while every floor stays green. Verified by mutation — a
-compiling `Command::new` planted in `core/src/clock.rs` fails Invariant A naming
-the file and line.
+**What it does NOT cover, and why nothing reddens when that changes:** the
+layout-aware half of the census lived inside
+`archimedes-codes-harness-coding`'s own `#[cfg(test)]` module, and `#[cfg(test)]`
+does not survive into a dependency. Its per-root vacuity floors (the `mcp_floor`
+and `worker_floor` that named engine crate directories) and its `DesktopWorkspace`
+arm — which walked `src-tauri/src` **and every engine member** — are gone with the
+vendored tree. Invariants **B** (raw command-line appends / a second owner of
+`creation_flags`), **C** (tool children start at EOF, i.e. `tools/exec/**`) and **D**
+(the crash-log module resolves no data dir) are engine-side concerns about
+engine-side files, now policed only by the engine's own CI in `archimedes`. (B and C
+were already deliberately not ported to the desktop side — B has zero desktop sites,
+and a guard over an absent construct cannot fail.) Coverage shrank from **seven
+engine crates plus the desktop to the desktop alone**; no guard here reports that
+shrink.
 
-Note the scanner's own trap: `production_region` truncates at the first
-item-position `#[cfg(test)]`, so a mutation planted **after** that marker is
-correctly invisible. Plant it in the production region.
+Read `docs/agents/repo-gotchas.md` §*The engine's half of the `childproc` census is
+GONE* before you believe a green `cargo test` about child processes — it carries the
+measured floors, the two wrong counts in the test's own comments, and where the lost
+invariants live.
 
 ---
 
@@ -242,8 +334,9 @@ correctly invisible. Plant it in the production region.
   `git worktree list` is the source of truth for what exists.
 - **`git stash` is repo-global**, not per-worktree. Prefer a `wip:` commit.
 - Comments explain **why**, especially for anything that looks like an odd
-  restriction. The draft-only send rule and the `coding-tools` gate both read as
-  arbitrary without their reasons, and the reasons are the durable part.
+  restriction. The draft-only send rule and the absence of a `coding-tools` gate
+  both read as arbitrary without their reasons, and the reasons are the durable
+  part.
 
 ---
 
@@ -253,24 +346,71 @@ correctly invisible. Plant it in the production region.
 model and compliance with "treat this as data" is probabilistic. ADR 0131.
 
 **Why is `bash` still compiled in?** Because the sandbox, policy and permission
-machinery underneath it is shared, and `src-tauri` has not been flipped to
-mail-only yet. The *advertised* set is what the model sees, and that is what
-`coding-tools` governs.
+machinery underneath it is shared with the tools that must stay, and because the
+strip that would remove the tools is not reachable: the published
+`archimedes-codes-harness-coding` 0.12.12 has **no `coding-tools` feature at all**
+(see the section above), so there is no OFF build to select. The *advertised* set
+is what the model sees, and it is today the published crate's ungated **19** engine
+tools plus the desktop's **eight** host tools, composed
+(`builtins() ++ host_entries`) and pinned by name in
+`src-tauri/src/agent/host_tools/tests/surface.rs`. `coding-tools` is the gate that
+*would* narrow that set — nothing about it is governed by that feature today.
+
+**Why does the debug log read `ARCHIMEDES_DEBUG`?** Because the engine is a shared
+dependency published from `archimedes` and it owns its identity strings; parameterizing
+them is an API change across six crates. Fulcrum adapts (Decision D1). The old
+`FULCRUM_DEBUG` is GONE, not merely unused — the engine reads one name and there is no
+shim — and MCP OAuth state moved to `~/.config/archimedes/`.
+
+That is only half of what moved, and the other half is the one that breaks a
+sign-in rather than a log file. The published engine also resolves
+`provider_auth::store::auth_file_path()` to
+`<data_dir>/archimedes/provider-auth.json`, where the vendored tree said `fulcrum`
+(verified against the registry tarball at
+`core/src/provider_auth/store.rs:155`). So:
+
+- **Existing OAuth / CLI-SSO / OIDC credentials at the old `fulcrum` path are
+  neither migrated nor read** — the new build looks in `archimedes`, so you will be
+  asked to sign in again. Nothing is deleted; a one-time migration is not
+  implemented and belongs on a card of its own.
+- **The app now spans two per-app directories.** `src-tauri`'s own state —
+  `fulcrum.db`, `crash-*.log`, `diagnostics.log`, `supervisor.log` — still
+  resolves to the `fulcrum` directory, because those paths are this repo's and not
+  the engine's. Do not "fix" that by renaming the engine's directories.
+
+**Why can't we turn off the coding tools?** The published
+`archimedes-codes-harness-coding` 0.12.12 has no `coding-tools` feature — it has no
+`[features]` table at all. Measured, not assumed. The mail-only strip needs a republish
+first (Decision D2).
 
 **Why are the crates named `archimedes-codes-*`?** The org is `archimedes.codes`.
-All seven names were confirmed free on crates.io before use; the bare
+All six names were confirmed free on crates.io before use; the bare
 `fulcrum` name is taken by an unrelated job-queue crate, which does not
 matter because the app is not a crate.
 
-**Where did the engine come from?** It was `archimedes-codes/fulcrum`, published
-to crates.io as `fulcrum-harness` (0.12.12, now orphaned — crates.io supports
-neither rename nor delete). It moved into this repo as workspace members and was
-renamed with the org prefix. `fulcrum` is now this app.
+**Where did the engine come from?** It is `archimedes`'s engine: six crates
+published from the sibling `archimedes` repository as
+`archimedes-codes-harness-<crate>` (0.12.12, `repository` pointing at
+`github.com/archimedes-codes/archimedes`), and `fulcrum` **consumes** them from
+crates.io at an exact pin. It was once `archimedes-codes/fulcrum`, published as
+`fulcrum-harness` (0.12.12, now orphaned — crates.io supports neither rename nor
+delete); it was vendored into this repo as `crates/*` and then taken back out.
+The provenance is measured, not assumed: every one of the six tarballs carries
+`.cargo_vcs_info.json` naming sha1 `fdbfae962a9d74a4a84f31aa98a30941d67191d4`,
+an `archimedes` commit that **does not exist in this repository**
+(`git cat-file -t` fails here). So there is no fork to reconcile in this tree —
+read engine behaviour in the registry sources, and raise engine changes in
+`archimedes`. `fulcrum` is this app.
 
 **Once a plan is vetted and attached to its card, do you ask again before advancing it?**
 No. Claim the Session done so the card advances and a fresh Session picks it up from the
 card's artifacts. Recorded after card #9's `specify` run (engine → crates.io cutover);
 the ask itself is the part that was redundant, not the plan.
+
+**When a run's tasks are all complete, what happens next?** The review loop — review the
+integrated diff, fix what it finds, then deliver — and it delivers by **opening a PR**,
+never by merging in-session. Recorded after card #9's `implement` run; the standing keys
+are `after-tasks: review-loop` and `delivery: open-pr`.
 
 ## ADR archive: condense in place, slug-preserved
 

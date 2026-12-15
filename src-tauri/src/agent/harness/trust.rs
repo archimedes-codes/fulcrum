@@ -2,7 +2,8 @@
 //! not the move (T5/S5a, SEAM 1).
 //!
 //! `TrustSource` (the trait) and `StaticTrustSource` (the Worker's flag)
-//! moved to `crates/fulcrum-core/src/trust.rs`, because the crate's
+//! moved to `archimedes-codes-harness-coding`'s `trust`
+//! (`archimedes_codes_harness_coding::trust`), because the engine's
 //! permission gate names the trait and a crate file cannot name a desktop
 //! module. What stayed HERE is the one implementation that holds a
 //! `storage::Db`:
@@ -11,7 +12,7 @@
 //!     `rusqlite::Error` and therefore cannot move (the plan's Step B-bis),
 //!     so nothing that touches a `Db` can cross the boundary;
 //!   * reaching `crate::storage` from the crate would be the
-//!     `archimedes-codes-harness → fulcrum_lib` edge that IS the package cycle T5
+//!     `archimedes-codes-harness-* → fulcrum_lib` edge that IS the package cycle T5
 //!     exists to sever.
 //!
 //! So the desktop implements the crate's trait, exactly as `web/render.rs`
@@ -27,7 +28,7 @@
 //! # The pin
 //!
 //! `fulcrum_lib::agent::harness::trust::SqliteTrustSource` satisfying
-//! `archimedes_codes_harness::trust::TrustSource` is asserted by
+//! `archimedes_codes_harness_coding::trust::TrustSource` is asserted by
 //! `tests/fulcrum_seams.rs::sqlite_trust_source_satisfies_the_crate_trait`,
 //! and the behaviour test that used to sit in this file
 //! (`sqlite_trust_source_reads_the_space_flag`) relocated verbatim beside
@@ -42,7 +43,7 @@ use crate::storage::Db;
 // resolving: `harness/mod.rs:62` names all three, `worker/core.rs:30`
 // imports `StaticTrustSource` + `TrustSource` from this path, and
 // `harness/loop.rs:45` imports `TrustSource` from it.
-pub use archimedes_codes_harness::trust::{StaticTrustSource, TrustSource};
+pub use archimedes_codes_harness_coding::trust::{StaticTrustSource, TrustSource};
 
 /// The desktop's `Db`-holding trust source, and it now always answers `false`.
 ///

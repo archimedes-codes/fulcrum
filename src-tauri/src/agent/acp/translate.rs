@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use archimedes_codes_harness::clock::now_ms;
+use archimedes_codes_harness_core::clock::now_ms;
 use serde_json::{json, Map, Value};
 
 use crate::agent::session::StopReason;

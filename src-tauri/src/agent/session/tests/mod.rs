@@ -20,7 +20,7 @@ use tokio::sync::mpsc;
 // ADR 0113's mirror child, beside the four above: `scratchpad_isolation.rs` holds
 // the Scratchpad tenant's cross-resume guard, the FOURTH on
 // `SessionManager::resume_session`. It is registered HERE, in this comment, and
-// NOT as a `mod` line: this file is ledgered at 3326 code lines with ZERO headroom
+// NOT as a `mod` line: this file is ledgered at 3286 code lines with ZERO headroom
 // (ADR 0112's ratchet), so a fifth `mod` line would redden `check-file-size.sh`
 // over a comment-shaped change. A `mod` declaration is itself a code line by this
 // instrument, and the file's own header records that its ledger has one line of
@@ -900,7 +900,7 @@ async fn the_stalled_registry_and_the_stalled_event_agree_on_the_pid_named_log()
     );
 }
 
-// ── The Worker's diagnostics channel (archimedes-codes-harness 0.4.2) ──────────────
+// ── The Worker's diagnostics channel (archimedes-codes-harness 0.4.2, historical) ──
 //
 // `StartEnv::diagnostics_dir` is the field that ARMS the always-on
 // `diagnostics.log` channel INSIDE the Worker, and it defaults to `None` =
@@ -2485,6 +2485,40 @@ async fn capturing_models_server(
 #[cfg(unix)]
 #[tokio::test]
 async fn resolve_substitutes_a_key_helper_bearer_into_models_and_discovery() {
+    // THE INSTALL THIS TEST NEVER HAD, AND WHY ITS ABSENCE WAS A PASSING TEST.
+    //
+    // This test drives `"!echo tok"` through `manager.effective_catalog(..)` →
+    // `EffectiveCatalog::resolve_with` (`session/mod.rs:1203`), which is the entry
+    // point the lazy install sits BESIDE, not inside: `install_desktop_key_helper_runner()`
+    // lives in `EffectiveCatalog::resolve` (`session/mod.rs:471`), and `resolve_with`
+    // has no copy. So in a process where nothing else installed a runner, core maps
+    // "no runner" to `None` and the desktop takes the literal static-key fallback —
+    // the row resolves to its OWN command text. Measured in isolation
+    // (`cargo test --lib resolve_substitutes_a_key_helper_bearer_into_models_and_discovery`):
+    // `left: "!echo tok"`, `right: "tok"`.
+    //
+    // Three things this line does and does NOT do:
+    //
+    //   (a) It makes the test SELF-SUFFICIENT. Before it, this test passed only
+    //       because `agent::provider_auth::desktop_runner`'s
+    //       `desktop_runner_delegates_to_the_coding_crate` happens to sort before
+    //       `agent::session::*` in libtest's within-binary order and so installs
+    //       first. `cargo nextest` runs in arbitrary order and any `--exact` /
+    //       filter run was already broken. That is a test that passes on a tree
+    //       where the desktop never installs the runner — the silent degradation
+    //       this branch exists to prevent, arriving from the test side.
+    //   (b) It changes NO verdict in the full binary. `install_default_runner` is a
+    //       `OnceLock::set` that discards its `Result`, so the install is
+    //       FIRST-WINS and whichever of the two callers gets there first is the one
+    //       that lands.
+    //   (c) It is NOT an attribution claim, and nothing below reads it as one. This
+    //       test still cannot prove WHICH install the runner came from — see the
+    //       ⚠ argument in `provider_auth/desktop_runner.rs`, which stands unchanged.
+    //       The fresh-process test there, with no explicit install of its own, is
+    //       what proves the eager startup call. What is fixed here is ORDER
+    //       INDEPENDENCE, and nothing else.
+    crate::agent::provider_auth::install_desktop_key_helper_runner();
+
     let dir = temp_config_dir();
     let (addr, server, mut rx) = capturing_models_server(r#"{"data":[{"id":"m/1"}]}"#).await;
     write_settings_provider_row(
@@ -4415,7 +4449,7 @@ async fn a_stored_session_still_rejects_an_unknown_config_option() {
 }
 
 /// The DRIFT PIN for the `option_id` wire vocabulary (consumer side).
-/// The two ids are PRODUCED in `archimedes-codes-harness` (`permission.rs`) and forwarded
+/// The two ids are PRODUCED in `archimedes-codes-harness-coding` (`permission.rs`) and forwarded
 /// verbatim by the frontend (`PermissionPrompt.tsx` sends `option.optionId`
 /// back untouched; TS widens to `string`), so a desktop-side pin can only
 /// assert this CONSUMER side — the two compares and the two fixtures share
@@ -4435,7 +4469,7 @@ fn permission_option_id_spellings_are_frozen() {
     assert_eq!(
         spelled,
         vec!["trust-space", "allow-directory"],
-        "the option_id spellings are frozen (consumer side — producers live in archimedes-codes-harness)"
+        "the option_id spellings are frozen (consumer side — producers live in archimedes-codes-harness-coding)"
     );
     for (expected, constant) in frozen {
         assert_eq!(

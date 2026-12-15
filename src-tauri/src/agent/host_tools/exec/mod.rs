@@ -1,10 +1,13 @@
 //! The host-tool executors, run Supervisor-side (ADR 0102 D1).
 //!
-//! These were `archimedes-codes-harness` 0.7.0's `tools/exec/task_tools.rs` `exec_*` arms.
+//! These were `archimedes-codes-harness-coding` 0.7.0's `tools/exec/task_tools.rs` `exec_*`
+//! arms. (The 0.7.0 figure is a HISTORICAL version citation: the engine was ONE crate
+//! then, and its source lived at `archimedes-codes-harness-0.7.0/src/…`. It names the crate
+//! as it was, not as it is now.)
 //! They move here because their substance is the desktop's SQLite: the Worker has no
 //! `Db` and cannot have one (ADR 0025 makes this process the sole SQLite writer), so
 //! the answer is computed HERE and shipped back over
-//! [`Inbound::HostToolResponse`](archimedes_codes_harness::worker::protocol::Inbound::HostToolResponse).
+//! [`Inbound::HostToolResponse`](archimedes_codes_harness_worker::worker::protocol::Inbound::HostToolResponse).
 //!
 //! # The layout of this module
 //!

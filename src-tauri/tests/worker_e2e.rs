@@ -2446,7 +2446,9 @@ fn sse_tool_call(id: &str, name: &str, args: &Value) -> String {
     )
 }
 
-/// (ADR 0126, `archimedes-codes-harness` 0.12.0) A definition whose frontmatter
+/// (ADR 0126, `archimedes-codes-harness` 0.12.0 — a HISTORICAL version citation: the
+/// engine was ONE crate then, and the pinned 0.12.12 is the six
+/// `archimedes-codes-harness-*` crates now) A definition whose frontmatter
 /// `tools:` names ONLY a verb the user has switched off yields a child with ZERO
 /// tools, and the refusal is reported.
 ///
@@ -2664,7 +2666,7 @@ async fn a_frontmatter_tool_the_user_disabled_refuses_the_dispatch_and_starts_no
     // is produced. (c): the child's provider IS consulted once.
     //
     // The empty set is DENY-ALL, not "no opinion = ALL" — measured, not assumed:
-    // `is_tool_enabled` (`crates/archimedes-codes-harness-core/src/core_tool.rs`)
+    // `is_tool_enabled` (`archimedes-codes-harness-core`'s `src/core_tool.rs`)
     // matches `Some(tools) => tools.iter().any(|t| t == effective)`, and `.any()`
     // over an EMPTY slice is `false`, so every name reads as disabled. Only `None`
     // — an absent opinion — admits everything, and a probe confirmed it:

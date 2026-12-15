@@ -13,7 +13,7 @@
 //!     unit test is invisible to the desktop anyway; and
 //!   * the crate cannot reach `storage::Db` at all — `rusqlite` is not in its
 //!     dependency graph (`DbError` wraps `rusqlite::Error`, Step B-bis), and
-//!     reaching `crate::storage` would be the `archimedes-codes-harness →
+//!     reaching `crate::storage` would be the `archimedes-codes-harness-* →
 //!     fulcrum_lib` edge that IS the package cycle T5 severs.
 //!
 //! So these four follow the rule Step D already states for the two-sided
@@ -58,7 +58,7 @@
 //!   * `native_gate_trusted_space_auto_approves` is DELETED — its subject (a
 //!     TRUSTED Space short-circuiting the prompt) can no longer be constructed.
 //!     The gate-side branch it exercised is crate-side unit-tested next to the
-//!     gate (`crates/archimedes-codes-harness-coding/src/permission.rs`);
+//!     gate (`archimedes-codes-harness-coding`'s `src/permission.rs`);
 //!   * `native_gate_trust_space_allows_without_writing_the_flag` is DELETED for
 //!     the same reason — its first line (`!db.space_trusted(...)`) and its last
 //!     (`the gate no longer writes the trust flag`) both read the flag, and

@@ -1,7 +1,7 @@
 //! Tests for `db/search_providers.rs`: the desktop-owned key store for a Search
 //! provider that is NOT in the crate (ADR 0121 — a Search provider is Host-tool
 //! territory, so its API key cannot ride `WebSettings`, which is still
-//! `archimedes_codes_harness::web::config::WebSettings` and whose new field is the crate
+//! `archimedes_codes_harness_web::config::WebSettings` and whose new field is the crate
 //! release this route exists to avoid).
 //!
 //! Three things these tests exist to protect, and each one has a test that can

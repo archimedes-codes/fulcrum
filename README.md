@@ -26,7 +26,19 @@ It's a fast, lightweight **native Rust + Tauri 2 desktop app** with a built-in a
 
 ## What the agent does
 
-Eight tools, and that is the whole surface:
+The agent's advertised tool set is larger than the mail table below, and it is worth being precise
+about that rather than letting a reader assume it is eight names:
+
+- **19 tools the agent engine advertises** (`bash`, `read` / `write` / `edit`, `codemode`,
+  `web_search`, `subagent`, `mcp`, `ask`, and the rest) — they come from the published
+  `archimedes-codes-harness-*` crates, not from this repo.
+- **The desktop's own host tools** — eight, and they are exactly the verbs in the table below: the
+  six draft-only mail verbs plus `mark_done` and `specstream_search`. `host_tool_specs()` is the
+  authority for that list. There are **no** board, Space or session verbs: those went with the
+  coding workspace, and `src-tauri/src/agent/host_tools/tests/surface.rs` pins the list in both
+  directions so a verb this repo does not implement can never be advertised.
+
+The table below is Fulcrum's half: the verbs this repo owns.
 
 | Tool | Does |
 |---|---|
@@ -121,20 +133,27 @@ make install
 
 ### The workspace
 
-Eight Cargo members, all listed in the root manifest's `members` **and** `default-members` — the second list is load-bearing, because a member missing from it is never built by a bare `cargo test`:
+One Cargo member — `src-tauri/` — named in the root manifest's `members` **and** `default-members`:
 
 ```
-crates/archimedes-codes-harness/           the umbrella the app depends on
-crates/archimedes-codes-harness-core/      the in-process agent loop
-crates/archimedes-codes-harness-web/       web search / fetch
-crates/archimedes-codes-harness-codemode/  the QuickJS sandbox
-crates/archimedes-codes-harness-coding/    fs/shell tools, sandbox, childproc census
-crates/archimedes-codes-harness-mcp/       MCP transports
-crates/archimedes-codes-harness-worker/    the Supervisor↔Worker runtime
-src-tauri/                                 the app
+src-tauri/   the app (the Supervisor, and the Worker it spawns as a second process)
 ```
 
-The engine's **coding tools** (`bash`, file read/write/edit, shell) are gated behind a `coding-tools` cargo feature. Fulcrum does not need them — mail bodies are untrusted input, and shell access is the path from a poisoned email to your machine — so they are kept out of the model's advertised tool set rather than merely gated behind a prompt.
+The agent engine is not a member and its sources are not in this checkout: `src-tauri` depends on
+the six `archimedes-codes-harness-*` crates from crates.io at an exact pin. They are **built** as
+dependencies, but they are not members and cannot be selected with `-p`.
+
+`default-members` is worth naming explicitly even with a single member, because the rule it encodes
+survives the count: **a member missing from `default-members` is never built by a bare
+`cargo test`** — the bare command reports a green bill of health for crates it never compiled. If a
+second member ever appears, it has to go in *both* lists.
+
+**The coding tools are in the advertised set today, and that is a known gap, not a design.** The engine gates `bash`, the file read/write/edit tools and the shell behind a `coding-tools` cargo feature; that gate is **not present in the published crate** (its manifest has no `[features]` table at all), so it cannot be selected from a registry dependency and Fulcrum keeps every coding tool it has always had. The reason to want them off — mail bodies are untrusted input, and shell access is the path from a poisoned email to your machine — still stands; making it true needs the engine republished with the gate first. There is no `send` verb in any of it: the mail surface is draft-only, and that is the capability this app removes structurally.
+
+⚠ **Where the app keeps its data changed with this swap, and it is breaking for existing installs.** The engine names its own directories and it owns that naming, so the published engine writes the MCP OAuth state to `~/.config/archimedes/` and its debug log under `<data dir>/archimedes/`, where the vendored tree used `fulcrum`. Two consequences:
+
+- **Credentials already on disk are neither migrated nor read.** Existing OAuth / CLI-SSO / OIDC sign-ins sit at the old `fulcrum` path and the new build looks in `archimedes`, so **you will be asked to sign in again**. Nothing is deleted; the old files are simply not where this build looks. A one-time migration is not implemented and belongs on a card of its own.
+- **The app now spans two per-app directories.** `src-tauri`'s own state — `fulcrum.db`, `crash-*.log`, `diagnostics.log`, `supervisor.log` — still resolves to the `fulcrum` directory, because those paths are this repo's, not the engine's.
 
 ---
 
@@ -144,18 +163,20 @@ Alongside the databases:
 
 - **`diagnostics.log`** — an always-on channel recording anomalies (discarded tool calls, silent settlements). No conversation transcripts.
 - **`crash-<timestamp>-<supervisor|worker>-<pid>.log`** — automatic panic backtraces, retained 30 days / max 50 files.
-- **`supervisor.log`** (+ `.old`) — verbose Worker IPC and stderr protocol log, **only created when `FULCRUM_DEBUG=1`** is set before launch.
+- **`supervisor.log`** (+ `.old`) — verbose Worker IPC and stderr protocol log, **only created when `ARCHIMEDES_DEBUG=1`** is set before launch.
 
 ```sh
 # Linux / macOS
-FULCRUM_DEBUG=1 <path-to-fulcrum-binary>
+ARCHIMEDES_DEBUG=1 <path-to-fulcrum-binary>
 ```
 
 ```powershell
 # Windows PowerShell
-$env:FULCRUM_DEBUG = "1"
+$env:ARCHIMEDES_DEBUG = "1"
 Start-Process Fulcrum
 ```
+
+⚠ **The old spelling of this variable is GONE — not merely unused, and there is no compatibility shim.** It is read by the agent engine, which is a shared library published from the `archimedes` repository and owns its own identity strings; it reads exactly one name. After the engine moved to registry dependencies, a build that still sets the old name starts up normally and **silently writes no `supervisor.log`**, so a bug report taken with the old variable collects nothing. (Related: the engine's own debug-log and MCP OAuth directories moved to `archimedes` as well — see [The workspace](#the-workspace).)
 
 > [!CAUTION]
 > **`supervisor.log` contains your email content, prompts, and file paths verbatim.** Review and redact before attaching it to a public issue.
