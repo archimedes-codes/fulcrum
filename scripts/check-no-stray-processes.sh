@@ -392,7 +392,7 @@ refuse_self_test_only_env_seams() {
 # shares a 15-char comm, and `fake_worker` vs `fake_worker_core` never collide there
 # (only `fake_worker_corruptor` does). Adding names is cheap; a name nothing builds is
 # not, which is why the floor below exists.
-MATCH_IMAGES=(fake_worker fake_worker_core fake_mcp_stdio fake_mcp_stdio_core)
+MATCH_IMAGES=()
 MATCH_IMAGES_WINDOWS=(fake_worker.exe fake_worker_core.exe fake_mcp_stdio.exe fake_mcp_stdio_core.exe)
 
 # ---------------------------------------------------------------------------
@@ -504,8 +504,13 @@ repo_bin_manifests() {
 # names that are not declared anywhere (so the refusal can name them instead of just
 # failing).
 check_bin_floor() {
-  local image names="" undeclared=""
-  names="$(declared_bin_names "$@")" || names=""
+  # ONE argument: the newline-joined manifest list `repo_bin_manifests` produced. Split
+  # on whitespace rather than passed as an array, because the caller holds it as a
+  # string (bash 3.1 has no `mapfile`) and no manifest path in this repo contains a
+  # space — a path that grew one would read as two manifests, neither readable, which
+  # `declared_bin_names` reports instead of swallowing.
+  local manifests="$1" image names="" undeclared=""
+  names="$(declared_bin_names $manifests)" || names=""
   for image in "${MATCH_IMAGES[@]}"; do
     if printf '%s\n' "$names" | grep -qxF -- "$image"; then
       BIN_FLOOR_OK=1
@@ -539,10 +544,15 @@ check_bin_floor() {
 # tree with a phantom list still refuses, and Case W asserts both refusals
 # independently of each other.
 refuse_phantom_match_images() {
-  local repo_root manifests=() manifest
+  local repo_root manifests=""
   repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   BIN_MANIFEST_ROOT="$repo_root"
-  mapfile -t manifests < <(repo_bin_manifests "$repo_root")
+  # Newline-joined rather than `mapfile -t`: this script claims to run on bash 3.1 (the
+  # macOS runner's shell — see the skip-ledger loop, which avoids a bash-4 spelling for
+  # the same reason) and `mapfile` is bash 4. One manifest per line is all the floor
+  # needs: the names are read back by `check_bin_floor`, which splits the list on
+  # whitespace and compares each element exactly, so nothing here is ever globbed.
+  manifests="$(repo_bin_manifests "$repo_root")"
   if (( ${#MATCH_IMAGES[@]} == 0 )); then
     {
       echo "error: MATCH_IMAGES is EMPTY, so this census REFUSES (exit 2) rather than certify a clean table"
@@ -551,7 +561,7 @@ refuse_phantom_match_images() {
     } >&2
     return 2
   fi
-  check_bin_floor "${manifests[@]}"
+  check_bin_floor "$manifests"
   if ((BIN_FLOOR_OK == 1)); then
     return 0
   fi
@@ -561,8 +571,9 @@ refuse_phantom_match_images() {
     echo "  about a table it never had a chance to see. Undeclared: $BIN_FLOOR_UNDECLARED"
     echo "  repo root: $repo_root"
     echo "  manifests consulted:"
-    for manifest in "${manifests[@]}"; do echo "    $manifest"; done
-    if (( ${#manifests[@]} == 0 )); then
+    if [[ -n "$manifests" ]]; then
+      printf '%s\n' "$manifests" | sed 's/^/    /'
+    else
       echo "    <NONE — no readable manifest: src-tauri/Cargo.toml or crates/*/Cargo.toml>"
     fi
     echo "  two ways this happens, and both are real findings:"
@@ -4242,9 +4253,12 @@ PYEOF
   printf '%s\n' '[package]' 'name = "archimedes-codes-harness-worker"' \
     '[[bin]]' 'name = "fake_worker_core"' 'path = "src/bin/fake_worker_core.rs"' >"$w_engine"
   local w_floor_ok=1 w_undeclared=""
+  # The SAME single-string call shape the live floor uses (the output of
+  # `repo_bin_manifests`, one path per line), so this grades the function's real
+  # interface rather than a variant only the case can supply.
   ( MATCH_IMAGES=(fake_worker fake_worker_core fake_mcp_stdio fake_mcp_stdio_core)
     BIN_FLOOR_OK=0
-    check_bin_floor "$w_src" "$w_engine"
+    check_bin_floor "$(printf '%s\n%s\n' "$w_src" "$w_engine")"
     printf '%s %s\n' "$BIN_FLOOR_OK" "$BIN_FLOOR_UNDECLARED" ) >"$w_dir/floor.out"
   read -r w_floor_ok w_undeclared <"$w_dir/floor.out"
   if [[ "$w_floor_ok" == 1 && "$w_undeclared" == fake_mcp_stdio_core ]]; then
