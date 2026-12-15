@@ -4,9 +4,10 @@
 //! # Why this exists
 //!
 //! The pinned engine moved both credential paths from `<data_dir>/fulcrum/` to
-//! `<data_dir>/archimedes/` and NOTHING migrates them, so a `v0.1.0` user's OAuth /
+//! `<data_dir>/archimedes/`, and NOTHING ELSE migrates them — this module is that
+//! migration — so a `v0.1.0` user's OAuth /
 //! CLI-SSO / OIDC sign-ins and their MCP authorisations are on disk, valid, and
-//! read by nothing. Two paths, and BOTH moved:
+//! read by nothing until this copy runs. Two paths, and BOTH moved:
 //!
 //! - `archimedes-codes-harness-core`'s `provider_auth::store::auth_file_path()`
 //!   (`store.rs:152-157`) — `dirs::data_dir()/archimedes/provider-auth.json`.
@@ -70,10 +71,22 @@
 //! `Err`. So re-reading the destination can never prove the bytes arrived — it
 //! answers identically for a file that is missing, mangled and empty. The only
 //! non-vacuous check available is to compare the KEY SETS: if the destination's
-//! provider ids (or server names) are the same set as the source's, then whatever
-//! the document holds, it holds the same entries, which is the claim the migration
-//! makes. `version` is deliberately NOT compared — the engine has no
-//! `CURRENT_VERSION` const, only a private `default_version() -> u32`.
+//! provider ids (or server names) are the same set as the source document loaded
+//! to, then whatever that load holds, the destination holds the same entries.
+//! `version` is deliberately NOT compared — the engine has no `CURRENT_VERSION`
+//! const, only a private `default_version() -> u32`.
+//!
+//! One precision on that claim, because "verified" must not be read as "every
+//! credential arrived": `store::load` SALVAGES a document whose whole-document parse
+//! fails (`store.rs:196-238`) — it drops any entry that fails `ProviderCredential`
+//! deserialization and logs the drop to `debuglog` ONLY — so a document with one
+//! malformed provider entry loads to n−1, the copy publishes n−1, and the check
+//! compares n−1 against n−1 and reports `Some(n−1)`. So "verified" here means "the
+//! engine sees the same keys as the source document loaded to", NOT "every
+//! credential arrived": a sign-in the loader dropped is gone from the copy too. The
+//! consequence is bounded — `load` applies the same salvage to the destination, so
+//! the engine reads the same n−1 set and the user re-authenticates the dropped
+//! provider — but the claim is still only as strong as the loaded key set.
 //!
 //! # Why nothing is deleted, moved, or created besides these two files
 //!
@@ -105,6 +118,13 @@ pub enum MigrationOutcome {
     /// One or both files were copied and verified. Carries the verified provider /
     /// server key counts so the log line names a NUMBER rather than a bool: "2
     /// credentials migrated" is actionable in a support paste, "migrated" is not.
+    ///
+    /// ⚠ NOT a success claim: `Migrated` means "attempted, at least one source
+    /// present". EVERY path that copies NOTHING — both loads empty, both `save`s
+    /// `Err`, both verifications `None` — leaves the counters at 0 and still lands
+    /// here, so a zero-count `Migrated` is a run that copied nothing. The log must
+    /// never phrase one as an accomplishment; the always-on entry at the bottom of
+    /// this file says so explicitly when both counts are 0.
     Migrated {
         provider_credentials: usize,
         mcp_servers: usize,
@@ -134,10 +154,35 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
     // here".
     let provider_present = current_provider.exists();
     let mcp_present = current_mcp.exists();
+    // `exists()` is true for a DIRECTORY and for a path the process cannot
+    // `stat`, so a destination that is NOT a regular file still takes the skip
+    // branch and `AlreadyPresent` can strand a credential SILENTLY — the always-on
+    // channel never learns. Name it here. The gate deliberately stays `exists()`:
+    // switching it to `is_file()` would START WRITING over a directory or a dangling
+    // symlink, which is strictly worse than skipping.
+    if provider_present && !current_provider.is_file() {
+        diagnostics::record(&format!(
+            "credential migration: {} exists but is not a regular file (a directory, or a path \
+             that cannot be read), so NOTHING was written over it and the stranded copy under \
+             fulcrum/ was NOT migrated — the credential stays stranded until the entry is \
+             cleared by hand",
+            current_provider.display()
+        ));
+    }
+    if mcp_present && !current_mcp.is_file() {
+        diagnostics::record(&format!(
+            "credential migration: {} exists but is not a regular file (a directory, or a path \
+             that cannot be read), so NOTHING was written over it and the stranded copy under \
+             fulcrum/ was NOT migrated — the credential stays stranded until the entry is \
+             cleared by hand",
+            current_mcp.display()
+        ));
+    }
     if provider_present && mcp_present {
         return MigrationOutcome::AlreadyPresent;
     }
-    // The common case on every launch after the first. `debuglog` ONLY — this must
+    // The migrated cohort's common case — every launch after a successful
+    // migration. `debuglog` ONLY — this must
     // not reach the always-on diagnostics channel, because a migration that runs on
     // every start would put a line in a supporter's log on every start too.
     if provider_present || mcp_present {
@@ -160,10 +205,13 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
 
     if !provider_present && legacy_provider.exists() {
         // The engine's OWN loader, so the desktop does not own a second parser for
-        // the engine's document. MODULE-QUALIFIED because `save` is not in this
-        // directory's named re-export block (`provider_auth/mod.rs`'s `store::{…}`
-        // list stops at `store_credential`), so a bare
-        // `crate::agent::provider_auth::save` does not resolve.
+        // the engine's document. MODULE-QUALIFIED because that is the engine's own
+        // declaration (`store.rs`'s `pub fn load` / `pub fn save`) and it keeps the
+        // two halves of this file symmetric: the MCP block below names its crate
+        // directly too. NOT because of any re-export constraint — `mod.rs`'s
+        // `pub use archimedes_codes_harness_core::provider_auth::{…}` already makes
+        // `crate::agent::provider_auth::store` a valid module path, so the named
+        // re-export list is not what forces the spelling.
         let loaded = archimedes_codes_harness_core::provider_auth::store::load(&legacy_provider);
         if loaded.providers.is_empty() {
             // SKIP WITHOUT WRITING. Both loaders are total — absent, corrupt and
@@ -177,7 +225,8 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
             diagnostics::record(
                 "credential migration: provider-auth.json was not copied (the stranded file \
                  loaded to zero credentials — it is unparseable or empty), the old file is \
-                 untouched and the migration can run again",
+                 untouched; the copy will be retried only if no credential is written to the new \
+                 location first",
             );
         } else {
             // Published through the engine's own writer. The destination directory is
@@ -204,7 +253,8 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
                 // user their MCP authorisations.
                 Err(e) => diagnostics::record(&format!(
                     "credential migration: provider-auth.json was not copied ({}), the old file \
-                     is untouched and the migration can run again",
+                     is untouched; the copy will be retried only if no credential is written to \
+                     the new location first",
                     e
                 )),
             }
@@ -214,15 +264,18 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
     if !mcp_present && legacy_mcp.exists() {
         // The `mcp` crate is named DIRECTLY, as `commands/settings.rs` already does
         // (`archimedes_codes_harness_mcp::types::classify_server`). NOT
-        // `crate::agent::mcp::oauth::…`: `agent/mod.rs`'s
+        // `crate::agent::mcp::oauth::…`: `agent/mod.rs`'s bare
         // `pub use archimedes_codes_harness_mcp;` re-exports the CRATE UNDER ITS OWN
-        // NAME, so `agent::mcp` is not a module path in this tree.
+        // NAME, so that path reaches `agent::mcp` — the crate under the alias — and
+        // not a `mcp` module in this tree. Naming the crate directly is the
+        // resolution both this block and `settings.rs` rely on.
         let loaded = archimedes_codes_harness_mcp::oauth::load_credentials(&legacy_mcp);
         if loaded.is_empty() {
             diagnostics::record(
                 "credential migration: mcp-auth.json was not copied (the stranded file loaded to \
                  zero server authorisations — it is unparseable or empty), the old file is \
-                 untouched and the migration can run again",
+                 untouched; the copy will be retried only if no credential is written to the new \
+                 location first",
             );
         } else {
             let saved =
@@ -238,7 +291,8 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
                 },
                 Err(e) => diagnostics::record(&format!(
                     "credential migration: mcp-auth.json was not copied ({}), the old file is \
-                     untouched and the migration can run again",
+                     untouched; the copy will be retried only if no credential is written to the \
+                     new location first",
                     e
                 )),
             }
@@ -287,7 +341,8 @@ pub fn migrate_stranded_credentials_at_startup(app_data_dir: &Path) {
     let current_dir = data_dir.join("archimedes");
 
     match migrate_stranded_credentials(app_data_dir, &current_dir) {
-        // The common case on every launch after the first, so `debuglog` only.
+        // The migrated cohort's common case — every launch after the first — so
+        // `debuglog` only.
         MigrationOutcome::AlreadyPresent => {
             debuglog::log("credential migration: skipped (the new credential files already exist)");
         }
@@ -299,7 +354,7 @@ pub fn migrate_stranded_credentials_at_startup(app_data_dir: &Path) {
         MigrationOutcome::Migrated {
             provider_credentials,
             mcp_servers,
-        } => {
+        } if provider_credentials + mcp_servers > 0 => {
             diagnostics::record(&format!(
                 "credential migration: copied {} provider credential(s) and {} MCP \
                  server authorisation(s) into {}",
@@ -315,6 +370,22 @@ pub fn migrate_stranded_credentials_at_startup(app_data_dir: &Path) {
                 app_data_dir.display(),
                 current_dir.display(),
             ));
+        }
+        // Zero counts: NOTHING was copied. Every copy path failed — an empty or
+        // unparseable source, a failed write, or a verification mismatch — and the
+        // lines ABOVE this one on the same channel name which. A `Migrated` variant
+        // with 0+0 is "attempted, at least one source present", never an
+        // accomplishment (see the variant's doc), so it must not read as one here.
+        MigrationOutcome::Migrated { .. } => {
+            diagnostics::record(
+                "credential migration: NOTHING was copied — neither provider credentials nor MCP \
+                 server authorisations arrived (the stranded files loaded empty or the copy \
+                 failed; the line(s) above on this channel name which), the old files are \
+                 untouched",
+            );
+            debuglog::log(
+                "credential migration: attempted, nothing copied — see the diagnostics line above",
+            );
         }
     }
 }
@@ -337,8 +408,9 @@ fn verify_provider_copy(legacy: &Path, current: &Path) -> Option<usize> {
 }
 
 /// The MCP half: the same check over server names, and the same rationale as
-/// [`verify_provider_copy`] — the two functions differ only in which loader reads
-/// which map, which is the whole reason they are two functions and not one generic.
+/// `verify_provider_copy` — a generic over the key type plus a key-extractor
+/// closure would collapse the two, but it would cost that closure to save five
+/// lines of body, so they stay two functions.
 fn verify_mcp_copy(legacy: &Path, current: &Path) -> Option<usize> {
     let source = archimedes_codes_harness_mcp::oauth::load_credentials(legacy);
     let written = archimedes_codes_harness_mcp::oauth::load_credentials(current);
@@ -548,6 +620,54 @@ mod tests {
         );
     }
 
+    /// PROPERTY: one destination blocks only ITS OWN file. The per-file-independence
+    /// comment above the gate promises a stranded provider file is never held
+    /// hostage by an MCP destination that already exists — or the reverse — and the
+    /// test above only ever planted a source on ONE side, so the REVERSE direction
+    /// had no test at all. This plants BOTH legacy sources, creates a destination
+    /// for ONE of the two files, and asserts the other still migrates while the
+    /// planted destination is byte-for-byte untouched.
+    #[test]
+    fn one_destination_present_does_not_hold_the_other_file_hostage() {
+        let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "one-dest");
+        let current = legacy.path().join("current");
+        std::fs::create_dir_all(&current).expect("the destination dir");
+        // BOTH legacy sources stranded.
+        plant(legacy.path(), PROVIDER_JSON, &stranded_provider_doc());
+        plant(legacy.path(), MCP_JSON, &stranded_mcp_doc());
+        // A destination for the PROVIDER file only, from a sign-in on THIS build.
+        // Distinct provider id and token, so a merge or an overwrite cannot pass
+        // for a no-op.
+        let planted_provider = r#"{"version":1,"providers":{"anthropic":{"type":"oauth","flow":"pasted_token","accessToken":"NEW-USER-TOKEN","baseUrl":"https://gw.example/v1"}}}"#;
+        std::fs::write(current.join(PROVIDER_JSON), planted_provider)
+            .expect("the planted provider destination");
+
+        let outcome = migrate_stranded_credentials(legacy.path(), &current);
+
+        assert_eq!(
+            outcome,
+            MigrationOutcome::Migrated {
+                provider_credentials: 0,
+                mcp_servers: 1
+            },
+            "the MCP side still migrated even though the provider destination already existed"
+        );
+        assert_eq!(
+            mcp_keys(&current.join(MCP_JSON)),
+            vec!["github".to_string()],
+            "the MCP destination was created from the stranded source"
+        );
+        let untouched = std::fs::read_to_string(current.join(PROVIDER_JSON)).expect("read");
+        assert_eq!(
+            untouched, planted_provider,
+            "the planted destination is BYTE-FOR-BYTE unchanged — not merged, not overwritten"
+        );
+        assert!(
+            legacy.path().join(PROVIDER_JSON).exists(),
+            "the stranded provider original survives untouched"
+        );
+    }
+
     /// PROPERTY: the mode contract survives the copy — `0600` on the FILE and `0700`
     /// on the directory the ENGINE created. That pairing is what a naive `fs::copy`
     /// (or an `fs::write` at the umask mode) would have broken, and the reason the
@@ -637,7 +757,8 @@ mod tests {
                 provider_credentials: 0,
                 mcp_servers: 0
             },
-            "the run reports the zero counts it verified rather than claiming a copy"
+            "a zero-count Migrated is 'attempted, nothing copied' — NOT a verification, and the \
+             log must never phrase it as one"
         );
         assert!(
             !current.join(PROVIDER_JSON).exists(),
@@ -653,5 +774,102 @@ mod tests {
             "the corrupt original is untouched — the migration neither repairs nor deletes it"
         );
         assert!(legacy.path().join(MCP_JSON).exists());
+    }
+
+    // ── DIRECT tests of the two `verify_*` helpers ─────────────────────────────
+    // No `migrate_stranded_credentials` run reaches the `None` arm (a copy written
+    // by `store::save` / `save_credentials` always reloads to the same keys), so
+    // WITHOUT these the key-set comparison — decision 4, the module's whole
+    // verification story — had ZERO test coverage. Both helpers are private `fn`s
+    // in THIS module, so `mod tests` can call them with no API change. Each gets
+    // BOTH arms, so a helper that always returned `None` (or always `Some`) cannot
+    // pass.
+
+    /// `verify_provider_copy`, differing arm: two key sets that differ → `None`.
+    /// Same provider id, different token — the comparison is over KEYS, not
+    /// contents, so this arm must not confuse the two.
+    #[test]
+    fn verify_provider_copy_returns_none_when_the_key_sets_differ() {
+        let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "vp-differ");
+        plant(
+            legacy.path(),
+            PROVIDER_JSON,
+            r#"{"version":1,"providers":{"anthropic":{"type":"oauth","flow":"litellm_cli_pkce","accessToken":"tok-a","refreshToken":"rt-a","expiresAt":1729000000000,"baseUrl":"https://gw.example/v1"}}}"#,
+        );
+        plant(
+            legacy.path(),
+            "written.json",
+            r#"{"version":1,"providers":{"openai":{"type":"oauth","flow":"litellm_cli_pkce","accessToken":"tok-b","refreshToken":"rt-b","expiresAt":1729000000000,"baseUrl":"https://gw.example/v1"}}}"#,
+        );
+
+        assert_eq!(
+            verify_provider_copy(
+                &legacy.path().join(PROVIDER_JSON),
+                &legacy.path().join("written.json")
+            ),
+            None,
+            "differing provider-id key sets are None — the copy is suspect"
+        );
+    }
+
+    /// `verify_provider_copy`, identical arm: two documents with the SAME key set →
+    /// `Some(n)`. Written by hand rather than through `store::save`, so the helper
+    /// is tested against the same total loaders production uses, not against the
+    /// writer.
+    #[test]
+    fn verify_provider_copy_returns_some_when_the_key_sets_match() {
+        let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "vp-same");
+        let doc = stranded_provider_doc();
+        plant(legacy.path(), PROVIDER_JSON, &doc);
+        plant(legacy.path(), "written.json", &doc);
+
+        assert_eq!(
+            verify_provider_copy(
+                &legacy.path().join(PROVIDER_JSON),
+                &legacy.path().join("written.json")
+            ),
+            Some(1),
+            "the same provider-id key set verifies, and the count names the keys"
+        );
+    }
+
+    /// `verify_mcp_copy`, differing arm: two key sets that differ → `None`.
+    #[test]
+    fn verify_mcp_copy_returns_none_when_the_key_sets_differ() {
+        let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "vm-differ");
+        plant(legacy.path(), MCP_JSON, &stranded_mcp_doc());
+        plant(
+            legacy.path(),
+            "written.json",
+            r#"{"gitlab":{"client_id":"cid-b","token":"tok-b","auth_server_url":"https://auth2.example"}}"#,
+        );
+
+        assert_eq!(
+            verify_mcp_copy(
+                &legacy.path().join(MCP_JSON),
+                &legacy.path().join("written.json")
+            ),
+            None,
+            "differing server-name key sets are None — the copy is suspect"
+        );
+    }
+
+    /// `verify_mcp_copy`, identical arm: two documents with the SAME key set →
+    /// `Some(n)`.
+    #[test]
+    fn verify_mcp_copy_returns_some_when_the_key_sets_match() {
+        let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "vm-same");
+        let doc = stranded_mcp_doc();
+        plant(legacy.path(), MCP_JSON, &doc);
+        plant(legacy.path(), "written.json", &doc);
+
+        assert_eq!(
+            verify_mcp_copy(
+                &legacy.path().join(MCP_JSON),
+                &legacy.path().join("written.json")
+            ),
+            Some(1),
+            "the same server-name key set verifies, and the count names the keys"
+        );
     }
 }
