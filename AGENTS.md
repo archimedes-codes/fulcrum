@@ -424,6 +424,25 @@ card #9's `finish` run, where the two readings collided over PR #62.
 `merge-mode: pr-then-merge` is the repo's value. A PR exists → validate and merge it; no PR
 exists → still ask, because that is a different situation, not the same one.
 
+### Standing keys
+
+Pre-answered decisions for agent sessions in this repo. One fork per line:
+`<key>: <value>`. An agent holding a key here acts on it and says so in one
+line instead of asking. Legal keys and values:
+`~/.agents/skills/research/guides/guide-standing-answers.md` — a value that is not
+legal there is ignored, not guessed. The prose above is the *reasoning*; the lines
+below are the *values*.
+
+```
+approval: auto-approve
+```
+
+`approval: auto-approve` is deliberately the only key recorded here. It pre-answers the
+human approval gates (`specify`'s HARD BREAK, `research`'s Phase 4), and it does NOT
+cover a card's forward transition — that ask is the one fork the registry leaves
+uncovered, so it is still asked. `tracker-mirror` is also unset on purpose: this repo
+has no tracker named in `AGENTS.md`, and `git remote` is not a substitute for one.
+
 ## ADR archive: condense in place, slug-preserved
 
 ADRs live in `docs/decisions/` as `NNNN-slug.md` with a `status:` frontmatter.
