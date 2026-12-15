@@ -8,6 +8,7 @@ import {
   Mail,
   Newspaper,
   PenSquare,
+  RefreshCw,
   Send,
   Settings,
   ShieldAlert,
@@ -110,6 +111,7 @@ export default function MailSidebar() {
   const selectMailbox = useMail((s) => s.selectMailbox);
   const setSmartFilter = useMail((s) => s.setSmartFilter);
   const openComposer = useMail((s) => s.openComposer);
+  const syncNow = useMail((s) => s.syncNow);
 
   const sortedMailboxes = sortMailboxes(mailboxes);
 
@@ -147,16 +149,40 @@ export default function MailSidebar() {
       data-testid="mail-sidebar"
       className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2.5 py-2"
     >
-      <Button
-        type="button"
-        variant="default"
-        size="lg"
-        className="w-full justify-center bg-primary text-primary-foreground"
-        onClick={() => openComposer()}
-      >
-        <PenSquare className="size-3.5" />
-        Compose
-      </Button>
+      {/* COMPOSE, AND THE SYNC BESIDE IT.
+          Both arrived here from the chrome bar. Compose keeps its primary weight
+          because writing is the action the button is for; Sync is a ghost so the
+          pair reads as one action and its refresh rather than as two competing
+          calls to attention.
+
+          Sync's disabled rule is the same one the chrome bar used — no active
+          account means nothing to sync — and it is `activeMailAccountId` rather
+          than a count, because syncing an account that is not selected is not
+          what this button promises. */}
+      <div className="flex items-center gap-1.5">
+        <Button
+          type="button"
+          variant="default"
+          size="lg"
+          className="min-w-0 flex-1 justify-center bg-primary text-primary-foreground"
+          onClick={() => openComposer()}
+        >
+          <PenSquare className="size-3.5" />
+          Compose
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="lg"
+          aria-label="Sync now"
+          title="Sync now"
+          disabled={!activeAccountId}
+          onClick={() => void syncNow()}
+          className="size-10 shrink-0 px-0"
+        >
+          <RefreshCw className="size-4" />
+        </Button>
+      </div>
 
       {accounts.length > 1 ? (
         <div className="flex flex-col gap-1">

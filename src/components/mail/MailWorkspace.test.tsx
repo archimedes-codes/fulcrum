@@ -749,4 +749,82 @@ describe("MailWorkspace + MailSidebar", () => {
     expect(screen.getByText(/Draft prepared by agent/i)).toBeTruthy();
     expect(screen.getByDisplayValue("Suggested reply from agent")).toBeTruthy();
   });
+
+  /**
+   * Compose AND Sync live in the sidebar; the chrome bar holds neither.
+   *
+   * Both halves are pinned because both were true of the previous layout and the
+   * change was deliberate: the bar held the word "Mail", Search, Compose and
+   * Sync, and all of it moved or went. Compose keeps its primary weight and Sync
+   * sits beside it as an icon-only ghost — the two read as one action and its
+   * refresh, not as two competing calls to attention.
+   *
+   * Sync's disabled rule is the one that matters: no active account means nothing
+   * to sync, and a button that looks clickable while doing nothing is how a sync
+   * that never ran gets reported as one that did.
+   */
+  it("puts Compose and Sync in the sidebar, and leaves neither in the chrome bar", async () => {
+    const syncSpy = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      loadedOnce: true,
+      accounts: [ACCOUNT_1],
+      activeAccountId: ACCOUNT_1.id,
+      syncNow: syncSpy,
+    });
+    render(
+      <div className="flex">
+        <MailSidebar />
+        <MailWorkspace />
+      </div>,
+    );
+    await flushMicrotasks();
+
+    const compose = screen.getByRole("button", { name: /^Compose$/i });
+    const sync = screen.getByRole("button", { name: /Sync now/i });
+
+    // BOTH are in the sidebar, and they are siblings — Sync beside Compose.
+    const sidebar = screen.getByTestId("mail-sidebar");
+    expect(sidebar.contains(compose)).toBe(true);
+    expect(sidebar.contains(sync)).toBe(true);
+    expect(sync.parentElement).toBe(compose.parentElement);
+
+    // THE STORE'S OWN ACTION, REPLACED BEFORE RENDER — see the setState above.
+    // `MailSidebar` reads `syncNow` through a selector at render time, so a spy
+    // installed after the render is not the function the button holds.
+    fireEvent.click(sync);
+    expect(syncSpy).toHaveBeenCalled();
+  });
+
+  /**
+   * Sync's disabled rule, tested on the SIDEBAR ALONE.
+   *
+   * The previous version rendered `MailWorkspace` beside it and asserted on the
+   * empty state, which cannot work: `MailWorkspace` calls `loadInitial()` on
+   * mount, that resolves from the mocked IPC and sets `activeAccountId`, so the
+   * `null` the test seeded is gone before the assertion runs — observed, not
+   * assumed, by the first version of this case failing with "expected false to be
+   * true". Rendering only `MailSidebar` removes the competing writer, and the
+   * rule under test — no active account, nothing to sync — is the sidebar's.
+   */
+  it("disables Sync while no mail account is active", async () => {
+    useMail.setState({
+      loadedOnce: true,
+      accounts: [ACCOUNT_1],
+      activeAccountId: null,
+    });
+    render(<MailSidebar />);
+    await flushMicrotasks();
+
+    const sync = screen.getByRole("button", { name: /Sync now/i });
+    expect(sync.hasAttribute("disabled")).toBe(true);
+
+    // And it enables the moment an account IS active — the rule is about the
+    // ACTIVE account, not merely about accounts existing.
+    useMail.setState({ activeAccountId: ACCOUNT_1.id });
+    await flushMicrotasks();
+    expect(
+      screen.getByRole("button", { name: /Sync now/i }).hasAttribute("disabled"),
+    ).toBe(false);
+  });
+
 });

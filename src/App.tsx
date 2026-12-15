@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { PenSquare, RefreshCw, Search } from "lucide-react";
 import {
   listenInteractiveEvent,
   listenInteractiveRequest,
@@ -20,21 +19,17 @@ import { useSettings } from "./store/settings";
 import { useOnboarding } from "./store/onboarding";
 import { useAppMode } from "./store/appMode";
 import { useAppBoot } from "./store/appBoot";
-import { useMail } from "./store/mail";
 import { useModelCatalog } from "./store/modelCatalog";
 import { usePermissions } from "./store/permissions";
 import { useInteractive } from "./store/interactive";
 import { evictableClosedIds, useSubagents } from "./store/subagents";
-import { useSubagentSelection } from "./store/subagentSelection";
 import { flushSubagentQueuedPrompts } from "./store/subagentFollowUp";
 import LeftSidebarShell from "./components/LeftSidebarShell";
 import { FulcrumLogo } from "./components/FulcrumLogo";
 import MailSidebar from "./components/mail/MailSidebar";
 import MailEventBridge from "./components/mail/MailEventBridge";
 import MailWorkspace from "./components/mail/MailWorkspace";
-import { Button } from "./components/ui/button";
 import WindowControls from "./components/WindowControls";
-import { SidePaneToggleButton } from "./components/SidePaneToggleButton";
 import { SubagentModals } from "./components/SubagentModals";
 import SettingsPage from "./components/settings/SettingsPage";
 import SettingsSidebar, {
@@ -385,14 +380,8 @@ function App() {
   const onboardingOpen = useOnboarding((s) => s.open);
   const pendingSettingsSection = useAppMode((s) => s.pendingSettingsSection);
   const returnToWorkspaceNonce = useAppMode((s) => s.returnToWorkspaceNonce);
-  const mailAccountCount = useMail((s) => s.accounts.length);
-  const activeMailAccountId = useMail((s) => s.activeAccountId);
   const settings = useSettings((s) => s.settings);
   const settingsLoaded = useSettings((s) => s.loaded);
-  const selectedSubagentId = useSubagentSelection((s) => s.selectedSessionId);
-  const hasSelectedSubagent = useSubagents((s) =>
-    selectedSubagentId ? Boolean(s.entries[selectedSubagentId]) : false,
-  );
 
   // The ONE-SHOT boot flag, a `useRef` rather than state because nothing renders
   // from it. It exists because the effect below re-runs on a RETRY, so the model
@@ -524,54 +513,17 @@ function App() {
             <div className="flex h-full shrink-0 items-center pl-5">
               <FulcrumLogo className="h-4 w-4 text-foreground" />
             </div>
-            <div
-              data-testid="mail-chrome-header"
-              className="flex h-full min-w-0 flex-1 items-center justify-between gap-2 px-2"
-            >
-              <span className="text-ui-sm font-medium text-foreground">
-                Mail
-              </span>
-              <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label="Focus mail search"
-                  onClick={() => {
-                    const input = document.querySelector<HTMLInputElement>(
-                      '[data-testid="mail-search-input"]',
-                    );
-                    input?.focus();
-                  }}
-                >
-                  <Search className="size-3.5" />
-                  Search
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={mailAccountCount === 0}
-                  onClick={() => useMail.getState().openComposer()}
-                >
-                  <PenSquare className="size-3.5" />
-                  Compose
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={!activeMailAccountId}
-                  onClick={() => void useMail.getState().syncNow()}
-                >
-                  <RefreshCw className="size-3.5" />
-                  Sync
-                </Button>
-              </div>
-            </div>
+            {/* THE MAIL ACTIONS LEFT THIS BAR.
+                It held the word "Mail", Search, Compose, and Sync. All four are
+                gone: the logo beside it already says what the app is, Compose
+                lives in the sidebar where the primary action belongs, and Sync
+                now sits beside it there rather than being a fourth thing to look
+                for up here. What remains in this bar is the logo, the mode
+                switcher's row below it, the side-pane toggle and the window
+                controls. */}
+            <div data-testid="mail-chrome-header" className="min-w-0 flex-1" />
           </>
         )}
-        <SidePaneToggleButton visible={!hasSelectedSubagent} />
         <WindowControls />
       </div>
       {/* Why BOOT failed, and the way back — a sibling of the banner above, at the

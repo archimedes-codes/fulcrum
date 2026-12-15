@@ -574,7 +574,14 @@ describe("resetStores — the store half of the isolation", () => {
       });
     // Vacuity guard first (the lesson `themeTokens.test.ts` records): an empty
     // declaration list would make everything below trivially pass.
-    expect(declared.length).toBeGreaterThan(15);
+    //
+    // The floor is 14, and it MOVED DOWN with the count rather than being
+    // deleted: `store/sidePane.ts` went with the chrome bar's panel toggle, whose
+    // flag nothing outside that button ever read, so the tree has one fewer store
+    // to walk. A floor that stays at a number the tree can no longer reach would
+    // redden on every future deletion; a floor that moves with the deletion still
+    // catches the case it exists for — an empty or near-empty declaration list.
+    expect(declared.length).toBeGreaterThan(14);
     // The store this walk is ABOUT, named rather than only implied by the sweep.
     expect(declared).toContain("useAppBoot");
 
