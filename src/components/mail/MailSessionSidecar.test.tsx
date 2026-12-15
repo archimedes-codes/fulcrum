@@ -26,7 +26,7 @@ describe("MailSessionSidecar", () => {
     cleanup();
   });
 
-  it("renders ADR 0097 bg-chat island, loads sessions on mount, switches/starts sessions, and closes sidecar", () => {
+  it("renders ADR 0097 bg-popover island, loads sessions on mount, switches/starts sessions, and closes sidecar", () => {
     const loadMailSessions = vi.fn().mockResolvedValue(undefined);
     const startMailSession = vi.fn().mockResolvedValue("mail_sess_new");
     const resumeMailSession = vi.fn().mockResolvedValue(undefined);
@@ -58,7 +58,18 @@ describe("MailSessionSidecar", () => {
     render(<MailSessionSidecar />);
 
     const island = screen.getByTestId("mail-session-sidecar");
-    expect(island.className).toContain("bg-chat");
+    // OPAQUE SURFACE, NOT `bg-chat`. The island floats OVER a rendered email,
+    // and `--color-chat` is a `color-mix(… 60%/70%, transparent)` in the default
+    // light and dark themes — so with `bg-chat` the message text showed through
+    // the assistant's own body. `bg-popover` is opaque in both modes and is what
+    // every other floating surface here already uses (UndoSendToast,
+    // EmailLinkSafetyBar).
+    //
+    // BOTH halves are asserted: the presence of the right token, and the absence
+    // of the wrong one. A class list containing both would render whichever wins
+    // the cascade, and asserting only the first would pass over it.
+    expect(island.className).toContain("bg-popover");
+    expect(island.className).not.toContain("bg-chat");
     expect(island.className).toContain("fixed");
     expect(island.className).toContain("bottom-4");
     expect(island.className).toContain("right-4");

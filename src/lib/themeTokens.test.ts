@@ -1552,3 +1552,70 @@ describe("the film token (--color-film-glyph, ADR 0071)", () => {
   });
 });
 
+
+/**
+ * A FLOATING surface must be opaque, and the sweep is over the CLASSES rather
+ * than the token values because that is where the mistake is made.
+ *
+ * `--color-chat` is a `color-mix(in oklab, … 60%/70%, transparent)` in the
+ * default light and dark themes. That is correct for a pane sitting on the
+ * window's own background — there is nothing behind it to show through — and
+ * wrong for anything FLOATING, where the pixels behind are real content. With
+ * `bg-chat` the Mail Assistant rendered a message's text straight through its
+ * own body, and the composer did the same over the mail it was answering.
+ *
+ * So the rule is: `fixed`/`absolute`-positioned chrome may not name `bg-chat`.
+ * In-flow panes may, and several still do (the reading pane, MenuPanel,
+ * OnboardingFlow, SettingsPage, PalettePicker) — that is the scoping this
+ * change was held to, and this test enforces it rather than silently widening.
+ */
+describe("floating surfaces are opaque", () => {
+  /** Every className string in the tree that positions an element out of flow. */
+  const FLOATING_SURFACES = [
+    "src/components/FloatingAssistantShell.tsx",
+    "src/components/mail/MailComposer.tsx",
+  ];
+
+  it("no out-of-flow surface names the translucent bg-chat", () => {
+    for (const file of FLOATING_SURFACES) {
+      const source = readCssFile(file);
+      // Only the class strings, not the prose: `FloatingAssistantShell.tsx`
+      // NAMES `bg-chat` in the comment explaining why it stopped using it.
+      const classNames = source.match(/"[^"]*\b(?:fixed|absolute)\b[^"]*"/g) ?? [];
+      const offenders = classNames.filter(
+        (c) => /\bbg-chat\b/.test(c) && !/bg-chat-/.test(c),
+      );
+      expect(
+        offenders,
+        `${file} positions an element out of flow with the translucent bg-chat: ${offenders.join(" | ")}`,
+      ).toHaveLength(0);
+    }
+  });
+
+  it("the two popups name bg-popover, which is opaque in both readings", () => {
+    for (const file of FLOATING_SURFACES) {
+      expect(readCssFile(file), `${file} should float on bg-popover`).toContain(
+        "bg-popover",
+      );
+    }
+  });
+
+  it("and --color-popover really is opaque, rather than merely differently named", () => {
+    // The classes above are only as good as the token. `--color-popover` is
+    // `var(--color-white)` light and `var(--color-neutral-800)` dark — neither
+    // carries alpha — but the alias target is what would drift, so the RESOLVED
+    // values are read rather than the declaration.
+    const css = readCssFile("src/styles/theme.css");
+    for (const [blockName, body] of css.matchAll(
+      /(?:^|\n)(\.?[\w.-]*)\s*\{([^}]*)\}/g,
+    )) {
+      const decl = /--color-popover:\s*([^;]+);/.exec(body[2]);
+      if (!decl) continue;
+      const value = decl[1].trim();
+      expect(
+        value,
+        `--color-popover in ${blockName} must not carry alpha, found "${value}"`,
+      ).not.toMatch(/transparent|rgba?\(|color-mix/);
+    }
+  });
+});

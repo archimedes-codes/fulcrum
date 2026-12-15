@@ -303,7 +303,7 @@ export default function MailComposer() {
         data-testid="mail-composer"
         data-minimized="true"
         aria-label="Email composer"
-        className="fixed bottom-4 right-20 z-30 flex w-80 items-center justify-between gap-2 rounded-xl border border-border bg-chat px-3.5 py-2.5 shadow-xl"
+        className="fixed bottom-4 right-20 z-30 flex w-80 items-center justify-between gap-2 rounded-xl border border-border bg-popover px-3.5 py-2.5 shadow-xl"
       >
         <button
           type="button"
@@ -374,7 +374,7 @@ export default function MailComposer() {
         void uploadFiles(e.dataTransfer.files);
       }}
       className={cn(
-        "fixed z-30 flex flex-col overflow-hidden rounded-2xl border border-border bg-chat shadow-2xl",
+        "fixed z-30 flex flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl",
         expanded && "inset-6 z-40",
         !expanded &&
           "bottom-4 right-20 h-[clamp(540px,76vh,calc(100vh-5rem))] w-[clamp(560px,50vw,calc(100vw-6rem))]",
@@ -571,7 +571,7 @@ export default function MailComposer() {
         {draggingFiles ? (
           <div
             data-testid="mail-composer-dropzone"
-            className="pointer-events-none absolute inset-2 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary bg-chat/90 text-ui-sm font-medium text-foreground backdrop-blur-xs"
+            className="pointer-events-none absolute inset-2 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary bg-popover/95 text-ui-sm font-medium text-foreground backdrop-blur-xs"
           >
             <Upload className="size-5 text-primary" />
             <span>Drop files to attach</span>
