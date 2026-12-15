@@ -25,3 +25,41 @@ Mail mode stores all local email state — accounts metadata (no secrets), sende
 - Cross-database references (`mail_space_links.space_path`, `mail_space_links.task_id`, `space_mail_rules.space_path`) are stored as canonical string identifiers validated at the `MailService` / `SpaceIndex` layer rather than enforced by SQLite `FOREIGN KEY` constraints across files.
 - `mail.db` manages its own schema version, WAL pragma, and FTS5 sync triggers independently of `fulcrum.db`.
 - Credential secrets (OAuth tokens, API tokens) are **never** stored in `mail.db`; they live in the OS keyring with an atomic `0600` file fallback (`email-auth.json`), and `mail_accounts` records only non-secret account metadata and sync state.
+
+## Amendment (2026-12-16) — the `archimedes` path in the body is now false; both databases live directly under `app_data_dir`, which already ends in `/fulcrum`
+
+**AMENDED 2026-12-16.** Two path claims in the shipped body above are stale, and the
+instrument is a dated addition, not an edit: ADR 0125's carve-out (`0125-…:774-782`)
+permits only a *pure path-token swap* inside a merged body and explicitly not "a changed
+figure … a changed conclusion" — this correction changes both a resolved path **and** a
+Consequences figure (one SQLite file becomes two), so it goes below the text. And the
+0140 fold's in-place licence does not reach this file: 0140's supersession of the
+append-only clause is "superseded **for the files this fold touches**, and only for the
+fold" (`0140-…:164-167`), and the fold commit `8d37b83` touched 72 files under
+`docs/decisions/` **without touching this one** (verified: `git show 8d37b83 --name-only`
+has zero hits for `decisions/0130`). What is now false:
+
+- Line 9 (body) states the mail database lives at `<app_data_dir>/archimedes/mail.db`.
+- Line 24 (Consequences, first bullet) states `<app_data_dir>/archimedes/` holds
+  `fulcrum.db`, `mail.db` and `mail-blobs/`.
+
+Both are wrong, and the error is a double-counted app-name segment: `app_data_dir`
+already ends in the app-name segment — `archimedes` when this file was written
+(`6640bc7`'s parent resolves it at `lib.rs:795`), `fulcrum` since
+(`src-tauri/src/lib.rs:836`) — while both databases are created under it **directly**:
+`fulcrum.db` at `lib.rs:159`, `mail.db` at `src-tauri/src/mail/service.rs:110-111` (the
+same call that creates `mail-blobs/` at `:111`). Read literally, the body's wording
+resolves to `…/fulcrum/archimedes/mail.db` today — and to `…/archimedes/archimedes/mail.db`
+under the identity it was written in; the literal path has never resolved in any tree.
+`6640bc7` renamed the database names inside this body (`archimedes.db` → `fulcrum.db`)
+but left the `<app_data_dir>/archimedes/` path tokens alone, so the sentences have been
+false since that commit.
+
+**What replaces it:** the mail database is `<app_data_dir>/mail.db`, and `<app_data_dir>/`
+(which already ends in `/fulcrum`) holds **both** SQLite files `fulcrum.db` and `mail.db`,
+plus `<app_data_dir>/mail-blobs/` for bounded on-disk attachment caching. The full
+measured occupant list of both per-app directories — `fulcrum/` on this app's side,
+`archimedes/` on the engine's, which is why the two disagree at all — is recorded in
+**ADR 0145** §5, which is the authoritative statement of the layout; ADR 0145 also records
+that `settings.json` sits under `<config_dir>/fulcrum/`, not under `app_data_dir`. The
+body above is otherwise unmodified by this amendment.
