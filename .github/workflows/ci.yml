@@ -454,6 +454,22 @@ jobs:
   scripts:
     name: Shell scripts
     runs-on: ubuntu-latest
+    env:
+      # The same value `lint-test-build` exports, and the same reason it is a
+      # JOB-level `env` rather than a step-level one: `check-no-stray-processes.sh`
+      # reads the marker out of a CANDIDATE PROCESS'S OWN environment, so a marker
+      # set on the step that runs the guard would be invisible to every process the
+      # earlier steps spawned. This job's own `cargo fetch`/guard runs are what put
+      # candidates on the table, so the marker has to predate all of them.
+      #
+      # WHY THIS WAS MISSING AND ONLY NOW SHOWS UP: the job's final step has always
+      # run this guard, and the guard has always exited 2 with no marker — refusal is
+      # not a pass, and that is the guard working. It was simply never REACHED: every
+      # run died at "Test the file-size ratchet check" (the stale size ledgers), which
+      # skipped the rest of the job. Fixing the ledgers is what let execution get this
+      # far, so the missing marker is a pre-existing gap the ledger fix uncovered
+      # rather than one the ledger fix caused.
+      FULCRUM_CI_RUN_MARKER: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
