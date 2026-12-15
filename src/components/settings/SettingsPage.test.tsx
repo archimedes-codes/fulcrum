@@ -2673,3 +2673,64 @@ describe("SettingsPage (the full-width layout + the Models integration — the A
     );
   });
 });
+
+/**
+ * EVERY section the sidebar offers must render its OWN content.
+ *
+ * This pin exists because of a specific defect: `SettingsPage`'s section switch
+ * used to end in a bare `: updatesSection` fallback, so any section the chain
+ * did not name silently rendered Updates. `email` was one of them — its sidebar
+ * entry was present and clickable, its component had been deleted, and clicking
+ * it showed the Update section with nothing on screen saying so. A fallback that
+ * renders a REAL section cannot be distinguished from a correct render by
+ * looking at one section, which is why this walks all of them.
+ *
+ * `sectionViews` in `SettingsPage` is typed `Record<SettingsSection,
+ * ReactElement>`, so a NEW section that is not handled is a compile error — this
+ * test is the runtime half of the same guarantee, and it also catches a section
+ * that is in the map but whose component renders nothing.
+ */
+describe("SettingsPage: no section silently renders another", () => {
+  const SECTIONS: ReadonlyArray<{ id: string; label: string; marker: string }> =
+    [
+      { id: "general", label: "General", marker: "Appearance" },
+      { id: "appearance", label: "Appearance", marker: "Theme" },
+      { id: "models", label: "Models", marker: "Custom provider" },
+      { id: "agents", label: "Agents", marker: "No Agent definitions found." },
+      { id: "skills", label: "Skills", marker: "Skills" },
+      { id: "mcp", label: "MCP", marker: "Add server" },
+      {
+        id: "web-search",
+        label: "Web search",
+        marker:
+          "Configure Search providers and proxy for web_search and fetch_content tools.",
+      },
+      {
+        id: "permissions",
+        label: "Permissions",
+        marker: "Trust new Spaces by default",
+      },
+      { id: "email", label: "Email", marker: "Accounts" },
+      { id: "sessions", label: "Detached sessions", marker: "Clear all" },
+      { id: "updates", label: "Updates", marker: "Check for updates" },
+    ];
+
+  it.each(SECTIONS)(
+    "clicking $label renders $id's own content, not another section",
+    async ({ label, marker }) => {
+      render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      // The section's own marker must appear…
+      await screen.findByText(marker);
+      // …and Updates' marker must NOT, unless this IS the Updates section.
+      // That second assertion is the one that fails on the old fallback: both
+      // sections rendered, so the marker check alone could pass for the wrong
+      // reason on any section that happened to contain the word.
+      if (label !== "Updates") {
+        expect(
+          screen.queryByRole("button", { name: "Check for updates" }),
+        ).toBeNull();
+      }
+    },
+  );
+});

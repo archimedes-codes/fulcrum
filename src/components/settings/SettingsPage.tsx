@@ -38,6 +38,7 @@ import McpSection, { type McpDraft } from "./McpSection";
 import PermissionsSection, { type RuleDraft } from "./PermissionsSection";
 import WebSearchSection from "./WebSearchSection";
 import SessionsSection from "./SessionsSection";
+import EmailSection from "./EmailSection";
 import SettingsSidebar, {
   isSettingsSection,
   type SettingsSection,
@@ -399,6 +400,33 @@ export default function SettingsPage({
   // involved — an update is not a preference).
   const updatesSection = <UpdateSection />;
 
+  // The Email section takes no props either: it reads the mail store directly.
+  const emailSection = <EmailSection />;
+
+  // EXHAUSTIVE, and deliberately NOT a chain that ends in a bare fallback.
+  //
+  // This used to end in `: updatesSection`, so ANY section the chain did not
+  // name silently rendered Updates — including `email`, whose own component had
+  // been deleted, so clicking Email in the sidebar showed the Update section and
+  // nothing said so. A final `: null` cannot do that: an unhandled section would
+  // render nothing and be obvious, and `satisfies`-style exhaustiveness below
+  // means adding a section to `SettingsSection` without handling it here is a
+  // type error rather than a silent misroute.
+  const sectionViews: Record<SettingsSection, ReactElement> = {
+    general: generalSection,
+    appearance: appearanceSection,
+    models: modelsSection,
+    agents: agentsSection,
+    skills: skillsSection,
+    mcp: mcpSection,
+    "web-search": webSearchSection,
+    permissions: permissionsSection,
+    sessions: sessionsSection,
+    email: emailSection,
+    updates: updatesSection,
+  };
+  const activeSection = sectionViews[section];
+
   return (
     <div className="flex h-full min-w-0 flex-1">
       {!embedded && (
@@ -417,25 +445,7 @@ export default function SettingsPage({
       >
         <div className="flex-1 overflow-y-auto">
           <div className="w-full px-5 pb-8 pt-4">
-            {section === "general"
-              ? generalSection
-              : section === "appearance"
-                ? appearanceSection
-                : section === "models"
-                  ? modelsSection
-                  : section === "agents"
-                    ? agentsSection
-                    : section === "skills"
-                      ? skillsSection
-                      : section === "mcp"
-                        ? mcpSection
-                        : section === "permissions"
-                          ? permissionsSection
-                          : section === "sessions"
-                            ? sessionsSection
-                            : section === "web-search"
-                              ? webSearchSection
-                              : updatesSection}
+            {activeSection}
           </div>
         </div>
       </section>
