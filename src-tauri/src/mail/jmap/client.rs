@@ -76,7 +76,7 @@ fn annotate_method_errors(calls: &[Value], mut responses: Vec<Value>) -> Vec<Val
 /// Write one line per method-level error to the debug log, WITH the arguments that
 /// produced it.
 ///
-/// `FULCRUM_DEBUG=1` is the only way to see a JMAP failure's arguments today:
+/// `ARCHIMEDES_DEBUG=1` is the only way to see a JMAP failure's arguments today:
 /// the `MailError` that reaches the UI carries the type and description, and
 /// `invalidArguments` with a description like "limit must be > 0" is only
 /// actionable if you know which arguments were sent. This is the seam that records
@@ -684,7 +684,7 @@ mod tests {
 
     /// The failing call's ARGUMENTS reach the debug log.
     ///
-    /// `FULCRUM_DEBUG=1` is the only way to see what was sent, and
+    /// `ARCHIMEDES_DEBUG=1` is the only way to see what was sent, and
     /// `invalidArguments` is only actionable with that half — "limit must be > 0"
     /// means nothing unless you can see the `limit` that was sent. Uses the
     /// `debuglog::init` + own-scratch-dir + disable-on-exit shape

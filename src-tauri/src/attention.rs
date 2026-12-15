@@ -19,7 +19,7 @@
 //! file stays the pure countdown.
 //!
 //! Every decision this countdown can take is narrated into the
-//! `FULCRUM_DEBUG` log with the `attention:` prefix — the timeline is pinned
+//! `ARCHIMEDES_DEBUG` log with the `attention:` prefix — the timeline is pinned
 //! by `tests/attention_trace.rs`. That is not decoration: "no notification
 //! arrived" has three causes (never armed / dropped because the window was
 //! focused / delivery failed), and a D-Bus capture cannot tell them apart,

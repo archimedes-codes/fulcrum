@@ -196,7 +196,7 @@ fn one_alert_on_the_long_lived_connection_survives_three_seconds() {
 ///
 /// ```text
 /// (timeout 30 busctl --user monitor org.freedesktop.Notifications >/tmp/a.txt 2>&1 &)
-/// FULCRUM_DEBUG=1 cargo test --test attention_alert_survives a_body_click \
+/// ARCHIMEDES_DEBUG=1 cargo test --test attention_alert_survives a_body_click \
 ///     -- --ignored --nocapture
 /// # …click the banner when it appears, then:
 /// grep -n "ActionInvoked" /tmp/a.txt                     # the id + "default"

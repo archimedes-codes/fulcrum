@@ -267,7 +267,7 @@ pub(crate) fn reopen_action(has_visible_windows: bool) -> ReopenAction {
 /// refusal of one step does NOT stop the next — `unminimize()` on a window that
 /// is already un-minimized is a no-op or an error depending on the platform, and
 /// the two calls that could still bring the window forward must not be lost
-/// because of it. Each step's outcome reaches the `FULCRUM_DEBUG` log as the
+/// because of it. Each step's outcome reaches the `ARCHIMEDES_DEBUG` log as the
 /// one line `raise_trace` forms for it, so a report of "the alert was clicked and
 /// nothing happened" is readable without attaching a debugger.
 ///

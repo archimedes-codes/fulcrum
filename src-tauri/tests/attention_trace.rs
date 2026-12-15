@@ -1,4 +1,4 @@
-//! The attention countdown NAMES its own decisions in the `FULCRUM_DEBUG`
+//! The attention countdown NAMES its own decisions in the `ARCHIMEDES_DEBUG`
 //! log (the support question nobody could otherwise answer).
 //!
 //! A missing OS notification has three indistinguishable causes, and none of
@@ -19,7 +19,7 @@
 //! This binary runs ONE test, so the debug log's process-global state is ours
 //! alone (no cross-test race on the `debuglog::init` global) — the same reason
 //! `tests/worker_stderr.rs` is a one-test binary. The log is enabled through the
-//! `init` seam with a temp dir, NOT through `FULCRUM_DEBUG`, so this test
+//! `init` seam with a temp dir, NOT through `ARCHIMEDES_DEBUG`, so this test
 //! passes whatever the developer's shell happens to export.
 
 use std::sync::{Arc, Mutex};

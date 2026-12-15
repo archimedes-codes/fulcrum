@@ -290,7 +290,7 @@ fn init_dir_deps_with_mail<R: tauri::Runtime>(
     // delivery failure (no notification server on this desktop session) is
     // silently swallowed — the alert is a courtesy, never an error to surface.
     // That promise is to the USER and stands unchanged; what changes is that the
-    // `FULCRUM_DEBUG` log now hears the `Display` of the failure instead of
+    // `ARCHIMEDES_DEBUG` log now hears the `Display` of the failure instead of
     // nothing, which is the difference between "we tried and the OS said no" and
     // "we never tried".
     //
@@ -449,7 +449,7 @@ pub fn run() {
     // (it IS the app — the `release` profile's `panic = "unwind"` only
     // protects the WORKERS), but a `crash-<ts>-supervisor-<pid>.log` now
     // exists; the live Workers exit cleanly on the stdin EOF (the
-    // `worker_smoke` test's EOF case). The `FULCRUM_DEBUG` init
+    // `worker_smoke` test's EOF case). The `ARCHIMEDES_DEBUG` init
     // reads the var ONCE (the cached check — `log` is a free no-op when
     // unset).
     //
