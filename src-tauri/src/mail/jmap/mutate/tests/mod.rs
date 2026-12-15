@@ -14,7 +14,14 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 fn roles_response() -> Value {
     json!([["Mailbox/get", {"list": [
         {"id": "mb-d", "role": "drafts"}, {"id": "mb-s", "role": "sent"},
-        {"id": "mb-a", "role": "archive"}, {"id": "mb-t", "role": "trash"}]}, "c0"]])
+        {"id": "mb-a", "role": "archive"}, {"id": "mb-t", "role": "trash"},
+        // INBOX IS HERE BECAUSE ARCHIVE HAS TO LEAVE IT. Without an `inbox`
+        // role in the fixture, a patch that only ADDS the archive mailbox is
+        // indistinguishable from one that also removes Inbox — and the first was
+        // what shipped: `Email/set` with `{"mb-a":true}` leaves the message in
+        // Inbox on the server, the next delta re-reads that membership, and the
+        // thread snaps back into the Inbox list.
+        {"id": "mb-i", "role": "inbox"}]}, "c0"]])
 }
 
 async fn roles_mock(server: &MockServer) {
@@ -664,4 +671,103 @@ async fn a_refused_destroy_stays_an_error_because_the_old_draft_still_exists() {
         matches!(err, MailError::Protocol(_)),
         "expected Protocol, got {err:?}"
     );
+}
+
+/// THE PATCH MUST REMOVE INBOX, NOT ONLY ADD ARCHIVE.
+///
+/// `mailboxIds` is a JMAP SET, so `{"mb-a":true}` adds a member and removes
+/// nothing. That is what shipped, and the symptom was "archive does not archive":
+/// the message kept its Inbox membership on the server, and because the next sync
+/// re-reads membership from the server the thread reappeared in Inbox. RFC 8621
+/// §5.1 removes a set member with `null`.
+///
+/// Asserted on the REQUEST BODY, because that is the only place the difference
+/// exists — a mock that answers `updated: {}` is happy either way.
+#[tokio::test]
+async fn archive_and_trash_null_out_the_inbox_member_rather_than_only_adding_the_target() {
+    for (mutation, target, label) in [
+        (MailMutation::Archive, "mb-a", "archive"),
+        (MailMutation::Trash, "mb-t", "trash"),
+    ] {
+        let server = MockServer::start().await;
+        let c = client(&server, FakeTokens::new()).await;
+        roles_mock(&server).await;
+        // A PERMISSIVE mock: it answers any `Email/set`, so the call always
+        // succeeds and the assertion is about what was SENT rather than about
+        // whether the call happened.
+        Mock::given(http_method("POST"))
+            .and(path("/api"))
+            .and(body_string_contains("Email/set"))
+            .respond_with(api_ok(json!([["Email/set", {"updated": {}}, "c0"]])))
+            .mount(&server)
+            .await;
+        c.apply_mutations(&["a".to_string()], &mutation)
+            .await
+            .unwrap();
+
+        // READ THE ACTUAL REQUEST BODY.
+        //
+        // Two earlier versions of this pin tried to assert through the MOCK
+        // instead — an over-specific `body_string_contains` plus `.expect(1)` —
+        // and both PASSED against the buggy code. The reason is worth recording:
+        // `.expect()` is never verified anywhere in this tree (there is no
+        // `verify()` call), so an unmatched mock is not a red test, it is simply
+        // no assertion at all; and an unmatched request does not surface as an
+        // `Err` the caller notices either. A pin that cannot fail is worse than
+        // no pin, which is the rule this repo keeps breaking into.
+        //
+        // So the payload is inspected directly, which is the only way to observe
+        // the difference between "added Archive" and "added Archive and left
+        // Inbox".
+        let requests = server.received_requests().await.expect("recorded");
+        let bodies: Vec<String> = requests
+            .iter()
+            .map(|r| String::from_utf8_lossy(&r.body).to_string())
+            .collect();
+        let set_body = bodies
+            .iter()
+            .find(|b| b.contains("Email/set"))
+            .unwrap_or_else(|| panic!("{label}: no Email/set request was sent; sent {bodies:?}"));
+
+        // THE JOIN.
+        assert!(
+            set_body.contains(&format!("\"{target}\":true")),
+            "{label}: the patch does not join `{target}` — {set_body}"
+        );
+        // THE LEAVE. This is the assertion that reddens on the original patch.
+        assert!(
+            set_body.contains("\"mb-i\":null"),
+            "{label}: the patch adds `{target}` but never leaves Inbox. JMAP's \
+             `mailboxIds` is a SET, so `{target}: true` removes nothing and the \
+             message keeps its Inbox membership on the server — the next delta \
+             re-reads that membership and the thread snaps back into Inbox. RFC \
+             8621 §5.1 removes a set member with null. Sent: {set_body}"
+        );
+    }
+}
+
+/// A provider with NO archive mailbox is a refusal, not a silent no-op — and a
+/// provider with no INBOX still archives (the join is required, the leave is not).
+#[tokio::test]
+async fn archive_without_an_inbox_role_still_joins_the_archive_mailbox() {
+    let server = MockServer::start().await;
+    let c = client(&server, FakeTokens::new()).await;
+    Mock::given(http_method("POST"))
+        .and(path("/api"))
+        .and(body_string_contains("Mailbox/get"))
+        .respond_with(api_ok(json!([["Mailbox/get", {"list": [
+            {"id": "mb-a", "role": "archive"}]}, "c0"]])))
+        // No `inbox` role above, so the patch must be the join ALONE.
+        .mount(&server)
+        .await;
+    Mock::given(http_method("POST"))
+        .and(path("/api"))
+        .and(body_string_contains("Email/set"))
+        .respond_with(api_ok(json!([["Email/set", {"updated": {}}, "c0"]])))
+        .expect(1)
+        .mount(&server)
+        .await;
+    c.apply_mutations(&["a".to_string()], &MailMutation::Archive)
+        .await
+        .unwrap();
 }

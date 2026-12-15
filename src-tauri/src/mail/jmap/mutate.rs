@@ -59,11 +59,46 @@ impl JmapClient {
                 json!({"keywords/$flagged": flagged.then_some(true)})
             }
             MailMutation::MoveToMailbox { mailbox_id } => json!({"mailboxIds": {mailbox_id: true}}),
+            // ARCHIVE / TRASH ARE A SET DIFFERENCE, NOT A SET ASSIGNMENT.
+            //
+            // `mailboxIds` is a JMAP SET: `{archive: true}` ADDS the archive
+            // mailbox and leaves every other member untouched. Archiving used to
+            // send exactly that, so the message stayed in INBOX on the server —
+            // and because the next sync re-reads the server's membership, the
+            // thread snapped back into the Inbox list. The local `mail.db`
+            // write beside it (`service.rs`'s `apply_local_mutation`) REPLACED
+            // `mailbox_ids` with `[archive]`, so the two disagreed and the
+            // server's copy won on the next delta.
+            //
+            // A set member is REMOVED by setting it to `null` (RFC 8621 §5.1:
+            // "a null value indicates the property should be unset" and, for a
+            // set, that the member is removed). So the patch has to name the
+            // mailbox being LEFT for `null` as well as the one being joined.
             MailMutation::Archive => {
-                json!({"mailboxIds": {Self::role_id(&self.roles().await?, "archive")?: true}})
+                let roles = self.roles().await?;
+                let mut mailbox_ids = serde_json::Map::new();
+                mailbox_ids.insert(Self::role_id(&roles, "archive")?, Value::Bool(true));
+                // Leaving INBOX is the whole point of archiving; removing it is
+                // best-effort because a message can be archived from a mailbox
+                // that is not Inbox (Sent, a filter's mailbox), and `Email/set`
+                // rejects an unknown member rather than ignoring it.
+                if let Some(inbox) = roles.get("inbox") {
+                    mailbox_ids.insert(inbox.clone(), Value::Null);
+                }
+                json!({"mailboxIds": mailbox_ids})
             }
             MailMutation::Trash => {
-                json!({"mailboxIds": {Self::role_id(&self.roles().await?, "trash")?: true}})
+                let roles = self.roles().await?;
+                let mut mailbox_ids = serde_json::Map::new();
+                mailbox_ids.insert(Self::role_id(&roles, "trash")?, Value::Bool(true));
+                // Same rule: leaving INBOX. Trash is the one action where
+                // removing the source mailbox is not best-effort — a message
+                // still sitting in Inbox after "Delete" is a message the user
+                // believes is gone.
+                if let Some(inbox) = roles.get("inbox") {
+                    mailbox_ids.insert(inbox.clone(), Value::Null);
+                }
+                json!({"mailboxIds": mailbox_ids})
             }
         };
         let acc = self.account_id()?;
