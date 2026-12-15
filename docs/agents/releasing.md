@@ -312,7 +312,7 @@ workflow can do — is writing notes a person would read.
   all four signatures on each carry the committed pubkey's id.
 
 - **Do NOT read a key id out of the SECRET key file.** The offset trick above
-  works only on PLAIN blobs. `archimedes-updater.key` is an ENCRYPTED key — its
+  works only on PLAIN blobs. `fulcrum-updater.key` is an ENCRYPTED key — its
   decoded blob is 158 bytes, not 74, and its comment says `rsign encrypted
   secret key` — so bytes 2..9 there are **KDF salt**, and reading them prints a
   confident, well-formed, completely wrong key id. That is exactly what happened
@@ -327,8 +327,8 @@ workflow can do — is writing notes a person would read.
   # like a signing failure but is not one. The scratch FILE goes elsewhere; the
   # .sig is written beside it, so the tree stays clean.
   echo scratch > /tmp/scratch.txt
-  TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.archimedes/archimedes-updater.key)" \
-  TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.archimedes/archimedes-updater.key.password)" \
+  TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.fulcrum/fulcrum-updater.key)" \
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.fulcrum/fulcrum-updater.key.password)" \
     pnpm tauri signer sign /tmp/scratch.txt
   base64 -d /tmp/scratch.txt.sig | sed -n 2p | base64 -d | od -An -tx1 -j2 -N8
   ```
@@ -336,8 +336,8 @@ workflow can do — is writing notes a person would read.
   That id must equal the byte-reversed id of the committed pubkey. Verified on
   this machine after v0.7.0: it matches `2C0BB905F9BAB271`, so the local keypair
   IS the deployed one. Two gotchas in that block, both hit live: the password
-  file is `archimedes-updater.key.password` (with `.key` — guessing
-  `archimedes-updater.password` fails before signing), and there is no
+  file is `fulcrum-updater.key.password` (with `.key` — guessing
+  `fulcrum-updater.password` fails before signing), and there is no
   `tauri signer verify` subcommand, so decode and compare instead.
 
 - **A draft is not a shipped release.** The updater endpoint is
@@ -418,7 +418,7 @@ workflow can do — is writing notes a person would read.
   - **Status after v0.16.1, the first macOS release: signing, notarization and the
     updater signature are PROVEN; the launch is not.** Proven on the published
     artifacts — `codesign` ran on the binary, the `.app` and the `.dmg`; notarization
-    returned `status Accepted`; `Contents/MacOS/` holds the `archimedes` universal
+    returned `status Accepted`; `Contents/MacOS/` holds the `fulcrum` universal
     binary and nothing else; and the published `.sig` verifies as an Ed25519
     signature over the BLAKE2b-512 of `Fulcrum_0.16.1_universal.app.tar.gz` under
     the committed pubkey `2C0BB905F9BAB271`, so installed Macs will accept the

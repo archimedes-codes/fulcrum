@@ -16,7 +16,7 @@
 //! built a session from a frozen allowlist instead of from the user's
 //! `Settings`. Deleting this file would have taken the one end-to-end proof of
 //! the claim above with it, so the fixture was RE-TARGETED rather than deleted:
-//! it now drives a real `archimedes --worker` child over the real
+//! it now drives a real `fulcrum --worker` child over the real
 //! `SessionManager` ↔ `WorkerManager` wiring, with the narrowed set mounted as a
 //! wiremock-served user provider, and reads the refusal off the same two
 //! observation points (the display row's `status` and the persisted tool row's
@@ -36,7 +36,7 @@
 //! # THE OPEN QUESTION, RESOLVED: yes, the harness can drive a tool call
 //!
 //! `tests/worker_e2e.rs::a_frontmatter_tool_the_user_disabled_refuses_the_dispatch_and_starts_no_child`
-//! drives a canned provider's tool call across the real `archimedes --worker` and
+//! drives a canned provider's tool call across the real `fulcrum --worker` and
 //! reads the refusal off BOTH the display row (`status: "failed"` — the only place
 //! `is_error` survives) and the persisted tool row (the only place the TEXT
 //! survives). `config_update_push_reaches_a_live_worker` does the same for a `read`
@@ -124,7 +124,7 @@ const FORBIDDEN_VERBS: &[&str] = &[
 // ── Fixture ──────────────────────────────────────────────────────────
 
 /// The REAL-binary factory (the production factory shape — the built
-/// `archimedes` binary, NOT the `fake_worker`).
+/// `fulcrum` binary, NOT the `fake_worker`).
 struct RealWorkerFactory;
 
 impl WorkerFactory for RealWorkerFactory {

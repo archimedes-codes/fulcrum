@@ -80,7 +80,7 @@ impl AcpTurnAccumulator {
     /// Translate one ACP `update` object (from `session/update` `params.update`).
     pub fn translate_update(
         &mut self,
-        archimedes_session_id: &str,
+        fulcrum_session_id: &str,
         raw_update: &Value,
     ) -> Option<TranslatedUpdate> {
         let obj = raw_update.as_object()?;
@@ -124,7 +124,7 @@ impl AcpTurnAccumulator {
 
                 Some(TranslatedUpdate {
                     ui_payload: json!({
-                        "sessionId": archimedes_session_id,
+                        "sessionId": fulcrum_session_id,
                         "update": Value::Object(ui_update),
                     }),
                     db_row: Some(PersistedAcpMessage {
@@ -167,7 +167,7 @@ impl AcpTurnAccumulator {
 
                 Some(TranslatedUpdate {
                     ui_payload: json!({
-                        "sessionId": archimedes_session_id,
+                        "sessionId": fulcrum_session_id,
                         "update": Value::Object(ui_update),
                     }),
                     db_row: Some(PersistedAcpMessage {
@@ -200,7 +200,7 @@ impl AcpTurnAccumulator {
 
                 Some(TranslatedUpdate {
                     ui_payload: json!({
-                        "sessionId": archimedes_session_id,
+                        "sessionId": fulcrum_session_id,
                         "update": raw_update.clone(),
                     }),
                     db_row: Some(PersistedAcpMessage {
@@ -216,7 +216,7 @@ impl AcpTurnAccumulator {
             // synthesized by the Supervisor.
             "context_usage_update" | "compaction_update" => Some(TranslatedUpdate {
                 ui_payload: json!({
-                    "sessionId": archimedes_session_id,
+                    "sessionId": fulcrum_session_id,
                     "update": raw_update.clone(),
                 }),
                 db_row: None,
@@ -260,7 +260,7 @@ fn merge_tool_call(existing: Option<&Value>, incoming: &Value, tool_call_id: &st
 /// Translate an ACP `session/request_permission` payload into Fulcrum'
 /// `permission-request` Tauri event payload.
 pub fn translate_permission_request(
-    archimedes_session_id: &str,
+    fulcrum_session_id: &str,
     request_id: &str,
     req: &AcpPermissionRequest,
 ) -> Value {
@@ -295,10 +295,10 @@ pub fn translate_permission_request(
         .collect();
 
     json!({
-        "sessionId": archimedes_session_id,
+        "sessionId": fulcrum_session_id,
         "requestId": request_id,
         "request": {
-            "sessionId": archimedes_session_id,
+            "sessionId": fulcrum_session_id,
             "toolCall": Value::Object(tool_call_obj),
             "options": options,
         }
@@ -395,7 +395,7 @@ mod tests {
     }
 
     #[test]
-    fn permission_request_rewrites_session_id_to_archimedes_id() {
+    fn permission_request_rewrites_session_id_to_fulcrum_id() {
         let req = AcpPermissionRequest {
             session_id: "ext-99".to_string(),
             tool_call: json!({ "toolCallId": "tc-9", "title": "run_command" }),

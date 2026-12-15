@@ -791,7 +791,7 @@ fn the_retention_schema_version_accepts_a_value_above_the_marker() {
 ///
 /// `path.display()` on Windows renders a MIXED-separator string — CI's failing
 /// message read
-/// `D:\a\archimedes\archimedes\src-tauri/src/storage\db\retention.rs`, forward
+/// `D:\a\fulcrum\fulcrum\src-tauri/src/storage\db\retention.rs`, forward
 /// slashes because `CARGO_MANIFEST_DIR` arrives with them and native ones because
 /// `read_dir` appends them — so a `/`-delimited `ends_with` CANNOT match there and
 /// the walk fires on a file that is legitimately IN the allowed set. Normalising
@@ -815,9 +815,9 @@ fn the_allowed_path_suffixes_match_a_windows_rendered_path() {
         "src/storage/db/retention.rs",
         "src/storage/db/tests/retention.rs",
     ];
-    let windows = r"D:\a\archimedes\archimedes\src-tauri/src/storage\db\retention.rs";
-    let windows_tests = r"D:\a\archimedes\archimedes\src-tauri/src\storage\db\tests\retention.rs";
-    let unix = "/home/runner/archimedes/src-tauri/src/storage/db/retention.rs";
+    let windows = r"D:\a\fulcrum\fulcrum\src-tauri/src/storage\db\retention.rs";
+    let windows_tests = r"D:\a\fulcrum\fulcrum\src-tauri/src\storage\db\tests\retention.rs";
+    let unix = "/home/runner/fulcrum/src-tauri/src/storage/db/retention.rs";
 
     assert!(
         suffix_allowed(windows, &allowed),
@@ -836,14 +836,14 @@ fn the_allowed_path_suffixes_match_a_windows_rendered_path() {
     // An escaped file stays refused on both separators.
     assert!(
         !suffix_allowed(
-            r"D:\a\archimedes\archimedes\src-tauri/src\storage\db\mod.rs",
+            r"D:\a\fulcrum\fulcrum\src-tauri/src\storage\db\mod.rs",
             &allowed
         ),
         "a `db/mod.rs` that names the pragma must still be refused"
     );
     assert!(
         !suffix_allowed(
-            "/home/runner/archimedes/src-tauri/src/storage/db/open.rs",
+            "/home/runner/fulcrum/src-tauri/src/storage/db/open.rs",
             &allowed
         ),
         "a POSIX sibling that names the pragma must still be refused"

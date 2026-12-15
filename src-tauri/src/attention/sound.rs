@@ -37,7 +37,7 @@ static FALLBACK_DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn create_private_fallback_dir() -> std::io::Result<tempfile::TempDir> {
     let created = tempfile::Builder::new()
-        .prefix("archimedes-sounds-")
+        .prefix("fulcrum-sounds-")
         .tempdir()?;
     ensure_private_dir(created.path())?;
     Ok(created)
@@ -63,7 +63,7 @@ pub(crate) fn fallback_sound_cache_dir() -> std::io::Result<PathBuf> {
 #[cfg(target_os = "linux")]
 fn sound_cache_dir() -> std::io::Result<PathBuf> {
     if let Some(base) = dirs::runtime_dir().or_else(dirs::cache_dir) {
-        return Ok(base.join("archimedes-sounds"));
+        return Ok(base.join("fulcrum-sounds"));
     }
     fallback_sound_cache_dir()
 }
@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn player_candidates_prefers_pw_play_then_paplay_then_fallbacks() {
-        let p = Path::new("/run/user/1000/archimedes-sounds/pop.mp3");
+        let p = Path::new("/run/user/1000/fulcrum-sounds/pop.mp3");
         let list = player_candidates(p);
         let bins: Vec<&str> = list.iter().map(|(b, _)| *b).collect();
         assert_eq!(bins, vec!["pw-play", "paplay", "ffplay", "mpg123"]);
@@ -292,7 +292,7 @@ mod tests {
         // Use a test-local `OnceLock` instead of the process-global
         // `FALLBACK_DIR` static: Rust never runs `Drop` on `static` items at
         // exit, so populating `FALLBACK_DIR` in a test leaks an
-        // `archimedes-sounds-*` directory in `/tmp` past process exit.
+        // `fulcrum-sounds-*` directory in `/tmp` past process exit.
         let slot = OnceLock::new();
         let d1 = resolve_fallback_sound_cache_dir(&slot).unwrap();
         let d2 = resolve_fallback_sound_cache_dir(&slot).unwrap();
@@ -363,7 +363,7 @@ mod tests {
     fn run_first_succeeding_player_falls_back_after_missing_or_failing_command() {
         let patch = crate::agent::hostenv::EnvPatch::default();
         let candidates = vec![
-            ("__archimedes_missing_audio_player__", vec![]),
+            ("__fulcrum_missing_audio_player__", vec![]),
             ("false", vec![]),
             ("true", vec![]),
             ("false", vec![]),
@@ -374,7 +374,7 @@ mod tests {
         );
 
         let all_fail = vec![
-            ("__archimedes_missing_audio_player__", vec![]),
+            ("__fulcrum_missing_audio_player__", vec![]),
             ("false", vec![]),
         ];
         assert_eq!(run_first_succeeding_player(&all_fail, &patch), None);

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::mail::error::MailError;
 use crate::mail::types::AuthKind;
 
-const KEYRING_SERVICE: &str = "codes.archimedes.mail";
+const KEYRING_SERVICE: &str = "codes.fulcrum.mail";
 /// Prefix marking "the keyring itself is unusable here" (vs a per-entry error).
 const KEYRING_UNAVAILABLE: &str = "keyring unavailable: ";
 
@@ -118,7 +118,7 @@ impl FileSecretStore {
         }
     }
 
-    /// `<data_dir>/archimedes/email-auth.json`.
+    /// `<data_dir>/fulcrum/email-auth.json`.
     pub fn default_path() -> Result<PathBuf, MailError> {
         dirs::data_dir()
             .map(|d| d.join("fulcrum").join("email-auth.json"))

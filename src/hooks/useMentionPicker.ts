@@ -21,7 +21,7 @@ import type { MentionRow } from "../components/ComposerMentions";
  * The composer's **Mention picker** — cluster C of `ChatStream` (Phase D /
  * Task D4). It owns the picker's whole derivation half: the bounded rows, the
  * one explanation line, the derived highlight index, the
- * `archimedes:insert-skill` listener, and `selectMention`.
+ * `fulcrum:insert-skill` listener, and `selectMention`.
  *
  * ## The four prefixes and their three semantics
  *
@@ -515,7 +515,7 @@ export function useMentionPicker(args: UseMentionPickerArgs): {
   const activeIndex = picker
     ? Math.min(picker.index, Math.max(0, filtered.length - 1))
     : 0;
-  // The `archimedes:insert-skill` listener (Task 4's left-pane rows dispatch
+  // The `fulcrum:insert-skill` listener (Task 4's left-pane rows dispatch
   // it): insert `$name ` at the caret and re-focus. Read through refs (the
   // `draftRef` mirror already exists) so the effect runs once and always sees
   // the LIVE draft (a render closure would be stale for fast events).

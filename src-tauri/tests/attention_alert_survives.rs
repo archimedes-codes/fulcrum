@@ -200,7 +200,7 @@ fn one_alert_on_the_long_lived_connection_survives_three_seconds() {
 ///     -- --ignored --nocapture
 /// # …click the banner when it appears, then:
 /// grep -n "ActionInvoked" /tmp/a.txt                     # the id + "default"
-/// grep -n "attention: alert CLICKED" ~/.local/state/archimedes/supervisor.log
+/// grep -n "attention: alert CLICKED" ~/.local/state/fulcrum/supervisor.log
 /// ```
 ///
 /// `ActionInvoked` with the id printed below and the action string `default` is the
@@ -223,7 +223,7 @@ fn a_body_click_arrives_as_an_action_invoked_we_act_on() {
     server_name();
 
     let entry =
-        std::env::var("FULCRUM_ALERT_DESKTOP_ENTRY").unwrap_or_else(|_| "archimedes".to_string());
+        std::env::var("FULCRUM_ALERT_DESKTOP_ENTRY").unwrap_or_else(|_| "fulcrum".to_string());
     if !desktop_entry_exists(&entry) {
         println!(
             "SKIP: no `{entry}.desktop` in the applications directories. Without a desktop \

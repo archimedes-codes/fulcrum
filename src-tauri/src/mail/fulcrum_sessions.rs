@@ -19,11 +19,11 @@ impl MailService {
     /// The attached Fulcrum `Db`, or `None` when none was wired.
     ///
     /// `None` is a real configuration, not a degraded one: a `MailService` built
-    /// without [`Self::with_archimedes_db`] can read and write mail but owns no
+    /// without [`Self::with_fulcrum_db`] can read and write mail but owns no
     /// Space and no Session rows, so every cross-database verb here is a no-op
     /// rather than an error.
-    pub fn archimedes_db(&self) -> Option<&Arc<Db>> {
-        self.archimedes_db.get()
+    pub fn fulcrum_db(&self) -> Option<&Arc<Db>> {
+        self.fulcrum_db.get()
     }
 
     /// Delete this account's `mail_sidecar` Sessions from `fulcrum.db`.
@@ -40,7 +40,7 @@ impl MailService {
     /// Mail Session is the leak this exists to close, so each one is named in the
     /// debug log.
     pub(crate) fn delete_mail_sidecar_sessions(&self, account_id: &str) {
-        let Some(db) = self.archimedes_db() else {
+        let Some(db) = self.fulcrum_db() else {
             return;
         };
         let records = match self.db().list_mail_sessions(Some(account_id), None) {

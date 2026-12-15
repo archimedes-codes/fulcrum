@@ -1,6 +1,6 @@
 import type { AutoGuards, StageDto } from "./tauri";
 
-export const WORKFLOW_FILE_FORMAT = "archimedes.workflow" as const;
+export const WORKFLOW_FILE_FORMAT = "fulcrum.workflow" as const;
 export const WORKFLOW_FILE_VERSION = 1 as const;
 
 export interface WorkflowPositionSpec {

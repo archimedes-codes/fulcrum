@@ -357,7 +357,7 @@ export const listPaletteSpecs = async (): Promise<PaletteSpec[]> => {
     // `file:///src/lib/palettes/ayu.ts`, which Vite's own resolver maps back to
     // the project root, so it loads and the hazard is invisible. Against a
     // Windows base the drive survives the resolution —
-    // `file:///D:/a/archimedes/archimedes/…` + `/src/lib/…` →
+    // `file:///D:/a/fulcrum/fulcrum/…` + `/src/lib/…` →
     // `file:///D:/src/lib/palettes/ayu.ts` — no resolver maps that, and every
     // gate that sweeps the directory dies at import. Measured on CI's
     // `windows-latest` leg, where it took down five palette files at once.

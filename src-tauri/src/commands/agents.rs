@@ -1818,6 +1818,6 @@ mod tests {
     /// 22 executions per run, 1584 of them on disk. NOT `Clone`: `to_path_buf()`
     /// is the escape hatch for a call site that needs an owned `PathBuf`.
     fn scratch() -> crate::test_support::ScratchDir {
-        crate::test_support::ScratchDir::in_env_temp("archimedes-cmd-agents-", "scratch")
+        crate::test_support::ScratchDir::in_env_temp("fulcrum-cmd-agents-", "scratch")
     }
 }

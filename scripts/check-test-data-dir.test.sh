@@ -9,7 +9,7 @@
 # suite with its data dir redirected, then require zero `crash-*.log` there.
 #
 # The fixtures here are the shapes that check has to survive: the macOS data dir
-# nests `archimedes` under `<HOME>/Library/Application Support`, so a check that
+# nests `fulcrum` under `<HOME>/Library/Application Support`, so a check that
 # globbed only its argument's own level would be vacuously green there, and
 # `supervisor.log` legitimately shares the directory (`debuglog.rs`), so a check
 # that matched every `*log` would be permanently red.
@@ -112,16 +112,16 @@ assert_eq "a non-existent dir exits 0 (nothing ran)" "0" "$status"
 
 # 4. THE MACOS SHAPE — the case that makes the recursion load-bearing. On macOS
 #    `dirs::data_dir()` is `<HOME>/Library/Application Support`, so the app's
-#    directory is `<redirected HOME>/Library/Application Support/archimedes`,
+#    directory is `<redirected HOME>/Library/Application Support/fulcrum`,
 #    i.e. the crash log sits THREE levels under the redirected root. A check that
 #    globbed only its argument would scan an empty level and pass having looked
 #    at nothing — the vacuity this repo records at `agent/tools/exec.rs:1780-1791`.
 root="$tmp_root/macos-nested"
-mkdir -p "$root/Library/Application Support/archimedes"
-: >"$root/Library/Application Support/archimedes/crash-1-worker-2.log"
+mkdir -p "$root/Library/Application Support/fulcrum"
+: >"$root/Library/Application Support/fulcrum/crash-1-worker-2.log"
 run_check "$root"
-assert_nonzero "a crash log nested under archimedes/ is found (the macOS shape)" "$status"
-assert_contains "the nested finding prints its full path" "archimedes/crash-1-worker-2.log" "$output"
+assert_nonzero "a crash log nested under fulcrum/ is found (the macOS shape)" "$status"
+assert_contains "the nested finding prints its full path" "fulcrum/crash-1-worker-2.log" "$output"
 
 # 5. A name that only LOOKS like a crash log: the writer's contract is
 #    `crash-<ts>-<tag>-<pid>.log`, so a `.txt` of that stem belongs to something
@@ -163,7 +163,7 @@ assert_contains "the empty-argument error says what it needs" "usage" "$output"
 #    fulcrum-harness 0.4.2 the desktop arms the Worker's channel from the `start`
 #    envelope (`StartEnv::diagnostics_dir`), so a test that starts a real session
 #    over the production wiring writes `diagnostics.log` into whatever
-#    `dirs::data_dir()` resolves to — the user's real `~/.local/share/archimedes/`
+#    `dirs::data_dir()` resolves to — the user's real `~/.local/share/fulcrum/`
 #    on a plain `cargo test`. The `.old` is the rotation of the same file, so it
 #    is the same leak one write later. Neither was matched before this widening,
 #    which is exactly how a leak walks past a guard that reports "no crash logs".
@@ -183,12 +183,12 @@ assert_nonzero "the .old rotation of the diagnostics log is the same leak" "$sta
 # 10. The macOS shape for the SAME file — the recursion has to reach it too, or
 #     the widened guard is green on macOS and red on Linux for one leak.
 root="$tmp_root/macos-nested-diagnostics"
-mkdir -p "$root/Library/Application Support/archimedes"
-: >"$root/Library/Application Support/archimedes/diagnostics.log"
+mkdir -p "$root/Library/Application Support/fulcrum"
+: >"$root/Library/Application Support/fulcrum/diagnostics.log"
 run_check "$root"
-assert_nonzero "a diagnostics.log nested under archimedes/ is found (the macOS shape)" "$status"
+assert_nonzero "a diagnostics.log nested under fulcrum/ is found (the macOS shape)" "$status"
 assert_contains "the nested diagnostics finding prints its full path" \
-  "archimedes/diagnostics.log" "$output"
+  "fulcrum/diagnostics.log" "$output"
 
 # 11. A name that only LOOKS like the diagnostics log. The guard matches the
 #     writer's exact file names (`FILE_NAME` and its `.old`), not a `*diagnostic*`

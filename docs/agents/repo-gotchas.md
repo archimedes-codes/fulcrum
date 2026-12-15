@@ -388,7 +388,7 @@ These are properties of the repo, not of any branch:
   elsewhere, so do not extend this bullet to a configuration nobody here ran.
   **And the same error string has an unrelated second cause, so the string alone does not pick the
   diagnosis.** `commands/key_focus.rs` documents it on `worker_program_from`: `tauri dev` poisons
-  `current_exe()` — cargo unlinks and re-links `target/debug/archimedes` under the running app, the
+  `current_exe()` — cargo unlinks and re-links `target/debug/fulcrum` under the running app, the
   kernel appends `" (deleted)"` to what `/proc/self/exe` reads back, and `execve` on that string
   fails `ENOENT` with the SAME message. The two are told apart by where they appear: the
   `CARGO_TARGET_DIR` shape is dozens of `cargo test` failures at once, the `key_focus` shape is a

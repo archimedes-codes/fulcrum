@@ -113,7 +113,7 @@ fn scratch_adc(dir: &Path, tag: &str) -> PathBuf {
             "client_id": format!("it-{tag}-client"),
             "client_secret": "it-client-secret",
             "refresh_token": format!("it-{tag}-refresh"),
-            "quota_project_id": "archimedes-it"
+            "quota_project_id": "fulcrum-it"
         })
         .to_string(),
     )
@@ -221,7 +221,7 @@ async fn minting_a_token_never_writes_the_provider_auth_store() {
     // INJECTION discipline the store itself is built on) and the config dir, both
     // watched.
     let watched = ScratchDir::in_env_temp("gcloud-adc-", "watched");
-    let store_file = watched.join("archimedes/provider-auth.json");
+    let store_file = watched.join("fulcrum/provider-auth.json");
     let before = watched_listing(watched.path());
 
     let endpoint = mount_token_server("ya29.never-persisted").await.uri();

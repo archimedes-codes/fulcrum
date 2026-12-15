@@ -1,7 +1,7 @@
 /**
  * The Fulcrum ASCII film — the three.js scene, rendered offscreen.
  *
- * This is a port of `/home/daniel/Downloads/archimedes_cinematic_ascii_film.html`
+ * This is a port of `/home/daniel/Downloads/fulcrum_cinematic_ascii_film.html`
  * (three r128, CDN) onto pinned `three@0.186.1`. Geometry, materials, the human
  * rig, the choreography and the IK maths are carried over with their numbers
  * verbatim; what changed is the API surface (ADR 0070) and the lighting (see

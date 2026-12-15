@@ -1082,7 +1082,7 @@ describe("SettingsPage (the ZCode port — sections + immediate save)", () => {
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// The session-naming rows (the port of pi's `/archimedes` naming controls):
+// The session-naming rows (the port of pi's `/fulcrum` naming controls):
 // the master switch + the model the title request uses. The thinking level
 // stays JSON-only by decision, so there is NO row for it. Both rows live in
 // General, next to the model rows (a naming model is a model setting).

@@ -30,7 +30,7 @@ import {
  *    `INTERACTIVE_EVENTS` have NO Rust emitter at all (`todos_clear` is a
  *    consumer-only match in `persist.rs`, and ADR 0046 records `cost_update` as
  *    having no native emitter, so the test would fail on correct code on day
- *    one); the `COST_UPDATE` / `archimedes:`-prefix-strip "mapping rule" that
+ *    one); the `COST_UPDATE` / `fulcrum:`-prefix-strip "mapping rule" that
  *    two frontend comments describe appears NOWHERE in `src-tauri`; and event
  *    names flow DYNAMICALLY through the sink
  *    (`session/router.rs`'s `sink.emit(&event, payload)` forwards arbitrary
@@ -113,7 +113,7 @@ describe("IPC_EVENTS.insertSkill — a window CustomEvent, not a Tauri event", (
     // Duplicated byte-identically across two components (and 8 test sites)
     // before this module existed; a one-sided rename means the button silently
     // stops inserting, with no error anywhere.
-    expect(IPC_EVENTS.insertSkill).toBe("archimedes:insert-skill");
+    expect(IPC_EVENTS.insertSkill).toBe("fulcrum:insert-skill");
   });
 
   it("is reachable through the same const (one owner covers both kinds)", () => {

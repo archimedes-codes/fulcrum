@@ -87,7 +87,7 @@ pub struct MailService {
     /// `pub(crate)` for the same reason `last_blob_access_ms` is: the verbs that
     /// use it live in the sibling subject module [`crate::mail::fulcrum_sessions`],
     /// and a private field is not reachable from a sibling.
-    pub(crate) archimedes_db: OnceLock<Arc<Db>>,
+    pub(crate) fulcrum_db: OnceLock<Arc<Db>>,
     notification_delivery: OnceLock<Delivery>,
     #[cfg(test)]
     pub(crate) blob_cache_cap_override: Option<u64>,
@@ -145,7 +145,7 @@ impl MailService {
             outbox_notify: Arc::new(tokio::sync::Notify::new()),
             http,
             last_blob_access_ms: AtomicI64::new(0),
-            archimedes_db: OnceLock::new(),
+            fulcrum_db: OnceLock::new(),
             notification_delivery: OnceLock::new(),
             #[cfg(test)]
             blob_cache_cap_override: None,
@@ -153,8 +153,8 @@ impl MailService {
     }
 
     /// Attaches the desktop `Db` handle for Mail Session cleanup on disconnect.
-    pub fn with_archimedes_db(self, db: Arc<Db>) -> Self {
-        let _ = self.archimedes_db.set(db);
+    pub fn with_fulcrum_db(self, db: Arc<Db>) -> Self {
+        let _ = self.fulcrum_db.set(db);
         self
     }
 

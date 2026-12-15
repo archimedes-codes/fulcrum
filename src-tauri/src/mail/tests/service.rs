@@ -1016,7 +1016,7 @@ async fn connect_api_token_rejects_empty_and_disconnect_cleans_up_account() {
 /// Session in the sidebar and in Settings -> Detached, and resumable with the
 /// full coding toolset.
 #[tokio::test]
-async fn disconnect_account_deletes_its_mail_sidecar_sessions_from_archimedes_db() {
+async fn disconnect_account_deletes_its_mail_sidecar_sessions_from_fulcrum_db() {
     use crate::storage::Db;
     use crate::types::SessionInfo;
 
@@ -1032,7 +1032,7 @@ async fn disconnect_account_deletes_its_mail_sidecar_sessions_from_archimedes_db
             sink,
             reqwest::Client::new(),
         )
-        .with_archimedes_db(app_db.clone()),
+        .with_fulcrum_db(app_db.clone()),
     );
 
     service

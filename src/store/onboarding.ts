@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import { ONBOARDING_STEPS } from "../lib/onboarding";
 
-const COMPLETED_STORAGE_KEY = "archimedes:onboarding:completed:v1";
-const INTRODUCED_SPACES_KEY = "archimedes:onboarding:space-intro:v1";
+const COMPLETED_STORAGE_KEY = "fulcrum:onboarding:completed:v1";
+const INTRODUCED_SPACES_KEY = "fulcrum:onboarding:space-intro:v1";
 
 function readCompleted(): boolean {
   if (typeof window === "undefined" || !window.localStorage) return false;

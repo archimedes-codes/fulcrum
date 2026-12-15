@@ -421,7 +421,7 @@ mod tests {
 
     #[test]
     fn a_marked_argv_still_reveals() {
-        let args = vec!["/usr/bin/archimedes".to_string(), LAUNCH_MARKER.to_string()];
+        let args = vec!["/usr/bin/fulcrum".to_string(), LAUNCH_MARKER.to_string()];
         assert!(
             should_reveal_on_second_launch(&args),
             "the marker in the SECOND process's argv describes a process that never \

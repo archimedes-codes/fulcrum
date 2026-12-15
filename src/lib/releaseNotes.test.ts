@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveReleaseNotesHref } from "./releaseNotes";
 
-const RELEASE = "https://github.com/acme/archimedes/releases/tag/v0.2.0";
+const RELEASE = "https://github.com/acme/fulcrum/releases/tag/v0.2.0";
 
 /**
  * The resolver answers ONE link destination at a time. It is called by the
@@ -12,19 +12,19 @@ const RELEASE = "https://github.com/acme/archimedes/releases/tag/v0.2.0";
 describe("resolveReleaseNotesHref", () => {
   it("resolves a relative file link against the release tag's tree on GitHub", () => {
     expect(resolveReleaseNotesHref("docs/guide.md", RELEASE)).toBe(
-      "https://github.com/acme/archimedes/blob/v0.2.0/docs/guide.md",
+      "https://github.com/acme/fulcrum/blob/v0.2.0/docs/guide.md",
     );
   });
 
   it("resolves a root-relative link against the GitHub host", () => {
-    expect(resolveReleaseNotesHref("/acme/archimedes/wiki", RELEASE)).toBe(
-      "https://github.com/acme/archimedes/wiki",
+    expect(resolveReleaseNotesHref("/acme/fulcrum/wiki", RELEASE)).toBe(
+      "https://github.com/acme/fulcrum/wiki",
     );
   });
 
   it("keeps a relative link's fragment when it resolves", () => {
     expect(resolveReleaseNotesHref("docs/guide.md#setup", RELEASE)).toBe(
-      "https://github.com/acme/archimedes/blob/v0.2.0/docs/guide.md#setup",
+      "https://github.com/acme/fulcrum/blob/v0.2.0/docs/guide.md#setup",
     );
   });
 

@@ -1690,7 +1690,7 @@ export interface AppSettings {
   /** The web tools' configuration (search API keys, proxy, default Search provider). */
   web: WebSettings;
   /**
-   * Session naming (ported from pi-archimedes' `session-name`): the master
+   * Session naming (ported from pi-fulcrum' `session-name`): the master
    * switch for the title request the desktop fires after a session's first
    * exchange. ON by default — pi ships naming on, so the backend's serde
    * default is `true` and a pre-feature `settings.json` reads as enabled. The

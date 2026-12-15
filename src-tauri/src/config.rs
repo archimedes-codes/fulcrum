@@ -556,7 +556,7 @@ mod tests {
 
     #[test]
     fn session_naming_settings_default_on_and_round_trip_in_camel_case() {
-        // Session naming (the port of pi-archimedes' `session-name`): the
+        // Session naming (the port of pi-fulcrum' `session-name`): the
         // master switch defaults to `true`, NOT `false` like every other
         // settings bool, because pi ships naming ON — so a pre-feature file
         // and a fresh first-run file both read as enabled (no migration, and
@@ -1159,17 +1159,17 @@ mod tests {
         // `issuer` / `clientId` / `scope` / `redirectPorts`.
         let config: ProviderConfig = serde_json::from_str(
             r#"{"id":"p","name":"P","baseUrl":"https://x/v1","apiKey":"k",
-               "oidc":{"issuer":"https://idp.example/","clientId":"archimedes",
+               "oidc":{"issuer":"https://idp.example/","clientId":"fulcrum",
                         "scope":"openid email","redirectPorts":[8475,8476]}}"#,
         )
         .unwrap();
         let oidc = config.oidc.clone().expect("the oidc block parsed");
         assert_eq!(oidc.issuer, "https://idp.example/");
-        assert_eq!(oidc.client_id, "archimedes");
+        assert_eq!(oidc.client_id, "fulcrum");
         assert_eq!(oidc.scope.as_deref(), Some("openid email"));
         assert_eq!(oidc.redirect_ports, vec![8475u16, 8476]);
         let json = serde_json::to_string(&config).unwrap();
-        assert!(json.contains("\"clientId\":\"archimedes\""), "{json}");
+        assert!(json.contains("\"clientId\":\"fulcrum\""), "{json}");
         assert!(json.contains("\"redirectPorts\":[8475,8476]"), "{json}");
         let back: ProviderConfig = serde_json::from_str(&json).unwrap();
         assert_eq!(back, config);

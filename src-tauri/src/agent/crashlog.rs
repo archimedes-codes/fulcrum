@@ -567,7 +567,7 @@ mod tests {
     /// real bug: the hook used to call `dirs::data_dir()` DURING the
     /// panic, so whichever closure occupied the single process-global
     /// hook slot decided where the file went, and 862 test panics landed
-    /// in the user's `~/.local/share/archimedes/`.
+    /// in the user's `~/.local/share/fulcrum/`.
     ///
     /// It installs `hook_closure` DIRECTLY (never `install_panic_hook`):
     /// the `Once` inside `install_panic_hook` is process-global and

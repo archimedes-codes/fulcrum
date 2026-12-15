@@ -62,9 +62,9 @@ Your mail is your mail. Everything the app needs lives in one platform directory
 
 | Platform | Directory |
 |---|---|
-| **Linux** | `~/.local/share/archimedes` (settings in `~/.config/archimedes`) |
-| **Windows** | `%APPDATA%\archimedes` |
-| **macOS** | `~/Library/Application Support/archimedes` |
+| **Linux** | `~/.local/share/fulcrum` (settings in `~/.config/fulcrum`) |
+| **Windows** | `%APPDATA%\fulcrum` |
+| **macOS** | `~/Library/Application Support/fulcrum` |
 
 - **`mail.db`** — accounts metadata, identities, mailboxes, threads, sanitised messages, attachment metadata, the FTS5 search index, sync state, and the Undo Send outbox. Rebuildable: if it's lost, it re-syncs from your provider.
 - **Credentials never touch that database.** OAuth tokens and API keys live in the OS keyring, with an atomic `0600` file fallback. `mail_accounts` stores only non-secret metadata.
@@ -90,9 +90,6 @@ Fulcrum is model- and gateway-agnostic. Bring API keys, a corporate gateway, or 
 ---
 
 ## Build from Source
-
-> [!NOTE]
-> **The app is mid-transition.** Fulcrum was just carved out of the Archimedes desktop: the coding workspace modes (chat, Spaces, the Task board) are being removed and the identity is still `archimedes` internally — bundle id, data directory, and window title have not been renamed yet. The mail client works; the app around it is still getting cut back.
 
 ### Prerequisites
 - **Rust** — pinned by [`rust-toolchain.toml`](rust-toolchain.toml) (`rustup` installs it automatically)

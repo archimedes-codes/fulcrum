@@ -33,7 +33,7 @@ tauri-build = { version = "2", features = [] }
 # the deb puts them in `/usr/bin`, the NSIS installer does the same. Verified on
 # the shipped v0.16.0: `dpkg-deb -c Fulcrum_0.16.0_amd64.deb` lists
 # `usr/bin/fake_mcp_stdio` (410 KB) and `usr/bin/fake_worker` (907 KB) beside
-# `usr/bin/archimedes`. Two protocol test doubles have therefore been installed
+# `usr/bin/fulcrum`. Two protocol test doubles have therefore been installed
 # into every user's PATH by every release to date.
 #
 # `required-features` is the ONLY exclusion Tauri offers, and the way it is
@@ -167,9 +167,9 @@ tauri-plugin-window-state = "2"
 # The OS notification behind an attention alert (ADR 0038) — called from Rust
 # only, so there is no capability entry and no npm package.
 tauri-plugin-notification = "2"
-# The on-disk state dirs (`~/.config/archimedes`, `~/.local/share/archimedes`,
-# `~/Library/Application Support/archimedes`, …) — the same crate Tauri uses
-# to resolve the platform base dirs, joined with a bare `archimedes` (NOT
+# The on-disk state dirs (`~/.config/fulcrum`, `~/.local/share/fulcrum`,
+# `~/Library/Application Support/fulcrum`, …) — the same crate Tauri uses
+# to resolve the platform base dirs, joined with a bare `fulcrum` (NOT
 # the bundle identifier: Tauri's own `config_dir()` / `app_data_dir()`
 # append the identifier, which would give `…/codes.fulcrum.desktop`).
 dirs = "6"

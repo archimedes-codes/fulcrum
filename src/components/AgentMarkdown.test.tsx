@@ -433,14 +433,14 @@ describe("AgentMarkdown — the opt-in link resolver (release notes)", () => {
   // GitHub URL, or to `null` (render no anchor). These tests pin that the
   // resolver sees REAL links only: a code span or a code block is never resolved.
   const resolve = (dest: string): string | null =>
-    dest.startsWith("docs/") ? `https://github.com/acme/archimedes/blob/v1/${dest}` : dest;
+    dest.startsWith("docs/") ? `https://github.com/acme/fulcrum/blob/v1/${dest}` : dest;
 
   it("resolves a real relative link through the supplied resolver", () => {
     const { container } = render(
       <AgentMarkdown text="See [the guide](docs/guide.md)." resolveLink={resolve} />,
     );
     const a = container.querySelector("a")!;
-    expect(a.getAttribute("href")).toBe("https://github.com/acme/archimedes/blob/v1/docs/guide.md");
+    expect(a.getAttribute("href")).toBe("https://github.com/acme/fulcrum/blob/v1/docs/guide.md");
   });
 
   it("leaves a link inside an inline code span exactly as written", () => {
@@ -480,13 +480,13 @@ describe("AgentMarkdown — the opt-in resolver covers images too (release notes
   it("resolves a relative image source through the supplied resolver", () => {
     const { container } = render(
       <AgentMarkdown
-        text="![Screenshot](/acme/archimedes/raw/v1/shot.png)"
+        text="![Screenshot](/acme/fulcrum/raw/v1/shot.png)"
         resolveLink={resolve}
       />,
     );
     const img = container.querySelector("img")!;
     expect(img.getAttribute("src")).toBe(
-      "https://github.com/acme/archimedes/raw/v1/shot.png",
+      "https://github.com/acme/fulcrum/raw/v1/shot.png",
     );
   });
 
@@ -520,12 +520,12 @@ describe("AgentMarkdown — the img override keeps every attribute except src", 
   it("keeps the title tooltip while resolving the src through a resolver", () => {
     const { container } = render(
       <AgentMarkdown
-        text={'![Chart](/acme/archimedes/raw/v1/chart.png "Monthly totals")'}
+        text={'![Chart](/acme/fulcrum/raw/v1/chart.png "Monthly totals")'}
         resolveLink={(dest) => `https://github.com${dest}`}
       />,
     );
     const img = container.querySelector("img")!;
-    expect(img.getAttribute("src")).toBe("https://github.com/acme/archimedes/raw/v1/chart.png");
+    expect(img.getAttribute("src")).toBe("https://github.com/acme/fulcrum/raw/v1/chart.png");
     expect(img.getAttribute("title")).toBe("Monthly totals");
   });
 });

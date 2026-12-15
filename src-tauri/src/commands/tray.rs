@@ -188,14 +188,14 @@ const STATUS_NOTIFIER_WATCHER_NAME: &str = "org.kde.StatusNotifierWatcher";
 
 /// This tray's icon id — the name it is registered under in tauri's resource
 /// table, and the handle [`set_toggle_label`] uses to reach the menu back.
-const TRAY_ID: &str = "archimedes-tray";
+const TRAY_ID: &str = "fulcrum-tray";
 /// This tray's Show/Hide item id. One id, one label that is SWAPPED at runtime:
 /// `muda`'s `set_text` is live on all three platforms, so a single item beats
 /// two items with a visibility dance.
-const TOGGLE_ID: &str = "archimedes-tray-toggle";
+const TOGGLE_ID: &str = "fulcrum-tray-toggle";
 /// This tray's Quit item id — a PLAIN item, not a predefined one (see the module
 /// docs, constraint 3).
-const QUIT_ID: &str = "archimedes-tray-quit";
+const QUIT_ID: &str = "fulcrum-tray-quit";
 
 /// Build the tray icon, wire its two handlers, and log what happened.
 ///
@@ -1446,7 +1446,7 @@ mod tests {
     #[test]
     fn only_a_left_click_up_restores_the_window() {
         let event = |button: MouseButton, state: MouseButtonState| TrayIconEvent::Click {
-            id: "archimedes-tray".into(),
+            id: "fulcrum-tray".into(),
             position: tauri::PhysicalPosition::new(0.0, 0.0),
             rect: tauri::Rect::default(),
             button,
@@ -1475,17 +1475,17 @@ mod tests {
 
         // The non-click variants are ignored outright.
         assert!(!is_restore_click(&TrayIconEvent::Enter {
-            id: "archimedes-tray".into(),
+            id: "fulcrum-tray".into(),
             position: tauri::PhysicalPosition::new(0.0, 0.0),
             rect: tauri::Rect::default(),
         }));
         assert!(!is_restore_click(&TrayIconEvent::Move {
-            id: "archimedes-tray".into(),
+            id: "fulcrum-tray".into(),
             position: tauri::PhysicalPosition::new(0.0, 0.0),
             rect: tauri::Rect::default(),
         }));
         assert!(!is_restore_click(&TrayIconEvent::Leave {
-            id: "archimedes-tray".into(),
+            id: "fulcrum-tray".into(),
             position: tauri::PhysicalPosition::new(0.0, 0.0),
             rect: tauri::Rect::default(),
         }));
@@ -1935,7 +1935,7 @@ mod tests {
              `commands::settings::get_settings` takes. Got: {body}"
         );
         // And it must come from the MANAGED state rather than re-deriving a config
-        // dir. `dirs::config_dir().map(|p| p.join(\"archimedes\"))` already exists twice
+        // dir. `dirs::config_dir().map(|p| p.join(\"fulcrum\"))` already exists twice
         // in this tree (`lib.rs`'s setup path and one more), and a third copy is a
         // second source of truth for where `settings.json` lives: the settings page
         // writes through `SessionManager::config_dir()`, so a second derivation could

@@ -140,7 +140,7 @@ use wiremock::matchers::{body_string_contains, method};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// The REAL-binary factory (the production factory shape — the `exe` path is the
-/// built `archimedes` binary, NOT the `fake_worker`). Copied from
+/// built `fulcrum` binary, NOT the `fake_worker`). Copied from
 /// `worker_e2e.rs`; the two flaking tests this instrument serves spawn exactly
 /// this process.
 struct RealWorkerFactory;
@@ -1191,7 +1191,7 @@ async fn an_answer_chunk_is_never_logged_after_the_settle_that_follows_it_in_cau
     // the simpler of the two available shapes.)
     //
     // ⚠ THE DIR, and why it is NOT under `HOME`: on CI's macOS leg `HOME` **is**
-    // the redirect root (`ci.yml` sets `HOME: ${{ runner.temp }}/archimedes-test-data`),
+    // the redirect root (`ci.yml` sets `HOME: ${{ runner.temp }}/fulcrum-test-data`),
     // so an arming dir under it makes `check-test-data-dir.sh` fail by
     // construction — and that guard's own message names exactly this mistake.
     // `ScratchDir::in_env_temp` lands under `std::env::temp_dir()`, which on this

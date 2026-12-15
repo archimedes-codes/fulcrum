@@ -1334,7 +1334,7 @@ self_emit_doc() {
 # and not the fixture being too small to measure. Case 0 asserts that first.
 self_mk_fixture_root() {
   local root="$1" i
-  self_mk -p "$root/src-tauri/src" "$root/src/lib/archimedes-film" "$root/src/lib/palettes" "$root/scripts"
+  self_mk -p "$root/src-tauri/src" "$root/src/lib/fulcrum-film" "$root/src/lib/palettes" "$root/scripts"
   for ((i = 1; i <= 251; i++)); do
     local ts="$root/src/f$i.ts"
     self_mkfile "$ts"
@@ -1343,7 +1343,7 @@ self_mk_fixture_root() {
   local big="$root/src/big.ts"
   self_mkfile "$big"
   self_emit_code 600 'export const b' >"$big"
-  local scene="$root/src/lib/archimedes-film/scene.ts"
+  local scene="$root/src/lib/fulcrum-film/scene.ts"
   self_mkfile "$scene"
   printf 'export const scene = 1;\n' >"$scene"
   local palette="$root/src/lib/palettes/everforest.ts"

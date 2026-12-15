@@ -57,7 +57,7 @@
 #
 # READ-ONLY. `snapshot` and `verify` mutate NOTHING — no `rm`, no `rmdir`, no
 # `touch`, not even of a stale state file. This box holds ~26k `/tmp` entries
-# including thousands of historical `archimedes-*` directories from before the
+# including thousands of historical `fulcrum-*` directories from before the
 # fix, and a delta is immune to them; a guard that swept by pattern would be the
 # `systemd-tmpfiles` mistake #96 explicitly rejects (its dry run proposed
 # deleting 151 live source files inside scratch git clones). `--self-test` is the
@@ -103,7 +103,7 @@ usage() {
 # (which counts its own definition — the trap that bit this issue twice).
 #
 # Traps recorded here because each one is a wrong-file bug:
-#   * NEVER ADD AN `archimedes-` CATCH-ALL. `archimedes-*` is a shared family
+#   * NEVER ADD AN `fulcrum-` CATCH-ALL. `fulcrum-*` is a shared family
 #     (agents.rs, skills.rs, commands/agents.rs, tests/storage.rs, sandbox.rs); a
 #     guess would send a reader to a file that never minted the name. An
 #     unattributed name prints the UNATTRIBUTED line instead.
@@ -119,7 +119,7 @@ usage() {
 #     disk are HISTORICAL — task 08 consolidated them into `mcp-`, and grepping
 #     the tree for those two strings now returns nothing.
 #   * `files-cmd-test-` only lands in the census base when `ScratchDir::in_tmpfs`
-#     falls through `/dev/shm` to `temp_dir()`. `archimedes-sandbox-*` lands in
+#     falls through `/dev/shm` to `temp_dir()`. `fulcrum-sandbox-*` lands in
 #     `/dev/shm` (`sandbox.rs::test_base()`), i.e. OUTSIDE the census base by
 #     design (D9) — those fixtures must stay out of the sandbox write allow-list
 #     or ~13 confinement tests pass vacuously. That is correct, not a hole.
@@ -137,7 +137,7 @@ harness-trust-test-	src-tauri/tests/fulcrum_seams.rs
 harness-agent-def-e2e-cfg-	src-tauri/src/agent/harness/loop/tests/subagents.rs
 harness-list-agents-home-	src-tauri/src/agent/harness/loop/tests/tools_enabled.rs
 harness-resolve-launch-home-	src-tauri/src/agent/harness/launch.rs
-archimedes-prompt-	src-tauri/src/agent/harness/prompt.rs
+fulcrum-prompt-	src-tauri/src/agent/harness/prompt.rs
 mcp-loop-	src-tauri/src/agent/harness/loop/tests/turn_lifecycle.rs
 # (T8b/S8b.4-part-3) The `mcp-` row that used to sit here is GONE: its minter
 # (`crates/fulcrum-core/src/mcp/config.rs`) now lives in `archimedes-codes/fulcrum`
@@ -155,17 +155,17 @@ mcp-loop-	src-tauri/src/agent/harness/loop/tests/turn_lifecycle.rs
 # naming the directory is both accurate and the shortest true answer; naming one of
 # the ten siblings would send a reader to a file that mints a third of the prefix.
 db-	src-tauri/src/storage/db/tests/
-archimedes-cmd-agents-	src-tauri/src/commands/agents.rs
-# (T8b/S8b.4-part-3) THREE rows removed here — `archimedes-agents-`,
-# `archimedes-skills-`, `archimedes-sudo-` — their minters moved to
+fulcrum-cmd-agents-	src-tauri/src/commands/agents.rs
+# (T8b/S8b.4-part-3) THREE rows removed here — `fulcrum-agents-`,
+# `fulcrum-skills-`, `fulcrum-sudo-` — their minters moved to
 # `archimedes-codes/fulcrum` and the desktop mints none of those prefixes
 # (verified against the call form, not the bare helper name).
-archimedes-canonical-	src-tauri/tests/storage.rs
-archimedes-native-mig-	src-tauri/tests/storage.rs
-archimedes-spaces-	src-tauri/tests/storage.rs
-archimedes-storage-test-	src-tauri/tests/storage.rs
-archimedes-trusted-	src-tauri/tests/storage.rs
-# (T8b/S8b.4-part-3) `archimedes-sandbox-` row removed — minter moved to
+fulcrum-canonical-	src-tauri/tests/storage.rs
+fulcrum-native-mig-	src-tauri/tests/storage.rs
+fulcrum-spaces-	src-tauri/tests/storage.rs
+fulcrum-storage-test-	src-tauri/tests/storage.rs
+fulcrum-trusted-	src-tauri/tests/storage.rs
+# (T8b/S8b.4-part-3) `fulcrum-sandbox-` row removed — minter moved to
 # `archimedes-codes/fulcrum`. Note it never landed in the census base anyway (it
 # mints in `/dev/shm`, outside the base by design, D9), so this row was already
 # diagnostic-only.
@@ -209,7 +209,7 @@ skill-catalog-	src-tauri/tests/skill_catalog_drift.rs
 # (a pre-existing gap, recorded rather than silently absorbed).
 #
 # (T8b/S8b.4-part-3) BOTH those rows — `policy-rules-` and
-# `archimedes-childproc-kill-test-` — are now REMOVED: their minters
+# `fulcrum-childproc-kill-test-` — are now REMOVED: their minters
 # (`policy.rs`, `childproc.rs`) went to `archimedes-codes/fulcrum` and the desktop
 # mints neither prefix (verified against the call form above).
 #
@@ -1126,7 +1126,7 @@ run_self_test() {
   # `$TMPDIR` — i.e. into the census base — so the template is absolute (T1).
   local root_parent="${RUNNER_TEMP:-${XDG_CACHE_HOME:-$HOME/.cache}}"
   mkdir -p "$root_parent"
-  self_test_root="$(mktemp -d "$root_parent/archimedes-census-self-test.XXXXXX")"
+  self_test_root="$(mktemp -d "$root_parent/fulcrum-census-self-test.XXXXXX")"
   trap 'self_test_cleanup' EXIT
 
   local root_canonical

@@ -71,10 +71,10 @@ export const CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
 export const BOOT_DELAY_MS = 5_000;
 
 /** The `localStorage` key for the instant of the last answered check. */
-export const LAST_CHECK_KEY = "archimedes:lastUpdateCheckAt";
+export const LAST_CHECK_KEY = "fulcrum:lastUpdateCheckAt";
 
 /** The `localStorage` key for the opt-out. Absent means ON. */
-export const AUTO_CHECK_KEY = "archimedes:autoCheckUpdates";
+export const AUTO_CHECK_KEY = "fulcrum:autoCheckUpdates";
 
 /**
  * The `localStorage` key that remembers an offer was on the table when the last
@@ -83,7 +83,7 @@ export const AUTO_CHECK_KEY = "archimedes:autoCheckUpdates";
  * means "re-check at boot even inside the cadence"; the endpoint then answers
  * with the truth, so a stale flag costs one request, never a wrong answer.
  */
-export const OFFER_PENDING_KEY = "archimedes:updateOfferPending";
+export const OFFER_PENDING_KEY = "fulcrum:updateOfferPending";
 
 
 const IDLE: Phase = { kind: "idle" };

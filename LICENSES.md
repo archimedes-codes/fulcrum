@@ -30,7 +30,7 @@ this one is the index.
 ## Packaging note — do not "fix" this
 
 Only `LICENSE` is mapped into the rpm
-(`bundle.linux.rpm.files` → `/usr/share/licenses/archimedes/LICENSE`; see ADR
+(`bundle.linux.rpm.files` → `/usr/share/licenses/fulcrum/LICENSE`; see ADR
 0085 for why that mapping exists). **`LICENSES.md` therefore ships in neither the
 rpm nor any other bundle**, and neither does this file serve as a licence document
 anywhere.

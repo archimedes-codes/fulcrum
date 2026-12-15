@@ -392,7 +392,7 @@ export function getModelContextWindow(
 }
 
 /**
- * One subagent's ACTIVITY line (the pi-archimedes `buildActivityLine`
+ * One subagent's ACTIVITY line (the pi-fulcrum `buildActivityLine`
  * treatment, condensed): the failure reason, or `Done` / `Failed`, or
  * the current tool + args + live duration, or the LAST line of the
  * subagent's streamed output (the "what is it working on" line), or

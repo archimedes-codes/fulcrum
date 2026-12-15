@@ -6,7 +6,7 @@
 //! Hermeticity: every exchange hits a `wiremock` server, never a real IdP; no
 //! test launches a real browser (the opener seam is injected); every store
 //! write goes to a `ScratchDir` path (ADR 0078 — dash prefix, no dot), so the
-//! real `dirs::data_dir()/archimedes/provider-auth.json` is never touched.
+//! real `dirs::data_dir()/fulcrum/provider-auth.json` is never touched.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -246,8 +246,8 @@ async fn pkce_flow_completes_end_to_end_against_a_mock_proxy() {
             r#""token_endpoint_auth_method":"none""#,
         ))
         .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({
-            "client_id": "archimedes-client",
-            "client_name": "archimedes"
+            "client_id": "fulcrum-client",
+            "client_name": "fulcrum"
         })))
         .expect(1)
         .named("registration (public client)")
@@ -281,7 +281,7 @@ async fn pkce_flow_completes_end_to_end_against_a_mock_proxy() {
         .and(path("/token"))
         .and(body_string_contains("grant_type=authorization_code"))
         .and(body_string_contains("code_verifier="))
-        .and(body_string_contains("client_id=archimedes-client"))
+        .and(body_string_contains("client_id=fulcrum-client"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "access_token": "pkce-access-token",
             "token_type": "Bearer",
@@ -335,7 +335,7 @@ async fn pkce_flow_completes_end_to_end_against_a_mock_proxy() {
     assert_eq!(cred.flow, "litellm_cli_pkce");
     assert_eq!(cred.access_token, "pkce-access-token");
     assert_eq!(cred.refresh_token.as_deref(), Some("pkce-refresh-token"));
-    assert_eq!(cred.client_id.as_deref(), Some("archimedes-client"));
+    assert_eq!(cred.client_id.as_deref(), Some("fulcrum-client"));
     assert_eq!(
         cred.token_endpoint.as_deref(),
         Some(&format!("{base}/token")[..])
@@ -1114,7 +1114,7 @@ async fn refresh_pkce_exchanges_the_refresh_token_and_rotates_it() {
         .and(path("/token"))
         .and(body_string_contains("grant_type=refresh_token"))
         .and(body_string_contains("refresh_token=old-rotating-token"))
-        .and(body_string_contains("client_id=archimedes-client"))
+        .and(body_string_contains("client_id=fulcrum-client"))
         .and(body_string_contains(format!(
             "resource={}",
             url_encode(&base)
@@ -1136,7 +1136,7 @@ async fn refresh_pkce_exchanges_the_refresh_token_and_rotates_it() {
         refresh_token: Some("old-rotating-token".to_string()),
         expires_at: Some(store::now_epoch_millis()),
         base_url: base.clone(),
-        client_id: Some("archimedes-client".to_string()),
+        client_id: Some("fulcrum-client".to_string()),
         token_endpoint: Some(format!("{base}/token")),
         resource: Some(base.clone()),
     });
@@ -1166,7 +1166,7 @@ async fn refresh_pkce_exchanges_the_refresh_token_and_rotates_it() {
     );
     // The identity fields survive (the arm rebuilds from the stored credential).
     assert_eq!(next.flow, "litellm_cli_pkce");
-    assert_eq!(next.client_id.as_deref(), Some("archimedes-client"));
+    assert_eq!(next.client_id.as_deref(), Some("fulcrum-client"));
     assert_eq!(
         next.token_endpoint.as_deref(),
         Some(&format!("{base}/token")[..])

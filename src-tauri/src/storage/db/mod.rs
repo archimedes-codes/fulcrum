@@ -213,7 +213,7 @@ impl Db {
         // One-way migration for pre-rip-out databases (the desktop is
         // native-only now): drop the `sessions.agent_id` column. The
         // `messages` table STAYS (the native display transcript) — but ALL
-        // external `sessions` rows (`agent_id <> 'archimedes'`: the built-in
+        // external `sessions` rows (`agent_id <> 'fulcrum'`: the built-in
         // `pi` + any user-configured external entries) are deleted first;
         // their `messages` rows cascade via the FK (the `foreign_keys`
         // pragma above is live). Gated on a `PRAGMA table_info` probe — a
@@ -229,7 +229,7 @@ impl Db {
         if has_agent_id > 0 {
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(
-                "DELETE FROM sessions WHERE agent_id <> 'archimedes';
+                "DELETE FROM sessions WHERE agent_id <> 'fulcrum';
                 ALTER TABLE sessions DROP COLUMN agent_id;",
             )?;
             tx.commit()?;

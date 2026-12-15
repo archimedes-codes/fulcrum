@@ -688,14 +688,14 @@ const buildPage = ({ sheetHref, readings, surfacesByReading, textTokens }) => {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Archimedes palette preview</title>
+<title>Fulcrum palette preview</title>
 <link rel="stylesheet" href="${sheetHref}">
 <style>${CSS}</style>
 <style>/* --accent overrides, scoped to one variant's stage. */
 ${overrides.join("\n")}</style>
 </head>
 <body>
-<h1>Archimedes palette preview</h1>
+<h1>Fulcrum palette preview</h1>
 <p class="lede">Every reading in <code>PALETTE_REGISTRY</code>, rendered from the real
 compiled stylesheet and wrapped in the app's real ancestor chain: page
 <code>--color-background</code> &rarr; island <code>--color-chat</code> &rarr; composer card

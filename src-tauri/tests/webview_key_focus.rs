@@ -68,13 +68,13 @@ WHAT YOU ARE MEASURING
    Terminal A:
        FULCRUM_DEBUG=1 pnpm tauri dev          # from the repo root
    Terminal B:
-       tail -f ~/.local/share/archimedes/supervisor.log | grep --line-buffered 'focus:'
+       tail -f ~/.local/share/fulcrum/supervisor.log | grep --line-buffered 'focus:'
    The file is created LAZILY on the first write (nothing exists until the app
    logs something) and it is SHARED with every Worker-IPC line, hence the grep —
    always filter on the `focus:` prefix rather than reading the file raw. On other
-   platforms the same file sits under `dirs::data_dir()/archimedes/`:
-   `~/Library/Application Support/archimedes/supervisor.log` (macOS),
-   `%APPDATA%\archimedes\supervisor.log` (Windows).
+   platforms the same file sits under `dirs::data_dir()/fulcrum/`:
+   `~/Library/Application Support/fulcrum/supervisor.log` (macOS),
+   `%APPDATA%\fulcrum\supervisor.log` (Windows).
 
 2. PRESS THE CHORD WITHOUT TOUCHING THE WINDOW
    Once the window is on screen, click NOTHING — do not move the pointer into it,

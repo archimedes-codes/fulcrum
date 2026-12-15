@@ -185,7 +185,7 @@ fn init_dir_deps_with_mail<R: tauri::Runtime>(
     let mail_service = Arc::new(
         mail::MailService::open(&app_data_dir, sink.clone())
             .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?
-            .with_archimedes_db(db.clone()),
+            .with_fulcrum_db(db.clone()),
     );
     app.manage(mail_service.clone());
 
@@ -777,13 +777,13 @@ pub fn run() {
             commands::mail::ai::mail_quick_draft_reply,
         ])
         .setup(|app| {
-            // The on-disk dirs are named `archimedes` (NOT the bundle
+            // The on-disk dirs are named `fulcrum` (NOT the bundle
             // identifier — Tauri's `config_dir()` / `app_data_dir()`
             // append the identifier, which would give
-            // `…/codes.fulcrum.desktop`): `~/.config/archimedes` +
-            // `~/.local/share/archimedes` (Linux), `~/Library/Application
-            // Support/archimedes` (macOS), `%APPDATA%/archimedes` +
-            // `%LOCALAPPDATA%/archimedes` (Windows). `dirs` resolves the
+            // `…/codes.fulcrum.desktop`): `~/.config/fulcrum` +
+            // `~/.local/share/fulcrum` (Linux), `~/Library/Application
+            // Support/fulcrum` (macOS), `%APPDATA%/fulcrum` +
+            // `%LOCALAPPDATA%/fulcrum` (Windows). `dirs` resolves the
             // platform base dirs the same way Tauri does; a `None` base
             // means the platform home is undeterminable — a hard error
             // (the app has nowhere to persist state).
@@ -797,6 +797,33 @@ pub fn run() {
                     "could not resolve the platform data dir".into()
                 },
             )?;
+            // CREATE BOTH BEFORE ANYTHING WRITES INTO THEM.
+            //
+            // On a FRESH install neither directory exists: `dirs` names a path
+            // under the platform base, it does not make it. Every writer here
+            // assumes the directory is already there — `config::write_settings`
+            // calls `fs::write`, and `write_settings_atomic` hands `config_dir`
+            // to `NamedTempFile::new_in`, which fails with ENOENT rather than
+            // creating it — so the first `save_settings` on a clean machine
+            // failed with "failed to write to <config>/settings.json" and no
+            // folder. That was a real defect on every first run, not a
+            // migration artifact: it only LOOKED like one because the renamed
+            // directory is what made it visible.
+            //
+            // `create_dir_all` is idempotent, so this is correct on an existing
+            // install too, and it is deliberately NOT best-effort: a config dir
+            // that cannot be created means the app cannot persist anything, and
+            // starting anyway would surface as a write error much later with
+            // none of this context.
+            for dir in [&config_dir, &app_data_dir] {
+                let dir = dir.clone();
+                std::fs::create_dir_all(&dir).map_err(|e| {
+                    Box::new(std::io::Error::new(
+                        e.kind(),
+                        format!("could not create {}: {e}", dir.display()),
+                    )) as Box<dyn std::error::Error>
+                })?;
+            }
             // The production entry: the shared core WITH the credential
             // refresher (`setup_dirs_with_factory` is the test-facing entry
             // and starts NO loop — see the seam's docs).
@@ -1158,7 +1185,7 @@ mod tests {
         // call that produced the poisoned `" (deleted)"` string in the first
         // place, so a fallback built from `current_exe()`'s value would reproduce
         // the bug rather than escape it.
-        let dead = std::path::PathBuf::from("/home/user/proj/target/debug/archimedes (deleted)");
+        let dead = std::path::PathBuf::from("/home/user/proj/target/debug/fulcrum (deleted)");
         assert!(
             !dead.exists(),
             "the fixture must be a path that is not there"
@@ -1178,11 +1205,11 @@ mod tests {
     #[test]
     fn the_fallback_never_resembles_a_trimmed_deleted_name() {
         let got = worker_program_from(std::path::PathBuf::from(
-            "/home/user/proj/target/debug/archimedes (deleted)",
+            "/home/user/proj/target/debug/fulcrum (deleted)",
         ));
         assert_eq!(got.as_os_str(), "/proc/self/exe");
         assert!(
-            !got.to_string_lossy().contains("archimedes"),
+            !got.to_string_lossy().contains("fulcrum"),
             "trimming the suffix would hand the spawner the NEW binary at that              name, i.e. a Worker from a different build than this one",
         );
     }

@@ -68,7 +68,7 @@ export default function GeneralSection({
   return (
     <div className="space-y-3">
     <SettingsGroupCard>
-      {/* Session naming (the port of pi's `/archimedes` naming controls):
+      {/* Session naming (the port of pi's `/fulcrum` naming controls):
           the master switch, then the model the title request uses. The
           copy carries the once-only rule — naming NEVER overwrites a name
           a session already has, so turning it back on cannot relabel an

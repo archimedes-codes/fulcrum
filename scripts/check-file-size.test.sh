@@ -184,7 +184,7 @@ emit_jsx_comment() {
 fixture() {
   local name="$1"
   root="$tmp_root/$name"
-  mkdir -p "$root/src-tauri/src" "$root/src/lib/archimedes-film" "$root/src/lib/palettes" "$root/scripts"
+  mkdir -p "$root/src-tauri/src" "$root/src/lib/fulcrum-film" "$root/src/lib/palettes" "$root/scripts"
   local i
   for ((i = 1; i <= 251; i++)); do
     printf 'export const v%s = %s;\n' "$i" "$i" >"$root/src/f$i.ts"
@@ -194,7 +194,7 @@ fixture() {
   # tree may differ) and stays under the 700 seed threshold and the 800 gate, so
   # it is inert for every case that is not about the floors.
   emit_code 600 'export const b' >"$root/src/big.ts"
-  printf 'export const scene = 1;\n' >"$root/src/lib/archimedes-film/scene.ts"
+  printf 'export const scene = 1;\n' >"$root/src/lib/fulcrum-film/scene.ts"
   printf 'export const palette = 1;\n' >"$root/src/lib/palettes/everforest.ts"
   # Header-only baselines, BOTH classes: nothing grandfathered, which is the state
   # case 1 needs. The test ledger is here from the first fixture because ADR 0112

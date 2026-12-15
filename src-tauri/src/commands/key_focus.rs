@@ -184,9 +184,9 @@ pub(crate) fn grab_webview_key_focus<R: tauri::Runtime>(handle: &tauri::AppHandl
 ///
 /// `current_exe()` is not that. On Linux it is `readlink("/proc/self/exe")`, and
 /// the kernel marks a replaced binary by appending the literal text
-/// `" (deleted)"` to the target it prints. Cargo replaces `target/debug/archimedes`
+/// `" (deleted)"` to the target it prints. Cargo replaces `target/debug/fulcrum`
 /// **by unlinking and re-linking**, so a process still running the old inode reads
-/// back `/…/target/debug/archimedes (deleted)` — a string that is not a path, and
+/// back `/…/target/debug/fulcrum (deleted)` — a string that is not a path, and
 /// `execve` on it fails `ENOENT`.
 ///
 /// That is the `tauri dev` rebuild case, and it is not hypothetical: `make dev`
@@ -203,7 +203,7 @@ pub(crate) fn grab_webview_key_focus<R: tauri::Runtime>(handle: &tauri::AppHandl
 ///
 /// The real path is preferred when it still exists, so nothing about a healthy
 /// start changes: the AppImage case (where `current_exe()` resolves THROUGH the
-/// FUSE mount to `/tmp/.mount_*/usr/bin/archimedes`, and that path is
+/// FUSE mount to `/tmp/.mount_*/usr/bin/fulcrum`, and that path is
 /// load-bearing for the env scrub in `archimedes_codes_harness::hostenv`) and every
 /// installed build keep the argv[0] they have always had. The fallback is only
 /// reached when the name is gone.

@@ -1,6 +1,6 @@
 //! The native session layer: the Supervisor-side session coordinator
 //! (ADR 0025) — a session's `AgentLoop` runs in its Worker process (a
-//! self-exec `archimedes --worker` child); the `SessionManager` is the
+//! self-exec `fulcrum --worker` child); the `SessionManager` is the
 //! Supervisor-side coordinator (spawn/reap via the `WorkerManager`, event
 //! routing, persistence via the `TranscriptPersister`, the `respond_*`
 //! relays, the stalled state). The in-process native driver is DELETED
@@ -714,7 +714,7 @@ pub struct SessionManager {
     /// case there is nothing buffered and every flush is a no-op.
     batched: Arc<OnceLock<Arc<crate::storage::BatchingPersistence>>>,
     /// The directory the crash logs land in — the app data dir
-    /// (`…/archimedes`), which is exactly what the crash hook was handed at
+    /// (`…/fulcrum`), which is exactly what the crash hook was handed at
     /// install time. Late-wired (`set_crash_log_dir`), because a router that
     /// resolved `dirs::data_dir()` itself could neither be tested over a temp
     /// dir nor kept out of the data-dir-resolving business the `crashlog`
@@ -983,7 +983,7 @@ impl SessionManager {
         let _ = self.app_handle.set(app);
     }
 
-    /// Inject the crash-log directory (the app data dir — `…/archimedes`;
+    /// Inject the crash-log directory (the app data dir — `…/fulcrum`;
     /// the late-wire `setup_dirs` wiring). `&self` (the `OnceLock` `set`
     /// needs no exclusive access) so it stays callable on an
     /// `Arc<SessionManager>` — the shape of `attach_app_handle`, NOT of
@@ -995,7 +995,7 @@ impl SessionManager {
     }
 
     /// Inject the Worker's diagnostics directory (the app data dir —
-    /// `…/archimedes`; the same late-wire `setup_dirs` wiring as
+    /// `…/fulcrum`; the same late-wire `setup_dirs` wiring as
     /// `set_crash_log_dir`, and the SAME directory — see the field's doc).
     /// `&self` (the `OnceLock` `set` needs no exclusive access) so it stays
     /// callable on an `Arc<SessionManager>` — the shape of

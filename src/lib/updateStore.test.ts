@@ -122,8 +122,8 @@ describe("the 12-hour cadence (isCheckDue)", () => {
   it("pins the constants the plan names", () => {
     expect(CHECK_INTERVAL_MS).toBe(12 * HOUR);
     expect(BOOT_DELAY_MS).toBe(5_000);
-    expect(LAST_CHECK_KEY).toBe("archimedes:lastUpdateCheckAt");
-    expect(AUTO_CHECK_KEY).toBe("archimedes:autoCheckUpdates");
+    expect(LAST_CHECK_KEY).toBe("fulcrum:lastUpdateCheckAt");
+    expect(AUTO_CHECK_KEY).toBe("fulcrum:autoCheckUpdates");
   });
 
   it("is due when no check has ever been recorded", () => {
@@ -206,7 +206,7 @@ describe("runCheck — manual (the button)", () => {
   });
 
   it("keeps a release URL the endpoint supplied", async () => {
-    const url = "https://github.com/acme/archimedes/releases/tag/v0.2.0";
+    const url = "https://github.com/acme/fulcrum/releases/tag/v0.2.0";
     mockedCheck.mockResolvedValue({
       state: "available",
       version: "0.2.0",
@@ -479,7 +479,7 @@ describe("runInstall (the user's click)", () => {
   });
 
   it("a rejected install returns to available with the reason, keeping its notes and release URL", async () => {
-    const url = "https://github.com/acme/archimedes/releases/tag/v0.2.0";
+    const url = "https://github.com/acme/fulcrum/releases/tag/v0.2.0";
     mockedInstall.mockRejectedValue("install-failed");
     await runInstall("0.2.0", "Fixed.", url);
     expect(getPhase()).toEqual({

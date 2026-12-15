@@ -32,7 +32,7 @@
 #
 # The search is RECURSIVE, and that is load-bearing: on macOS `data_dir()` is
 # `<HOME>/Library/Application Support`, so the app's directory nests
-# `archimedes` three levels under the redirected root. A non-recursive check
+# `fulcrum` three levels under the redirected root. A non-recursive check
 # there scans an empty level and passes having looked at nothing.
 #
 # Only `crash-*.log`, `diagnostics.log` and `diagnostics.log.old` are matched.
@@ -48,7 +48,7 @@
 # (`StartEnv::diagnostics_dir`, wired in `agent/session/mod.rs` from the app data
 # dir). So a test that starts a real session over production wiring writes
 # `diagnostics.log` into whatever `dirs::data_dir()` resolves to — the user's
-# real `~/.local/share/archimedes/` on a plain `cargo test`, and the CI throwaway
+# real `~/.local/share/fulcrum/` on a plain `cargo test`, and the CI throwaway
 # dir on a runner. Before the widening this guard reported "no crash logs" over
 # exactly that leak.
 #

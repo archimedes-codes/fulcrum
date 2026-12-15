@@ -48,7 +48,7 @@ fn a_crashed_fk_migration_recovers_on_the_next_open() {
             created_at INTEGER NOT NULL,
             UNIQUE(session_id, seq)
         );
-        INSERT INTO sessions VALUES ('s1', 'archimedes', '/tmp', 1, NULL, '{}');
+        INSERT INTO sessions VALUES ('s1', 'fulcrum', '/tmp', 1, NULL, '{}');
         INSERT INTO native_messages VALUES ('s1', 0, 'user', '{}', 1);",
     )
     .unwrap();
@@ -132,7 +132,7 @@ fn a_crashed_fk_migration_with_native_messages_gone_recovers_on_the_next_open() 
             created_at INTEGER NOT NULL,
             UNIQUE(session_id, seq)
         );
-        INSERT INTO sessions VALUES ('s1', 'archimedes', '/tmp', 1, NULL, '{}');
+        INSERT INTO sessions VALUES ('s1', 'fulcrum', '/tmp', 1, NULL, '{}');
         INSERT INTO native_messages_migrated VALUES ('s1', 0, 'user', '{}', 1);",
     )
     .unwrap();
@@ -247,11 +247,11 @@ fn archived_column_migration_on_a_preexisting_db() {
 
 /// (native-only rip-out) A pre-rip-out database (`sessions` WITH the
 /// `agent_id` column) must open CLEANLY on `Db::open`: the one-way
-/// migration deletes ALL external `sessions` rows (`agent_id <> 'archimedes'`
+/// migration deletes ALL external `sessions` rows (`agent_id <> 'fulcrum'`
 /// — the built-in `pi` + any user-configured external entries; their
 /// `messages` rows cascade via the FK) and drops the `agent_id` column.
 /// The `messages` table STAYS (the native display transcript) and the
-/// `archimedes` row + its `messages` / `native_messages` rows are intact.
+/// `fulcrum` row + its `messages` / `native_messages` rows are intact.
 /// Idempotent: a SECOND `Db::open` on the same file is a clean no-op
 /// (the `PRAGMA table_info` probe is the guard).
 #[test]
@@ -302,7 +302,7 @@ fn opening_a_pre_rip_out_database_migrates_it() {
         INSERT INTO sessions VALUES ('s-cc', 'claude-code', '/tmp', 2, NULL, '{}', 0);
         INSERT INTO messages VALUES (2, 's-cc', 'agent-text', 'm2', '{}', 2);
         -- (c) the native entry + display + provider transcript rows.
-        INSERT INTO sessions VALUES ('s-native', 'archimedes', '/tmp', 3, NULL, '{}', 0);
+        INSERT INTO sessions VALUES ('s-native', 'fulcrum', '/tmp', 3, NULL, '{}', 0);
         INSERT INTO messages VALUES (3, 's-native', 'agent-text', 'm3', '{}', 3);
         INSERT INTO native_messages VALUES ('s-native', 0, 'user', '{}', 3);",
     )
@@ -358,7 +358,7 @@ fn opening_a_pre_rip_out_database_migrates_it() {
         external_messages, 0,
         "the external messages rows cascaded away"
     );
-    // The `archimedes` row SURVIVES with its `messages` + `native_messages`
+    // The `fulcrum` row SURVIVES with its `messages` + `native_messages`
     // rows intact.
     let native_sessions: i64 = conn
         .query_row(
@@ -367,7 +367,7 @@ fn opening_a_pre_rip_out_database_migrates_it() {
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(native_sessions, 1, "the archimedes session row survived");
+    assert_eq!(native_sessions, 1, "the fulcrum session row survived");
     let native_messages: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM messages WHERE session_id = 's-native'",

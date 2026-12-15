@@ -624,7 +624,7 @@ describe("useMentionPicker.selectMention — the insertion policy splits on the 
 
 // --- the insert-skill listener ---------------------------------------------
 
-describe("useMentionPicker — the `archimedes:insert-skill` listener", () => {
+describe("useMentionPicker — the `fulcrum:insert-skill` listener", () => {
   it("inserts the skill text at the caret and re-focuses", async () => {
     const h = mount({ draft: "hello " });
     h.setCaret("hello ".length);

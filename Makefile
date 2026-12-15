@@ -1,4 +1,4 @@
-# Archimedes Desktop — build & validation entry points.
+# Fulcrum — build & validation entry points.
 #
 # The project validates from TWO roots (see AGENTS.md): the frontend from
 # the repo root (`pnpm`) and the Rust workspace from the repo root too
@@ -22,7 +22,7 @@
 #
 # `appimage` + `install-appimage` are the local counterparts: they build only
 # the AppImage, deliberately without the updater signing step, and install it
-# under the name this machine actually launches (`~/AppImages/archimedes.appimage`),
+# under the name this machine actually launches (`~/AppImages/fulcrum.appimage`),
 # so an OS notification can be attributed to a real installed app.
 
 PNPM     := pnpm
@@ -62,14 +62,14 @@ IS_LINUX := $(filter Linux,$(shell uname -s))
 # It hangs off the repo-root `target/` now, not `src-tauri/target/`: the shared
 # workspace target dir sits at the cargo root (T4).
 APPIMAGE_DIST := target/release/bundle/appimage
-APPIMAGE      ?= $(HOME)/AppImages/archimedes.appimage
+APPIMAGE      ?= $(HOME)/AppImages/fulcrum.appimage
 
 # What the desktop entry's `Exec=` runs. Empty = decide at install time (see
 # `install-desktop`); set it to pin the value, e.g. `make install-desktop
-# DESKTOP_EXEC=archimedes`.
+# DESKTOP_EXEC=fulcrum`.
 DESKTOP_EXEC ?=
 
-# `install-desktop` preserves an existing `~/.local/share/applications/archimedes.desktop`
+# `install-desktop` preserves an existing `~/.local/share/applications/fulcrum.desktop`
 # so custom edits (e.g. env vars or flags) survive `make install`. Set
 # `FORCE_DESKTOP=1` to overwrite it.
 FORCE_DESKTOP ?=
@@ -79,7 +79,7 @@ FORCE_DESKTOP ?=
 # `$HOME` at recipe time — the entry then belongs to whoever ran the install, not
 # to the home directory of whoever wrote it. Shared because `Icon=` and the
 # Nautilus file metadata must name one file, and two copies of the path drift.
-HICOLOR_ICON_REL := .local/share/icons/hicolor/512x512/apps/archimedes.png
+HICOLOR_ICON_REL := .local/share/icons/hicolor/512x512/apps/fulcrum.png
 
 # The palette preview: a dev-only generator that renders every Palette reading from the
 # real compiled stylesheet (see the header of the script for why it exists). The script
@@ -110,19 +110,19 @@ PREVIEW_ARGS ?=
 
 # ── Setup / dev ───────────────────────────────────────────────────────
 
-# ONE entry, id `archimedes` (file name = id + `.desktop`). The entry id is only
+# ONE entry, id `fulcrum` (file name = id + `.desktop`). The entry id is only
 # useful while it equals the app id the desktop actually sees, and here that is
 # the EXECUTABLE name, not the bundle identifier: Tauri hands the identifier to
 # GTK only when `app.enableGtkAppId` is set — `let app_id = if
 # manager.config.app.enable_gtk_app_id { Some(identifier) } else { None }`
 # (tauri 2.12.2 — the version `Cargo.lock` pins — src/app.rs:2446) — and this
 # project never sets it (default `false`), so GTK derives the app id from
-# `prgname`, i.e. `archimedes`. The window's Wayland app_id/WM_CLASS is
-# therefore `archimedes`, which made `StartupWMClass=codes.archimedes.desktop`
-# match no window, and the alerts carry `app_name="archimedes"` (notify-rust
+# `prgname`, i.e. `fulcrum`. The window's Wayland app_id/WM_CLASS is
+# therefore `fulcrum`, which made `StartupWMClass=codes.fulcrum.desktop`
+# match no window, and the alerts carry `app_name="fulcrum"` (notify-rust
 # defaults it to the executable name), so that entry was never consulted for a
 # notification either. The second entry was
-# dead weight, and two archimedes-ish identities in the desktop database is an
+# dead weight, and two fulcrum-ish identities in the desktop database is an
 # attribution hazard — exactly the mis-crediting the shared `Exec=` below was
 # written to manage. Do NOT reach for `identifier` in tauri.conf.json to
 # "restore" the second id: that string is the bundle/updater/D-Bus identity,
@@ -131,10 +131,10 @@ PREVIEW_ARGS ?=
 #
 # Also know this, because it is live on the machine this recipe was written on:
 # AppImageKit's own desktop integration writes THE SAME PATH —
-# `~/.local/share/applications/archimedes.desktop` — and there that file
+# `~/.local/share/applications/fulcrum.desktop` — and there that file
 # currently reads `Exec=env DESKTOPINTEGRATION=1
-# /home/daniel/AppImages/archimedes.appimage` with
-# `Icon=/home/daniel/AppImages/.icons/archimedes`, i.e. AppImageKit's copy, not
+# /home/daniel/AppImages/fulcrum.appimage` with
+# `Icon=/home/daniel/AppImages/.icons/fulcrum`, i.e. AppImageKit's copy, not
 # this one. Both writers target one XDG path, so whichever ran last owns the
 # file. Escape hatch, not detection: run the AppImage with
 # `DESKTOPINTEGRATION=no` (or never accept its "install integration" prompt) and
@@ -150,24 +150,24 @@ PREVIEW_ARGS ?=
 # of the two writers last owned the entry.
 #
 # `Exec=` has one meaning here: the AppImage when one is installed at
-# $(APPIMAGE), otherwise the `archimedes` on PATH. `install-appimage` therefore
+# $(APPIMAGE), otherwise the `fulcrum` on PATH. `install-appimage` therefore
 # writes no entry of its own — it re-runs this recipe, so there is a single
-# writer and the two targets cannot silently fight over `archimedes.desktop`;
+# writer and the two targets cannot silently fight over `fulcrum.desktop`;
 # it also pins DESKTOP_EXEC, so the value cannot depend on the AppImage having
 # landed before this recipe reads it. Cost of that choice: a standalone run
 # here depends on machine state, so an AppImage you stopped using still wins —
-# delete it, or pass `DESKTOP_EXEC=archimedes`, then re-run.
+# delete it, or pass `DESKTOP_EXEC=fulcrum`, then re-run.
 #
 # `Icon=` is an ABSOLUTE PATH to the 512x512 PNG installed just above, not the
-# themed name `archimedes`. Measured on this machine, in that order of evidence:
+# themed name `fulcrum`. Measured on this machine, in that order of evidence:
 #
-#   - with `Icon=archimedes` the app had no icon in the grid, the dash, alt-tab
+#   - with `Icon=fulcrum` the app had no icon in the grid, the dash, alt-tab
 #     or the alert banner, while entries here that spell an absolute path do
 #     (`orcaslicer.desktop` -> `/home/daniel/AppImages/.icons/orcaslicer`,
 #     `jetbrains-toolbox.desktop`, `install4j_u9hsk6-roomeqwizard.desktop`), and
 #     AppImageKit's own copy of this entry — which did show the icon — used
-#     `Icon=/home/daniel/AppImages/.icons/archimedes`;
-#   - a FRESH GTK process agrees: `Gtk.IconTheme.has_icon("archimedes")` is FALSE
+#     `Icon=/home/daniel/AppImages/.icons/fulcrum`;
+#   - a FRESH GTK process agrees: `Gtk.IconTheme.has_icon("fulcrum")` is FALSE
 #     although the PNG sits in `~/.local/share/icons/hicolor/<size>/apps/`, while
 #     it is TRUE for the 9 Chrome PWA names in those SAME directories.
 #
@@ -176,7 +176,7 @@ PREVIEW_ARGS ?=
 # the diagnosis wrong. One stale file is the whole story:
 # `~/.local/share/icons/hicolor/icon-theme.cache`, last written 2026-10-01,
 # ELEVEN DAYS before these PNGs landed. It indexes those 9 Chrome names and
-# `zwift`, and not `archimedes`; delete it and `has_icon("archimedes")` flips to
+# `zwift`, and not `fulcrum`; delete it and `has_icon("fulcrum")` flips to
 # TRUE while Chrome's entries stay FOUND (measured on the live tree, both ways).
 # The themed name was never the problem — the index of it was.
 #
@@ -197,7 +197,7 @@ PREVIEW_ARGS ?=
 # The alert banner goes through a different door and DOES depend on the index
 # being gone: its icon is `notify_rust::Notification::auto_icon()`'s
 # `exe_name()` (notify-rust 4.18.2, notification.rs:270) — the literal string
-# `archimedes` on the D-Bus `app_icon`, which the daemon resolves as a THEMED
+# `fulcrum` on the D-Bus `app_icon`, which the daemon resolves as a THEMED
 # NAME without ever reading this entry. If the banner is still iconless after
 # this, that is the next suspect, and it is fixed in `attention/delivery.rs`
 # (hand it a path), not here.
@@ -208,24 +208,24 @@ PREVIEW_ARGS ?=
 install-desktop: ## Install icons and desktop entry to ~/.local/share if absent (Linux only; FORCE_DESKTOP=1 to overwrite)
 	@if [ "$$(uname -s)" = "Linux" ]; then \
 		mkdir -p "$$HOME/.local/share/icons/hicolor/32x32/apps" "$$HOME/.local/share/icons/hicolor/64x64/apps" "$$HOME/.local/share/icons/hicolor/128x128/apps" "$$HOME/.local/share/icons/hicolor/256x256/apps" "$$HOME/.local/share/icons/hicolor/512x512/apps" "$$HOME/.local/share/applications"; \
-		cp $(RUST_DIR)/icons/32x32.png "$$HOME/.local/share/icons/hicolor/32x32/apps/archimedes.png" 2>/dev/null || true; \
-		cp $(RUST_DIR)/icons/64x64.png "$$HOME/.local/share/icons/hicolor/64x64/apps/archimedes.png" 2>/dev/null || true; \
-		cp $(RUST_DIR)/icons/128x128.png "$$HOME/.local/share/icons/hicolor/128x128/apps/archimedes.png" 2>/dev/null || true; \
-		cp $(RUST_DIR)/icons/128x128@2x.png "$$HOME/.local/share/icons/hicolor/256x256/apps/archimedes.png" 2>/dev/null || true; \
-		cp $(RUST_DIR)/icons/icon.png "$$HOME/.local/share/icons/hicolor/512x512/apps/archimedes.png" 2>/dev/null || true; \
+		cp $(RUST_DIR)/icons/32x32.png "$$HOME/.local/share/icons/hicolor/32x32/apps/fulcrum.png" 2>/dev/null || true; \
+		cp $(RUST_DIR)/icons/64x64.png "$$HOME/.local/share/icons/hicolor/64x64/apps/fulcrum.png" 2>/dev/null || true; \
+		cp $(RUST_DIR)/icons/128x128.png "$$HOME/.local/share/icons/hicolor/128x128/apps/fulcrum.png" 2>/dev/null || true; \
+		cp $(RUST_DIR)/icons/128x128@2x.png "$$HOME/.local/share/icons/hicolor/256x256/apps/fulcrum.png" 2>/dev/null || true; \
+		cp $(RUST_DIR)/icons/icon.png "$$HOME/.local/share/icons/hicolor/512x512/apps/fulcrum.png" 2>/dev/null || true; \
 		rm -f "$$HOME/.local/share/icons/hicolor/icon-theme.cache"; \
-		desktop="$$HOME/.local/share/applications/archimedes.desktop"; \
+		desktop="$$HOME/.local/share/applications/fulcrum.desktop"; \
 		if [ -e "$$desktop" ] && [ -z "$(FORCE_DESKTOP)" ]; then \
 			echo "  desktop entry exists, keeping $$desktop (pass FORCE_DESKTOP=1 to overwrite)"; \
 		else \
 			exec="$(DESKTOP_EXEC)"; \
 			if [ -z "$$exec" ]; then \
-				if [ -x "$(APPIMAGE)" ]; then exec="$(APPIMAGE) %U"; else exec="archimedes %U"; fi; \
+				if [ -x "$(APPIMAGE)" ]; then exec="$(APPIMAGE) %U"; else exec="fulcrum %U"; fi; \
 			fi; \
 			icon="$$HOME/$(HICOLOR_ICON_REL)"; \
 			echo "  desktop Exec= $$exec"; \
 			echo "  desktop Icon= $$icon"; \
-			printf '[Desktop Entry]\nName=Archimedes\nComment=Archimedes Desktop Coding Agent\nExec=%s\nTerminal=false\nType=Application\nIcon=%s\nCategories=Development;\nStartupWMClass=archimedes\n' "$$exec" "$$icon" > "$$desktop"; \
+			printf '[Desktop Entry]\nName=Fulcrum\nComment=Fulcrum — an agentic email client\nExec=%s\nTerminal=false\nType=Application\nIcon=%s\nCategories=Development;\nStartupWMClass=fulcrum\n' "$$exec" "$$icon" > "$$desktop"; \
 			update-desktop-database "$$HOME/.local/share/applications" 2>/dev/null || true; \
 		fi; \
 	fi
@@ -235,25 +235,25 @@ setup: install-desktop ## Install JS dependencies (one-time; system deps are man
 	$(PNPM) install
 
 # Dev-only Tauri config overlay (`make dev`):
-# - `productName`: sets the app name to `ArchimedesDev` (macOS menu bar,
+# - `productName`: sets the app name to `FulcrumDev` (macOS menu bar,
 #   native window title via `sync_main_window_title` in `src-tauri/src/lib.rs`,
 #   and GTK application name on Linux).
 # - `identifier` + `app.enableGTKAppId`: on Linux/Wayland, gives the dev
-#   process its own app id (`codes.archimedes.desktop.dev`) distinct from
-#   `archimedes.desktop`, so GNOME separates `ArchimedesDev` from an installed
-#   production `Archimedes` AppImage in Alt-Tab, the dash, and the top bar.
+#   process its own app id (`codes.fulcrum.desktop.dev`) distinct from
+#   `fulcrum.desktop`, so GNOME separates `FulcrumDev` from an installed
+#   production `Fulcrum` AppImage in Alt-Tab, the dash, and the top bar.
 # - `app.windows` is deliberately omitted: RFC 7396 JSON merge replaces arrays
 #   wholesale (which would drop `decorations`, `transparent`, etc.); Rust syncs
 #   the `"main"` window title from `productName` at startup instead.
-DEV_APP_ID    := codes.archimedes.desktop.dev
-DEV_TAURI_CFG := {"productName":"ArchimedesDev","identifier":"$(DEV_APP_ID)","app":{"enableGTKAppId":true}}
+DEV_APP_ID    := codes.fulcrum.desktop.dev
+DEV_TAURI_CFG := {"productName":"FulcrumDev","identifier":"$(DEV_APP_ID)","app":{"enableGTKAppId":true}}
 
 .PHONY: dev
-dev: install-desktop ## Run the app in the Tauri shell as ArchimedesDev (Vite HMR + cargo build)
+dev: install-desktop ## Run the app in the Tauri shell as FulcrumDev (Vite HMR + cargo build)
 	@if [ "$$(uname -s)" = "Linux" ]; then \
 		mkdir -p "$$HOME/.local/share/applications"; \
 		icon="$$HOME/$(HICOLOR_ICON_REL)"; \
-		printf '[Desktop Entry]\nName=ArchimedesDev\nComment=Archimedes Desktop Coding Agent (Dev)\nExec=true\nTerminal=false\nType=Application\nIcon=%s\nNoDisplay=true\nStartupWMClass=%s\n' "$$icon" "$(DEV_APP_ID)" > "$$HOME/.local/share/applications/$(DEV_APP_ID).desktop"; \
+		printf '[Desktop Entry]\nName=FulcrumDev\nComment=Fulcrum — an agentic email client (Dev)\nExec=true\nTerminal=false\nType=Application\nIcon=%s\nNoDisplay=true\nStartupWMClass=%s\n' "$$icon" "$(DEV_APP_ID)" > "$$HOME/.local/share/applications/$(DEV_APP_ID).desktop"; \
 		update-desktop-database "$$HOME/.local/share/applications" 2>/dev/null || true; \
 	fi
 	$(PNPM) tauri dev --config '$(DEV_TAURI_CFG)'
@@ -322,7 +322,7 @@ build: ## Release build → target/release/bundle/ (signs the updater artifacts;
 # asking for only the AppImage without a signing key builds it and then aborts
 # (tauri-cli 2.11.4, measured):
 #
-#     Finished 1 bundle at: .../bundle/appimage/Archimedes_0.1.0_amd64.AppImage
+#     Finished 1 bundle at: .../bundle/appimage/Fulcrum_0.21.0_amd64.AppImage
 #     Error A public key has been found, but no private key. Make sure to set
 #           `TAURI_SIGNING_PRIVATE_KEY` environment variable.
 #

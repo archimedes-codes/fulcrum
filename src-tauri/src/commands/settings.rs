@@ -326,7 +326,7 @@ pub async fn test_search_provider(
     let outcome = tokio::time::timeout(
         timeout,
         crate::agent::web::providers::registry::execute_search(
-            &["archimedes".to_string()],
+            &["fulcrum".to_string()],
             &opts,
             &web_config,
             &cancel,
@@ -439,7 +439,7 @@ pub async fn provider_login_oidc(
 /// shell that supplies the production store path and the real opener — the
 /// `auth_mcp_server` / `authenticate_server` split, so NO test path can reach
 /// `crate::open::open` or the real data-dir store (ruling R3: the real store is
-/// `dirs::data_dir()/archimedes/provider-auth.json`; a test passes a scratch path).
+/// `dirs::data_dir()/fulcrum/provider-auth.json`; a test passes a scratch path).
 pub(crate) async fn provider_login_oidc_with(
     provider_id: &str,
     config: Value,
@@ -1443,7 +1443,7 @@ mod tests {
                 let now = crate::agent::mcp::oauth::now_epoch_secs();
                 let token = oidc::build_test_id_token(&serde_json::json!({
                     "iss": issuer,
-                    "aud": ["archimedes"],
+                    "aud": ["fulcrum"],
                     "sub": sub,
                     "exp": now + 3600,
                     "nonce": nonce,
@@ -1459,7 +1459,7 @@ mod tests {
             .await;
         let config = OidcConfig {
             issuer: server.uri(),
-            client_id: "archimedes".to_string(),
+            client_id: "fulcrum".to_string(),
             scope: None,
             redirect_ports: vec![],
         };
@@ -1517,7 +1517,7 @@ mod tests {
         for want in [
             "response_type=code",
             "code_challenge_method=S256",
-            "client_id=archimedes",
+            "client_id=fulcrum",
             "nonce=",
             "state=",
             "scope=openid",
@@ -1538,7 +1538,7 @@ mod tests {
         };
         assert_eq!(cred.flow, "oidc", "the refresh dispatcher's arm key");
         assert_eq!(cred.sub, "alice", "the VALIDATED sub anchors the row");
-        assert_eq!(cred.client_id.as_deref(), Some("archimedes"));
+        assert_eq!(cred.client_id.as_deref(), Some("fulcrum"));
         assert_eq!(cred.refresh_token.as_deref(), Some("refresh-1"));
         assert!(
             cred.token_endpoint.is_some(),

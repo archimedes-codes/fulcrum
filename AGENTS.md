@@ -259,7 +259,7 @@ mail-only yet. The *advertised* set is what the model sees, and that is what
 
 **Why are the crates named `archimedes-codes-*`?** The org is `archimedes.codes`.
 All seven names were confirmed free on crates.io before use; the bare
-`archimedes` name is taken by an unrelated job-queue crate, which does not
+`fulcrum` name is taken by an unrelated job-queue crate, which does not
 matter because the app is not a crate.
 
 **Where did the engine come from?** It was `archimedes-codes/fulcrum`, published

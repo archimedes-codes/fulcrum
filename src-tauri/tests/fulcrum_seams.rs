@@ -711,17 +711,17 @@ fn the_config_dtos_are_one_type_across_the_boundary() {
     // ── `OidcConfig` — 4 fields, two of them REQUIRED ─────────────────────────
     let oidc_json = serde_json::to_string(&oidc_move_across(fulcrum_lib::config::OidcConfig {
         issuer: "https://idp.example".to_string(),
-        client_id: "archimedes".to_string(),
+        client_id: "fulcrum".to_string(),
         scope: None,
         redirect_ports: Vec::new(),
     }))
     .expect("encodable");
     assert!(
-        oidc_json.contains("\"clientId\":\"archimedes\""),
+        oidc_json.contains("\"clientId\":\"fulcrum\""),
         "`client_id` crosses as `clientId` — got {oidc_json}"
     );
     let parsed_oidc: archimedes_codes_harness::config_types::OidcConfig = serde_json::from_str(
-        r#"{"issuer":"https://idp.example","clientId":"archimedes"}"#,
+        r#"{"issuer":"https://idp.example","clientId":"fulcrum"}"#,
     )
     .expect("scope/redirect_ports are `#[serde(default)]` — a bare issuer+client block is valid");
     assert_eq!(parsed_oidc.scope, None);

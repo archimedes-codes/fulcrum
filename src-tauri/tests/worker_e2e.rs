@@ -1,5 +1,5 @@
 //! End-to-end Worker integration (ADR 0025 Task 7 — the architecture's
-//! whole proof): a REAL `archimedes` binary (the
+//! whole proof): a REAL `fulcrum` binary (the
 //! `env!("CARGO_BIN_EXE_fulcrum")` — NOT the `fake_worker`) as a
 //! Worker, driven by the REAL Supervisor code (the `WorkerManager`
 //! production factory) against a CANNED provider (wiremock — the
@@ -44,7 +44,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 // ── Shared helpers ───────────────────────────────────────────────────
 
 /// The REAL-binary factory (the production factory shape — the `exe`
-/// path is the built `archimedes` binary, NOT the `fake_worker`).
+/// path is the built `fulcrum` binary, NOT the `fake_worker`).
 struct RealWorkerFactory;
 
 impl WorkerFactory for RealWorkerFactory {
@@ -551,7 +551,7 @@ fn start_env_with_file_policy(
 
 // ── (1) The full turn ────────────────────────────────────────────────
 
-/// A REAL `archimedes --worker` through a full turn (mock provider SSE
+/// A REAL `fulcrum --worker` through a full turn (mock provider SSE
 /// → tool call → final answer) with the events + the COMPLETE persisted
 /// transcript asserted (system + user + assistant + tool-role rows — a
 /// resume of the session would work) + the `SinkFrame` UI contract +
@@ -2135,7 +2135,7 @@ fn sse_final(text: &str) -> String {
 /// Why this test has to exist: `StartEnv` can carry the five fields and
 /// `Inbound::ConfigUpdate` can sit in the enum, and the entire suite stays
 /// green while NOTHING ever sends the frame. This drives the real
-/// `archimedes --worker` through the real stdin/stdout pipe, so it reddens
+/// `fulcrum --worker` through the real stdin/stdout pipe, so it reddens
 /// unless `WorkerHandle::send_config_update`, `decode_inbound`'s allow-list,
 /// `WorkerCore::handle`'s arm, and the loop's `ControlCmd::ConfigUpdate` apply
 /// are ALL in place — and, since the frame crosses a process boundary, that

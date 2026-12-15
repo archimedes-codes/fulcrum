@@ -24,8 +24,8 @@ describe("basenameOfPath", () => {
 
   it("returns the base name of a realistic path", () => {
     expect(
-      basenameOfPath("/home/daniel/Coding/AI/archimedes-desktop"),
-    ).toBe("archimedes-desktop");
+      basenameOfPath("/home/daniel/Coding/AI/fulcrum-desktop"),
+    ).toBe("fulcrum-desktop");
   });
 });
 

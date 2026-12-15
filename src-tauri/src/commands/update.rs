@@ -883,14 +883,14 @@ mod tests {
     /// `$APPIMAGE` of a relaunched bundle — what `Manager::env().appimage`
     /// carries inside an AppImage, and what `tauri::process::current_binary`
     /// hands to `Command::new`.
-    const APPIMAGE: &str = "/home/user/downloads/archimedes_0.4.0_x86_64.AppImage";
+    const APPIMAGE: &str = "/home/user/downloads/fulcrum_0.4.0_x86_64.AppImage";
     /// The `current_exe()` / argv0 of a process running FROM a mount. The same
     /// shape as `hostenv::fixtures::EXE_INSIDE_MOUNT`, restated because the
     /// fixtures module is `cfg(all(test, target_os = "linux"))` and the
     /// `restart_target` tests below run on every target.
-    const EXE_IN_MOUNT: &str = "/tmp/.mount_archimTEST/usr/bin/archimedes";
+    const EXE_IN_MOUNT: &str = "/tmp/.mount_archimTEST/usr/bin/fulcrum";
     /// The `current_exe()` of a `.deb` / `.rpm` / `cargo run` host.
-    const EXE_INSTALLED: &str = "/usr/bin/archimedes";
+    const EXE_INSTALLED: &str = "/usr/bin/fulcrum";
 
     fn os(value: &str) -> OsString {
         OsString::from(value)

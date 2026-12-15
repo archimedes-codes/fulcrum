@@ -209,13 +209,13 @@ mod tests {
     use super::*;
 
     const ENDPOINT: &str =
-        "https://github.com/danielcherubini/archimedes-desktop/releases/latest/download/latest.json";
+        "https://github.com/danielcherubini/fulcrum-desktop/releases/latest/download/latest.json";
 
     #[test]
     fn repo_slug_reads_owner_and_repo_from_the_endpoint() {
         assert_eq!(
             repo_slug(ENDPOINT),
-            Some("danielcherubini/archimedes-desktop".to_string())
+            Some("danielcherubini/fulcrum-desktop".to_string())
         );
     }
 
@@ -234,8 +234,8 @@ mod tests {
     #[test]
     fn derived_release_url_points_at_the_v_prefixed_tag() {
         assert_eq!(
-            derived_release_url("danielcherubini", "archimedes-desktop", "0.9.3"),
-            "https://github.com/danielcherubini/archimedes-desktop/releases/tag/v0.9.3"
+            derived_release_url("danielcherubini", "fulcrum-desktop", "0.9.3"),
+            "https://github.com/danielcherubini/fulcrum-desktop/releases/tag/v0.9.3"
         );
     }
 
@@ -246,7 +246,7 @@ mod tests {
     // here touches the real GitHub API.
 
     const OWNER: &str = "danielcherubini";
-    const REPO: &str = "archimedes-desktop";
+    const REPO: &str = "fulcrum-desktop";
 
     /// The mock's path for the tag lookup this fetcher makes.
     fn tag_path(version: &str) -> String {

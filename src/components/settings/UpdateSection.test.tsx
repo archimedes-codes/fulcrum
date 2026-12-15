@@ -399,7 +399,7 @@ describe("UpdateSection — the automatic-check row, the last-checked line, and 
     render(<UpdateSection />);
     await screen.findByText("0.1.0");
     fireEvent.click(screen.getByRole("switch", { name: "Check for updates automatically" }));
-    expect(localStorage.getItem("archimedes:autoCheckUpdates")).toBe("false");
+    expect(localStorage.getItem("fulcrum:autoCheckUpdates")).toBe("false");
     expect(
       screen.getByRole("switch", { name: "Check for updates automatically" }).getAttribute("aria-checked"),
     ).toBe("false");
@@ -415,7 +415,7 @@ describe("UpdateSection — the automatic-check row, the last-checked line, and 
   it("says when the last check answered, in the Session list's bucket format", async () => {
     // A check that answered 5 minutes ago reads `5m`, the same rule the rest of
     // the app prints a relative instant with (no "ago" suffix).
-    localStorage.setItem("archimedes:lastUpdateCheckAt", String(Date.now() - 5 * 60_000));
+    localStorage.setItem("fulcrum:lastUpdateCheckAt", String(Date.now() - 5 * 60_000));
     render(<UpdateSection />);
     await screen.findByText("0.1.0");
     expect(sectionText()).toContain("Last checked 5m");
@@ -459,7 +459,7 @@ describe("UpdateSection — the automatic-check row, the last-checked line, and 
   });
 
   it("links to the GitHub release page through OpenAnchor when the endpoint supplied one", async () => {
-    const url = "https://github.com/acme/archimedes/releases/tag/v0.2.0";
+    const url = "https://github.com/acme/fulcrum/releases/tag/v0.2.0";
     mockedCheck.mockResolvedValue({ ...AVAILABLE, releaseUrl: url });
     render(<UpdateSection />);
     await screen.findByText("0.1.0");
@@ -478,10 +478,10 @@ describe("UpdateSection — the automatic-check row, the last-checked line, and 
     // Release bodies are GitHub markdown, so `[Guide](docs/guide.md)` means the
     // file in the repo. Sent verbatim it would reach `external_open` as a local
     // path; resolved, it opens the guide on GitHub.
-    const url = "https://github.com/acme/archimedes/releases/tag/v0.2.0";
+    const url = "https://github.com/acme/fulcrum/releases/tag/v0.2.0";
     mockedCheck.mockResolvedValue({
       ...AVAILABLE,
-      notes: "See [the guide](docs/guide.md) and [the page](/acme/archimedes/wiki).",
+      notes: "See [the guide](docs/guide.md) and [the page](/acme/fulcrum/wiki).",
       releaseUrl: url,
     });
     render(<UpdateSection />);
@@ -491,14 +491,14 @@ describe("UpdateSection — the automatic-check row, the last-checked line, and 
 
     const guide = screen.getByRole("link", { name: "the guide" });
     expect(guide.getAttribute("href")).toBe(
-      "https://github.com/acme/archimedes/blob/v0.2.0/docs/guide.md",
+      "https://github.com/acme/fulcrum/blob/v0.2.0/docs/guide.md",
     );
     const page = screen.getByRole("link", { name: "the page" });
-    expect(page.getAttribute("href")).toBe("https://github.com/acme/archimedes/wiki");
+    expect(page.getAttribute("href")).toBe("https://github.com/acme/fulcrum/wiki");
   });
 
   it("keeps absolute links in the release notes exactly as written", async () => {
-    const url = "https://github.com/acme/archimedes/releases/tag/v0.2.0";
+    const url = "https://github.com/acme/fulcrum/releases/tag/v0.2.0";
     mockedCheck.mockResolvedValue({
       ...AVAILABLE,
       notes: "Read [the changelog](https://example.com/changelog).",
@@ -520,7 +520,7 @@ describe("UpdateSection — the automatic-check row, the last-checked line, and 
     mockedCheck.mockResolvedValue({
       ...AVAILABLE,
       notes: "Write `[Guide](docs/guide.md)` to link a file.",
-      releaseUrl: "https://github.com/acme/archimedes/releases/tag/v0.2.0",
+      releaseUrl: "https://github.com/acme/fulcrum/releases/tag/v0.2.0",
     });
     render(<UpdateSection />);
     await screen.findByText("0.1.0");
@@ -560,7 +560,7 @@ describe("UpdateSection — the automatic-check row, the last-checked line, and 
   it("keeps the store-owned state across a remount: a background-found offer is still shown", async () => {
     // The background check runs with no section mounted; opening Settings later
     // must show the offer it found, with its notes and link, not an idle page.
-    const url = "https://github.com/acme/archimedes/releases/tag/v0.2.0";
+    const url = "https://github.com/acme/fulcrum/releases/tag/v0.2.0";
     mockedCheck.mockResolvedValue({ ...AVAILABLE, releaseUrl: url });
     // Drive the background path directly through the store, as `App` does.
     const { runCheck } = await import("@/lib/updateStore");

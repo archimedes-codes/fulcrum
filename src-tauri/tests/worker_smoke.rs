@@ -1,4 +1,4 @@
-//! The `archimedes --worker` binary smoke test (ADR 0025 Task 2 —
+//! The `fulcrum --worker` binary smoke test (ADR 0025 Task 2 —
 //! INTEGRATION target: `env!("CARGO_BIN_EXE_fulcrum")` is only
 //! defined for `tests/` targets, NOT for in-file `#[cfg(test)]`
 //! modules): the Worker mode starts WITHOUT the Tauri runtime (the
@@ -202,7 +202,7 @@ fn start_line() -> String {
         "type": "start", "sessionId": "s-smoke", "cwd": "/tmp", "mode": "fresh",
         "transcript": null, "model": model, "catalog": catalog, "thinking": null,
         "trusted": true, "enabledTools": ["bash"], "permission": null,
-        "configDir": "/tmp/archimedes-smoke", "subagentEnabled": false,
+        "configDir": "/tmp/fulcrum-smoke", "subagentEnabled": false,
         "systemPrompt": null, "incarnation": "a1"
     })
     .to_string();

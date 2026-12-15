@@ -330,7 +330,7 @@ fn default_true() -> bool {
 }
 
 /// The serde missing-field default for `attention_alert_delay_secs`: 15 s —
-/// half of pi-archimedes' 30 s terminal default, affordable here because the
+/// half of pi-fulcrum' 30 s terminal default, affordable here because the
 /// desktop also gates the alert on window focus (ADR 0038). SECONDS, not
 /// millis: the value crosses the IPC boundary as `delaySecs`.
 fn default_attention_delay_secs() -> u64 {
@@ -462,7 +462,7 @@ pub struct Settings {
     /// `"off"` (ADR 0070).
     #[serde(default)]
     pub empty_state_animation: Option<String>,
-    /// Session naming (ported from pi-archimedes' `session-name`): the master
+    /// Session naming (ported from pi-fulcrum' `session-name`): the master
     /// switch for the post-first-exchange title request. `#[serde(default =
     /// "default_true")]` — pi ships naming ON, so a pre-feature file reads as
     /// enabled (unlike the `#[serde(default)]` bools above, whose default is
@@ -491,7 +491,7 @@ pub struct Settings {
     pub attention_alerts_enabled: bool,
     /// The delay between an attention trigger and the alert, in SECONDS.
     /// `#[serde(default = "default_attention_delay_secs")]` = 15 — half of
-    /// pi-archimedes' 30 s terminal default, affordable here because the desktop
+    /// pi-fulcrum' 30 s terminal default, affordable here because the desktop
     /// also gates on window focus. There is no clamping LAYER on purpose: the
     /// Settings select is the only producer, and the only bound is the
     /// sanity ceiling in `commands::attention`.

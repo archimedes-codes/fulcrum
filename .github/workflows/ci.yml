@@ -259,7 +259,7 @@ jobs:
         if: runner.os != 'windows'
         shell: bash
         run: |
-          bash scripts/check-temp-dir-census.sh snapshot --state "$RUNNER_TEMP/archimedes-temp-census.txt"
+          bash scripts/check-temp-dir-census.sh snapshot --state "$RUNNER_TEMP/fulcrum-temp-census.txt"
           echo "FULCRUM_TEST_CENSUS_BASE=$(bash scripts/check-temp-dir-census.sh base)" >> "$GITHUB_ENV"
 
       # The crash-log leak guard (crash-log-hardening Task 7), in two halves: the
@@ -291,7 +291,7 @@ jobs:
       # reads only `HOME` and resolves `$HOME/Library/Application Support`
       # (`dirs-6.0.0/src/mac.rs:7,12`), so there the app dir sits THREE levels
       # below the redirect — which is why the script searches recursively. Both
-      # arms name the SAME path (`$RUNNER_TEMP/archimedes-test-data`), so the one
+      # arms name the SAME path (`$RUNNER_TEMP/fulcrum-test-data`), so the one
       # check step below needs no OS branch of its own.
       #
       # `cargo fmt` / `cargo clippy` above get no redirect: they compile, they do
@@ -309,8 +309,8 @@ jobs:
       - name: cargo test
         if: runner.os == 'linux'
         env:
-          XDG_DATA_HOME: ${{ runner.temp }}/archimedes-test-data
-          FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/archimedes-test-data
+          XDG_DATA_HOME: ${{ runner.temp }}/fulcrum-test-data
+          FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/fulcrum-test-data
         run: cargo test
 
       # The same step, macOS-shaped: `HOME` is the only variable `dirs` consults
@@ -322,8 +322,8 @@ jobs:
       - name: cargo test (data dir redirected via HOME)
         if: runner.os == 'macos'
         env:
-          HOME: ${{ runner.temp }}/archimedes-test-data
-          FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/archimedes-test-data
+          HOME: ${{ runner.temp }}/fulcrum-test-data
+          FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/fulcrum-test-data
         run: cargo test
 
       # Windows runs the suite UNGATED-and-unredirected: nothing to point it at
@@ -355,7 +355,7 @@ jobs:
       - name: Check the test suite wrote no crash log
         if: runner.os != 'windows'
         env:
-          FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/archimedes-test-data
+          FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/fulcrum-test-data
         run: bash scripts/check-test-data-dir.sh "$FULCRUM_TEST_DATA_DIR"
 
       # The census bracket's second half (#96 task 09). `if:` is spelled
@@ -404,7 +404,7 @@ jobs:
       - name: Check the test suite left no temp directories
         if: steps.census_snapshot.outcome == 'success' && !cancelled()
         shell: bash
-        run: bash scripts/check-temp-dir-census.sh verify --state "$RUNNER_TEMP/archimedes-temp-census.txt"
+        run: bash scripts/check-temp-dir-census.sh verify --state "$RUNNER_TEMP/fulcrum-temp-census.txt"
 
       # The junit report exists for the one failure mode this workflow could not
       # answer: a single test failing ONCE, on a cold first run, with nothing to
@@ -618,7 +618,7 @@ jobs:
 
       # The crash-log leak guard's own harness. It lives HERE rather than only in
       # the `lint-test-build` matrix because the guard is a shell script: its
-      # fixtures (`supervisor.log` in the same dir, the nested macOS `archimedes/`
+      # fixtures (`supervisor.log` in the same dir, the nested macOS `fulcrum/`
       # level) are exactly the cases a matrix step cannot reach, and the macOS
       # nesting case is the one that decides whether that guard is vacuous.
       - name: Test the test-data-dir crash-log check
@@ -671,7 +671,7 @@ jobs:
       # Test doubles in the shipping bundle. `tauri build` bundles EVERY Cargo bin
       # target of the app package, and v0.16.0 demonstrably shipped two protocol
       # test doubles into `/usr/bin` (`dpkg-deb -c` listed `fake_mcp_stdio` and
-      # `fake_worker` beside `archimedes`). The gate is `required-features` on an
+      # `fake_worker` beside `fulcrum`). The gate is `required-features` on an
       # EXPLICIT `[[bin]]` entry, and the entry is the part that is easy to lose:
       # a file dropped into `src/bin/` is auto-discovered and bundled whatever it
       # looks like it needs, because `get_binaries` only skips a scanned file if

@@ -956,7 +956,7 @@ async fn a_started_session_carries_the_diagnostics_dir_on_its_start_envelope() {
 /// The other half, and the one that protects the USER: an env that never got the
 /// setter stays UNARMED, so a test's `StartEnv` writes nothing into whatever
 /// `dirs::data_dir()` resolves to — on a plain `cargo test` that is the real
-/// `~/.local/share/archimedes/`. Every fixture in this suite takes this arm; do
+/// `~/.local/share/fulcrum/`. Every fixture in this suite takes this arm; do
 /// not "helpfully" arm them.
 #[tokio::test]
 async fn a_session_started_without_a_diagnostics_dir_leaves_the_channel_unarmed() {

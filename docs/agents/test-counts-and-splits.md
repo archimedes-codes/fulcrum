@@ -32,7 +32,7 @@ they differ for two unrelated reasons.
 `--list` does NOT prefix test names with their target, so same-named tests in
 DIFFERENT binaries are indistinguishable and dedupe to one line. Five such
 collisions exist here: two `test_support::tests::*` names defined in **both**
-packages (the deliberate `test_support` duplication — `archimedes` and
+packages (the deliberate `test_support` duplication — `fulcrum` and
 `fulcrum-core` each list the identical path), and three identically-named tests
 in two integration targets each (`harness_store.rs` + `storage.rs` share two
 scratch-leak tests; `harness_dispatch_native.rs` + `harness_subagent_worker.rs`

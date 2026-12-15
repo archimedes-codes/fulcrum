@@ -478,7 +478,7 @@ describe("summarizeToolCall", () => {
     expect(summarizeToolCall("compaction", { reason: "weird" })).toBeUndefined();
   });
   it("shows the web_search query and fetch_content url", () => {
-    expect(summarizeToolCall("web_search", { query: "archimedes" })).toBe("archimedes");
+    expect(summarizeToolCall("web_search", { query: "fulcrum" })).toBe("fulcrum");
     expect(summarizeToolCall("fetch_content", { url: "https://example.com" })).toBe("https://example.com");
   });
   // The desktop-owned search verb. Without this arm the summary slot held the

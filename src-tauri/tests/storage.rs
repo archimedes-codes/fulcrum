@@ -20,8 +20,8 @@
 //!   * `stages_and_tasks_seed_and_list_stepwise_from_a_fresh_db`,
 //!     `task_board_survives_delete_space_through_the_public_api`.
 //!
-//! The scratch-dir prefixes those minted (`archimedes-spaces-`,
-//! `archimedes-trusted-`, `archimedes-canonical-`) are now dead rows in
+//! The scratch-dir prefixes those minted (`fulcrum-spaces-`,
+//! `fulcrum-trusted-`, `fulcrum-canonical-`) are now dead rows in
 //! `scripts/check-temp-dir-census.sh`'s attribution table. Leaving them is
 //! deliberate: that table's own header says an unmatched name falls back to an
 //! UNATTRIBUTED line rather than failing, so a stale row cannot redden the
@@ -39,7 +39,7 @@ use fulcrum_lib::storage::Db;
 /// holding it is removed (#96's Windows half — Unix tolerates the unlink,
 /// Windows does not, and no Windows run has been performed from this box).
 fn temp_db(tag: &str) -> (fulcrum_lib::test_support::ScratchDir, PathBuf) {
-    let dir = fulcrum_lib::test_support::ScratchDir::in_env_temp("archimedes-storage-test-", tag);
+    let dir = fulcrum_lib::test_support::ScratchDir::in_env_temp("fulcrum-storage-test-", tag);
     let path = dir.join("t.db");
     (dir, path)
 }
@@ -264,8 +264,7 @@ fn delete_session_cascades_native_messages() {
 /// the pre-existing rows survive, and a session delete cascades.
 #[test]
 fn native_messages_fk_migrated_on_preexisting_databases() {
-    let base =
-        fulcrum_lib::test_support::ScratchDir::in_env_temp("archimedes-native-mig-", "scratch");
+    let base = fulcrum_lib::test_support::ScratchDir::in_env_temp("fulcrum-native-mig-", "scratch");
     let path = base.join("fulcrum.db");
     // A pre-migration database: the OLD `native_messages` (no FK) with a
     // row, plus a session row for it.
@@ -292,7 +291,7 @@ fn native_messages_fk_migrated_on_preexisting_databases() {
         .expect("old-schema tables");
         conn.execute(
             "INSERT INTO sessions (id, agent_id, cwd, created_at, capabilities_json)
-             VALUES ('sess-1', 'archimedes', '/tmp', 1, '{}');",
+             VALUES ('sess-1', 'fulcrum', '/tmp', 1, '{}');",
             [],
         )
         .expect("session row");

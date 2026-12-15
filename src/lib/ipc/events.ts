@@ -70,7 +70,7 @@ export const IPC_EVENTS = {
    * components — a one-sided rename makes the dialog's insert button stop
    * working with no error anywhere.
    */
-  insertSkill: "archimedes:insert-skill",
+  insertSkill: "fulcrum:insert-skill",
   /** Mail Mode push events emitted by `MailService` (`mail/service.rs`). */
   mailSyncUpdated: "mail:sync-updated",
   mailAccountStatus: "mail:account-status",

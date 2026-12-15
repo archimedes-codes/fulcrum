@@ -8,7 +8,7 @@
 //! `id_token`s — which is the design, the proxy checks signatures), never a real
 //! IdP; no test launches a browser (the opener seam is injected); every store
 //! write goes to a `ScratchDir` path (ADR 0078 — dash prefix, no dot), so the real
-//! `dirs::data_dir()/archimedes/provider-auth.json` is never touched.
+//! `dirs::data_dir()/fulcrum/provider-auth.json` is never touched.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -55,7 +55,7 @@ fn stored_oidc(id: &str, sub: &str, token_endpoint: Option<String>) -> OidcCrede
         expires_at: Some(store::now_epoch_millis() + 3_600_000),
         sub: sub.to_string(),
         issuer: "https://idp.example".to_string(),
-        client_id: Some("archimedes".to_string()),
+        client_id: Some("fulcrum".to_string()),
         token_endpoint,
         scope: Some("openid".to_string()),
     }
@@ -176,7 +176,7 @@ async fn fake_idp(sub: &str) -> (MockServer, OidcConfig, Arc<Mutex<Vec<String>>>
             let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
             let token = id_token(serde_json::json!({
                 "iss": issuer,
-                "aud": ["archimedes"],
+                "aud": ["fulcrum"],
                 "sub": sub,
                 "exp": now + 3600,
                 "nonce": field("nonce"),
@@ -192,7 +192,7 @@ async fn fake_idp(sub: &str) -> (MockServer, OidcConfig, Arc<Mutex<Vec<String>>>
         .await;
     let config = OidcConfig {
         issuer: server.uri(),
-        client_id: "archimedes".to_string(),
+        client_id: "fulcrum".to_string(),
         scope: None,
         redirect_ports: vec![],
     };
@@ -217,7 +217,7 @@ async fn the_oidc_login_completes_and_stores_the_validated_id_token() {
     assert_eq!(urls.len(), 1, "ONE browser hand-off: {urls:?}");
     for want in [
         "response_type=code",
-        "client_id=archimedes",
+        "client_id=fulcrum",
         "code_challenge_method=S256",
         "code_challenge=",
         "state=",
@@ -240,7 +240,7 @@ async fn the_oidc_login_completes_and_stores_the_validated_id_token() {
         "grant_type=authorization_code",
         "code=mock-code",
         "code_verifier=",
-        "client_id=archimedes",
+        "client_id=fulcrum",
         "redirect_uri=http%3A%2F%2F127.0.0.1",
     ] {
         assert!(
@@ -290,7 +290,7 @@ async fn the_oidc_login_completes_and_stores_the_validated_id_token() {
     );
     assert_eq!(back.flow, "oidc");
     assert_eq!(back.issuer, config.issuer);
-    assert_eq!(back.client_id.as_deref(), Some("archimedes"));
+    assert_eq!(back.client_id.as_deref(), Some("fulcrum"));
 }
 
 // ── 2. header hygiene (the acceptance criterion the spec calls out) ──────────
@@ -481,7 +481,7 @@ async fn refresh_idp(sub: &str) -> (MockServer, OidcCredential, Arc<Mutex<String
                 "the refresh form carries the grant type: {form}"
             );
             assert!(
-                form.contains("client_id=archimedes"),
+                form.contains("client_id=fulcrum"),
                 "…and the client id: {form}"
             );
             assert!(!form.contains("client_secret"), "…and no secret: {form}");
@@ -520,7 +520,7 @@ async fn a_refresh_rejects_a_swapped_sub_account() {
     let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
     *slot.lock().unwrap() = id_token(serde_json::json!({
         "iss": cred.issuer,
-        "aud": ["archimedes"],
+        "aud": ["fulcrum"],
         "sub": "bob",
         "exp": now + 3600,
     }));
@@ -569,7 +569,7 @@ async fn a_refresh_with_a_matching_sub_rotates_the_token() {
     let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
     *slot.lock().unwrap() = id_token(serde_json::json!({
         "iss": cred.issuer,
-        "aud": ["archimedes"],
+        "aud": ["fulcrum"],
         "sub": "alice",
         "exp": now + 3600,
     }));
@@ -609,7 +609,7 @@ async fn a_refresh_that_fails_claims_validation_is_refused() {
     let cases: Vec<(&str, serde_json::Value)> = vec![
         (
             "wrong issuer",
-            serde_json::json!({"iss": "https://attacker.example", "aud": ["archimedes"],
+            serde_json::json!({"iss": "https://attacker.example", "aud": ["fulcrum"],
                                "sub": "alice", "exp": now + 3600}),
         ),
         (
@@ -619,17 +619,17 @@ async fn a_refresh_that_fails_claims_validation_is_refused() {
         ),
         (
             "already expired",
-            serde_json::json!({"iss": cred.issuer, "aud": ["archimedes"],
+            serde_json::json!({"iss": cred.issuer, "aud": ["fulcrum"],
                                "sub": "alice", "exp": now - 600}),
         ),
         (
             "a present azp that is not ours",
-            serde_json::json!({"iss": cred.issuer, "aud": ["archimedes"], "azp": "other",
+            serde_json::json!({"iss": cred.issuer, "aud": ["fulcrum"], "azp": "other",
                                "sub": "alice", "exp": now + 3600}),
         ),
         (
             "an empty sub",
-            serde_json::json!({"iss": cred.issuer, "aud": ["archimedes"], "sub": "   ",
+            serde_json::json!({"iss": cred.issuer, "aud": ["fulcrum"], "sub": "   ",
                                "exp": now + 3600}),
         ),
     ];
@@ -766,7 +766,7 @@ async fn resolve_refreshes_an_expiring_id_token_and_persists_it() {
     let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
     *slot.lock().unwrap() = id_token(serde_json::json!({
         "iss": cred.issuer.clone(),
-        "aud": ["archimedes"],
+        "aud": ["fulcrum"],
         "sub": "alice",
         "exp": now + 3600,
     }));
@@ -783,7 +783,7 @@ async fn resolve_refreshes_an_expiring_id_token_and_persists_it() {
     .await
     .expect("a bearer is served");
     let refreshed = id_token(serde_json::json!({
-        "iss": cred.issuer, "aud": ["archimedes"], "sub": "alice", "exp": now + 3600,
+        "iss": cred.issuer, "aud": ["fulcrum"], "sub": "alice", "exp": now + 3600,
     }));
     assert_eq!(bearer, refreshed, "the REFRESHED id_token is served");
     let loaded = store::load(&store_path);
@@ -809,7 +809,7 @@ async fn resolve_never_serves_a_swapped_sub_token_it_serves_the_stored_one() {
     let (_server, mut cred, slot) = refresh_idp("alice").await;
     let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
     *slot.lock().unwrap() = id_token(serde_json::json!({
-        "iss": cred.issuer, "aud": ["archimedes"], "sub": "mallory", "exp": now + 3600,
+        "iss": cred.issuer, "aud": ["fulcrum"], "sub": "mallory", "exp": now + 3600,
     }));
     cred.expires_at = Some(store::now_epoch_millis() + 60_000);
     seed_store(&store_path, "gw", cred.clone());
@@ -899,7 +899,7 @@ async fn the_oidc_store_variant_round_trips_the_documented_wire_shape() {
     assert_eq!(value["idToken"], "id-gw");
     assert_eq!(value["sub"], "alice");
     assert_eq!(value["issuer"], "https://idp.example");
-    assert_eq!(value["clientId"], "archimedes");
+    assert_eq!(value["clientId"], "fulcrum");
     assert_eq!(value["tokenEndpoint"], "https://idp/token");
     assert_eq!(
         value["expiresAt"].as_i64(),
