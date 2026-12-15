@@ -205,6 +205,21 @@ PREVIEW_ARGS ?=
 # The hicolor sizes stay installed regardless: the themed name is a public
 # surface (that banner, GNOME's own lookups, anything scanning the tree).
 .PHONY: install-desktop
+# ⚠ AN EXPLICIT `DESKTOP_EXEC` ALWAYS REWRITES THE ENTRY, AND THE THIRD
+# CONDITION IS WHY.
+#
+# `install-appimage` passes `DESKTOP_EXEC='$(APPIMAGE) %U'` precisely so the entry
+# points at the artifact it just installed — but this recipe used to refuse to
+# overwrite ANY existing entry without `FORCE_DESKTOP=1`, so that path was
+# computed and then thrown away. The failure is quiet and expensive to
+# diagnose: the entry keeps `Exec=fulcrum %U` from an earlier bare run, `fulcrum`
+# is not on PATH, and clicking the launcher's icon does nothing at all while
+# `make install` reports success.
+#
+# So the "keep it" branch is now guarded on `DESKTOP_EXEC` being EMPTY too. A
+# caller that names an Exec is asking for this entry to say something specific, and
+# "it already exists" is not an answer to that. `make setup` and `make dev` pass no
+# `DESKTOP_EXEC`, so they keep the old idempotent behaviour untouched.
 install-desktop: ## Install icons and desktop entry to ~/.local/share if absent (Linux only; FORCE_DESKTOP=1 to overwrite)
 	@if [ "$$(uname -s)" = "Linux" ]; then \
 		mkdir -p "$$HOME/.local/share/icons/hicolor/32x32/apps" "$$HOME/.local/share/icons/hicolor/64x64/apps" "$$HOME/.local/share/icons/hicolor/128x128/apps" "$$HOME/.local/share/icons/hicolor/256x256/apps" "$$HOME/.local/share/icons/hicolor/512x512/apps" "$$HOME/.local/share/applications"; \
@@ -215,7 +230,7 @@ install-desktop: ## Install icons and desktop entry to ~/.local/share if absent 
 		cp $(RUST_DIR)/icons/icon.png "$$HOME/.local/share/icons/hicolor/512x512/apps/fulcrum.png" 2>/dev/null || true; \
 		rm -f "$$HOME/.local/share/icons/hicolor/icon-theme.cache"; \
 		desktop="$$HOME/.local/share/applications/fulcrum.desktop"; \
-		if [ -e "$$desktop" ] && [ -z "$(FORCE_DESKTOP)" ]; then \
+		if [ -e "$$desktop" ] && [ -z "$(FORCE_DESKTOP)" ] && [ -z "$(DESKTOP_EXEC)" ]; then \
 			echo "  desktop entry exists, keeping $$desktop (pass FORCE_DESKTOP=1 to overwrite)"; \
 		else \
 			exec="$(DESKTOP_EXEC)"; \
