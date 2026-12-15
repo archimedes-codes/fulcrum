@@ -140,8 +140,9 @@ harness-resolve-launch-home-	src-tauri/src/agent/harness/launch.rs
 fulcrum-prompt-	src-tauri/src/agent/harness/prompt.rs
 mcp-loop-	src-tauri/src/agent/harness/loop/tests/turn_lifecycle.rs
 # (T8b/S8b.4-part-3) The `mcp-` row that used to sit here is GONE: its minter
-# (`crates/fulcrum-core/src/mcp/config.rs`) now lives in `archimedes-codes/fulcrum`
-# and the desktop mints no `mcp-*` temp dir (verified: grepping `src-tauri/src
+# (the engine's `mcp/config.rs`, in `archimedes-codes-harness-core`) no longer lives in this
+# repo at all — the engine is six crates.io dependencies now — so the desktop mints no
+# `mcp-*` temp dir (verified: grepping `src-tauri/src
 # src-tauri/tests` for the call form `in_env_temp("mcp-` is empty). `mcp-loop-`
 # above still stands on its own — it never needed `mcp-` beneath it, since the
 # census matches the longest prefix a name actually has.
@@ -173,7 +174,9 @@ sessions-log-test-	src-tauri/src/commands/sessions.rs
 history-	src-tauri/src/commands/history.rs
 files-cmd-test-	src-tauri/src/commands/files/tests/support.rs
 test-support-guard-	src-tauri/src/test_support.rs
-# T5/S2 repointed six rows at `crates/fulcrum-core/...` when the
+# T5/S2 repointed six rows at the then-in-tree engine package (`crates/fulcrum-core/...`,
+# a path that has not existed since that package was renamed and the vendoring was
+# deleted) when the
 # `{tools, web, boundary}` cluster + `skills`/`agents` MOVED. A stale owner path
 # still ATTRIBUTES the prefix correctly (the census matches the PREFIX, never the
 # file), so nothing reddened — but it sends a reader chasing a leak to a file that
@@ -260,12 +263,14 @@ capture-ordering-	src-tauri/tests/subagent_capture_ordering.rs
 # (the relocated trust test) and its own `fulcrum-seams-trust-` (the new
 # instantiation pin — covered by the `fulcrum-seams-` row above by longest-match).
 # `perm-gate-` was minted in `src-tauri/src/agent/permission.rs`; that whole module
-# moved to `crates/fulcrum-core/`, but its `Db` fixture could not move with it, so
+# moved into the then-in-tree engine package (`crates/fulcrum-core/`, itself long gone
+# from this checkout), but its `Db` fixture could not move with it, so
 # the prefix's only remaining minter is the desktop target that inherited those
 # tests. A stale owner path still ATTRIBUTES the prefix (the table matches the
 # prefix, never the file) so nothing reddened — the point of repointing is that a
 # reader hunting a leak is sent to the file that actually mints it. Verified with
-# `grep -rn '"<prefix>"' src-tauri/src src-tauri/tests crates`, not against the
+# `grep -rn '"<prefix>"' src-tauri/src src-tauri/tests` at the time (plus the engine
+# package that held it then, which is a crates.io dependency now), not against the
 # old table.
 perm-gate-	src-tauri/tests/permission_gate_db.rs
 # T7/S7.1 added TWO rows for the minters that moved with `provider_auth` into the

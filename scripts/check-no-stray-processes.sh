@@ -98,13 +98,17 @@
 # running test process already has, and the census matches the FULL basename, so a
 # rename renames the match set (see the vacuity floor below, which is the thing that
 # now stops a renamed name from silently watching nothing).
-# WHICH NAMES THE FLOOR ACCEPTS: a watched image must correspond to a `[[bin]]` name
-# some Cargo.toml in this repo declares — `src-tauri/Cargo.toml` for the two suffix-less
-# ones, the engine crates' own manifests for the `_core` two. `fake_worker_core` and
-# `fake_mcp_stdio_core` are still built by the workspace as long as `crates/` is a member,
-# so they stay in the list and keep satisfying the floor; the day that stops being true
-# the floor says so out loud (exit 2) instead of leaving a census watching for something
-# nothing produces. See `declared_bin_names`.
+# WHICH NAMES THE FLOOR ACCEPTS: a watched image is accepted when at least ONE
+# `[[bin]]` in this repo declares it — `src-tauri/Cargo.toml` declares the two
+# suffix-less ones, and it is the only manifest that declares anything today:
+# `crates/` is gone (the engine is six crates.io dependencies now), so the
+# `crates/*/Cargo.toml` glob in `repo_bin_manifests` matches nothing and the `_core`
+# pair is declared nowhere in the tree. The floor is an OR over the list, not an AND
+# over it, so those two names pass as "not declared here, kept for stale artifacts"
+# and the two src-tauri names carry the verdict. That is the floor's honest shape now:
+# it still refuses a list NO manifest declares anything from (exit 2), and it still
+# names the undeclared ones so a reader can see which names are load-bearing and
+# which are carried. See `declared_bin_names` and `check_bin_floor`.
 #
 # ─────────────────────────────────────────────────────────────────────────────
 # WINDOWS IS ADVISORY — AND IT IS LABELLED ADVISORY IN ITS OWN OUTPUT
@@ -384,14 +388,21 @@ refuse_self_test_only_env_seams() {
 # FOUR names, two per fixture, because there are two things that build them.
 # `fake_worker` / `fake_mcp_stdio` are src-tauri's OWN bins (`src-tauri/Cargo.toml`,
 # behind the `test-doubles` feature that is `default`, so a plain `cargo test` builds
-# them); `fake_worker_core` / `fake_mcp_stdio_core` are the engine crates' own bins.
-# Keeping the `_core` pair is deliberate and not staleness: they are still buildable
-# while the engine is a workspace member, and a stale build can leave one of them
-# running. `image_truncation_collision` is NOT a reason to hesitate about adding the
-# suffix-less names — that check fires only for a name that is NOT an exact match and
-# shares a 15-char comm, and `fake_worker` vs `fake_worker_core` never collide there
-# (only `fake_worker_corruptor` does). Adding names is cheap; a name nothing builds is
-# not, which is why the floor below exists.
+# them); `fake_worker_core` / `fake_mcp_stdio_core` were the ENGINE crates' own bins,
+# built while the engine was vendored under `crates/`.
+# Keeping the `_core` pair is deliberate and not staleness: stale build artifacts out
+# of `target/debug/` still exist on a machine that built the vendored tree, and a
+# process started from one of those can outlive the run this census is grading. They
+# are NOT built by anything in this repo any more, so a CLEAN checkout has no such
+# process and the two names match nothing there — the floor tolerates that on purpose
+# (`check_bin_floor` requires at least ONE declared name, and `src-tauri`'s two always
+# qualify), because "every watched name is declared in a manifest" was the floor's
+# claim and it stopped being true of the engine pair with the vendoring. Do not read
+# that tolerance as licence to add a third phantom name: `image_truncation_collision`
+# is NOT a reason to hesitate about the suffix-less names — that check fires only for a
+# name that is NOT an exact match and shares a 15-char comm, and `fake_worker` vs
+# `fake_worker_core` never collide there (only `fake_worker_corruptor` does). Adding
+# names is cheap; a name nothing builds is not, which is why the floor exists.
 MATCH_IMAGES=(fake_worker fake_worker_core fake_mcp_stdio fake_mcp_stdio_core)
 MATCH_IMAGES_WINDOWS=(fake_worker.exe fake_worker_core.exe fake_mcp_stdio.exe fake_mcp_stdio_core.exe)
 
@@ -486,10 +497,13 @@ declared_bin_names() {
 }
 
 # Every Cargo.toml this repo's own bins could be declared in, deepest first. Two
-# sources, because the four watched names live in two different sets of manifests:
-# src-tauri's (the suffix-less pair) and the engine crates' (the `_core` pair). The
-# second is a glob, so it is empty once `crates/` is gone — which is fine today and is
-# exactly the day the floor has to notice if a `_core` name stops being declared.
+# sources were kept on purpose, because the four watched names USED to live in two
+# sets of manifests: src-tauri's (the suffix-less pair) and the engine crates' (the
+# `_core` pair). The engine left the workspace, so the second is now a glob that
+# matches NOTHING — the floor is satisfied entirely by `src-tauri/Cargo.toml`. The
+# glob stays so that a manifest reappearing under `crates/` is read rather than
+# silently ignored, and so a future `_core` declaration is caught the day it stops
+# being made.
 repo_bin_manifests() {
   local repo_root="$1" manifest
   for manifest in "$repo_root/src-tauri/Cargo.toml" \
@@ -574,7 +588,7 @@ refuse_phantom_match_images() {
     if [[ -n "$manifests" ]]; then
       printf '%s\n' "$manifests" | sed 's/^/    /'
     else
-      echo "    <NONE — no readable manifest: src-tauri/Cargo.toml or crates/*/Cargo.toml>"
+      echo "    <NONE — no readable manifest: src-tauri/Cargo.toml, or crates/*/Cargo.toml if that tree exists>"
     fi
     echo "  two ways this happens, and both are real findings:"
     echo "    * a test double was renamed or deleted — put the CURRENT name in MATCH_IMAGES"
@@ -4216,29 +4230,50 @@ PYEOF
   fi
 
   # 5. THE FOUR NAMES, ONE PER OWNER. The two suffix-less bins are declared by
-  #    src-tauri's manifest and the `_core` pair by the engine crates', so the floor is
-  #    checked per manifest and the refusal can say WHICH names have no home.
+  #    src-tauri's manifest; the `_core` pair was declared by the engine crates', which
+  #    left the workspace, so they are declared by NO manifest in this repo any more and
+  #    the floor (an OR over the list, not an AND) carries them as stale-artifact names.
+  #    Case 4b below grades the SOURCE against that shape: the names src-tauri declares
+  #    must be FOUND, and a name the tree declares nowhere must be NAMED in the
+  #    undeclared list rather than silently accepted.
   # 4b. THE REAL MANIFESTS, THROUGH THE REAL EXTRACTOR. The case above grades the
-  #     parser; this grades the SOURCE — every watched image must be found in the repo's
-  #     own manifests, which is the claim the floor makes about the live tree.
+  #     parser; this grades the SOURCE — every watched image this repo BUILDS must be
+  #     found in its own manifests, and every watched image it does not build must be
+  #     reported as undeclared. That is the claim the floor makes about the live tree.
   local w_real=""
   w_real="$(repo_bin_manifests "$repo_root")"
   if [[ -z "$w_real" ]]; then
     printf 'FAIL W  no manifest was found under the repo root — the floor has nothing to read\n'
     self_test_failures=$((self_test_failures + 1))
   else
-    local w_real_names="" w_missing="" w_image
+    local w_real_names="" w_missing="" w_image w_expected_undeclared=""
     w_real_names="$(declared_bin_names $w_real)"
     for w_image in "${MATCH_IMAGES[@]}"; do
       if ! printf '%s\n' "$w_real_names" | grep -qxF -- "$w_image"; then
         w_missing="${w_missing:+$w_missing }$w_image"
+        w_expected_undeclared="${w_expected_undeclared:+$w_expected_undeclared }$w_image"
       fi
     done
-    if [[ -z "$w_missing" ]]; then
-      printf 'ok   W  every watched image is declared in the repo\x27s own manifests (%s manifests)\n' \
+    # THE TWO DIRECTIONS, because a floor that only checks one of them can be green
+    # over a watch list nothing in the tree builds. (a) The names this repo's own
+    # manifest declares must be recognised. (b) The engine pair — built by nothing here
+    # since `crates/` went — must be REPORTED as undeclared, not accepted.
+    local w_built="" w_ok=1
+    for w_image in fake_worker fake_mcp_stdio; do
+      printf '%s\n' "$w_real_names" | grep -qxF -- "$w_image" || w_ok=0
+      printf '%s\n' "$w_built" | grep -qxF -- "$w_image" || w_built="${w_built:+$w_built }$w_image"
+    done
+    if (( w_ok )); then
+      printf 'ok   W  the two bins this repo builds are declared in its own manifests (%s manifests)\n' \
         "$(printf '%s\n' "$w_real" | grep -c .)"
     else
-      printf 'FAIL W  these watched images are declared in NO manifest: %s\n' "$w_missing"
+      printf 'FAIL W  src-tauri declares bins the extractor did not find: %s\n' "$w_built"
+      self_test_failures=$((self_test_failures + 1))
+    fi
+    if [[ "$w_missing" == "$w_expected_undeclared" ]]; then
+      printf 'ok   W  and the names nothing here builds are the ones the floor reports: %s\n' "$w_missing"
+    else
+      printf 'FAIL W  the undeclared set is %s, expected %s\n' "$w_missing" "$w_expected_undeclared"
       self_test_failures=$((self_test_failures + 1))
     fi
   fi

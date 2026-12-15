@@ -346,8 +346,11 @@ if [[ -n "$input_file" ]]; then
 fi
 
 # The live path. The repo ROOT is the workspace (the root `Cargo.toml` carries the
-# `[workspace]` table since T4) — resolving from there reads the whole graph, the
-# member and `crates/` alike, so feature unification across members is visible.
+# `[workspace]` table since T4) — resolving from there reads the whole graph. The
+# workspace has ONE member since the vendored engine was deleted, so there is no
+# cross-member feature unification left to see; what the root still buys is that the
+# dump covers the DEPENDENCY graph, and `rquickjs` is reached through it rather than
+# being named by this repo's manifest alone.
 # Before T4 this pointed at `src-tauri/`, the then-standalone package root.
 workspace="$repo_root"
 if [[ ! -f "$workspace/Cargo.toml" ]]; then

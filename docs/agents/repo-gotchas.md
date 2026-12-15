@@ -169,9 +169,11 @@ These are properties of the repo, not of any branch:
      under `src-tauri/tests/`" claim is wrong the moment a moved file is text-linted** — enumerate
      with `grep -rn CARGO_MANIFEST_DIR src-tauri/tests | grep -E 'join|read_to_string'` and open
      every hit. Cross-package source reads are legal (an integration target reads files, not
-     symbols — no cycle), so the fix is a `../crates/…` path, matching the `mcp/callback.rs`
-     precedent. **Then check any vacuity floor in that lint: scanning one directory after the split
-     would pass GREEN having opened 3 of 9 files.**
+     symbols — no cycle), so at the time the fix was a path into the vendored engine
+     package; that package is a crates.io dependency now, so **the fix is no longer a path** — read
+     the file out of the published crate's sources at the pinned version, or move the lint to the
+     desktop's own tree. **Then check any vacuity floor in that lint: scanning one directory after
+     the split would pass GREEN having opened 3 of 9 files.**
   3. **`Path::is_file()` does not append `EXE_SUFFIX`; `CreateProcessW` does.** A fixture resolver
      returning a suffix-less `fake_worker` SPAWNS fine on Windows and fails an existence witness —
      so the bug is invisible until a test *observes* the file instead of exec'ing it. Both
@@ -759,7 +761,9 @@ The crate extraction hit each of these repeatedly.
    `tests/provider_gcloud_adc.rs` and `tests/provider_oidc.rs` lint `gcloud.rs` / `oidc.rs` by
    `read_to_string`, so a move reddens them with no compile error anywhere. Enumerate with
    `grep -rn CARGO_MANIFEST_DIR src-tauri/tests | grep -E 'join|read_to_string'` and open every hit.
-   Cross-package source reads are legal, so the fix is a `../crates/…` path. **Then check any vacuity
+   Cross-package source reads are legal, so at the time the fix was a path into the vendored engine
+   package; it is a crates.io dependency now, so the fix is a read out of the published crate's
+   sources at the pinned version instead. **Then check any vacuity
    floor in that lint** — scanning one directory after a split can pass GREEN having opened 3 of 9 files.
 3. **`Path::is_file()` does not append `EXE_SUFFIX`; `CreateProcessW` does.** A fixture resolver
    returning a suffix-less name SPAWNS fine on Windows and fails an existence witness, so the bug is
@@ -879,3 +883,63 @@ proof is a run observed in Actions, and `docs/agents/ci-trigger-deduplication.md
 `## Observed outcome` section is where that record goes. That clause is about *trigger keys*
 specifically, not about workflow files as a class — the files are read (see the scope in
 `docs/agents/ci-trigger-deduplication.md` §*Observed outcome*), just never their `on:`.
+
+## The engine's half of the `childproc` census is GONE, and nothing reddens
+
+**Read this before you believe a green `cargo test` about child processes.** The
+child-process census (invariants A–D) was written to police BOTH trees while this
+repo vendored the engine: `archimedes-codes-harness-coding`'s own
+`#[cfg(test)] mod childproc` walked its crate root plus `src-tauri/src`, and the
+desktop half was `src-tauri/tests/childproc_census.rs`.
+
+Deleting `crates/` (the engine is six crates.io dependencies now) removed the engine
+half **silently**:
+
+- Its census, its floors and its engine-root labels lived inside a `#[cfg(test)]`
+  module, and **`#[cfg(test)]` does not survive into a dependency** — so no manifest
+  change could have kept it, and no compiler error marks its absence.
+- The roots it policed are gone with it: the `mcp_floor` that named
+  `archimedes-codes-harness-mcp/`, the `worker_floor` that named
+  `archimedes-codes-harness-worker/`, and the anti-blindness loop that required at
+  least one root to be collected. `worker_root_label()` hard-asserted that a root
+  labelled `archimedes-codes-harness-worker/` had been collected, so the assertion
+  now has no subject — the failure mode is an unreachable check, not a red one.
+- Coverage shrank from **seven engine crates plus the desktop to the desktop alone**.
+  Nothing in this repo reports that shrink, which is why this section exists: a guard
+  that quietly stops looking is the failure class this repo refuses everywhere else.
+
+**What still runs, and what it covers.** `src-tauri/tests/childproc_census.rs`
+invariant A ("one child constructor") only. It is anchored on `CARGO_MANIFEST_DIR` +
+`src`, so it is unaffected by the deletion, and it reads `src-tauri/src` only —
+excluding `**/tests/` and `**/tests.rs`. Measured against the corpus it actually
+reads, its vacuity floors clear with room:
+
+| floor | measured at the deletion commit |
+|---|---|
+| `>= 40` `.rs` files walked | **136** |
+| `>= 6000` production code lines | **~65,900** |
+| `>= 1` `childproc::command_std(` production site | **5** |
+
+Two figures in that file's own comments are wrong and should not be trusted: `:252`
+says "`src-tauri/src` holds 52 `.rs` files and ~7.9k production code lines", and the
+walk-count figure quoted in the engine-cutover plan was 184 (the raw `find` count,
+test directories included — a number no assertion reads). Only the FLOORS are
+load-bearing; the file counts are not pinned by anything.
+
+**Where the lost invariants live now.** In the engine's own CI, in the `archimedes`
+repository, over the crates that own the code: invariants B (raw command-line
+appends / a second owner of `creation_flags`), C (tool children start at EOF, i.e.
+`tools/exec/**`) and D (the crash-log module resolves no data dir) are engine-side
+concerns about engine-side files. They are NOT covered by any guard in this repo, and
+a change to the pinned engine version is not checked here for them — the only
+engine-side signal this repo has is `cargo test` compiling against the new version.
+
+**A stale-artifact footnote for `scripts/check-no-stray-processes.sh`.** Its
+`MATCH_IMAGES` still names four images, two of which — `fake_worker_core` and
+`fake_mcp_stdio_core` — were bins of the engine crates and are declared by NO manifest
+in this repo any more. The guard's vacuity floor is an OR over the list, so it passes
+on `src-tauri`'s two, and its self-test now asserts BOTH directions: the names this
+repo builds must be found in `src-tauri/Cargo.toml`, and the names nothing here builds
+must be reported as undeclared rather than silently accepted. If you ever want the
+watch list to say only what exists, deleting those two is a deliberate change to that
+list — not a cleanup the floor will force.

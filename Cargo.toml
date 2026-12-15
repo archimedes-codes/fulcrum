@@ -1,52 +1,55 @@
 [workspace]
 resolver = "2"
-members = [
-    "src-tauri",
-    "crates/archimedes-codes-harness",
-    "crates/archimedes-codes-harness-core",
-    "crates/archimedes-codes-harness-web",
-    "crates/archimedes-codes-harness-codemode",
-    "crates/archimedes-codes-harness-coding",
-    "crates/archimedes-codes-harness-mcp",
-    "crates/archimedes-codes-harness-worker",
-]
+# ONE member. The agent engine is no longer vendored here: `crates/` (seven
+# `archimedes-codes-harness*` crates) is gone, and `src-tauri` depends on the six
+# sub-crates from crates.io at an exact pin instead. `src-tauri` is the only thing
+# this manifest can build, and it is listed explicitly rather than relying on cargo's
+# implicit "all members" default.
+members = ["src-tauri"]
 
-# `default-members` lists every member explicitly, INCLUDING `src-tauri`.
+# `default-members` names `src-tauri` explicitly rather than leaning on the rule.
 #
-# This is load-bearing, not decoration. The workspace root is NOT a package here,
-# so cargo's implicit-default rule would otherwise resolve the default set to
-# "all members" only by accident of that rule; naming them keeps a bare
-# `cargo test` / `cargo clippy --all-targets` / `cargo tree -e features` reaching
-# every crate. The engine's own AGENTS.md records the failure this prevents: a
-# member absent from `default-members` is never built by a bare command, so every
-# CI step stays green over a crate that does not compile.
-default-members = [
-    "src-tauri",
-    "crates/archimedes-codes-harness",
-    "crates/archimedes-codes-harness-core",
-    "crates/archimedes-codes-harness-web",
-    "crates/archimedes-codes-harness-codemode",
-    "crates/archimedes-codes-harness-coding",
-    "crates/archimedes-codes-harness-mcp",
-    "crates/archimedes-codes-harness-worker",
-]
+# The RULE that made this list load-bearing is unchanged, and only the COUNT moved:
+# a member absent from `default-members` is never built by a bare command, so a bare
+# `cargo test` / `cargo clippy --all-targets` / `cargo tree -e features` reports a
+# green bill of health for crates it never compiled. With eight members that was a
+# real risk to manage by hand; with one member it is a one-line invariant, and it is
+# worth keeping written down for the day there is a second one — the failure is
+# silent in both directions, and a bare CI step stays green over a crate that does
+# not compile.
+#
+# Do NOT "fix" this by adding `--workspace` to the CI steps: on a root manifest that
+# is not a package, `--workspace` and the default set agree, and AGENTS.md forbids
+# the flag anyway. If a second member appears, it goes in BOTH lists or it is not
+# built by CI.
+default-members = ["src-tauri"]
 
-# The release profile used to live in `src-tauri/Cargo.toml`; in a workspace the
-# ROOT manifest is authoritative, so these five lines move here verbatim (same
-# values, same comment intent). `panic = "unwind"` is the ADR 0025 consequence
-# and must not change.
+# The release profile. In a workspace the ROOT manifest is authoritative, so these
+# five settings live here, not in `src-tauri/Cargo.toml` — and they must NOT move
+# there: cargo warns "profiles for the non root package will be ignored" for a
+# member-level `[profile]` table, so a member-local copy would be silently dead.
 #
-# It is now load-bearing for MORE than the app: the engine's Worker crate lives
-# in this workspace too, and cargo reads profiles from the workspace root ONLY,
-# so a standalone build of the engine silently gets cargo's defaults without it.
-# `panic = "abort"` would take the whole supervisor down with the first worker
-# that panicked.
+# ⚠ This profile governs THE APP'S BUILD ONLY, and that is a narrowing to state
+# rather than a footnote. An earlier version of this comment claimed it was
+# "load-bearing for MORE than the app" because the engine's Worker crate was a
+# member of this workspace and cargo reads profiles from the workspace root only.
+# That was true while the engine was vendored under `crates/`, and it is FALSE now:
+# a dependency's profile is never taken from the consumer's manifest, so the
+# published `archimedes-codes-harness-*` crates are compiled under whatever profile
+# the `archimedes` repo's own workspace applies, and nothing in this file reaches
+# them.
+#
+# `panic = "unwind"` stays (the ADR 0025 consequence), for the reason that actually
+# survives. The Supervisor and the Worker are TWO OS PROCESSES speaking JSONL over
+# stdio, so a Worker panic cannot take the app down whatever this profile says —
+# that isolation is the process boundary, not the profile. What `unwind` buys is
+# INSIDE the app: a panic in `fulcrum_lib` unwinds into a catchable boundary (for
+# example `commands/tray.rs`'s `catch_unwind`) instead of aborting the GUI process.
+# `panic = "abort"` would take the whole app down with the first such panic; the
+# binary grows with unwind tables — accepted.
 [profile.release]
 codegen-units = 1
 lto = true
 opt-level = 3
-# The ADR 0025 consequence: a Worker panic stays in the Worker (the
-# process dies, the app lives); the binary grows with unwind tables —
-# accepted.
 panic = "unwind"
 strip = true

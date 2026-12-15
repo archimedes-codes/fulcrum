@@ -328,7 +328,11 @@ jobs:
 
       # Windows runs the suite UNGATED-and-unredirected: nothing to point it at
       # (see the ⚠ above). Its leak guard is the census test in
-      # `src-tauri/src/agent/childproc.rs`, and nothing here.
+      # `src-tauri/tests/childproc_census.rs`, and nothing here. (This step used to
+      # name a `childproc.rs` that is engine code, re-exported by `agent/mod.rs` —
+      # no such file exists under this repo's own tree. The engine's half of that
+      # census went with the vendoring; see the coverage note in
+      # `docs/agents/repo-gotchas.md`.)
       - name: cargo test (no data-dir redirect exists on Windows)
         if: runner.os == 'windows'
         run: cargo test
@@ -779,10 +783,18 @@ jobs:
         run: bash scripts/check-rquickjs-allocator.sh
 
       # ── Guards that came IN with the engine ────────────────────────────────
-      # The agent engine moved into this repo as workspace members under
+      # The agent engine was once vendored in this repo as workspace members under
       # `crates/`, and it brought two guards with it. They are wired here rather
       # than left as scripts on disk because an unwired guard is a script nobody
-      # runs: it rots, and its green means nothing.
+      # runs: it rots, and its green means nothing. `crates/` is gone now and the
+      # engine is six crates.io dependencies, so BOTH guards read `Cargo.lock`
+      # rather than a manifest tree — the lock is the one artifact that still names
+      # the engine after the vendoring, and it is what a yank or a pin drift lands
+      # in. Note the narrowing this implies for the steps around them: `cargo fmt
+      # --all` and `cargo clippy --all-targets` carry no `--workspace` and no `-p`,
+      # so they resolve `default-members`, which is now `src-tauri` alone — one
+      # crate, not eight. (`cargo test` does not carry `--all-targets`; the same
+      # resolution applies.)
 
       # A lock cargo already has is TRUSTED, never re-resolved: `--locked`,
       # `cargo metadata --locked`, `cargo package --list` and `cargo update

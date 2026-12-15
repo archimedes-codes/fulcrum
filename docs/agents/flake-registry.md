@@ -8,8 +8,9 @@ instruction to **re-run before investigating**. None of these is a drive-by fix.
 The opening rule below is right for an OPEN entry and wrong for a closed one, so
 each entry now says which it is. **Neither `worker_e2e` entry below is one of them** — both stay
 OPEN as of 2026-12-14: a real engine defect behind their error string was found and fixed
-(`fulcrum-harness` PR (#59)), but measurement showed that fix does not reach either test, so what
-remains is the unexplained empty-capture trigger (card #116). Their entries carry a MECHANISM NOTE
+(the engine crate then named `fulcrum-harness`, PR (#59)), but measurement showed that fix does
+not reach either test, so what remains is the unexplained empty-capture trigger (card #116).
+Their entries carry a MECHANISM NOTE
 saying so; **do not read "a real bug was fixed here" as "this entry is closed".**
 ⚠ **A SECOND mechanism note, dated the same day, revises the first one for the deny entry — read
 `docs/research/empty-capture-trigger-the-artifact-nobody-read.md` first.** It reads the deny entry's
@@ -243,7 +244,7 @@ Two rules apply to every entry here:
   first attempt (new macOS job `145987482828`), third time, first attempt each time.
   **MECHANISM NOTE (2026-12-14) — the "two #122 guards" diagnosis for this entry does not hold, and
   the fix that shipped does NOT close it.** The guard contradiction was real and is fixed in the
-  engine (`fulcrum-harness`, PR (#59)) — see
+  engine (the crate then named `fulcrum-harness`, PR (#59)) — see
   `docs/research/settled-with-no-output-two-guards-one-rule.md` for the full mechanism. But three
   measurements say it is not this entry's cause:
   1. **The error string does not identify a guard.** `"the subagent settled with no output"` is
@@ -386,7 +387,7 @@ Two rules apply to every entry here:
   rather than trusting the integer, and note the floor it has: such a scan **under-counts**, because a
   run whose failing attempt's log has aged out returns 0 bytes and is then indistinguishable from a
   green one.
-  **The limit that must travel with the count: the `fulcrum-harness` 0.12.11 pin bump (`96fcba32`,
+  **The limit that must travel with the count: the engine pin bump to 0.12.11 (`96fcba32`,
   2026-12-14) has ONE green run on `main` behind it, and one green run is NOT evidence of absence at
   this rate** — the observed rate is roughly one observation every one to three days, and the newest
   observation here (`48946418032`, 2026-12-12) is two days old on a branch, not on `main`. The bump
@@ -506,10 +507,12 @@ Two rules apply to every entry here:
   created it, `24b8e06a`, and every rev between that and the move still carry it, so a reader who wants
   the pre-extraction text checks it out at any rev in that window; both bounds are `main`-reachable, so
   neither is an orphaned citation. The text itself now lives in
-  the `fulcrum-harness` crate as `src/harness/provider/transport.rs` (crate-rooted; read at the version
+  the engine crate (then named `fulcrum-harness`) as `src/harness/provider/transport.rs`
+  (crate-rooted; read at the version
   `src-tauri/Cargo.toml` pins rather than at a remembered number). The measurement stands:
   **0 differing lines**, only its
-  path moved (`agent/harness/` → `crates/fulcrum-core/src/harness/`). Same advice as the two above:
+  path moved (`agent/harness/` → the engine package's `src/harness/`, today
+  `archimedes-codes-harness-core` on crates.io). Same advice as the two above:
   re-run before investigating, and do not touch the 50/200 ms thresholds, which only moves the flake.
 - **`scripts/check-temp-dir-census.test.sh` case 13 (`--self-test leaves the real
   census base unchanged`) reddens on a loaded Linux box, and the assertion is
@@ -615,7 +618,7 @@ Two rules apply to every entry here:
   (`agent/session/tests/mod.rs`) is a different PROCESS holding its own copy of that static, so a
   cross-binary env bleed is arithmetically impossible. What the evidence does fit: both failures are
   a MINT resolving to `None` and the target binary reports `finished in 0.05–0.08 s` — far inside the
-  `HTTP_TIMEOUT` of **30 s** that `fulcrum-harness`'s `provider_auth/gcloud.rs` sets (line 47 at the pinned
+  `HTTP_TIMEOUT` of **30 s** that the engine's `provider_auth/gcloud.rs` sets (line 47 at the pinned
   **0.3.3**; re-check it on any bump, since the constant lives in the published crate and NOT in this tree —
   `grep -rn HTTP_TIMEOUT src-tauri/src src-tauri/tests` prints nothing), so the ADC leg failed fast rather than timing out:
   an absent-or-unreadable ADC file, a
@@ -981,7 +984,7 @@ Two rules apply to every entry here:
   `test result: FAILED. 3 passed; 1 failed`. **`gh run rerun --failed` went green on the first
   attempt** (ubuntu job `151534279214`, `cargo test` success), and windows, macos and Shell scripts
   were `SUCCESS` at the same commit on the first attempt. The branch's delta is a two-line
-  `fulcrum-harness` pin bump plus three markdown files, so `src-tauri/tests/mail_ipc.rs` and the
+  engine pin bump plus three markdown files, so `src-tauri/tests/mail_ipc.rs` and the
   mail command surface are untouched — the same innocence argument as the first observation, and it
   now covers a change of a different kind (a registry version bump), which is worth knowing: **a pin
   bump is not innocent-by-inspection here either, so re-run rather than reasoning about it.**

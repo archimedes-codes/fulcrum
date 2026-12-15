@@ -40,9 +40,9 @@
 # written into the SAME directory on purpose — matching them would make this
 # guard permanently red, and a permanently red guard is a guard nobody reads.
 #
-# The `diagnostics.log` half is the WIDENING that fulcrum-harness 0.4.2 made
+# The `diagnostics.log` half is the WIDENING that the engine harness's 0.4.2 made
 # necessary, and it is not the same kind of file as the two above. `debuglog` is
-# env-gated, so a suite that never sets `FULCRUM_DEBUG` never writes
+# env-gated, so a suite that never sets `ARCHIMEDES_DEBUG` never writes
 # `supervisor.log`; `diagnostics` is ALWAYS ON once armed, and from 0.4.2 the
 # desktop arms the Worker's channel from the `start` envelope
 # (`StartEnv::diagnostics_dir`, wired in `agent/session/mod.rs` from the app data
@@ -121,7 +121,7 @@ done <"$listing"
 if [[ "$found" -ne 0 ]]; then
   echo "error: the test suite wrote crash or diagnostics logs into the data directory it was given" >&2
   echo "  a crash log means a test panic reached a live crash-log hook — the hook must be handed a directory the tests own (crash-log-hardening Task 1), and \`dirs::data_dir()\` must stay out of \`crashlog.rs\`'s production region (Task 2's census)" >&2
-  echo "  a diagnostics.log means something ARMED the always-on channel in a test — the Worker's channel is armed only by the \`start\` envelope's \`StartEnv::diagnostics_dir\` (fulcrum-harness 0.4.2+), so a test that arms it writes the user's real data dir on a plain \`cargo test\`. Test \`StartEnv\`s leave the field \`None\` = unarmed = nothing written; keep it that way." >&2
+  echo "  a diagnostics.log means something ARMED the always-on channel in a test — the Worker's channel is armed only by the \`start\` envelope's \`StartEnv::diagnostics_dir\` (the engine harness gained it in 0.4.2; today it is the pinned \`archimedes-codes-harness-worker\` crate), so a test that arms it writes the user's real data dir on a plain \`cargo test\`. Test \`StartEnv\`s leave the field \`None\` = unarmed = nothing written; keep it that way." >&2
   exit 1
 fi
 

@@ -306,8 +306,8 @@ palette-preview: ## Render every Palette reading from the real compiled styleshe
 # No `--manifest-path` anywhere below: the repo root IS the cargo root now (the
 # `[workspace]` lives in the root `Cargo.toml`), so `Cargo.lock` and `target/` stay
 # in one place. Since T8b/S8b.4-part-3 there is exactly ONE member — `src-tauri`;
-# `fulcrum-harness` is a crates.io dependency, so it is BUILT as a dependency but
-# is not a member and cannot be selected with `-p`.
+# `archimedes-codes-harness-*` is a set of crates.io dependencies (six exact pins), so those
+# crates are BUILT as dependencies but are not members and cannot be selected with `-p`.
 
 .PHONY: test-rust
 test-rust: ## Rust tests
