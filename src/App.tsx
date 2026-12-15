@@ -609,7 +609,7 @@ function App() {
                   sidebar or the Mail sidebar. PERMANENT (spec D2), hence mounted
                   ABOVE the ternary rather than in its else-branch. */}
               <LeftSidebarShell
-                settingsOpen={view === "settings"}
+                currentView={view}
                 onToggleSettings={() =>
                   setView((current) => (current === null ? "settings" : null))
                 }
