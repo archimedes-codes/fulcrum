@@ -153,8 +153,10 @@ writer's own code:
   `fulcrum.db`, `mail.db`, `mail-blobs/`, `email-auth.json`, `diagnostics.log`, and
   `crash-*.log` — which today are **supervisor-only**: the Supervisor's hook writes
   `crash-<ts>-supervisor-<pid>.log` here (`lib.rs:465`), while the Workers' hook is
-  handed `<data_dir>/archimedes/` (`worker/worker/mod.rs:122-123`'s
-  `hook(base.join("archimedes"))`), so worker-shaped `crash-*.log` files land under
+  handed `<data_dir>/archimedes/`
+  (`archimedes-codes-harness-worker-0.12.12/src/worker/mod.rs:123`'s
+  `hook(base.join("archimedes"))` — the published crate, not `v0.1.0`'s vendored copy,
+  whose line said `fulcrum`), so worker-shaped `crash-*.log` files land under
   `archimedes/` instead. (`settings.json` is NOT under this directory — it
   belongs to `<config_dir>/fulcrum/`, `lib.rs:831`; `config.rs:87-88` joins it onto
   `config_dir`, so the data-directory listing above carries the rest. The other
@@ -166,8 +168,9 @@ writer's own code:
   (`oauth.rs:111-116`), `supervisor.log` (written by `debuglog.rs:78-123`'s
   `append_to`, which appends and rotates the file; its directory resolved by
   `init_from_env` at `debuglog.rs:42-54`, armed by `lib.rs:476`), and `crash-*.log` —
-  the Worker-shaped files, written by the Worker's crash hook, which the crate hands
-  `base.join("archimedes")` (`worker/worker/mod.rs:122-123`).
+  the Worker-shaped files, written by the Worker's crash hook, which the published
+  crate hands `base.join("archimedes")`
+  (`archimedes-codes-harness-worker-0.12.12/src/worker/mod.rs:123`).
 
 One more measured fact that ends the "just move everything to one place" instinct from the
 other side: **the engine calls no `dirs::config_dir()` at all** — every `config_dir` hit
@@ -176,11 +179,31 @@ parameter is `gcloud.rs:375-376`, a literal `let _ = config_dir;`) — so there 
 `~/.config/archimedes/` occupant to list. The engine's footprint is exactly the names
 above — the three it resolves itself plus the worker crash logs written into the
 directory its own crate hands the desktop's hook — under the data directory, and
-nothing else. And the `fulcrum/` list carries the same asymmetry from the other
-side: worker-shaped `crash-*.log` files lived under `fulcrum/` only while the vendored
-worker handed the hook `.join("fulcrum")` (`6640bc7`); `v0.1.0`'s vendored worker
-already handed it `.join("archimedes")` (`crates/…/worker/src/worker/mod.rs:122-123`),
-the same split the published crates carry.
+nothing else. And the `fulcrum/` list carried the same asymmetry in the opposite
+direction, which one reader has already measured backwards once — so the measurement is
+written out: at `v0.1.0` BOTH crash-log shapes resolved `<data_dir>/fulcrum/`. The
+Supervisor's hook takes `base.join("fulcrum")` (`lib.rs:457` at that tag, `lib.rs:465`
+today), and `v0.1.0`'s vendored worker hands its hook
+`base.join("fulcrum")`
+(`v0.1.0:crates/archimedes-codes-harness-worker/src/worker/mod.rs:123`),
+so worker-shaped `crash-*.log` files DID live under `fulcrum/` for that release. The
+split — supervisor under `fulcrum/`, worker under `archimedes/` — is a **HEAD**
+property, and it arrived when the worker moved to the published crate
+(`350035d`): `archimedes-codes-harness-worker-0.12.12/src/worker/mod.rs:123` reads
+`hook(base.join("archimedes"))` — and the desktop's wiring around it never changed:
+`run_worker()`'s closure (`src-tauri/src/lib.rs:432-437`, byte-identical to `v0.1.0`'s
+`:423-430`) installs the hook on whatever directory the crate resolves, so the swap of
+crates at `350035d` swapped the directory too. The vendored-vs-published conflation is the
+exact error being
+corrected here: `v0.1.0:crates/archimedes-codes-harness-worker/src/worker/mod.rs` and
+`archimedes-codes-harness-worker-0.12.12/src/worker/mod.rs` are different files with
+different words, and measuring the published crate and labelling it `v0.1.0` inverts the
+history. Both measurements re-run verbatim: `git show
+v0.1.0:crates/archimedes-codes-harness-worker/src/worker/mod.rs | sed -n '122,123p'`
+prints that line (and `git merge-base --is-ancestor 6640bc7 v0.1.0`
+confirms `6640bc7` is an ancestor of `v0.1.0`, so the vendored `fulcrum` word was
+already in that tag), while the registry tarball's same path prints
+`hook(base.join("archimedes"));`.
 
 ## 6. Why the engine is not parameterized instead
 
@@ -234,7 +257,7 @@ old file: the stranded cohort and any future downgrade both keep a document to r
   layout, which means an incorrect *future* change to either directory would also go
   uncaught — the lists above are the durable record of what each directory must hold.
 - **A whole-document parse failure can silently drop entries, and verification will not
-  see it.** `store::load`'s salvage (`store.rs:196-238`) parses a whole-document failure
+  see it.** `store::load`'s salvage (`store.rs:196-240`) parses a whole-document failure
   entry-by-entry, DROPS every entry that fails deserialization, and logs the drops to
   `debuglog` only. The migration loads through that same loader, so a legacy document
   with one malformed entry yields n−1 credentials, the copy publishes the n−1 it

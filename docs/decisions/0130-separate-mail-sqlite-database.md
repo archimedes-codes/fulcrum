@@ -45,12 +45,14 @@ has zero hits for `decisions/0130`). What is now false:
 
 Both are wrong, and the error is a double-counted app-name segment: `app_data_dir`
 already ends in the app-name segment — `archimedes` when this file was written (its
-authoring commit `d585a14` resolves it at `lib.rs:765`, as does `6640bc7`'s parent at
-`lib.rs:795`), `fulcrum` since (`src-tauri/src/lib.rs:836`) — while both databases are
-created under it **directly**: `fulcrum.db` at `lib.rs:159`, `mail.db` at
+authoring commit `d585a14` resolves it at `lib.rs:765`, as does `6640bc7`'s
+parent at `lib.rs:795`), `fulcrum` since (`src-tauri/src/lib.rs:836`) — while both
+databases are created under it **directly**: `fulcrum.db` at `lib.rs:159`, `mail.db` at
 `src-tauri/src/mail/service.rs:110-111` (the same call that creates `mail-blobs/` at
-`:111`). Read literally, the body's wording resolves to `…/archimedes/archimedes/mail.db`
-under the identity it was written in and to `…/fulcrum/archimedes/mail.db` today;
+`:111`). Read literally, the body's wording resolves to `…/<identity>/archimedes/mail.db`
+— `…/archimedes/archimedes/mail.db` under the identity it was written in,
+`…/fulcrum/archimedes/mail.db` today — the doubled form resolving under **both**
+identities, only the identity segment differing;
 neither doubled form resolves in any tree checked for this correction (`d585a14`,
 `6640bc7^`, `v0.1.0`, HEAD).
 `6640bc7` renamed the database names inside this body (`archimedes.db` → `fulcrum.db`)
