@@ -934,6 +934,23 @@ concerns about engine-side files. They are NOT covered by any guard in this repo
 a change to the pinned engine version is not checked here for them — the only
 engine-side signal this repo has is `cargo test` compiling against the new version.
 
+Two more things follow from the same deletion, and both are coverage losses rather
+than facts anyone would guess:
+
+- **`tool_specs_advertises_the_nineteen_engine_owned_tools` is gone with it.** That
+  invariant was a `#[cfg(test)]` test in
+  `archimedes-codes-harness-coding/src/harness/tool_specs.rs`, so it stopped running
+  here the moment the crate became a dependency — no manifest change could have kept
+  it, and no compiler error marked its absence. The 19-name claim is still policed,
+  but from the other side: `src-tauri/src/agent/host_tools/tests/surface.rs` asserts
+  the composed advertised set (`tool_specs()` ++ the desktop's host specs) by name and
+  pins the engine half at **19**. Re-pin THAT file, not a test that no longer runs.
+- **The engine's own `coding-tools` gate is not selectable, so the 19 is not
+  configurable either.** The published crate has no `[features]` table at all; see
+  `AGENTS.md` §*`coding-tools`: the gate that is NOT selectable* for the measurement
+  and for the unanswered question about intent. A future reader looking for an OFF
+  build to pin will not find one, and that is the state, not an oversight.
+
 **A stale-artifact footnote for `scripts/check-no-stray-processes.sh`.** Its
 `MATCH_IMAGES` still names four images, two of which — `fake_worker_core` and
 `fake_mcp_stdio_core` — were bins of the engine crates and are declared by NO manifest
@@ -943,3 +960,55 @@ repo builds must be found in `src-tauri/Cargo.toml`, and the names nothing here 
 must be reported as undeclared rather than silently accepted. If you ever want the
 watch list to say only what exists, deleting those two is a deliberate change to that
 list — not a cleanup the floor will force.
+
+## The six engine crates came from `archimedes`, and the tarball says so
+
+The agent engine is six `archimedes-codes-harness-*` crates consumed from crates.io
+at an exact pin (`=0.12.12`). They are **not** in this checkout — `crates/` was
+deleted, the six are not workspace members, and `-p` cannot select them. Two things
+people get wrong about that, both measured:
+
+**1. Where the code actually is.** Read engine behaviour in the extracted registry
+sources at the pinned version, never in this tree:
+
+```
+~/.cargo/registry/src/*/archimedes-codes-harness-<crate>-0.12.12/
+```
+
+An old document citing `crates/archimedes-codes-harness-core/src/…` names a path that
+no longer resolves here. (Citations inside `docs/decisions/` and `docs/features/` are
+historical and stay as written — ADR 0091's amendments rule — so read them as
+"the engine at that time", not as a pointer.)
+
+**2. Which repository published them, proved rather than assumed.** Every one of the
+six tarballs carries `.cargo_vcs_info.json`:
+
+```json
+{ "git": { "sha1": "fdbfae962a9d74a4a84f31aa98a30941d67191d4" },
+  "path_in_vcs": "crates/archimedes-codes-harness-<crate>" }
+```
+
+That commit is an **`archimedes`** commit — "feat!(mail)!: strip the email surface
+out of Archimedes (#297)" — and it **does not exist in this repository**:
+`git cat-file -t fdbfae9…` fails here, while `git merge-base --is-ancestor` confirms
+it over in `archimedes`. The published crates' own manifests agree
+(`repository = "https://github.com/archimedes-codes/archimedes"`).
+
+Why that matters rather than being trivia: it means there is **no fork to reconcile
+in this tree**. The engine's behaviour, its feature set (including the absent
+`coding-tools` gate), its identity strings (`ARCHIMEDES_DEBUG`,
+`<data dir>/archimedes`, `~/.config/archimedes`) and its test coverage are all owned
+by the sibling repo. Anything you would change about the engine is an `archimedes`
+change, and a red engine-side invariant is not something a guard in this repo can
+see — the only engine-side signal here is `cargo test` compiling against the pinned
+version.
+
+**Re-runnable check** (from the repo root; needs the registry extracted, which a
+plain `cargo fetch` does):
+
+```bash
+for d in ~/.cargo/registry/src/*/archimedes-codes-harness-*-0.12.12; do
+  printf '%s ' "$(basename "$d")"; jq -r '.git.sha1' "$d/.cargo_vcs_info.json"
+done
+git cat-file -t fdbfae962a9d74a4a84f31aa98a30941d67191d4   # fails HERE, on purpose
+```
