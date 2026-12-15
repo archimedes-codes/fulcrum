@@ -164,7 +164,8 @@ fn the_composed_advertised_set_is_the_twenty_six_names_plus_the_two_this_repo_wr
         "the composed set must be EXACTLY the 19 names the crate still advertises \
          PLUS the eight host verbs this repo wrote (`mark_done`, `specstream_search`, \
          and the six draft-only Mail host tools). \
-         The 19 engine names were MEASURED off `archimedes-codes-harness` 0.7.0's \
+         The 19 engine names were MEASURED off `archimedes-codes-harness-coding`
+         0.7.0's \
          `tool_specs()` (26 names) minus the seven board verbs F3 moved to the \
          desktop — which is why `create_task`, `edit_task`, `get_artifact`, `get_task`, \
          `list_board`, `move_task` and `write_artifact` are absent from BOTH halves \

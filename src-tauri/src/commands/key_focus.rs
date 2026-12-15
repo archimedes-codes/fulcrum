@@ -204,7 +204,7 @@ pub(crate) fn grab_webview_key_focus<R: tauri::Runtime>(handle: &tauri::AppHandl
 /// The real path is preferred when it still exists, so nothing about a healthy
 /// start changes: the AppImage case (where `current_exe()` resolves THROUGH the
 /// FUSE mount to `/tmp/.mount_*/usr/bin/fulcrum`, and that path is
-/// load-bearing for the env scrub in `archimedes_codes_harness::hostenv`) and every
+/// load-bearing for the env scrub in `archimedes_codes_harness_coding::hostenv`) and every
 /// installed build keep the argv[0] they have always had. The fallback is only
 /// reached when the name is gone.
 ///

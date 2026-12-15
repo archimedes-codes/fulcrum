@@ -154,7 +154,9 @@ fn resolve_launch_ignores_a_settings_file_holding_a_different_override() {
         // frontmatter names `bash`, which `tool_specs()` carries, so the host
         // half of `narrow`'s membership set is irrelevant to what is asserted.
         &[],
-        // (ADR 0126, `archimedes-codes-harness` 0.12.0) `None` is the honest value for the
+        // (ADR 0126, `archimedes-codes-harness` 0.12.0 — a HISTORICAL version citation;
+        // the engine is the six `archimedes-codes-harness-*` crates now) `None` is
+        // the honest value for the
         // GATE argument here for the same reason `&[]` is honest for the host
         // list: this case pins WHICH MAP AUTHORIZES a model (the packaged one,
         // not the file on disk) and asserts nothing about the tool surface.

@@ -68,6 +68,20 @@ use std::sync::Arc;
 // ── the one file that stayed desktop ────────────────────────────────────────
 pub mod refresh;
 
+// ── the DESKTOP half of the `KeyHelperRunner` seam ──────────────────────────
+// `crates/`'s umbrella `provider_auth` facade used to install
+// `ChildprocKeyHelperRunner` as the process-wide default runner as a SIDE EFFECT
+// of every resolve call. The engine is consumed from crates.io as six owner-named
+// crates now, so that wrapper is gone and nothing on the resolve path installs it.
+// This module is where the desktop installs it instead — read its header for why
+// the failure mode when nobody does is SILENT.
+mod desktop_runner;
+// `pub`, NOT `pub(crate)`, and the difference is load-bearing: an INTEGRATION
+// target (`src-tauri/tests/provider_headers.rs`) has to be able to name it, because
+// it calls `resolve_bearer_at` — CORE's, which installs nothing — directly. A
+// `pub(crate)` re-export is a fine default and the wrong one here.
+pub use desktop_runner::install_desktop_key_helper_runner;
+
 // ── T7/S7.1 + S7.2: the seven files that moved, as MODULE aliases (six today) ─
 // The exact list this file declared before the move, minus `refresh` (declared
 // above), `headers` (aliased below) and `key_helper` (the crate owns it, but no
@@ -77,7 +91,7 @@ pub mod refresh;
 // the traffic: `crate::agent::provider_auth::gcloud::TestAdcOverride`
 // (`session/mod.rs`'s cfg(test) ADC fixture + `tests/provider_gcloud_adc.rs`)
 // needs the MODULE, not just the named symbols.
-pub use archimedes_codes_harness::provider_auth::{
+pub use archimedes_codes_harness_core::provider_auth::{
     budget, cli_sso, gcloud, litellm_oauth, oidc, store,
 };
 
@@ -104,7 +118,7 @@ impl budget::ProviderSource for SettingsProviderSource {
 /// "here is where settings live").
 ///
 /// The seam's other half is the crate's
-/// [`BudgetPoller::new_with_source`](archimedes_codes_harness::provider_auth::budget::BudgetPoller::new_with_source),
+/// [`BudgetPoller::new_with_source`](archimedes_codes_harness_core::provider_auth::budget::BudgetPoller::new_with_source),
 /// which takes an `Arc<dyn ProviderSource>` — a shape no desktop call site wants
 /// to spell, because every desktop call site has a settings DIRECTORY. This
 /// helper is where the directory becomes a source, so `load_settings` is named
@@ -128,11 +142,11 @@ pub fn budget_poller_for(
 // crate now owns six of them under `provider_auth` — but the ALIAS stays,
 // because `session/mod.rs` (two `validate_base_url` calls) and
 // `tests/provider_headers.rs` still address `provider_auth::headers::…`.
-pub use archimedes_codes_harness::provider_headers as headers;
+pub use archimedes_codes_harness_core::provider_headers as headers;
 
 // ── the named surface, as this file exported it before the move, minus the
 // names no desktop path ever spelled ──────────────────────────────────────────
-// Everything here resolves through `archimedes_codes_harness::provider_auth` via the module
+// Everything here resolves through `archimedes_codes_harness_core::provider_auth` via the module
 // aliases above — `budget` included since S7.2, `refresh` the one desktop
 // module. The three free functions that used to be DEFINED here are re-exported
 // from the crate — `resolve_bearer_at` is named by `commands/settings.rs`,
@@ -148,7 +162,19 @@ pub use budget::{
     BUDGET_POLL_INTERVAL_MILLIS,
 };
 // The three functions this file USED TO DEFINE, now crate-owned.
-pub use archimedes_codes_harness::provider_auth::{
+//
+// ⚠ TWO NAMES ON THE NEXT THREE LINES CHANGE WHAT THEY MEAN, not just where they
+// point, and that is not a comment worth skipping. Before the engine moved to
+// crates.io, `run_budget_tick` above and `resolve_bearer` / `resolve_bearer_at`
+// below resolved through the umbrella's `provider_auth` facade, whose wrappers
+// each called `ensure_default_key_helper_runner()` before delegating. They now
+// resolve to CORE's own functions, which install NOTHING.
+//
+// That is NOT a newly-dropped guard, and it is only safe because the install moved
+// from "every call installs it" to ONE call site — `session/mod.rs`'s resolve site,
+// immediately before its `resolve_bearer` — plus the eager startup install. A
+// future reader comparing the two paths will otherwise think a guard went missing.
+pub use archimedes_codes_harness_core::provider_auth::{
     gcloud_token_auth_enabled, resolve_bearer, resolve_bearer_at,
 };
 // From here down, the named block VERBATIM as it landed before the move — the

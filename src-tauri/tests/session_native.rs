@@ -532,7 +532,7 @@ async fn resuming_legacy_bare_uuid_session_preserves_id() {
 /// `MaxTokens` rather than the silent `EndTurn`.
 ///
 /// The scenario is NOT subagent-gated: it lives in the fixture's `Inbound::Prompt`
-/// text match beside every other scenario (`archimedes_codes_harness::fixtures::worker`),
+/// text match beside every other scenario (`archimedes_codes_harness_worker::fixtures::worker`),
 /// and the desktop's `fake_worker` bin is a shim onto that `worker_main`, so the
 /// frames reach a MAIN session unchanged. The crate's own tests drive it as a
 /// CHILD's turn (the #122 capture-reclassification work); asserting it on a main

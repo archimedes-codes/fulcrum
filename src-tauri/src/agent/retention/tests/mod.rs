@@ -8,7 +8,7 @@ use crate::agent::worker::manager::WorkerFactory;
 // an edit, not a new line, so Step 7 still adds no `use` STATEMENT.
 use crate::agent::{EventSink, SessionInfo, SessionManagerBuilder};
 use crate::storage::Db;
-use archimedes_codes_harness::seams::FulcrumPersistence;
+use archimedes_codes_harness_core::seams::FulcrumPersistence;
 use std::path::{Path, PathBuf};
 
 // NOTE for Step 7: `FulcrumPersistence` is what makes `deps.batched.record_message(..)` resolve, and
@@ -339,7 +339,7 @@ fn subagent(id: &str, dir: &Path) -> SessionInfo {
 /// `tests/storage.rs:263` uses): two live connections on one WAL file is a lock conversation nobody
 /// needs to have inside a unit test.
 fn age(db_path: &Path, id: &str, ms: i64) {
-    let cutoff = archimedes_codes_harness::clock::now_ms() - ms;
+    let cutoff = archimedes_codes_harness_core::clock::now_ms() - ms;
     {
         let conn = rusqlite::Connection::open(db_path).expect("raw open of the fixture db");
         conn.execute(

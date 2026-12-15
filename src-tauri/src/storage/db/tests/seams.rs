@@ -27,7 +27,7 @@
 
 use crate::storage::db::*;
 
-use archimedes_codes_harness::seams::{FulcrumPersistence, StoreError};
+use archimedes_codes_harness_worker::seams::{FulcrumPersistence, StoreError};
 
 /// (S4's gate, unit half) `Db` IS a `FulcrumPersistence`.
 ///

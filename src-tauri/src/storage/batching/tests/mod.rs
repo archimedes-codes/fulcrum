@@ -26,7 +26,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use archimedes_codes_harness::seams::FulcrumPersistence;
+use archimedes_codes_harness_core::seams::FulcrumPersistence;
 
 use super::{DrainReason, DrainStage};
 use crate::storage::{BatchingPersistence, Db, DEFAULT_FLUSH_INTERVAL};
@@ -952,7 +952,7 @@ async fn the_unbatched_writes_reach_the_db_immediately() {
     // claim about a decorator whose whole job is to defer SOME writes. Both trait
     // items now answer the honest "no `spaces` table" error from `db/seams.rs`, so
     // there is nothing to buffer and nothing to read back; the two items belong to
-    // `crates/archimedes-codes-harness-core` and deleting them is that crate's call.
+    // `archimedes-codes-harness-core` and deleting them is that crate's call.
 }
 
 /// `record_session` must NOT be a flush point either — it runs once per frame on

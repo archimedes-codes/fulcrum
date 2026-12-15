@@ -223,7 +223,7 @@ pub fn open(href: &str, cwd: Option<&Path>) -> Result<(), String> {
     }
 }
 
-/// The desktop's implementation of the crate's `archimedes_codes_harness::mcp::OpenRequester`
+/// The desktop's implementation of the crate's `archimedes_codes_harness_mcp::OpenRequester`
 /// (T5/S3, edge E6).
 ///
 /// # Why this type is here and the trait is in the crate
@@ -246,7 +246,7 @@ pub fn open(href: &str, cwd: Option<&Path>) -> Result<(), String> {
 /// had.
 pub struct DesktopOpenRequester;
 
-impl crate::agent::mcp::OpenRequester for DesktopOpenRequester {
+impl archimedes_codes_harness_mcp::OpenRequester for DesktopOpenRequester {
     fn open(&self, url: &str) -> Result<(), String> {
         open(url, None)
     }
@@ -254,7 +254,7 @@ impl crate::agent::mcp::OpenRequester for DesktopOpenRequester {
 
 /// The shared handle the MCP wiring passes around (a unit struct, so one
 /// allocation is all there is — and every site could equally construct its own).
-pub fn desktop_open_requester() -> std::sync::Arc<dyn crate::agent::mcp::OpenRequester> {
+pub fn desktop_open_requester() -> std::sync::Arc<dyn archimedes_codes_harness_mcp::OpenRequester> {
     std::sync::Arc::new(DesktopOpenRequester)
 }
 
@@ -267,16 +267,18 @@ mod tests {
     const CWD: &str = "/home/u/proj";
 
     // `every_desktop_mcp_manager_carries_the_open_requester` MOVED into the engine
-    // crate in T8b/S8b.4, as
-    // `archimedes_codes_harness::source_lints::every_crate_mcp_manager_carries_the_open_requester`.
+    // crate in T8b/S8b.4, where it lives in that crate's own `#[cfg(test)]` source
+    // lints beside the `harness/loop.rs` it reads. IT IS NOT REACHABLE FROM HERE AND
+    // HAS NO PATH TO BE CITED AT: `#[cfg(test)]` does not survive into a dependency,
+    // so a test in this package cannot import it, full stop.
     //
-    // It read `../crates/fulcrum-core/src/harness/loop.rs` by PATH and asserted
+    // It asserted
     // nothing about the DESKTOP — only that this crate's two `McpManager::new(`
     // sites each reach `.with_open_requester(` before their `;`. That is a claim
     // about the crate's own construction sites, so it belongs in the crate; and it
-    // had to, because after T8b the desktop consumes the engine as a GIT
+    // had to, because after T8b the desktop consumes the engine as a registry
     // dependency, whose cargo checkout lands under
-    // `~/.cargo/git/checkouts/<name>-<hash>/<rev>/` and therefore has NO stable
+    // `~/.cargo/registry/src/<index>/<name>-<version>/` and therefore has NO stable
     // path this file could name. Deleting it here without moving it would have been
     // the silent half of the split: no compile error, no red test, one less
     // guarantee.
@@ -286,11 +288,12 @@ mod tests {
     // proof.
 
     // `the_production_loop_caller_passes_the_desktop_opener` below was SPLIT, not
-    // moved: it read TWO trees — the crate's `worker/core.rs` (structure) and the
-    // desktop's `lib.rs` (the needle). Its crate half is now
-    // `archimedes_codes_harness::source_lints::the_crate_threads_the_opener_into_its_production_loop`;
-    // what stays here is the DESKTOP needle, which the crate must never be able to
-    // read (desktop → crate is the legal direction; the reverse is the crossing the
+    // moved: it read TWO trees — the engine's `worker/core.rs` (structure) and the
+    // desktop's `lib.rs` (the needle). Its engine half lives in that crate's own
+    // `#[cfg(test)]` source lints and is NOT reachable from here — no path exists to
+    // cite, because `#[cfg(test)]` does not survive into a dependency. What stays
+    // here is the DESKTOP needle, which the crate must never be able to
+    // read (desktop → engine is the legal direction; the reverse is the crossing the
     // whole boundary exists to prevent).
 
     /// (T5/S5a SEAM 2, SPLIT by T8b/S8b.4) The DESKTOP half of the opener wiring:
@@ -302,10 +305,10 @@ mod tests {
     /// STRUCTURE — one production `#[cfg(test)]` split, one production
     /// `AgentLoop::new(`, `default_build_loop` takes the opener, that call passes it,
     /// production constructs no opener) and the desktop's `lib.rs` (the NEEDLE).
-    /// The structure half is now
-    /// `archimedes_codes_harness::source_lints::the_crate_threads_the_opener_into_its_production_loop`,
-    /// because a desktop-side `../crates/fulcrum-core/...` read cannot survive the
-    /// engine becoming a GIT dependency (a cargo git checkout has no stable path).
+    /// The structure half is now in the engine's own `#[cfg(test)]` source lints,
+    /// and there is NO PATH from here that names it: `#[cfg(test)]` does not survive
+    /// into a dependency, and a desktop-side read of the engine's source cannot
+    /// survive it being a registry dependency (a cargo checkout has no stable path).
     /// The needle stays HERE, and it could not have gone the other way: asserting
     /// that the desktop passes `crate::open::desktop_open_requester()` requires
     /// naming a desktop module, and the crate may never do that
@@ -339,7 +342,7 @@ mod tests {
     /// # Why the scan is SCOPED to `run_worker`'s own body
     ///
     /// Since S8.4 the site is `src-tauri/src/lib.rs::run_worker`, which must pass
-    /// `crate::open::desktop_open_requester()` to `archimedes_codes_harness::worker::run_worker(…)`
+    /// `crate::open::desktop_open_requester()` to `archimedes_codes_harness_worker::worker::run_worker(…)`
     /// — exactly once. S8.2's needle lived on the `agent/worker/mod.rs` wrapper;
     /// S8.4 DELETED that wrapper, so the needle moved with the call site — pointing
     /// at a file that no longer holds it would be the unfalsifiable-needle failure
@@ -353,7 +356,7 @@ mod tests {
     /// # Non-vacuity (measured on this half)
     ///
     /// Replace `crate::open::desktop_open_requester(),` in `lib.rs::run_worker` with
-    /// a placeholder opener (`std::sync::Arc::new(archimedes_codes_harness::mcp::NoOpenRequester),`)
+    /// a placeholder opener (`std::sync::Arc::new(archimedes_codes_harness_mcp::NoOpenRequester),`)
     /// → this fails naming the call site, while the workspace still compiles green —
     /// which is precisely why the lint is worth having. Re-proved for S8b/S8b.4 (see
     /// the run's report); the crate-side half's parameter assert is proved there too.
@@ -403,19 +406,30 @@ mod tests {
             .map(|(n, l)| (*n, *l))
             .collect::<Vec<_>>();
 
+        // THE NEEDLE IS THE ENGINE'S CURRENT SPELLING. It is a literal because the
+        // whole point is that this file reads `lib.rs` as TEXT: a `contains` on the
+        // call as written. So it has to move with the call — the engine is consumed
+        // from crates.io as six owner-named crates now, so `lib.rs`'s hand-off reads
+        // `archimedes_codes_harness_worker::worker::run_worker(`, and a needle left on
+        // the old one-umbrella spelling would count ZERO and redden with a message
+        // about an unwired worker entry — a lint whose purpose is to catch a SECOND
+        // entry, so the failure text would point somewhere else entirely.
         let call_lines: Vec<usize> = body
             .iter()
-            .filter(|(_, l)| l.contains("archimedes_codes_harness::worker::run_worker("))
+            .filter(|(_, l)| l.contains("archimedes_codes_harness_worker::worker::run_worker("))
             .map(|(n, _)| *n)
             .collect();
         assert_eq!(
             call_lines.len(),
             1,
-            "expected exactly 1 call to `archimedes_codes_harness::worker::run_worker(` inside \
+            "expected exactly 1 call to `archimedes_codes_harness_worker::worker::run_worker(` inside \
              `lib.rs::run_worker` ({fn_line}..{fn_end}) (the S8.4 shim — the ONE \
              desktop site that supplies the opener), found {call_lines:?}: a second \
              one would be an unwired worker entry this lint does not read, and zero \
-             means the desktop still reaches a wrapper the crate no longer exposes",
+             means the call changed shape or spelling — the engine is reached as \
+             owner-named crates now, so this needle has to name the same crate the \
+             call does, or the lint reads nothing and reports a second-entry problem \
+             it was never asked about",
         );
         // The desktop must NOT keep a wrapper of its own: `agent/worker/mod.rs`
         // is a pure re-export shell since S8.4, so a `run_worker_inner(` spelling
@@ -476,14 +490,15 @@ mod tests {
     }
 
     // `the_harness_takes_the_opener_instead_of_constructing_it` MOVED into the
-    // engine crate in T8b/S8b.4, as
-    // `archimedes_codes_harness::source_lints::the_harness_takes_the_opener_instead_of_constructing_it`.
+    // engine crate in T8b/S8b.4, into that crate's own `#[cfg(test)]` source lints —
+    // NOT REACHABLE from here, and no path exists to cite, because `#[cfg(test)]`
+    // does not survive into a dependency.
     //
-    // It read `../crates/fulcrum-core/src/harness/loop.rs` and asserted an ABSENCE
+    // It read the engine's `harness/loop.rs` and asserted an ABSENCE
     // (`crate::open::` appears nowhere in that module) plus a PRESENCE (the
     // constructor takes the opener; the rebuild re-uses the stored one). Both
-    // claims are about the crate, and after T8b no path from here can name that
-    // file — a git dependency's cargo checkout has no stable location.
+    // claims are about the engine, and after T8b no path from here can name that
+    // file — a registry dependency's cargo checkout has no stable location.
     //
     // The crate-side copy is STRONGER than the desktop one was, not just relocated:
     // the crate can assert the absence of `crate::open::` over its OWN whole tree

@@ -2,11 +2,13 @@
 //!
 //! Three things this file exists to make CI-red:
 //!
-//! 1. **Zero `gcloud` CLI subprocess** — MOVED to the engine crate in T8b/S8b.4
-//!    (`archimedes_codes_harness::source_lints::gcloud_rs_never_spawns_a_subprocess`). It was
-//!    a childproc-style source census reading
-//!    `../crates/fulcrum-core/src/provider_auth/gcloud.rs` by PATH, and after T8b
-//!    the desktop consumes that crate as a GIT dependency, whose cargo checkout
+//! 1. **Zero `gcloud` CLI subprocess** — MOVED to the engine crate in T8b/S8b.4,
+//!    into that crate's own `#[cfg(test)]` source lints. IT HAS NO CITABLE PATH:
+//!    `#[cfg(test)]` does not survive into a dependency, so nothing in this package
+//!    can name the lint. It was
+//!    a childproc-style source census reading the engine's
+//!    `provider_auth/gcloud.rs` by PATH, and after T8b
+//!    the desktop consumes that crate as a registry dependency, whose cargo checkout
 //!    has no stable path at all — so the lint had to move with the source it
 //!    lints. Nothing about the guarantee changed; only its home did.
 //! 2. **The ADC path never touches the credential store** — the census half of
@@ -182,23 +184,28 @@ const TEST_TTL: std::time::Duration = std::time::Duration::from_secs(3600);
 // ── 1./2. the two source censuses: MOVED to the engine crate in T8b/S8b.4 ──
 //
 // `gcloud_rs_never_spawns_a_subprocess` and `gcloud_rs_never_calls_store` now live
-// in `archimedes_codes_harness::source_lints`, beside the `gcloud.rs` they lint. They read
-// `../crates/fulcrum-core/src/provider_auth/gcloud.rs` by PATH from here, and that
-// is the read a GIT dependency makes impossible: a cargo git checkout lands under
-// `~/.cargo/git/checkouts/<name>-<hash>/<rev>/`, so no path from the desktop can
+// in the engine's own `#[cfg(test)]` source lints, beside the `gcloud.rs` they lint.
+// There is NO PATH from here that names them — two separate reasons, and neither is
+// fixable by finding a better spelling: `#[cfg(test)]` does not survive into a
+// dependency, and the engine's source is not on a stable path either. They read
+// that `gcloud.rs` by PATH from here, and that
+// is the read a registry dependency makes impossible: a cargo checkout lands under
+// `~/.cargo/registry/src/<index>/<name>-<version>/`, so no path from the desktop can
 // name the engine's source after T8b — not a relative path, not an absolute one,
-// and not a "keep a copy on both sides" hack (the crate-side copy would have
+// and not a "keep a copy on both sides" hack (the engine-side copy would have
 // nothing to point at either, once the desktop is not its workspace).
 //
 // Deleting the two tests here without moving them would have been the silent half
 // of this task: no compile error, no red test, just a guarantee that stopped being
-// policed. `crates/fulcrum-core/src/source_lints.rs` records the windows-gating
+// policed. The engine-side lints record the windows-gating
 // decision that came with them (the `#[cfg(not(windows))]` gates were DROPPED, on
-// purpose) and re-derives the vacuity floors over the crate's own tree.
+// purpose) and re-derive the vacuity floors over that crate's own tree.
 //
 // The private `production_region` scanner this file grew for those two lints is
-// gone with them — the crate has ONE such scanner (`lint_scan::production_region`,
-// which `childproc`'s census shares) and a moved lint must not leave a stale
+// gone with them — the engine has ONE such scanner
+// (a `#[cfg(test)]`-gated production-region reader inside `archimedes-codes-harness-core`,
+// shared with `childproc`'s own census; also unreachable from here, and reachable
+// only behind a feature this manifest does not request) and a moved lint must not leave a stale
 // second definition behind on the wrong side of the boundary.
 
 // ── 3. the runtime never-persist assertion ────────────────────────────────

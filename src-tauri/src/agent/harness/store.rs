@@ -2,7 +2,9 @@
 //! the move (T5/S5b, the S5b RULING's BLOCKER 2).
 //!
 //! `Store` (the trait), `NoopStore`, `role_str` and the `DisplayRow` re-export
-//! moved to `crates/fulcrum-core/src/harness/store.rs`, because the crate's own
+//! moved to `archimedes-codes-harness-core`'s `harness/store.rs` (reached here as
+//! `archimedes_codes_harness_worker::harness::store`, the spelling that carries
+//! every name this directory names), because the engine's own
 //! `AgentLoop` / `compact.rs` / `loop/emit.rs` name them and a crate file cannot
 //! name a desktop module. What stayed HERE is the one implementation that holds
 //! a `storage::Db`:
@@ -10,7 +12,7 @@
 //!   * `rusqlite` is not in the crate's dependency graph — `DbError` wraps
 //!     `rusqlite::Error` and therefore cannot move (Step B-bis), so nothing that
 //!     touches a `Db` can cross the boundary;
-//!   * reaching `crate::storage` from the crate would be the `archimedes-codes-harness →
+//!   * reaching `crate::storage` from the engine would be the `archimedes-codes-harness-* →
 //!     fulcrum_lib` edge that IS the package cycle T5 exists to sever.
 //!
 //! So the desktop implements the crate's trait, exactly as `web/render.rs`
@@ -52,7 +54,7 @@
 
 use std::sync::Arc;
 
-use archimedes_codes_harness::StoreError;
+use archimedes_codes_harness_core::StoreError;
 
 use crate::agent::harness::provider::ChatMessage;
 use crate::storage::{Db, DbError};
@@ -66,7 +68,7 @@ use crate::storage::{Db, DbError};
 // (`loop/emit.rs`, `compact.rs`) moved with the crate, so nothing on the desktop
 // names it — the A.3 rule is that the STAYING desktop's names decide what gets
 // raised, and it names none.
-pub use archimedes_codes_harness::harness::store::{DisplayRow, NoopStore, Store};
+pub use archimedes_codes_harness_worker::harness::store::{DisplayRow, NoopStore, Store};
 
 /// The native session store (the provider transcript on the shared `Db`).
 ///
@@ -345,7 +347,7 @@ mod tests {
     /// rumour: it pins the mapping, including the lossy `Sqlite → Io` arm.
     #[test]
     fn a_sqlite_error_maps_to_store_error_io_and_keeps_its_sentence() {
-        use archimedes_codes_harness::StoreError;
+        use archimedes_codes_harness_core::StoreError;
 
         // The real way to get a SQLite error out of `SessionStore`: a
         // transcript row whose `content_json` is not a `ChatMessage` is the

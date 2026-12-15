@@ -102,8 +102,8 @@
 //! - Anything in the sibling TypeScript implementation — a different repo, reached
 //!   by no `include_str!` here.
 
-use archimedes_codes_harness::web::config::SEARCH_PROVIDERS;
-use archimedes_codes_harness::web::providers::registry::AVAILABILITY_ORDER;
+use archimedes_codes_harness_web::config::SEARCH_PROVIDERS;
+use archimedes_codes_harness_web::providers::registry::AVAILABILITY_ORDER;
 
 /// Remove every `/* … */` block comment from the source text BEFORE either parse
 /// runs — including the `{/* … */}` form JSX uses for a commented-out element.

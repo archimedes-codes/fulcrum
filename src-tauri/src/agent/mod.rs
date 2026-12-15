@@ -3,9 +3,9 @@
 //! manager.
 
 // T5/S2 moved `boundary`, `childproc`, `definition_permission`, `policy` and
-// `tools` into `crates/fulcrum-core`; T5/S3 moved `interactive`, `codemode` and
+// `tools` into `archimedes-codes-harness-coding`; T5/S3 moved `interactive`, `codemode` and
 // `mcp`. Their `pub mod` declarations are GONE and the modules now arrive
-// through the module-level `pub use archimedes_codes_harness::{…}` below. `web` is the one
+// through the owner-named `pub use` statements below. `web` is the one
 // EXCEPTION and keeps its declaration: `web/render.rs` stayed desktop (the Tauri
 // webview), so `agent/web.rs` is a real desktop module that declares `render` and
 // re-exports the moved ones its paths still address. (`provider_auth` is the SAME
@@ -95,22 +95,39 @@ pub mod worker;
 // LaunchConfig, SubagentOutcome, SubagentCancel, SubagentSessionManager}` and
 // `SubagentCancel`'s dispatch variant was renamed with its held type
 // (`Worker` → `Dispatcher`, the E2 re-plumb).
-pub use archimedes_codes_harness::{
-    agents, boundary, childproc, debuglog, definition_permission, diagnostics, events, hostenv,
-    ids, interactive, mcp, normalize, permission, persist, policy, skills, subagent, todo, tools,
-    types,
+// FOUR owners in one brace list — coding, core, the `mcp` crate and worker — so
+// this is a SPLIT and not a prefix substitution. A textual rewrite of the single
+// one-umbrella brace list this used to be produces E0252/E0432 here.
+//
+// ⚠ The `_mcp` statement stays BARE: `pub use archimedes_codes_harness_mcp;`,
+// and its members are NOT enumerated. That block exports `types` alongside `mcp`
+// and BOTH `core` and `mcp` declare a `types` module, so today's bare name works
+// only because `mcp` was a *crate alias* — `mcp::types` is reached qualified and
+// never collides with the root `types`. Expanding it to
+// `pub use archimedes_codes_harness_mcp::{callback, manager, oauth, types}` — the
+// natural reading of "four owners in one `pub use`" — is E0252 against the
+// `_core::types` line below. `crate::agent::mcp::types::classify_server`
+// (`commands/settings.rs`) still resolves through the alias.
+pub use archimedes_codes_harness_coding::{
+    agents, boundary, childproc, definition_permission, hostenv, interactive, permission, policy,
+    skills, tools,
 };
+pub use archimedes_codes_harness_core::{
+    debuglog, diagnostics, events, ids, normalize, persist, todo, types,
+};
+pub use archimedes_codes_harness_mcp;
+pub use archimedes_codes_harness_worker::subagent;
 
 pub use crate::types::SessionInfo;
-pub use archimedes_codes_harness::events::{EventSink, RpcEvent};
-pub use archimedes_codes_harness::fs_backend::{FsBackend, FsError};
-pub use archimedes_codes_harness::normalize::normalize_capabilities;
-pub use archimedes_codes_harness::persist::TranscriptPersister;
-pub use archimedes_codes_harness::subagent::{
+pub use archimedes_codes_harness_coding::fs_backend::{FsBackend, FsError};
+pub use archimedes_codes_harness_core::events::{EventSink, RpcEvent};
+pub use archimedes_codes_harness_core::normalize::normalize_capabilities;
+pub use archimedes_codes_harness_core::persist::TranscriptPersister;
+pub use archimedes_codes_harness_core::todo::TodoStore;
+pub use archimedes_codes_harness_worker::subagent::{
     AgentNameResolution, LaunchConfig, SubagentCancel, SubagentFailureReason, SubagentMetrics,
     SubagentOutcome, SubagentSessionManager,
 };
-pub use archimedes_codes_harness::todo::TodoStore;
 pub use definition_permission::{Action, FrontmatterNote, PermissionBlock, Rules, ToolKey};
 pub use errors::{
     AgentsError, FilesError, McpError, SessionError, SettingsError, SpacesError, TasksError,

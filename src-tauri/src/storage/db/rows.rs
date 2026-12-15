@@ -8,7 +8,7 @@
 //! `#[cfg(test)]`, so no `cargo doc` build can resolve a path to it.)
 //!
 //! `MessageRow` and `SessionRow` are NOT here: they live in
-//! `archimedes_codes_harness::store_rows` (Step B-bis) and are re-exported by
+//! `archimedes_codes_harness_core::store_rows` (Step B-bis) and are re-exported by
 //! [`super`] so every existing spelling resolves unchanged.
 //!
 //! WHAT IS NOT HERE ANY MORE, and why: this file used to carry the board
@@ -27,7 +27,7 @@
 use rusqlite::Row;
 use serde::{Deserialize, Serialize};
 
-use archimedes_codes_harness::store_rows::{MessageRow, SessionRow};
+use archimedes_codes_harness_core::store_rows::{MessageRow, SessionRow};
 
 /// The ONE `sessions` SELECT list every `SessionRow` read uses, as a const
 /// array of column names.

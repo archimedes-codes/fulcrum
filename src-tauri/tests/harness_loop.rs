@@ -234,7 +234,7 @@ async fn build_harness_with_settings(
         // itself, because `harness` moves into `fulcrum-core` and `open.rs` is
         // `tauri`. This fixture injects the NO-OP opener: no test here drives
         // the MCP `auth` action and a test must never launch a real browser.
-        Arc::new(fulcrum_lib::agent::mcp::NoOpenRequester),
+        Arc::new(archimedes_codes_harness_mcp::NoOpenRequester),
     );
     // Only package when the test asked for a policy: `None` must leave the loop
     // on its inert packaged state (the layer that cannot speak), so the two

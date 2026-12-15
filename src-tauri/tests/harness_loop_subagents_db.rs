@@ -210,8 +210,10 @@ impl std::ops::Deref for FixtureDirs {
 ///
 ///   * the store is a real `SessionStore` over a temp `Db` rather than the
 ///     crate's `MemoryStore` double, because `test_support::MemoryStore` is
-///     `#[cfg(test)]` inside `archimedes-codes-harness` and does not exist for a desktop
-///     target (Step A.4). These five tests never read the store — the loop's
+///     `#[cfg(test)]` inside the engine (the citation predates the split and names the
+///     old single umbrella crate; `#[cfg(test)]` does not survive into a dependency
+///     under EITHER spelling, so nothing here can name it) and does not exist for a
+///     desktop target (Step A.4). These five tests never read the store — the loop's
 ///     transcript is a side effect here — so the swap changes no assertion, and
 ///     the FK the `Db` needs is satisfied by `record_session`. The `Db`'s dir
 ///     rides back in [`FixtureDirs`] so it cannot outlive its own guard;
@@ -283,7 +285,7 @@ fn build_loop_with_dispatcher(
         // (Fulcrum T3) No settings dir: the override layer arrives packaged.
         None,
         "t".to_string(),
-        Arc::new(fulcrum_lib::agent::mcp::NoOpenRequester),
+        Arc::new(archimedes_codes_harness_mcp::NoOpenRequester),
     );
     // The PACKAGED ADR 0066 layer the parent loop hands to `resolve_launch` on
     // every dispatch (`loop/tools.rs` reads `self.packaged_agent_overrides`).

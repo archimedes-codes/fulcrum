@@ -1252,9 +1252,10 @@ fn crate_source(kind: CrateRoot, relative: &str) -> String {
 }
 
 /// Which package's tree a structural lint reads. One variant since T8b/S8b.4:
-/// the engine crate's source is no longer reachable by path from here, so the
-/// `FulcrumCore` variant and its single caller went together (see
-/// `crates/fulcrum-core/src/source_lints.rs`).
+/// the engine's source is no longer reachable by path from here, so the
+/// `FulcrumCore` variant and its single caller went together — the lint that
+/// replaced it lives in the engine's own `#[cfg(test)]` tree, which is not
+/// citable from this package at any path.
 #[derive(Debug, Clone, Copy)]
 enum CrateRoot {
     /// `src-tauri/` — the desktop package.
@@ -1262,11 +1263,12 @@ enum CrateRoot {
 }
 
 // `callback_state_check_is_constant_time_lint` MOVED into the engine crate in
-// T8b/S8b.4 — it is now `archimedes_codes_harness::source_lints::callback_state_check_is_constant_time_lint`,
-// beside the `mcp/callback.rs` it lints. It read
-// `../crates/fulcrum-core/src/mcp/callback.rs` by path, and a git dependency has
-// no stable path to read (a cargo git checkout lands under
-// `~/.cargo/git/checkouts/<name>-<hash>/<rev>/`), so this half could not stay.
+// T8b/S8b.4, into that crate's own `#[cfg(test)]` source lints — there is NO PATH
+// from here that names it, because `#[cfg(test)]` does not survive into a dependency
+// and the engine's source is not on a stable path either. It read
+// the engine's `mcp/callback.rs` by path, and a registry
+// dependency has no stable path to read (a cargo checkout lands under
+// `~/.cargo/registry/src/<index>/<name>-<version>/`), so this half could not stay.
 // Its needles, its vacuity guards and its five revert detectors came with it
 // unchanged; see the crate-side docs for the region choice it had to make.
 
@@ -1304,8 +1306,37 @@ async fn store_writes_land_in_the_scratch_path_never_the_real_dir() {
         auth_file, real,
         "the premise: an injected scratch path is NOT the production store"
     );
-    // The production path's SHAPE is the ruling (R3): the DATA dir, `fulcrum`,
-    // beside `mcp-auth.json` — never `config_dir`.
+    // The production path's SHAPE is the ruling (R3): the DATA dir, a per-app
+    // sub-directory, beside `mcp-auth.json` — never `config_dir`.
+    //
+    // ⚠ THE SEGMENT IS `archimedes`, NOT `fulcrum`, AND THAT IS A BEHAVIOUR CHANGE
+    // THIS COMMIT MAKES (plan D1), not a test weakening. The published engine owns
+    // its own identity strings and a shared engine cannot own an app's name:
+    // `auth_file_path()` is `dirs::data_dir()?.join("archimedes").join("provider-auth.json")`
+    // in the crates.io 0.12.12 tarball, while the VENDORED tree this desktop used
+    // to build against said `fulcrum`
+    // (`crates/archimedes-codes-harness-core/src/provider_auth/store.rs:155` in the
+    // VENDORED tree this desktop used to build against — the same line, one word:
+    // the crates.io 0.12.12 tarball says `archimedes` there) — the Nothing in `src-tauri` overrides it: `auth_file_path()`
+    // has ZERO re-definitions here (measured — every hit is a CALL site or a doc
+    // comment naming it), so the desktop reads and writes wherever the engine says.
+    //
+    // CONSEQUENCE, stated so it is not discovered later: a user's existing
+    // `<data_dir>/fulcrum/provider-auth.json` is NOT migrated and NOT read — their
+    // OAuth / CLI-SSO / OIDC credentials stop resolving and the providers fall back
+    // to their static `api_key` until they re-authenticate. The two things that DO
+    // stay put are the desktop's OWN dirs, which are `dirs`-joined in
+    // `src-tauri` and never touched by the engine (`lib.rs`'s
+    // `base.join("fulcrum")` for `crashlog`/`diagnostics`, `linux_env.rs`,
+    // `mail/auth/secret_store.rs`) — so after this change the app's crash log and
+    // its provider-auth store are in DIFFERENT per-app directories. That split is
+    // the engine's identity choice landing, and the alternative (re-implementing
+    // `auth_file_path` in the desktop, plus a migration) is an API change across a
+    // registry dependency and a credential-path rewrite, which is out of scope here.
+    //
+    // WHAT THIS TEST STILL PINS, unchanged: the FILE name, that the injected path is
+    // not the production one, and that the production path is under the DATA dir
+    // rather than `config_dir`. Only the segment's spelling moved.
     assert_eq!(
         real.file_name().and_then(|s| s.to_str()),
         Some("provider-auth.json"),
@@ -1315,9 +1346,11 @@ async fn store_writes_land_in_the_scratch_path_never_the_real_dir() {
         real.parent()
             .and_then(|p| p.file_name())
             .and_then(|s| s.to_str()),
-        Some("fulcrum"),
-        "it sits in `<data_dir>/fulcrum` (the DATA dir, beside `mcp-auth.json`) — \
-         never `config_dir` (ruling R3)"
+        Some("archimedes"),
+        "it sits in `<data_dir>/archimedes` (the DATA dir, beside `mcp-auth.json`) — \
+         never `config_dir` (ruling R3). The segment is the ENGINE's name, not this \
+         app's: the vendored tree said `fulcrum` and the published 0.12.12 says \
+         `archimedes` (plan D1), and the desktop does not override it."
     );
 
     // Every write path lands in the scratch dir.

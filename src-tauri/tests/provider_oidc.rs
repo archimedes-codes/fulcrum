@@ -173,7 +173,7 @@ async fn fake_idp(sub: &str) -> (MockServer, OidcConfig, Arc<Mutex<Vec<String>>>
                     .unwrap_or_default()
                     .to_string()
             };
-            let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
+            let now = archimedes_codes_harness_mcp::oauth::now_epoch_secs();
             let token = id_token(serde_json::json!({
                 "iss": issuer,
                 "aud": ["fulcrum"],
@@ -369,12 +369,12 @@ async fn gateway_headers_never_reach_the_idp() {
 }
 
 // `oidc_module_has_no_header_injection_point` MOVED into the engine crate in
-// T8b/S8b.4 — it is now
-// `archimedes_codes_harness::source_lints::oidc_module_has_no_header_injection_point`, beside
-// the `provider_auth/oidc.rs` it lints. It read
-// `../crates/fulcrum-core/src/provider_auth/oidc.rs` by path, and a git dependency
-// has no stable path to read (a cargo git checkout lands under
-// `~/.cargo/git/checkouts/<name>-<hash>/<rev>/`), so it had to move with its
+// T8b/S8b.4, into that crate's own `#[cfg(test)]` source lints, beside
+// the `provider_auth/oidc.rs` it lints. There is NO PATH from here that names it:
+// `#[cfg(test)]` does not survive into a dependency. It read
+// the engine's `provider_auth/oidc.rs` by path, and a registry dependency
+// has no stable path to read (a cargo checkout lands under
+// `~/.cargo/registry/src/<index>/<name>-<version>/`), so it had to move with its
 // subject. Both halves came with it: the four forbidden header needles AND the
 // load-bearing POSITIVE assertion that `oidc.rs` builds its own
 // `reqwest::Client::builder()` — four absent needles pass on an empty file, that
@@ -517,7 +517,7 @@ async fn a_refresh_rejects_a_swapped_sub_account() {
     let store_path = store_dir.path().join("provider-auth.json");
     let (_server, cred, slot) = refresh_idp("alice").await;
     // The mock answers with a token for BOB while the stored anchor is ALICE.
-    let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
+    let now = archimedes_codes_harness_mcp::oauth::now_epoch_secs();
     *slot.lock().unwrap() = id_token(serde_json::json!({
         "iss": cred.issuer,
         "aud": ["fulcrum"],
@@ -566,7 +566,7 @@ async fn a_refresh_rejects_a_swapped_sub_account() {
 #[tokio::test]
 async fn a_refresh_with_a_matching_sub_rotates_the_token() {
     let (_server, cred, slot) = refresh_idp("alice").await;
-    let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
+    let now = archimedes_codes_harness_mcp::oauth::now_epoch_secs();
     *slot.lock().unwrap() = id_token(serde_json::json!({
         "iss": cred.issuer,
         "aud": ["fulcrum"],
@@ -605,7 +605,7 @@ async fn a_refresh_that_fails_claims_validation_is_refused() {
     // never becomes the bearer — EVEN with the account we expect (the `sub` guard is
     // an addition to claims validation, never a replacement for it).
     let (_server, cred, slot) = refresh_idp("alice").await;
-    let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
+    let now = archimedes_codes_harness_mcp::oauth::now_epoch_secs();
     let cases: Vec<(&str, serde_json::Value)> = vec![
         (
             "wrong issuer",
@@ -763,7 +763,7 @@ async fn resolve_refreshes_an_expiring_id_token_and_persists_it() {
     let store_path = store_dir.path().join("provider-auth.json");
     let config_dir = scratch("resolve-refresh-config");
     let (_server, mut cred, slot) = refresh_idp("alice").await;
-    let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
+    let now = archimedes_codes_harness_mcp::oauth::now_epoch_secs();
     *slot.lock().unwrap() = id_token(serde_json::json!({
         "iss": cred.issuer.clone(),
         "aud": ["fulcrum"],
@@ -807,7 +807,7 @@ async fn resolve_never_serves_a_swapped_sub_token_it_serves_the_stored_one() {
     let store_path = store_dir.path().join("provider-auth.json");
     let config_dir = scratch("resolve-sub-swap-config");
     let (_server, mut cred, slot) = refresh_idp("alice").await;
-    let now = fulcrum_lib::agent::mcp::oauth::now_epoch_secs();
+    let now = archimedes_codes_harness_mcp::oauth::now_epoch_secs();
     *slot.lock().unwrap() = id_token(serde_json::json!({
         "iss": cred.issuer, "aud": ["fulcrum"], "sub": "mallory", "exp": now + 3600,
     }));
@@ -948,14 +948,15 @@ async fn the_oidc_store_variant_round_trips_the_documented_wire_shape() {
 
 // `the_constant_time_compare_is_imported_not_copy_pasted` was the ONE genuinely
 // two-sided lint in this suite — it walked BOTH `src-tauri/src/agent/provider_auth`
-// AND `../crates/fulcrum-core/src/provider_auth` under a single aggregate vacuity
+// AND the engine's `provider_auth` under a single aggregate vacuity
 // floor. T8b/S8b.4 split it rather than moving it, because either single-choice
 // alternative was a fail-open: moving it whole drops the desktop half of the
 // guarantee (the suite goes green while policing half a tree), and leaving it whole
-// breaks the desktop's CI the moment the engine becomes a git dependency whose
+// breaks the desktop's CI the moment the engine becomes a dependency whose
 // cargo checkout has no stable path. The two halves are
-// `archimedes_codes_harness::source_lints::the_constant_time_compare_is_imported_not_copy_pasted`
-// (crate tree, plus the import line and the ONE definition in `mcp/callback.rs`)
+// the engine's own `#[cfg(test)]` source lint of the same name
+// (engine tree, plus the import line and the ONE definition in `mcp/callback.rs`;
+// NOT citable from here — `#[cfg(test)]` does not survive into a dependency)
 // and `no_desktop_agent_file_defines_a_second_constant_time_compare` below (desktop
 // tree). Each carries its OWN floor.
 
@@ -967,14 +968,16 @@ async fn the_oidc_store_variant_round_trips_the_documented_wire_shape() {
 /// # Why this is now TWO tests
 ///
 /// Until T8b/S8b.4 this was ONE test walking BOTH trees
-/// (`src-tauri/src/agent/provider_auth` and `../crates/fulcrum-core/src/provider_auth`)
+/// (`src-tauri/src/agent/provider_auth` and the engine's `provider_auth`)
 /// with a single aggregate floor over the sum. That shape cannot survive the split:
-/// after T8b the desktop reads the engine as a GIT dependency, whose cargo checkout
-/// has no stable path, so the crate half of the walk cannot be spelled here at all.
+/// after T8b the desktop reads the engine as a registry dependency, whose cargo checkout
+/// has no stable path, so the engine half of the walk cannot be spelled here at all.
 /// The two halves are now:
-///   * `archimedes_codes_harness::source_lints::the_constant_time_compare_is_imported_not_copy_pasted`
-///     — over the crate's `src/provider_auth`, and it also pins the import line and
-///     the ONE definition in `mcp/callback.rs` (both live in that tree);
+///   * the engine's own `#[cfg(test)]` source lint of the same name
+///     — over the engine's `src/provider_auth`, and it also pins the import line and
+///     the ONE definition in `mcp/callback.rs` (both live in that tree). It is NOT
+///     citable from here: `#[cfg(test)]` does not survive into a dependency, so no
+///     spelling of its path exists to write.
 ///   * this test — over the DESKTOP's tree.
 ///
 /// Moving the original whole instead of splitting it would have quietly dropped
@@ -1050,10 +1053,11 @@ fn no_desktop_agent_file_defines_a_second_constant_time_compare() {
         offenders.is_empty(),
         "a second constant_time_eq definition appeared in the DESKTOP tree: {offenders:?} \
          — ruling R4 says ONE definition (the engine's `mcp/callback.rs`), imported. The \
-         crate-side half of this invariant is pinned by \
-         `archimedes_codes_harness::source_lints::the_constant_time_compare_is_imported_not_copy_pasted`. \
+         engine-side half of this invariant is pinned by a source lint inside the engine's \
+         own `#[cfg(test)]` tree, which is not citable from here (`#[cfg(test)]` does not \
+         survive into a dependency). \
          If a desktop module genuinely needs the primitive, IMPORT it across the package \
-         boundary (`archimedes_codes_harness::mcp::callback::constant_time_eq`) rather than copy it."
+         boundary (`archimedes_codes_harness_mcp::callback::constant_time_eq`) rather than copy it."
     );
 }
 

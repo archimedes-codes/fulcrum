@@ -16,7 +16,7 @@
 //! Every case below that asserts anything about the STORED row takes `env_lock()` and
 //! clears `SPECSTREAM_API_KEY` before it opens the `Db`, because the verb resolves
 //! **env first, then the row** — the crate's own layering, the `Self { … }` build
-//! inside `archimedes-codes-harness`'s `WebConfig::from_web_settings` (env-first for every
+//! inside `archimedes-codes-harness-web`'s `WebConfig::from_web_settings` (env-first for every
 //! credential, unchanged 0.8.0 → the pinned 0.10.0) — so a developer's exported key
 //! flips a "no key configured" assertion that is GREEN on CI. That is the failure class
 //! ADR 0121 names in as many words, and the crate's defence against it (`clear_web_env`,

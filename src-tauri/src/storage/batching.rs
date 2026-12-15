@@ -2,7 +2,9 @@
 //!
 //! # The problem this is the fix for
 //!
-//! `TranscriptPersister::apply` (`archimedes-codes-harness-0.2.0/src/persist.rs:117`)
+//! `TranscriptPersister::apply` (`archimedes-codes-harness-core`'s `persist.rs:117`, measured
+//! off the published `archimedes-codes-harness-0.2.0` tarball — a HISTORICAL citation: the
+//! engine was ONE crate then, so that path really did carry the umbrella prefix)
 //! writes PER FRAME, with no transaction and no coalescing: `StoreFrame::Display`
 //! loops `for row in rows { … record_message(…) }`, and each `record_message` is
 //! one statement in SQLite autocommit — one commit, one durability round-trip.
@@ -256,8 +258,8 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use archimedes_codes_harness::seams::{FulcrumPersistence, StoreError};
-use archimedes_codes_harness::store_rows::{MessageRow, SessionInfo, SessionRow};
+use archimedes_codes_harness_core::store_rows::{MessageRow, SessionInfo, SessionRow};
+use archimedes_codes_harness_worker::seams::{FulcrumPersistence, StoreError};
 
 use super::db::{Db, DbError};
 
@@ -756,7 +758,7 @@ impl BatchingPersistence {
     ///   successful `Replace`, not this error.
     fn flush_before_passthrough(&self, session_id: &str, caller: &str) -> Result<(), DbError> {
         if let Err(e) = self.flush_session(session_id) {
-            archimedes_codes_harness::debuglog::log(&format!(
+            archimedes_codes_harness_core::debuglog::log(&format!(
                 "batching flush (before a pass-through write, {caller}, session \
                  {session_id}): deferred write failed: {e}"
             ));
@@ -987,7 +989,7 @@ impl BatchingPersistence {
                 // it can be reported at all: no caller waits on a timer. Loud on
                 // purpose — a silently dropped transcript is the failure mode
                 // this design is one step away from.
-                archimedes_codes_harness::debuglog::log(&format!(
+                archimedes_codes_harness_core::debuglog::log(&format!(
                     "batching flush (interval, session {sid}): deferred write failed: {e}"
                 ));
             }
@@ -1075,7 +1077,7 @@ fn write(
         match write_session(inner, session_id, pending) {
             Ok(issued) => writes += issued,
             Err(e) => {
-                archimedes_codes_harness::debuglog::log(&format!(
+                archimedes_codes_harness_core::debuglog::log(&format!(
                     "batching flush ({}): session {session_id} was refused and its \
                      buffered rows are dropped: {e}",
                     reason.label()
@@ -1175,7 +1177,7 @@ impl Drop for BatchingPersistence {
         // applies on the way out as everywhere else, and a drain still in flight
         // when the last `Arc` dies must not be able to commit behind this one.
         if let Err(e) = drain_all(&self.inner, DrainReason::Drop) {
-            archimedes_codes_harness::debuglog::log(&format!(
+            archimedes_codes_harness_core::debuglog::log(&format!(
                 "batching flush (drop, best-effort): deferred write failed: {e}"
             ));
         }

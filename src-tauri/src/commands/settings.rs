@@ -240,14 +240,19 @@ pub async fn test_mcp_server(name: Option<String>, entry: Value) -> Result<u32, 
     if let Some(err) = disabled_mcp_server_error(&entry) {
         return Err(err);
     }
-    let def = crate::agent::mcp::types::classify_server(&entry).ok_or_else(|| {
+    let def = archimedes_codes_harness_mcp::types::classify_server(&entry).ok_or_else(|| {
         SettingsError::InvalidMcpServer("need a `url` or a `command`".to_string())
     })?;
     let timeout = std::time::Duration::from_secs(10);
-    crate::agent::mcp::manager::test_server(name.as_deref(), &def, Path::new("."), timeout)
-        .await
-        .map(|n| n as u32)
-        .map_err(SettingsError::McpTestFailed)
+    archimedes_codes_harness_mcp::manager::test_server(
+        name.as_deref(),
+        &def,
+        Path::new("."),
+        timeout,
+    )
+    .await
+    .map(|n| n as u32)
+    .map_err(SettingsError::McpTestFailed)
 }
 
 /// Run interactive OAuth authentication for an MCP server (Settings UI).
@@ -256,7 +261,7 @@ pub async fn auth_mcp_server(name: String, entry: Value) -> Result<String, Setti
     if let Some(err) = disabled_mcp_server_error(&entry) {
         return Err(err);
     }
-    let def = crate::agent::mcp::types::classify_server(&entry).ok_or_else(|| {
+    let def = archimedes_codes_harness_mcp::types::classify_server(&entry).ok_or_else(|| {
         SettingsError::InvalidMcpServer("need a `url` or a `command`".to_string())
     })?;
     // (T5/S3, edge E6) `authenticate_server` moved to `fulcrum-core` with `mcp`
@@ -268,7 +273,7 @@ pub async fn auth_mcp_server(name: String, entry: Value) -> Result<String, Setti
     // this file calls, and passing the desktop's own opener is the minimal edit
     // that keeps the behaviour: the Settings page's Authenticate button still
     // reaches `crate::open::open(url, None)`, the ONE External-open policy.
-    crate::agent::mcp::manager::authenticate_server(
+    archimedes_codes_harness_mcp::manager::authenticate_server(
         &name,
         &def,
         crate::open::desktop_open_requester().as_ref(),
@@ -661,7 +666,7 @@ pub struct ProviderBudgetDtoResponse {
 ///
 /// **Why this is a function and not the `impl From<&BudgetFacts> for
 /// Vec<ProviderBudgetDto>` it used to be (T7/S7.2).** `BudgetFacts` now lives in
-/// `archimedes-codes-harness`, so that impl would name a foreign trait (`From`) with a
+/// `archimedes-codes-harness-core`, so that impl would name a foreign trait (`From`) with a
 /// foreign type on the left (`&BudgetFacts`) and only `Vec` — also foreign —
 /// before any local type: `E0117`, the orphan rule. Moving a type across a
 /// package boundary therefore forbids the desktop from implementing a `From`
@@ -1440,7 +1445,7 @@ mod tests {
                     .and_then(|rest| rest.split('&').next())
                     .unwrap_or_default()
                     .to_string();
-                let now = crate::agent::mcp::oauth::now_epoch_secs();
+                let now = archimedes_codes_harness_mcp::oauth::now_epoch_secs();
                 let token = oidc::build_test_id_token(&serde_json::json!({
                     "iss": issuer,
                     "aud": ["fulcrum"],

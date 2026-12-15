@@ -19,8 +19,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use archimedes_codes_harness::clock::now_ms;
-use archimedes_codes_harness::seams::FulcrumPersistence;
+use archimedes_codes_harness_core::clock::now_ms;
+use archimedes_codes_harness_core::seams::FulcrumPersistence;
 
 use crate::commands::history::{delete_session_core, set_session_archived_core};
 use crate::storage::{BatchingPersistence, Db};
