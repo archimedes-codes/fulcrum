@@ -360,7 +360,7 @@ tools plus the desktop's **eight** host tools, composed
 dependency published from `archimedes` and it owns its identity strings; parameterizing
 them is an API change across six crates. Fulcrum adapts (Decision D1). The old
 `FULCRUM_DEBUG` is GONE, not merely unused — the engine reads one name and there is no
-shim — and MCP OAuth state moved to `~/.config/archimedes/`.
+shim — and MCP OAuth state moved into the engine's DATA directory (`<data dir>/archimedes/mcp-auth.json` — the engine calls no `dirs::config_dir()` at all, so there is no engine config directory to find).
 
 That is only half of what moved, and the other half is the one that breaks a
 sign-in rather than a log file. The published engine also resolves
@@ -369,14 +369,17 @@ sign-in rather than a log file. The published engine also resolves
 (verified against the registry tarball at
 `core/src/provider_auth/store.rs:155`). So:
 
-- **Existing OAuth / CLI-SSO / OIDC credentials at the old `fulcrum` path are
-  neither migrated nor read** — the new build looks in `archimedes`, so you will be
-  asked to sign in again. Nothing is deleted; a one-time migration is not
-  implemented and belongs on a card of its own.
+- **Existing OAuth / CLI-SSO / OIDC credentials at the old `fulcrum` path ARE migrated** —
+  `src-tauri/src/agent/provider_auth/migrate.rs` copies (never moves, never deletes) both stranded files
+  (`provider-auth.json`, `mcp-auth.json`) into `<data_dir>/archimedes/` on first launch,
+  gated on destination-absence, and verifies each copy by re-reading it and comparing key
+  sets; the old files are kept. No re-authentication. Retirement condition and rationale:
+  [ADR 0145](docs/decisions/0145-migrate-the-stranded-credential-store-and-document-the-two-directory-install.md).
 - **The app now spans two per-app directories.** `src-tauri`'s own state —
-  `fulcrum.db`, `crash-*.log`, `diagnostics.log`, `supervisor.log` — still
+  `fulcrum.db`, `crash-*.log`, `diagnostics.log` — still
   resolves to the `fulcrum` directory, because those paths are this repo's and not
-  the engine's. Do not "fix" that by renaming the engine's directories.
+  the engine's (`supervisor.log` is the engine's debug log, so it lives under
+  `archimedes/` with the credentials). Do not "fix" that by renaming the engine's directories.
 
 **Why can't we turn off the coding tools?** The published
 `archimedes-codes-harness-coding` 0.12.12 has no `coding-tools` feature — it has no

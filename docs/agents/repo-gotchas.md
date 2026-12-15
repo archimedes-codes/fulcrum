@@ -997,7 +997,7 @@ it over in `archimedes`. The published crates' own manifests agree
 Why that matters rather than being trivia: it means there is **no fork to reconcile
 in this tree**. The engine's behaviour, its feature set (including the absent
 `coding-tools` gate), its identity strings (`ARCHIMEDES_DEBUG`,
-`<data dir>/archimedes`, `~/.config/archimedes`) and its test coverage are all owned
+`<data dir>/archimedes`) and its test coverage are all owned
 by the sibling repo. Anything you would change about the engine is an `archimedes`
 change, and a red engine-side invariant is not something a guard in this repo can
 see — the only engine-side signal here is `cargo test` compiling against the pinned
