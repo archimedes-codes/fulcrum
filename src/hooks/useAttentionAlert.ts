@@ -96,6 +96,14 @@ function runPass(
  * The attention alert's arm/disarm shell. Returns nothing: it owns no state
  * the UI renders, only the ref the countdown's memory lives in.
  */
+/** The last path segment of a Mail Session's cwd — ADR 0132's narrowed tenant.
+ *
+ *  A literal rather than an import: `mail_session.rs` builds this path in Rust and
+ *  no TS module owns it, so there is nothing to import. ⚠ It is matched against the
+ *  FINAL SEGMENT, never a substring, so a coding repo named `mail-workspace` is not
+ *  silently excluded from alerts. */
+const MAIL_WORKSPACE_DIR = "mail-workspace";
+
 export function useAttentionAlert(): void {
   // Selectors return the STORE's own values — never a `?? {}` fallback inside a
   // selector, which would mint a fresh object per call and re-render forever
@@ -130,9 +138,50 @@ export function useAttentionAlert(): void {
     // there, so a parent registered by nothing would make every child of a
     // Session the user navigated away from — this feature's motivating case —
     // permanently unannounceable.
-    push(activeSessionId);
-    for (const s of sessions) push(s.sessionId);
-    for (const entry of Object.values(subagentEntries)) push(entry.parentSessionId);
+    // ⚠ A MAIL SESSION NEVER ENTERS THIS LIST, AND THAT IS NOT AN OPTIMISATION.
+    //
+    // The Mail Assistant is a Session (ADR 0132: a narrowed tenant over the shared
+    // session manager), so without this filter one arrival raised TWO desktop
+    // notifications — `useMailNewMailAlert`'s cue for the mail itself, and this
+    // alert for the mail-sidecar Session settling. Two banners for one message,
+    // which is what this filter removes.
+    //
+    // THE SIGNAL IS THE CWD, and it is the only one available from here: a mail
+    // session runs in `<app_data_dir>/mail-workspace/` (ADR 0132), so its `cwd`
+    // ends in that segment. There is no `kind` on a session row — the
+    // `mail_sidecar` discriminator lives on the BACKEND's session record
+    // (`mail/service.rs`), not on the row this store holds, so a cwd test is what
+    // the frontend can actually read.
+    //
+    // ⚠ `basenameOfPath` is NOT the test. It returns the last segment, and a
+    // coding repo legitimately named `mail-workspace` would then be silently
+    // excluded from alerts. The match is on the segment being EXACTLY that, which
+    // is the same shape `mail_session.rs` uses when it builds the path.
+    const isMailSession = (cwd: string): boolean => {
+      const segments = cwd.split("/").filter(Boolean);
+      return segments[segments.length - 1] === MAIL_WORKSPACE_DIR;
+    };
+
+    // THE ACTIVE SESSION is tested through its OWN row rather than by name,
+    // because `activeSessionId` is an id and an id says nothing about a cwd. When
+    // the active session is not in `sessions` (a history session the user opened),
+    // there is no row to read and it is pushed unconditionally — the previous
+    // behaviour, kept rather than narrowed, because dropping it would silence the
+    // one Session the user is looking at.
+    if (activeSessionId !== null) {
+      const row = sessions.find((s) => s.sessionId === activeSessionId);
+      if (!row || !isMailSession(row.cwd)) push(activeSessionId);
+    }
+    for (const s of sessions) {
+      if (!isMailSession(s.cwd)) push(s.sessionId);
+    }
+    for (const entry of Object.values(subagentEntries)) {
+      // A mail session has no coding subagents, but the parent must be tested
+      // anyway: a child of an excluded parent would make this alert for a Session
+      // whose transcript is not rendered anywhere.
+      const parent = sessions.find((s) => s.sessionId === entry.parentSessionId);
+      if (!parent || !isMailSession(parent.cwd)) push(entry.parentSessionId);
+    }
 
     const waitingIds: Record<string, string[]> = {};
     const gate = (id: string, gateId: string) => {

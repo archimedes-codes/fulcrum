@@ -287,13 +287,3 @@ export async function mailQuickDraftReply(
   });
 }
 
-/** Raise a desktop notification that NEW MAIL arrived. Best-effort: `false` means
- *  the notification server was unavailable or the permission was declined, and the
- *  caller's cue is unaffected. */
-export async function mailNotifyNewMail(args: {
-  title: string;
-  body: string;
-  count: number;
-}): Promise<boolean> {
-  return invoke<boolean>("mail_notify_new_mail", args);
-}

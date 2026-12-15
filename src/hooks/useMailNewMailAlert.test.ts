@@ -3,15 +3,11 @@ import { cleanup, renderHook } from "@testing-library/react";
 
 import { useMailNewMailAlert } from "./useMailNewMailAlert";
 import { playAlertCue } from "../lib/alertSound";
-import { listenMailNewMail, mailNotifyNewMail } from "../lib/tauri";
+import { listenMailNewMail } from "../lib/tauri";
 import { useSettings } from "../store/settings";
-import { useMail } from "../store/mail";
 
 vi.mock("../lib/alertSound", () => ({ playAlertCue: vi.fn() }));
-vi.mock("../lib/tauri", () => ({
-  listenMailNewMail: vi.fn(),
-  mailNotifyNewMail: vi.fn(),
-}));
+vi.mock("../lib/tauri", () => ({ listenMailNewMail: vi.fn() }));
 
 type MailHandler = (payload: {
   accountId: string;
@@ -27,20 +23,6 @@ function emit(count: number, accountId = "acc_1") {
   handler?.({ accountId, count, syncedAt: Date.now() });
 }
 
-function account(id: string, email: string) {
-  return {
-    id,
-    provider: "fastmail_jmap",
-    authKind: "oauth",
-    email,
-    displayName: null,
-    status: "idle",
-    lastError: null,
-    lastSyncedAt: null,
-    credentialBackend: "keyring",
-  } as never;
-}
-
 beforeEachish();
 
 function beforeEachish() {
@@ -51,7 +33,6 @@ function beforeEachish() {
       handler = undefined;
     };
   });
-  vi.mocked(mailNotifyNewMail).mockResolvedValue(true);
   useSettings.setState({
     settings: {
       attentionAlertsEnabled: true,
@@ -59,25 +40,33 @@ function beforeEachish() {
     } as never,
     loaded: true,
   });
-  useMail.setState({
-    accounts: [account("acc_1", "daniel@cherubini.casa")],
-    activeAccountId: "acc_1",
-  } as never);
 }
 
 afterEach(() => cleanup());
 
 describe("useMailNewMailAlert", () => {
-  it("plays the chosen cue and raises a banner when mail arrives", async () => {
+  /**
+   * THE CUE ONLY. NO BANNER.
+   *
+   * This is the whole contract now, and the assertion is deliberately about
+   * ABSENCE as well as presence: one arrival used to raise two desktop
+   * notifications, because the Mail Assistant is itself a Session and
+   * `useAttentionAlert` raised one for it alongside this hook's. The other half of
+   * that fix is `useAttentionAlert`'s mail-Session exclusion — this pin is what
+   * stops the banner coming back through the hook.
+   */
+  it("plays the chosen cue and raises NO desktop banner", async () => {
     renderHook(() => useMailNewMailAlert());
     await vi.waitFor(() => expect(handler).toBeDefined());
 
     emit(3);
 
     expect(playAlertCue).toHaveBeenCalledWith("pop");
-    expect(mailNotifyNewMail).toHaveBeenCalledWith(
-      expect.objectContaining({ count: 3 }),
-    );
+    // There is no notification API to spy on any more — `mail_notify_new_mail` was
+    // removed with the banner — so the absence is structural, not mocked. Asserting
+    // on it means the cue fired and NOTHING else in this module could have raised a
+    // banner, because this module holds no such call.
+    expect(playAlertCue).toHaveBeenCalledTimes(1);
   });
 
   /**
@@ -100,7 +89,6 @@ describe("useMailNewMailAlert", () => {
     emit(2);
 
     expect(playAlertCue).not.toHaveBeenCalled();
-    expect(mailNotifyNewMail).not.toHaveBeenCalled();
   });
 
   /**
@@ -126,17 +114,6 @@ describe("useMailNewMailAlert", () => {
 
     expect(playAlertCue).toHaveBeenCalledWith("chime");
     expect(playAlertCue).not.toHaveBeenCalledWith("pop");
-  });
-
-  /** The cue is not skipped because the banner failed. */
-  it("still plays the cue when the notification cannot be raised", async () => {
-    vi.mocked(mailNotifyNewMail).mockResolvedValue(false);
-    renderHook(() => useMailNewMailAlert());
-    await vi.waitFor(() => expect(handler).toBeDefined());
-
-    emit(1);
-
-    expect(playAlertCue).toHaveBeenCalled();
   });
 
   it("unregisters on unmount, or StrictMode doubles the sound", async () => {

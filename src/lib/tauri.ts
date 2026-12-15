@@ -392,7 +392,6 @@ export {
   mailConnectFastmailOauth,
   mailConnectApiToken,
   mailDisconnectAccount,
-  mailNotifyNewMail,
   mailSyncNow,
   mailGetSettings,
   mailSaveSettings,

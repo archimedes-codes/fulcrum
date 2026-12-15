@@ -1043,3 +1043,91 @@ describe("useAttentionAlert — a stalled PARENT re-times its children's countdo
     expect(arm).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * A MAIL SESSION NEVER ARMS AN ALERT.
+ *
+ * THE DEFECT THIS CLOSES: one mail arrival raised TWO desktop notifications,
+ * because the Mail Assistant is itself a Session (ADR 0132) and this hook watches
+ * every Session in `useSessions`. The other half of the fix is that
+ * `useMailNewMailAlert` no longer raises a banner at all — these two together are
+ * what makes an arrival make one notification rather than two.
+ *
+ * The signal is the cwd's final segment. ⚠ A repo legitimately NAMED
+ * `mail-workspace` must still alert, so the second case below is as load-bearing
+ * as the first: a substring test would pass it and silence a coding session.
+ */
+describe("useAttentionAlert — a Mail Session is not an attention candidate", () => {
+  const MAIL_CWD = "/home/u/.local/share/fulcrum/mail-workspace";
+
+  it("never arms for a session running in mail-workspace/", async () => {
+    useSessions.setState({
+      sessions: [row("mail_1", { cwd: MAIL_CWD, title: "Mail Assistant" })],
+      activeSessionId: "mail_1",
+      // ⚠ `inTurn` MUST be set, or this case passes vacuously: a session that is
+      // not in turn cannot complete a turn, so `arm` is never called whether or not
+      // the filter works. Found by mutation — with the filter disabled this was the
+      // one of the two exclusion cases that STAYED green.
+      inTurn: { mail_1: true },
+    });
+    renderHook(() => useAttentionAlert());
+
+    act(() => useSessions.getState().turnCompleted("mail_1", "end_turn"));
+    // A settle long enough that a real arm would have landed, then the negative.
+    await new Promise((r) => setTimeout(r, 60));
+    expect(arm).not.toHaveBeenCalled();
+  });
+
+  it("never arms for a mail session even when a gate appears", async () => {
+    useSessions.setState({
+      sessions: [row("mail_1", { cwd: MAIL_CWD })],
+      activeSessionId: "mail_1",
+      inTurn: { mail_1: true },
+    });
+    renderHook(() => useAttentionAlert());
+
+    act(() => addGate("mail_1", "g1"));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(arm).not.toHaveBeenCalled();
+  });
+
+  /** THE FALSE-POSITIVE CASE. A coding repo whose name happens to match must
+   *  still alert — which is why the match is on the final SEGMENT and not a
+   *  substring. */
+  it("still arms for a CODING session that merely has mail-workspace in its path", async () => {
+    useSessions.setState({
+      // The final segment is `my-project`, not `mail-workspace`.
+      sessions: [row("s1", { cwd: "/home/u/code/mail-workspace/my-project" })],
+      activeSessionId: "s1",
+      // ⚠ `inTurn` is REQUIRED for `turnCompleted` to settle anything — without
+      // it the session is not in turn, the turn cannot complete, and `arm` is
+      // never called. `mountRunning` sets it for exactly this reason.
+      inTurn: { s1: true },
+    });
+    renderHook(() => useAttentionAlert());
+
+    act(() => useSessions.getState().turnCompleted("s1", "end_turn"));
+    await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
+    expect(arm).toHaveBeenCalledWith(15, "Fulcrum", "my-project finished — waiting for you", "s1", "pop");
+  });
+
+  it("still arms alongside a mail session — the exclusion is per-session", async () => {
+    useSessions.setState({
+      sessions: [
+        row("mail_1", { cwd: MAIL_CWD }),
+        row("s1", { cwd: "/home/u/code/s1" }),
+      ],
+      activeSessionId: "s1",
+      inTurn: { mail_1: true, s1: true },
+    });
+    renderHook(() => useAttentionAlert());
+
+    act(() => {
+      useSessions.getState().turnCompleted("mail_1", "end_turn");
+      useSessions.getState().turnCompleted("s1", "end_turn");
+    });
+    await waitFor(() => expect(arm).toHaveBeenCalledTimes(1));
+    // Exactly one, and it names the CODING session.
+    expect(arm).toHaveBeenCalledWith(15, "Fulcrum", "s1 finished — waiting for you", "s1", "pop");
+  });
+});
