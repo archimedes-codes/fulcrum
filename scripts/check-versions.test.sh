@@ -387,6 +387,96 @@ assert_eq "a lock that resolves to the umbrella exits 1" "1" "$status"
 assert_contains "the umbrella case names the umbrella" "archimedes-codes-harness" "$output"
 assert_contains "the umbrella case says why" "UMBRELLA" "$output"
 
+# 11g. An EXACT pin drifted by ONE PATCH -> exit 1. This is the case assertion 3
+#      claims to cover and did not: its own comment says "exact pins are compared
+#      exactly; a caret requirement only has to agree on its major.minor", but
+#      `pin_of` stripped the leading `=` before returning it, so
+#      `[[ "$pin" == *=* ]]` was false for ALL SIX exact pins and every one of them
+#      fell into the caret branch and was compared on `major.minor` only.
+#      `=0.12.13` against a lock resolving `0.12.12` printed "versions match" and
+#      exited 0. A guard whose stated contract was stronger than its
+#      implementation, in the one direction the contract existed for.
+#
+#      ⚠ 11e CANNOT see this. It moves a pin to `=0.13.0` — a different MAJOR — so
+#      the caret comparison catches it by accident and the case looks like it is
+#      exercising the exact-pin rule. It is not. That is why this fixture exists
+#      separately rather than as an edit to 11e: a patch-level move is the only
+#      shape that tells the two branches apart.
+root="$tmp_root/harness-exact-pin-patch-drifts"
+make_lock_fixture "$root" "1.2.3" "0.12.12"
+sed 's/"=0\.12\.12"/"=0.12.13"/' "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
+  mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
+run_check "$root"
+assert_eq "an exact pin drifted by one patch exits 1" "1" "$status"
+assert_contains "the patch drift names the manifest" "src-tauri/Cargo.toml" "$output"
+assert_contains "the patch drift names the pinned version" "0.12.13" "$output"
+assert_contains "the patch drift names the resolved version" "0.12.12" "$output"
+assert_contains "the patch drift says an exact pin is compared exactly" "compared exactly" "$output"
+
+# 11h. A CARET requirement whose patch disagrees with the lock -> exit 0. The
+#      control for 11g, and the half of assertion 3 that is correct: a caret
+#      claims `major.minor` and nothing finer, so `^0.12.13` against a lock at
+#      `0.12.12` AGREES. Without this case the only way to make 11g pass is to
+#      compare every requirement exactly, which would redden a tree that moved a
+#      caret pin's patch on purpose. 11g and 11h together pin the BRANCHING, not
+#      just the strictness.
+root="$tmp_root/harness-caret-patch-agrees"
+make_lock_fixture "$root" "1.2.3" "0.12.12"
+# `^` rather than `=` on one pin only, so the family still agrees on 0.12 and the
+# caret branch is the only rule that can judge it.
+sed 's/"=0\.12\.12"/"^0.12.13"/' "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
+  mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
+run_check "$root"
+assert_eq "a caret pin whose patch disagrees exits 0" "0" "$status"
+assert_contains "the caret control still reports the app version" "versions match: 1.2.3" "$output"
+
+# 11i. The UMBRELLA required ONLY in the manifest -> exit 1, with the UMBRELLA
+#      message. Nit A. The refusal iterated the lock's resolved requirement lines
+#      only, and a manifest-only requirement resolves to nothing — so a compat shim
+#      declaring the umbrella in `src-tauri/Cargo.toml` fell through to assertion 3
+#      and was reported as version disagreement: the right verdict for the wrong
+#      reason, sending an operator chasing a compat-shim regression to a message
+#      about versions. Measured against the pre-fix script this shape exited 0 with
+#      only a "stale entry" note, because the lock's own block is what the guard saw
+#      and nothing resolved to it.
+#
+#      ⚠ 11f is the resolved half of the same rule (the app's dependency list names
+#      the umbrella, so a requirement line carries it). This is the manifest half,
+#      and the two are not interchangeable: the shim that matters is the one written
+#      in the manifest, which is where a compat shim gets written.
+root="$tmp_root/harness-umbrella-manifest-only"
+make_lock_fixture "$root" "1.2.3" "0.12.12"
+# The shim: the umbrella named in the manifest ALONGSIDE the six sub-crates.
+printf 'archimedes-codes-harness = "=0.12.12"\n' >>"$root/src-tauri/Cargo.toml"
+# ...and the umbrella block in the lock, which NO app-block requirement resolves to.
+printf '[[package]]\nname = "archimedes-codes-harness"\nversion = "0.12.12"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "%s"\n\n' "$FIXTURE_CHECKSUM" >>"$root/Cargo.lock"
+run_check "$root"
+assert_eq "a manifest-only umbrella requirement exits 1" "1" "$status"
+assert_contains "the manifest-only umbrella gets the UMBRELLA message" "UMBRELLA" "$output"
+assert_contains "the manifest-only umbrella says it came from the manifest" "manifest-only" "$output"
+
+# 11j. An app lock block that lists a harness crate by BARE NAME -> exit 0. Nit B.
+#      A source-less block nothing resolves to is classified "stale" with no
+#      manifest evidence behind it, so the shape an `--offline` / `--locked` lock
+#      takes — the app block naming the crate without a `version (source)` suffix —
+#      produced a floor-refusal message that misdiagnosed a healthy tree. It could
+#      NOT silently pass (the count floor caught it), so this is a
+#      wrong-error-message risk only, which is why the fixture asserts the EXIT
+#      rather than a message: the exit is the part that was already right, and this
+#      case exists so that staying right is pinned rather than assumed.
+root="$tmp_root/harness-bare-name-lock-block"
+make_lock_fixture "$root" "1.2.3" "0.12.12"
+awk '
+  /^ "archimedes-codes-harness-core 0\.12\.12 / {
+    print " \"archimedes-codes-harness-core\","
+    next
+  }
+  { print }
+' "$root/Cargo.lock" >"$root/Cargo.lock.tmp" && mv "$root/Cargo.lock.tmp" "$root/Cargo.lock"
+run_check "$root"
+assert_eq "a bare-name lock block on a healthy tree exits 0" "0" "$status"
+assert_contains "the bare-name block does not turn into a floor refusal" "versions match: 1.2.3" "$output"
+
 if ((failures > 0)); then
   echo
   echo "$failures check(s) failed" >&2

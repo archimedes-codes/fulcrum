@@ -2485,6 +2485,40 @@ async fn capturing_models_server(
 #[cfg(unix)]
 #[tokio::test]
 async fn resolve_substitutes_a_key_helper_bearer_into_models_and_discovery() {
+    // THE INSTALL THIS TEST NEVER HAD, AND WHY ITS ABSENCE WAS A PASSING TEST.
+    //
+    // This test drives `"!echo tok"` through `manager.effective_catalog(..)` →
+    // `EffectiveCatalog::resolve_with` (`session/mod.rs:1203`), which is the entry
+    // point the lazy install sits BESIDE, not inside: `install_desktop_key_helper_runner()`
+    // lives in `EffectiveCatalog::resolve` (`session/mod.rs:471`), and `resolve_with`
+    // has no copy. So in a process where nothing else installed a runner, core maps
+    // "no runner" to `None` and the desktop takes the literal static-key fallback —
+    // the row resolves to its OWN command text. Measured in isolation
+    // (`cargo test --lib resolve_substitutes_a_key_helper_bearer_into_models_and_discovery`):
+    // `left: "!echo tok"`, `right: "tok"`.
+    //
+    // Three things this line does and does NOT do:
+    //
+    //   (a) It makes the test SELF-SUFFICIENT. Before it, this test passed only
+    //       because `agent::provider_auth::desktop_runner`'s
+    //       `desktop_runner_delegates_to_the_coding_crate` happens to sort before
+    //       `agent::session::*` in libtest's within-binary order and so installs
+    //       first. `cargo nextest` runs in arbitrary order and any `--exact` /
+    //       filter run was already broken. That is a test that passes on a tree
+    //       where the desktop never installs the runner — the silent degradation
+    //       this branch exists to prevent, arriving from the test side.
+    //   (b) It changes NO verdict in the full binary. `install_default_runner` is a
+    //       `OnceLock::set` that discards its `Result`, so the install is
+    //       FIRST-WINS and whichever of the two callers gets there first is the one
+    //       that lands.
+    //   (c) It is NOT an attribution claim, and nothing below reads it as one. This
+    //       test still cannot prove WHICH install the runner came from — see the
+    //       ⚠ argument in `provider_auth/desktop_runner.rs`, which stands unchanged.
+    //       The fresh-process test there, with no explicit install of its own, is
+    //       what proves the eager startup call. What is fixed here is ORDER
+    //       INDEPENDENCE, and nothing else.
+    crate::agent::provider_auth::install_desktop_key_helper_runner();
+
     let dir = temp_config_dir();
     let (addr, server, mut rx) = capturing_models_server(r#"{"data":[{"id":"m/1"}]}"#).await;
     write_settings_provider_row(

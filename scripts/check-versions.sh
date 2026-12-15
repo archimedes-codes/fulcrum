@@ -308,8 +308,16 @@ harness_family_scan() {
 
 # Emits `pin|<name>|<requirement>` for every `archimedes-codes-harness*`
 # requirement in a manifest dependency table, in the manifest OWN notation:
-# `=0.12.12` for an exact pin, `0.12` for a caret, `*` for a path or table form
+# `=0.12.12` for an exact pin, `^0.12` for a caret, `*` for a path or table form
 # this scanner will not guess at.
+#
+# THE `=` IS PART OF THE VALUE, AND IT IS NOT DECORATION. An exact pin and a caret
+# are compared by different rules (assertion 3: an exact pin exactly, a caret on
+# `major.minor` only), and the form is the only thing in the record that says which
+# rule applies — so this function must not normalise it away. It used to strip the
+# leading `=`, which left every exact pin indistinguishable from a caret
+# requirement and made a patch-level pin drift pass. `check-versions.test.sh` case
+# 11g is the fixture that catches it.
 #
 # The table test is written as a bracket-expression literal for the optional
 # quote, never as `\"?`: inside the single-quoted awk program below, a
@@ -324,7 +332,7 @@ harness_manifest_pins() {
       req = ""
       if (match(line, /"[^"]*"/)) req = substr(line, RSTART + 1, RLENGTH - 2)
       else { req = line; sub(/^.*=/, "", req); gsub(/[][,[:space:]]/, "", req) }
-      if (req ~ /^=/) return substr(req, 2)
+      if (req ~ /^=/) return req
       if (req !~ /^[0-9]/) return "*"
       return req
     }
@@ -504,6 +512,20 @@ check_engine_versions_agree() {
       IFS='|' read -r _ rowner rname rver <<< "$line"
       [[ "$rname" == "$HARNESS_UMBRALLA" ]] && consuming+=("$rowner -> $HARNESS_UMBRALLA $rver")
     done
+    # A requirement that lives ONLY in the manifest is NOT in `${reqs[@]}`: that
+    # array is built from the lock's resolved requirement lines, and a
+    # manifest-only requirement resolves to nothing. Iterating it alone meant a
+    # compat shim declaring the umbrella in `src-tauri/Cargo.toml` never reached
+    # this refusal and fell through to assertion 3's generic pin-drift text — the
+    # right verdict for the wrong reason, sending an operator chasing a
+    # compat-shim regression to a message about version agreement.
+    if [[ -f "$manifest" ]]; then
+      local mpin mpname
+      while IFS='|' read -r _ mpname mpin; do
+        [[ "$mpname" == "$HARNESS_UMBRALLA" ]] || continue
+        consuming+=("$HARNESS_MANIFEST declares $HARNESS_UMBRALLA \"$mpin\" (manifest-only, so no resolved requirement carries it)")
+      done <<< "$(harness_manifest_pins "$manifest" || true)"
+    fi
     if (( ${#consuming[@]} > 0 )); then
       {
         echo "error: the $HARNESS_PREFIX UMBRELLA is back — ${#consuming[@]} resolved requirement(s) point at it"
@@ -575,9 +597,23 @@ check_engine_versions_agree() {
         # resolved from the tree instead.
         continue
       fi
-      if [[ "$pin" == *=* ]]; then
+      if [[ "$pin" == =* ]]; then
+        # AN EXACT PIN IS COMPARED EXACTLY, AND THE FORM IS THE ONLY WAY TO KNOW.
+        #
+        # `pin_of` used to STRIP the leading `=` before returning, which left this
+        # branch testing for a character the string no longer had: `[[ "$pin" == *=*
+        # ]]` was false for all six exact pins, so every one of them fell into the
+        # caret branch below and was compared on `major.minor` ONLY. Measured:
+        # `=0.12.13` in the manifest against `0.12.12` in the lock printed
+        # "versions match" and exited 0 — a patch-level pin drift sailed through the
+        # one assertion whose whole job is to catch a pin nobody bumped. The existing
+        # fixture could not see it because its case uses `=0.13.0`, a different MAJOR,
+        # which the caret comparison catches by accident. So the stated contract was
+        # stronger than the implementation, in the direction that matters.
+        #
+        # The leading `=` is now KEPT and this tests the FORM first.
         local want="${pin#=}"
-        [[ "$resolved" == "$want" ]] || mismatch+=("  $pname: $HARNESS_MANIFEST pins \"=$want\" but Cargo.lock resolves $resolved")
+        [[ "$resolved" == "$want" ]] || mismatch+=("  $pname: $HARNESS_MANIFEST pins \"$pin\" but Cargo.lock resolves $resolved — an exact (\"=\") pin is compared exactly, so a PATCH-level drift counts")
       else
         local want_major="${pin%%.*}"
         local want_rest="${pin#*.}"

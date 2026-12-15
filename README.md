@@ -32,8 +32,11 @@ about that rather than letting a reader assume it is eight names:
 - **19 tools the agent engine advertises** (`bash`, `read` / `write` / `edit`, `codemode`,
   `web_search`, `subagent`, `mcp`, `ask`, and the rest) — they come from the published
   `archimedes-codes-harness-*` crates, not from this repo.
-- **The desktop's own host tools** — the eight mail verbs in the table below, plus the board, Space
-  and session verbs.
+- **The desktop's own host tools** — eight, and they are exactly the verbs in the table below: the
+  six draft-only mail verbs plus `mark_done` and `specstream_search`. `host_tool_specs()` is the
+  authority for that list. There are **no** board, Space or session verbs: those went with the
+  coding workspace, and `src-tauri/src/agent/host_tools/tests/surface.rs` pins the list in both
+  directions so a verb this repo does not implement can never be advertised.
 
 The table below is Fulcrum's half: the verbs this repo owns.
 

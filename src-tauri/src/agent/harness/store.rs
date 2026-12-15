@@ -2,11 +2,21 @@
 //! the move (T5/S5b, the S5b RULING's BLOCKER 2).
 //!
 //! `Store` (the trait), `NoopStore`, `role_str` and the `DisplayRow` re-export
-//! moved to `archimedes-codes-harness-core`'s `harness/store.rs` (reached here as
-//! `archimedes_codes_harness_worker::harness::store`, the spelling that carries
-//! every name this directory names), because the engine's own
-//! `AgentLoop` / `compact.rs` / `loop/emit.rs` name them and a crate file cannot
-//! name a desktop module. What stayed HERE is the one implementation that holds
+//! left the desktop: `archimedes-codes-harness-core` DECLARES them
+//! (`core/src/harness/mod.rs:9` declares the `store` module — no top-level
+//! `store` exists in that crate, so `archimedes_codes_harness_core::store` does
+//! not resolve), and `archimedes-codes-harness-worker` re-exports them
+//! (`worker/src/harness/mod.rs:6-8`). That re-export is why this file, and the
+//! whole `harness` alias block in `harness/mod.rs`, spell every one of those paths
+//! `_worker` rather than `_core`: `_core` owns the declaration but is not the only
+//! spelling that carries every name the directory needs — see the ⚠ owner note
+//! over that block for the argument in full. See it also for the hazard this
+//! sentence used to get half-right: worker declares a DIFFERENT `store` module of
+//! its own (`worker/src/worker/mod.rs:34`, holding `IpcStore`), and both
+//! `…_worker::harness::store` and `…_worker::worker::store` compile, so nothing
+//! tells you which one you meant. They left because the engine's own `AgentLoop`
+//! / `compact.rs` / `loop/emit.rs` name them and a crate file cannot name a
+//! desktop module. What stayed HERE is the one implementation that holds
 //! a `storage::Db`:
 //!
 //!   * `rusqlite` is not in the crate's dependency graph — `DbError` wraps
