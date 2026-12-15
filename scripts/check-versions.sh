@@ -519,16 +519,48 @@ check_engine_versions_agree() {
     # this refusal and fell through to assertion 3's generic pin-drift text — the
     # right verdict for the wrong reason, sending an operator chasing a
     # compat-shim regression to a message about version agreement.
+    #
+    # ⚠ "ONLY" IS THE WHOLE CLAIM, SO THE MANIFEST ENTRY IS SKIPPED WHEN A RESOLVED
+    # REQUIREMENT ALREADY CARRIES THE UMBRELLA. Both halves are reachable: 11f is
+    # the resolved shape (the app's dependency list names the umbrella) and 11i is
+    # the manifest-only one, and a shim can be BOTH — the manifest names it AND the
+    # app lock block resolves to it. Iterating the manifest unconditionally printed
+    # that one requirement TWICE, so the header's count read "2 resolved
+    # requirement(s)" for a single one, and the second line's parenthetical then
+    # contradicted the line printed directly above it ("so no resolved requirement
+    # carries it", under a line that IS a resolved requirement). One requirement is
+    # reported once, from the resolved set, which is the half that names what
+    # resolved.
+    local -a resolved_umbrella_names=()
+    for line in "${reqs[@]}"; do
+      IFS='|' read -r _ _ rname _ <<< "$line"
+      [[ "$rname" == "$HARNESS_UMBRALLA" ]] && resolved_umbrella_names+=("$rname")
+    done
+    local n_resolved=${#consuming[@]}
     if [[ -f "$manifest" ]]; then
-      local mpin mpname
+      local mpin mpname mskip
       while IFS='|' read -r _ mpname mpin; do
         [[ "$mpname" == "$HARNESS_UMBRALLA" ]] || continue
+        mskip=0
+        for candidate in ${resolved_umbrella_names[@]+"${resolved_umbrella_names[@]}"}; do
+          [[ "$candidate" == "$HARNESS_UMBRALLA" ]] && { mskip=1; break; }
+        done
+        ((mskip)) && continue
         consuming+=("$HARNESS_MANIFEST declares $HARNESS_UMBRALLA \"$mpin\" (manifest-only, so no resolved requirement carries it)")
       done <<< "$(harness_manifest_pins "$manifest" || true)"
     fi
     if (( ${#consuming[@]} > 0 )); then
       {
-        echo "error: the $HARNESS_PREFIX UMBRELLA is back — ${#consuming[@]} resolved requirement(s) point at it"
+        # Counted as ONE line per source, and the header says both, because the two
+        # sources are not the same claim: a resolved requirement is what cargo
+        # picked, a manifest declaration is what the app asked for. "N resolved
+        # requirement(s) point at it" over-counted a manifest-only shim (11i's own
+        # shape: nothing is resolved, so the count was 1 with nothing resolved).
+        if ((n_resolved > 0)); then
+          echo "error: the $HARNESS_PREFIX UMBRELLA is back — ${#consuming[@]} requirement(s) point at it ($n_resolved resolved in the lock)"
+        else
+          echo "error: the $HARNESS_PREFIX UMBRELLA is back — ${#consuming[@]} manifest declaration(s) name it, and the lock resolves NONE of them"
+        fi
         local c
         for c in "${consuming[@]}"; do printf '  %s\n' "$c"; done
         echo "  the umbrella is a re-export layer: it lets an app name a module without knowing which crate owns it"
@@ -607,9 +639,19 @@ check_engine_versions_agree() {
         # `=0.12.13` in the manifest against `0.12.12` in the lock printed
         # "versions match" and exited 0 — a patch-level pin drift sailed through the
         # one assertion whose whole job is to catch a pin nobody bumped. The existing
-        # fixture could not see it because its case uses `=0.13.0`, a different MAJOR,
-        # which the caret comparison catches by accident. So the stated contract was
-        # stronger than the implementation, in the direction that matters.
+        # fixture could not see it, and NOT for the reason this sentence used to
+        # name. It was not that 11e's `=0.13.0` tripped the CARET comparison:
+        # measured, a caret form against a lock of another MAJOR (`^0.13.0` over
+        # `0.12.12`) prints "versions match" and exits 0 on BOTH this script and the
+        # pre-fix one, because the caret branch extracts `want_major="^0"` — the `^`
+        # is never stripped — so `13 != 12` is never compared and that branch cannot
+        # refuse ANYTHING. What reddened 11e was the exact-string comparison below
+        # once the `=` was kept: `0.13.0 != 0.12.12`, so the case passed as a side
+        # effect of the same fix, and the caret branch was not involved in its
+        # passing at all. Which leaves the caret branch itself UNTESTED for
+        # refusal: it can only ever agree, in either direction. So the stated
+        # contract was stronger than the implementation, in the direction that
+        # matters.
         #
         # The leading `=` is now KEPT and this tests the FORM first.
         local want="${pin#=}"

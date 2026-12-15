@@ -418,8 +418,15 @@ assert_contains "the patch drift says an exact pin is compared exactly" "compare
 #      claims `major.minor` and nothing finer, so `^0.12.13` against a lock at
 #      `0.12.12` AGREES. Without this case the only way to make 11g pass is to
 #      compare every requirement exactly, which would redden a tree that moved a
-#      caret pin's patch on purpose. 11g and 11h together pin the BRANCHING, not
-#      just the strictness.
+#      caret pin's patch on purpose.
+#
+#      ⚠ IT DOES NOT PIN THE BRANCHING, which this case's comment used to claim.
+#      Both stay green either way: measured, 11h exits 0 on the PRE-fix script too,
+#      so it cannot tell the two branches apart — and cannot in principle, because
+#      the pre- and post-fix caret branches are the same code. What it pins is the
+#      caret branch's LENIENCY surviving the change: that a stricter exact-pin rule
+#      did not leak into the caret path. 11g is the mutation-sensitive fixture;
+#      11h is the control that says the change stayed inside its lane.
 root="$tmp_root/harness-caret-patch-agrees"
 make_lock_fixture "$root" "1.2.3" "0.12.12"
 # `^` rather than `=` on one pin only, so the family still agrees on 0.12 and the
@@ -455,27 +462,69 @@ assert_eq "a manifest-only umbrella requirement exits 1" "1" "$status"
 assert_contains "the manifest-only umbrella gets the UMBRELLA message" "UMBRELLA" "$output"
 assert_contains "the manifest-only umbrella says it came from the manifest" "manifest-only" "$output"
 
-# 11j. An app lock block that lists a harness crate by BARE NAME -> exit 0. Nit B.
-#      A source-less block nothing resolves to is classified "stale" with no
-#      manifest evidence behind it, so the shape an `--offline` / `--locked` lock
-#      takes — the app block naming the crate without a `version (source)` suffix —
-#      produced a floor-refusal message that misdiagnosed a healthy tree. It could
-#      NOT silently pass (the count floor caught it), so this is a
-#      wrong-error-message risk only, which is why the fixture asserts the EXIT
-#      rather than a message: the exit is the part that was already right, and this
-#      case exists so that staying right is pinned rather than assumed.
-root="$tmp_root/harness-bare-name-lock-block"
+# 11j. The app lock block OMITS one harness crate's dependency line, and its
+#      standalone block still names the crate -> exit 0, and NO floor refusal. Nit
+#      B, in the shape nit B actually describes: a `[[package]]` block carrying a
+#      harness name that nothing in the app block resolves to. Measured on the
+#      tree, this shape is green for the reason below, and the fixture's job is to
+#      pin that reason rather than to assume it.
+#
+#      ⚠ THE MECHANISM IS THE MANIFEST'S NAMES, NOT THE RESOLVED REQUIREMENT'S.
+#      Assertion 1 decides judged-vs-stale against `${req_names[@]}` PLUS
+#      `${manifest_req_names[@]}`, so a crate the manifest still pins stays JUDGED
+#      even when the lock's app block stops naming it — the count floor then still
+#      sees six, and there is no floor refusal to misdiagnose. What the omission
+#      DOES cost is assertion 3: with no `req|` line, that crate's lock version has
+#      nothing to be compared against and the manifest↔lock comparison silently
+#      skips it. A lock that drifted `core` alone under a `=0.12.12` pin therefore
+#      exits 0 here. That is a real hole in this guard and it is recorded, not
+#      fixed: the manifest-side lookup at assertion 3 matches on NAME and never
+#      asks whether a resolved requirement carries it.
+#
+#      MUTATION-PROVED, and the mutation is the one this shape is about: with
+#      assertion 1's judged loop narrowed to `${req_names[@]}` alone — the manifest
+#      names dropped — this fixture goes RED with exit 1 and the count floor saying
+#      "resolves 5 archimedes-codes-harness* package(s) … refusing to pass on a set
+#      this small", which is precisely the misdiagnosis nit B names. It is NOT
+#      sensitive to the 5a5c9e2 pre-fix script (both are green there: that change
+#      touched assertion 3's pin comparison, not this), so its proof is this
+#      mutation and not the revert.
+#
+#      ⚠ WHAT IS UNTESTED HERE, SAID PLAINLY: nit B's original claim — that an
+#      `--offline` / `--locked` lock produced a FLOOR-REFUSAL message that
+#      misdiagnosed a healthy tree — has no fixture. No shape this guard can see
+#      produces it: on a tree where the manifest still pins six, the manifest's own
+#      names keep all six blocks judged and the floor never trips. The fixture above
+#      pins the shape and the reason it is green; the floor-refusal misdiagnosis is
+#      not reproduced anywhere.
+#
+#      The other shape this used to describe is NOT green, and the old fixture did
+#      not build either: an app block that omits the line AND a standalone block
+#      with no `source` exits 1, as a PATH dep, because the manifest name keeps the
+#      source-less block judged and a judged block with no `source` is a refusal.
+#      The old 11j built a third shape instead — the app block's dependency entry
+#      rewritten to a BARE name — which is the app block's resolved-dependency list
+#      and not a `[[package]]` block at all, so it never exercised the shape named
+#      above and its "staying right is pinned rather than assumed" argument did not
+#      apply to it.
+root="$tmp_root/harness-unresolved-harness-block"
 make_lock_fixture "$root" "1.2.3" "0.12.12"
-awk '
-  /^ "archimedes-codes-harness-core 0\.12\.12 / {
-    print " \"archimedes-codes-harness-core\","
-    next
-  }
-  { print }
-' "$root/Cargo.lock" >"$root/Cargo.lock.tmp" && mv "$root/Cargo.lock.tmp" "$root/Cargo.lock"
+# Drop the app block's resolved-dependency line for `core` and leave `core`'s own
+# block in the lock: the crate is now named by a block that nothing resolves to.
+awk '/^ "archimedes-codes-harness-core / { next } { print }' \
+  "$root/Cargo.lock" >"$root/Cargo.lock.tmp" && mv "$root/Cargo.lock.tmp" "$root/Cargo.lock"
 run_check "$root"
-assert_eq "a bare-name lock block on a healthy tree exits 0" "0" "$status"
-assert_contains "the bare-name block does not turn into a floor refusal" "versions match: 1.2.3" "$output"
+assert_eq "an unresolved harness lock block on a healthy tree exits 0" "0" "$status"
+assert_contains "the unresolved block does not turn into a floor refusal" "versions match: 1.2.3" "$output"
+# BY NAME, not by exit code alone: the count floor's message is the refusal this
+# shape was suspected of producing, and it is the one that must NOT appear.
+if [[ "$output" == *"refusing to pass on a set this small"* ]]; then
+  echo "FAIL the unresolved block prints no count-floor refusal"
+  echo "       actual output: $output"
+  failures=$((failures + 1))
+else
+  echo "ok   the unresolved block prints no count-floor refusal"
+fi
 
 if ((failures > 0)); then
   echo

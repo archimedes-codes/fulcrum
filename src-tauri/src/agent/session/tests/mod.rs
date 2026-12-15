@@ -20,7 +20,7 @@ use tokio::sync::mpsc;
 // ADR 0113's mirror child, beside the four above: `scratchpad_isolation.rs` holds
 // the Scratchpad tenant's cross-resume guard, the FOURTH on
 // `SessionManager::resume_session`. It is registered HERE, in this comment, and
-// NOT as a `mod` line: this file is ledgered at 3326 code lines with ZERO headroom
+// NOT as a `mod` line: this file is ledgered at 3286 code lines with ZERO headroom
 // (ADR 0112's ratchet), so a fifth `mod` line would redden `check-file-size.sh`
 // over a comment-shaped change. A `mod` declaration is itself a code line by this
 // instrument, and the file's own header records that its ledger has one line of

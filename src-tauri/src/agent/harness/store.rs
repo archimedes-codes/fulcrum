@@ -7,17 +7,22 @@
 //! `store` exists in that crate, so `archimedes_codes_harness_core::store` does
 //! not resolve), and `archimedes-codes-harness-worker` re-exports them
 //! (`worker/src/harness/mod.rs:6-8`). That re-export is why this file, and the
-//! whole `harness` alias block in `harness/mod.rs`, spell every one of those paths
-//! `_worker` rather than `_core`: `_core` owns the declaration but is not the only
-//! spelling that carries every name the directory needs — see the ⚠ owner note
-//! over that block for the argument in full. See it also for the hazard this
-//! sentence used to get half-right: worker declares a DIFFERENT `store` module of
-//! its own (`worker/src/worker/mod.rs:34`, holding `IpcStore`), and both
+//! `store` re-export at the foot of the alias block in `harness/mod.rs:97`, spell
+//! those paths `_worker` rather than `_core`: `_core` owns the declaration but
+//! carries only PART of what the block re-exports, so one owner for the WHOLE
+//! block is what keeps every import list intact. The ⚠ owner note over that block
+//! (`harness/mod.rs:50-57`) is the argument in full — `_core` alone breaks
+//! `dispatch`/`launch`/`r#loop`/`SudoDeps`, `_coding` alone breaks
+//! `store`/`catalog`/`provider` — and it is pointed at rather than half-argued
+//! here, because the half of it that fits in one sentence is the half that
+//! misleads. See it also for the hazard this sentence used to get half-right:
+//! worker declares a DIFFERENT `store` module of its own
+//! (`worker/src/worker/mod.rs:34`, holding `IpcStore`), and both
 //! `…_worker::harness::store` and `…_worker::worker::store` compile, so nothing
 //! tells you which one you meant. They left because the engine's own `AgentLoop`
-//! / `compact.rs` / `loop/emit.rs` name them and a crate file cannot name a
-//! desktop module. What stayed HERE is the one implementation that holds
-//! a `storage::Db`:
+//! / `compact.rs` / `loop/emit.rs` name them, and a crate file cannot name a
+//! desktop module. What stayed HERE is the one implementation that holds a
+//! `storage::Db`:
 //!
 //!   * `rusqlite` is not in the crate's dependency graph — `DbError` wraps
 //!     `rusqlite::Error` and therefore cannot move (Step B-bis), so nothing that

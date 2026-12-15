@@ -9,8 +9,8 @@
 //! exists today) passes the settings one through untouched.
 //!
 //! WHY A CHILD FILE AND NOT the inline `tests/mod.rs` region: that file is
-//! ledgered at 3326 code lines and measures 3323, so it has three lines of
-//! slack and these tests do not fit in three lines. `scripts/check-file-size.sh`
+//! ledgered at 3286 code lines, which is exactly what it measures, so it has ZERO
+//! slack and these tests do not fit in zero lines. `scripts/check-file-size.sh`
 //! counts a whole file including its inline `#[cfg(test)]` region, so the only
 //! way to land these pins without a ledger `--update` is the shape ADR 0113
 //! established for exactly this — a mirror child beside the `mod` declaration
