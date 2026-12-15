@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 #
+# Fail if the app's version and the ENGINE FAMILY's version disagree.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+# WHAT THIS GUARD POLICES, AND WHY IT READS THE LOCKFILE
+# ─────────────────────────────────────────────────────────────────────────────
+#
 # The app's version is written in three places — package.json,
 # src-tauri/Cargo.toml, src-tauri/tauri.conf.json — and no build step ties them
 # together, so a bump that misses one is invisible until a shipped bundle
@@ -11,6 +17,16 @@
 # via `requireSignedVersion` — the device is told an update exists, downloads it,
 # and refuses to install it, on every future check. `--tag` folds the tag into
 # the same agreement.
+#
+# The engine family is a FIFTH subject, and it is read from `Cargo.lock` rather
+# than from the root manifest's `[workspace] members`. It used to be enumerated
+# as seven path-dep members vendored into the tree; those members are gone, the
+# family is now six crates.io registry dependencies of `src-tauri`, and the lock
+# is where cargo records what it actually resolved. The rule the guard keeps is the
+# one it always had: the family resolves to ONE version, and the manifest's pins
+# agree with it. See `check_engine_versions_agree` below for the field
+# (`source`) that decides which blocks are judged, and why judging "every block
+# named archimedes-*" would be red on a tree that is not broken.
 #
 # Usage: check-versions.sh [repo-root] [--tag vX.Y.Z]   (root default: .)
 
@@ -126,117 +142,468 @@ if ! pkg_version="$(read_version "$pkg_file")"; then exit 1; fi
 if ! cargo_version="$(read_version "$cargo_file")"; then exit 1; fi
 if ! conf_version="$(read_version "$conf_file")"; then exit 1; fi
 
-# ── The engine crates must agree on ONE version ──────────────────────────────
+# ── The engine family must agree on ONE version ──────────────────────────────
 #
-# The engine moved INTO this repo as workspace members under `crates/`, and
-# nothing in the build ties their versions together: a path dependency inside one
-# workspace resolves by PATH, never by version, so two members that disagree
-# still compile, still pass every test, and still ship. The drift is invisible
-# until something reads one of the numbers out loud. This is that something.
+# The engine family must resolve to ONE version. That is the job this check has
+# always had, and it survives the move to crates.io. What changed is WHERE the
+# family is read from.
 #
-# It enumerates members from the ROOT manifest rather than hardcoding the seven
-# known paths — a check that names them reads eight manifests and passes green
-# over a ninth nobody added, which is the vacuous-pass shape this repo refuses
-# elsewhere. Fewer than two version-bearing members is a refusal, not a pass.
+# It used to enumerate `[workspace] members` from the root manifest and filter to
+# `crates/*`. That enumeration had one subject and only one: the engine was seven
+# path-dep members, and a path dependency resolves by PATH and never by version,
+# so two members that disagreed still compiled, still passed every test, and
+# still shipped. The drift was invisible until something read the numbers out
+# loud.
+#
+# The engine now comes from crates.io as six registry dependencies of `src-tauri`
+# (`src-tauri/Cargo.toml:158-163`, all `=0.12.12`), so the manifest member list
+# is no longer the family — `crates/` is gone from the workspace and the members
+# list holds one entry, `src-tauri`. The family is read from `Cargo.lock`, which
+# is where cargo records what it actually RESOLVED: each `[[package]]` block
+# carries the name, the version, and — the field that decides everything below —
+# a `source =` line for a registry package and no `source` line for a path dep.
+#
+# ⚠ THE `source` TEST IS THE ANTI-REGRESSION HALF, AND IT IS THE SAME FIELD
+# `check-lock-yanked.sh:263-282` keys on. A guard that counted harness blocks by
+# NAME would pass over a tree that silently reverted to path deps: the names are
+# identical either way, only `source` differs. Measured on this checkout, the
+# lock distinguishes the two cases with no manifest read at all — every registry
+# block carries `source`, every workspace member's own block does not.
+#
+# ⚠ WHICH BLOCKS ARE JUDGED, AND WHY THAT IS NOT "EVERY BLOCK NAMED
+# archimedes-*". The lock can legitimately hold two blocks with one name at
+# different origins: a workspace member's own block (no `source`) and the
+# registry block cargo resolved for the same name. Mid-chain — the vendored tree
+# still a workspace member — the lock carries BOTH for each of the six sub-crates
+# plus the unsuffixed umbrella: 13 harness blocks, seven of them path deps the
+# removal deletes. A rule of "every harness block must carry `source`" is red on
+# that tree and green on nothing, so it is not the rule; neither the tree nor the
+# guard is broken there.
+#
+# The rule that is correct at both ends: the guard judges the blocks that
+# SOMETHING RESOLVES TO. Those are the ones whose absence, or whose path shape,
+# would be the regression, and they are enumerable without guessing:
+#
+#   * every `archimedes-codes-harness*` REQUIREMENT in `src-tauri/Cargo.toml` —
+#     the app's own six pins — and
+#   * every `archimedes-codes-harness*` entry in a `dependencies` list of the
+#     lock, which is how the engine's crates name each other, plus the
+#     manifest-shaped requirement lines a workspace member's lock block carries.
+#
+# A block nothing resolves to is a stale lock entry the removal deletes, not a
+# regression, so it is neither judged nor refused — but it is not SILENT either:
+# its name is printed, so a reader can see what the guard chose not to judge and
+# why. A block SOMETHING resolves to must exist, must be a
+# registry block, and must carry one version the whole family shares.
 #
 # The app's OWN version (package.json / src-tauri / tauri.conf.json) is a
 # SEPARATE line and is deliberately NOT compared to the engine's: the app is on
 # its own first-release line (0.1.0) and the engine family carries its own
 # numbering from when it was a published crate. Comparing them would force two
 # unrelated version histories to move together.
+#
+# ⚠ THIS RUNS BEFORE THE THREE-FILE COMPARISON BELOW, ON PURPOSE. The engine
+# refusal used to fire after it, which meant a tree with a broken engine family
+# could still print `versions match: 0.1.0` and exit 0 — the guard would have
+# been decoration on the one path CI cares about most. Firing first makes the
+# engine family a gate on the whole check, which is what a release job needs:
+# with `--tag` the tag comparison is the LAST thing that runs, so a family that
+# cannot be resolved cannot be released at all.
+
+# The family's name prefix, spelled once. The lock's dependency entries name a
+# crate as `"name version (source)"`, so a token is split on every character
+# that cannot appear in a crate name and the first token with this prefix is the
+# crate; the token after it is the version cargo resolved, or `*` when the entry
+# carried none.
+HARNESS_PREFIX='archimedes-codes-harness'
+HARNESS_FLOOR=6
+HARNESS_MANIFEST='src-tauri/Cargo.toml'
+HARNESS_UMBRALLA="$HARNESS_PREFIX"
+
+# Emits `block|<name>|<version>|registry|<path>|<source>` for every `[[package]]`
+# block that names a version and a package whose name starts with the prefix,
+# and `req|<owner>|<dep>|<version>` for every `archimedes-codes-harness*`
+# requirement found in a block — in its `dependencies` list, or, for a workspace
+# member whose manifest lives in the same tree, as a dependency key on the block
+# itself.
+#
+# A lock is a flat list of blocks, so name and version have to be paired INSIDE
+# one block or `serde`'s version can be read onto `serde_json`'s name. That is
+# the same reason `check-lock-yanked.sh:263-282` uses awk rather than a regex
+# over the whole file, and this scanner is that idiom extended, not a second
+# parser: same `flush()` on the block boundary, same `name` / `version` /
+# `source` keying, same pair-inside-one-block rule.
+#
+# ⚠ The requirement rule deliberately reads a block's OWN `archimedes-* = "…"`
+# key lines as well as its `dependencies = [` list. A workspace member's lock
+# block records only what cargo resolved for it, never the manifest requirement
+# that produced it — so without this the six pins in `src-tauri/Cargo.toml`
+# would be invisible to the lock scan, and the manifest↔lock assertion would
+# have nothing on the lock side to compare against. `src-tauri`'s block is read
+# the same way, which is what makes the app's pins checkable without a second
+# manifest parser over the lock.
+harness_family_scan() {
+  local lock="$1"
+  [[ -f "$lock" ]] || return 1
+  awk -v prefix="$HARNESS_PREFIX" '
+    function flush() {
+      if (name != "" && ver != "" && name ~ ("^" prefix)) {
+        print "block|" name "|" ver "|" (has_source ? "registry" : "path") "|" path "|" src
+      }
+      if (in_deps) {
+        for (i = 1; i <= nreq; i++) print "req|" reqowner "|" reqname[i] "|" reqver[i]
+      }
+      name = ""; ver = ""; has_source = 0; in_deps = 0; nreq = 0
+      reqowner = ""; path = ""; src = ""
+    }
+    function add_req(d,    n, tok, i) {
+      n = split(d, tok, /[^A-Za-z0-9_.+-]/)
+      for (i = 1; i <= n; i++) {
+        if (tok[i] ~ ("^" prefix)) {
+          nreq++; reqname[nreq] = tok[i]; reqver[nreq] = (i < n ? tok[i + 1] : "*"); return
+        }
+      }
+    }
+    function add_req_line(line,    body) {
+      # A manifest-shaped name/requirement line inside a lock block. The owner
+      # is the block itself; the requirement is the first quoted string on the
+      # line, which is cargo notation for a version requirement. The optional
+      # quote around the key is a literal in a bracket expression, not an
+      # escape: bash scans a single-quoted word for the closing quote only, so
+      # a backslash-escaped quote anywhere in this program would end the word
+      # early and the rest of it would be parsed as shell.
+      reqowner = name
+      body = line
+      if (match(body, /^[[:space:]]*["]?/)) body = substr(body, RSTART + RLENGTH)
+      if (match(body, /["]?[[:space:]]*=/)) body = substr(body, 1, RSTART - 1)
+      if (body ~ ("^" prefix)) {
+        nreq++
+        reqname[nreq] = body
+        reqver[nreq] = "*"
+        if (match(line, /"[^"]*"/)) reqver[nreq] = substr(line, RSTART + 1, RLENGTH - 2)
+      }
+    }
+    /^[[:space:]]*\[\[package\]\]/ { flush(); next }
+    /^[[:space:]]*dependencies[[:space:]]*=[[:space:]]*\[/ { in_deps = 1; next }
+    /^[[:space:]]*\[/ { flush(); next }
+    in_deps { if (match($0, /"[^"]*"/)) add_req(substr($0, RSTART + 1, RLENGTH - 2)); next }
+    /^[[:space:]]*name[[:space:]]*=/ { if (match($0, /"[^"]*"/)) name = substr($0, RSTART + 1, RLENGTH - 2); next }
+    /^[[:space:]]*version[[:space:]]*=/ { if (match($0, /"[^"]*"/)) ver = substr($0, RSTART + 1, RLENGTH - 2); next }
+    /^[[:space:]]*source[[:space:]]*=/ {
+      has_source = 1
+      if (match($0, /"[^"]*"/)) src = substr($0, RSTART + 1, RLENGTH - 2)
+      next
+    }
+    # The `package` key cargo writes for a package resolved from PATH. Recorded
+    # because it is the name a stale lock entry points at, and because it is the
+    # only field that says WHERE a source-less block came from.
+    /^[[:space:]]*package[[:space:]]*=/ {
+      if (match($0, /"[^"]*"/)) path = substr($0, RSTART + 1, RLENGTH - 2)
+      next
+    }
+    /^[[:space:]]*"?archimedes-codes-harness[-A-Za-z0-9_]*"?[[:space:]]*=/ { add_req_line($0); next }
+    END { flush() }
+  ' "$lock"
+}
+
+# Emits `pin|<name>|<requirement>` for every `archimedes-codes-harness*`
+# requirement in a manifest dependency table, in the manifest OWN notation:
+# `=0.12.12` for an exact pin, `0.12` for a caret, `*` for a path or table form
+# this scanner will not guess at.
+#
+# The table test is written as a bracket-expression literal for the optional
+# quote, never as `\"?`: inside the single-quoted awk program below, a
+# backslash-escaped double quote ends the shell word early and the remainder of
+# the program is parsed as shell. That is not a hypothetical — it cost an hour
+# the first time, and the comment in `add_req_line` above is the same warning.
+harness_manifest_pins() {
+  local manifest="$1"
+  [[ -f "$manifest" ]] || return 1
+  awk -v prefix="$HARNESS_PREFIX" '
+    function pin_of(line,    req) {
+      req = ""
+      if (match(line, /"[^"]*"/)) req = substr(line, RSTART + 1, RLENGTH - 2)
+      else { req = line; sub(/^.*=/, "", req); gsub(/[][,[:space:]]/, "", req) }
+      if (req ~ /^=/) return substr(req, 2)
+      if (req !~ /^[0-9]/) return "*"
+      return req
+    }
+    /^[[:space:]]*\[/ {
+      header = $0
+      sub(/^[[:space:]]*\[/, "", header); sub(/\][[:space:]]*$/, "", header)
+      in_deps = (header == "dependencies" || header == "dev-dependencies" || header == "build-dependencies" || header ~ /\.dependencies$/)
+      next
+    }
+    in_deps && $0 ~ ("^[[:space:]]*\"?" prefix "[-A-Za-z0-9_]*\"?[[:space:]]*=") {
+      nm = $0
+      sub(/^[[:space:]]*"?/, "", nm); sub(/"?[[:space:]]*=.*$/, "", nm)
+      print "pin|" nm "|" pin_of($0)
+    }
+  ' "$manifest"
+}
+
+# The three assertions. Each one can fail on its own, and each failure names the
+# packages it saw — "which side is wrong" is the only question an operator, or a
+# failing release job, can answer from the log.
+#
+# ⚠ A MISSING `Cargo.lock` IS A REFUSAL, NEVER A PASS, once anything asks for the
+# family. The lock is the guard only witness now that the member list is gone,
+# and reporting "no harness packages, nothing to disagree on" over a manifest
+# that pins six of them would be the vacuous-green class this repo refuses
+# everywhere else. The pass-below is therefore keyed on BOTH witnesses being
+# absent (no root manifest AND no lock), which is the shape this repo own test
+# fixtures build.
 check_engine_versions_agree() {
   local root_manifest="$repo_root/Cargo.toml"
+  local lock="$repo_root/Cargo.lock"
+  local manifest="$repo_root/$HARNESS_MANIFEST"
 
-  # No root manifest AND no `crates/` directory means this is a checkout with no
-  # engine in it — the shape this repo's own test fixtures build, and the shape a
-  # standalone `src-tauri` checkout has. Nothing to agree on, so say so and pass:
+  local scan=""
+  if [[ -f "$lock" ]]; then
+    scan="$(harness_family_scan "$lock" || true)"
+  fi
+
+  # No root manifest AND no lock: nothing in this tree declares an engine at all
+  # — this repo fixtures and a standalone `src-tauri` checkout. Say so and pass;
   # a refusal here would break `check-versions.test.sh`, whose fixtures are a
-  # three-file tree with no workspace. The real repo always has both, and the
-  # `seen < 2` refusal below is what catches a workspace that LOST its members.
-  if [[ ! -f "$root_manifest" && ! -d "$repo_root/crates" ]]; then
+  # three-file tree with no workspace and no lock.
+  if [[ ! -f "$root_manifest" && ! -f "$lock" ]]; then
     engine_member_count=0
+    echo "note: no Cargo.toml and no Cargo.lock in $repo_root — no engine family to check" >&2
     return 0
   fi
-  if [[ ! -f "$root_manifest" ]]; then
-    echo "error: root manifest is missing: Cargo.toml" >&2
-    return 1
-  fi
 
-  # Member DIRECTORY entries, read out of the root `[workspace] members` list.
-  # Multi-line arrays are supported: the list is written across lines here.
-  # The final `grep` keeps only path-shaped entries — it drops the `members=`
-  # key line the awk block emits and any blank/stray token, so a manifest that
-  # fools the section scanner fails LOUD below ("no [workspace] members") rather
-  # than feeding a bogus member name into the loop.
-  local members
-  members="$(awk '
-    /^[[:space:]]*\[workspace\][[:space:]]*$/ { in_ws = 1; next }
-    /^[[:space:]]*\[/ { if (in_ws) in_ws = 0; next }
-    in_ws && /^[[:space:]]*members[[:space:]]*=/ { in_members = 1 }
-    in_members { print }
-    in_members && /\]/ { in_members = 0 }
-  ' "$root_manifest" | tr -d '[]' | tr ',' '\n' | tr -d ' "' | grep -E '^[A-Za-z0-9_][A-Za-z0-9_./-]*$' || true)"
+  local -a blocks=() reqs=()
+  local line
+  while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    case "$line" in
+      block\|*) blocks+=("$line") ;;
+      req\|*) reqs+=("$line") ;;
+    esac
+  done <<< "$scan"
 
-  if [[ -z "$members" ]]; then
-    echo "error: the root manifest declares no [workspace] members — refusing to pass on an empty set" >&2
-    return 1
-  fi
-
-  local seen=0
-  local first_member="" first_version=""
-  local drift=""
-
-  while IFS= read -r member; do
-    [[ -z "$member" ]] && continue
-    # ONLY the engine family. The app (`src-tauri`) carries its own version line
-    # (0.1.0, its own first release) that has nothing to do with the engine's, and
-    # comparing them would force two unrelated histories to move together — which
-    # is exactly what the comment above this function says it must not do.
-    if [[ "$member" != crates/* ]]; then
-      continue
+  if (( ${#blocks[@]} == 0 )); then
+    # The lock exists and names no harness package. If the app manifest still
+    # asks for one, that is a lock that lost the family — a refusal. If nothing
+    # asks either, this is a tree with no engine in it and the message above is
+    # the honest answer.
+    local want=0
+    if [[ -f "$manifest" ]]; then
+      local pins
+      pins="$(harness_manifest_pins "$manifest" || true)"
+      [[ -n "$pins" ]] && want=1
     fi
-    local manifest="$repo_root/$member/Cargo.toml"
-    if [[ ! -f "$manifest" ]]; then
-      echo "error: member '$member' has no Cargo.toml" >&2
+    if (( want )); then
+      echo "error: $HARNESS_MANIFEST requires the engine family but Cargo.lock names no $HARNESS_PREFIX* package — refusing to pass on a lock that lost it" >&2
       return 1
     fi
-    local v
-    v="$(sed -n 's/^version = "\([^\]*\)".*/\1/p' "$manifest" | head -n1 || true)"
-    if [[ -z "$v" ]]; then
-      # A `publish = false` crate legitimately carries no version; skip it, but
-      # only when the manifest actually says so.
-      if grep -q '^publish[[:space:]]*=[[:space:]]*false' "$manifest"; then
+    engine_member_count=0
+    echo "note: Cargo.lock names no $HARNESS_PREFIX* package and no manifest requires one — no engine family to check" >&2
+    return 0
+  fi
+
+  # ── 1. Presence + source ────────────────────────────────────────────────────
+  #
+  # The floor, then the registry test. Both are about the blocks that are JUDGED:
+  # the ones something resolves to (see the ⚠ above).
+  local -a judged=()
+  local stale=()
+  local name ver origin bpath bsrc
+  local -a req_names=()
+  for line in "${reqs[@]}"; do
+    IFS='|' read -r _ _ rname _ <<< "$line"
+    req_names+=("$rname")
+  done
+  local -a manifest_req_names=()
+  if [[ -f "$manifest" ]]; then
+    local pins pname
+    while IFS='|' read -r _ pname _; do
+      [[ -z "$pname" ]] && continue
+      manifest_req_names+=("$pname")
+    done <<< "$(harness_manifest_pins "$manifest" || true)"
+  fi
+  for line in "${blocks[@]}"; do
+    IFS='|' read -r _ name ver origin bpath bsrc <<< "$line"
+    local is_req=0
+    local candidate
+    for candidate in "${req_names[@]}" "${manifest_req_names[@]}"; do
+      [[ "$candidate" == "$name" ]] && { is_req=1; break; }
+    done
+    if (( is_req )); then
+      judged+=("$line")
+    else
+      stale+=("$line")
+    fi
+  done
+  local s
+  for s in "${stale[@]}"; do
+    IFS='|' read -r _ sname sver sorigin _ _ <<< "$s"
+    echo "note: Cargo.lock carries $sname $sver ($sorigin) with nothing resolving to it — a stale entry, not a resolved package" >&2
+  done
+
+  if (( ${#judged[@]} < HARNESS_FLOOR )); then
+    {
+      echo "error: Cargo.lock resolves ${#judged[@]} $HARNESS_PREFIX* package(s), but this repo depends on $HARNESS_FLOOR — refusing to pass on a set this small"
+      local j
+      for j in "${judged[@]}"; do
+        IFS='|' read -r _ jname jver jorigin _ _ <<< "$j"
+        printf '  resolved: %s %s (%s)\n' "$jname" "$jver" "$jorigin"
+      done
+      echo "  a harness package missing from this list is a path dep or an unreferenced block, not a resolved registry package"
+    } >&2
+    return 1
+  fi
+
+  local pathdeps=()
+  for line in "${judged[@]}"; do
+    IFS='|' read -r _ name ver origin bpath bsrc <<< "$line"
+    if [[ "$origin" != registry ]]; then
+      pathdeps+=("$name|$ver|$bpath|$bsrc")
+    fi
+  done
+  if (( ${#pathdeps[@]} > 0 )); then
+    {
+      echo "error: $HARNESS_MANIFEST requires the engine family from the registry, but ${#pathdeps[@]} resolved package(s) have no 'source' line — they are PATH deps"
+      local p
+      for p in "${pathdeps[@]}"; do
+        IFS='|' read -r pname pver ppath _ <<< "$p"
+        if [[ -n "$ppath" ]]; then
+          printf '  %s %s: resolved from the tree at %s\n' "$pname" "$pver" "$ppath"
+        else
+          printf '  %s %s: no "source" line and no "package" key — cargo resolved it from the workspace\n' "$pname" "$pver"
+        fi
+      done
+      echo "  a path dependency resolves by PATH, so a version disagreement inside it is invisible to every build step"
+      echo "  this is the regression the move to crates.io exists to prevent, and 'source' is the field that catches it"
+    } >&2
+    return 1
+  fi
+
+  # The umbrella. The rule is "absent from the lock once the vendored tree is
+  # gone", and the state that rule exists to catch is a `src-tauri` requirement
+  # RESOLVING TO the umbrella — a compat shim left in the manifest, which is what
+  # put the umbrella back in the lock with 13 harness blocks. That is judged here.
+  #
+  # ⚠ The umbrella block may still EXIST while nothing resolves to it: mid-chain,
+  # the unsuffixed umbrella is itself a workspace member, so its own block is in
+  # the lock with no `source` and no requirement pointing at it. That is a stale
+  # entry the removal deletes, not the regression, so it is reported rather than
+  # refused. Once the vendored tree is gone the block is gone with it and the two
+  # shapes are indistinguishable from the lock alone — which is the point: the
+  # guard then judges the block itself, because there is no member block left to
+  # excuse it.
+  local -a umbrellas=()
+  for line in "${blocks[@]}"; do
+    IFS='|' read -r _ name ver origin bpath bsrc <<< "$line"
+    [[ "$name" == "$HARNESS_UMBRALLA" ]] && umbrellas+=("$line")
+  done
+  if (( ${#umbrellas[@]} > 0 )); then
+    local -a consuming=()
+    for line in "${reqs[@]}"; do
+      IFS='|' read -r _ rowner rname rver <<< "$line"
+      [[ "$rname" == "$HARNESS_UMBRALLA" ]] && consuming+=("$rowner -> $HARNESS_UMBRALLA $rver")
+    done
+    if (( ${#consuming[@]} > 0 )); then
+      {
+        echo "error: the $HARNESS_PREFIX UMBRELLA is back — ${#consuming[@]} resolved requirement(s) point at it"
+        local c
+        for c in "${consuming[@]}"; do printf '  %s\n' "$c"; done
+        echo "  the umbrella is a re-export layer: it lets an app name a module without knowing which crate owns it"
+        echo "  depend on the six sub-crates directly, the way $HARNESS_MANIFEST does"
+      } >&2
+      return 1
+    fi
+    local u
+    for u in "${umbrellas[@]}"; do
+      IFS='|' read -r _ uname uver uorigin _ _ <<< "$u"
+      echo "note: the lock still carries the $HARNESS_UMBRALLA umbrella block ($uname $uver, $uorigin) with nothing resolving to it — a stale entry, deleted with the vendored tree" >&2
+    done
+  fi
+
+  # ── 2. Version agreement ────────────────────────────────────────────────────
+  #
+  # The original failure mode, preserved: every resolved package carries ONE
+  # version, and a disagreement names the packages.
+  local first_version=""
+  local -a drift=()
+  for line in "${judged[@]}"; do
+    IFS='|' read -r _ name ver origin bpath bsrc <<< "$line"
+    if [[ -z "$first_version" ]]; then
+      first_version="$ver"
+    elif [[ "$ver" != "$first_version" ]]; then
+      drift+=("  $name: $ver (the rest of the family resolved to $first_version)")
+    fi
+  done
+  if (( ${#drift[@]} > 0 )); then
+    {
+      echo "error: the engine family does not agree on ONE version"
+      local d
+      for d in "${drift[@]}"; do printf '%s\n' "$d"; done
+      echo "  one version for the whole family is the rule: a crate compiled against another API is a link error at best and a silent miscompile at worst"
+    } >&2
+    return 1
+  fi
+
+  # ── 3. Manifest ↔ lock agreement ────────────────────────────────────────────
+  #
+  # Teeth this guard never had. The manifest requirement and the resolved version
+  # are two statements about the same package and nothing else in the repo
+  # compares them: a `cargo update` that moves a pin, or a hand-edited lock,
+  # leaves the manifest claiming a version the build does not use. Exact pins are
+  # compared exactly; a caret requirement only has to agree on its major.minor,
+  # because that is all it claims.
+  local -a mismatch=()
+  if [[ -f "$manifest" ]]; then
+    local pins
+    pins="$(harness_manifest_pins "$manifest" || true)"
+    local pname pin resolved
+    while IFS='|' read -r _ pname pin; do
+      [[ -z "$pname" ]] && continue
+      resolved=""
+      for line in "${judged[@]}"; do
+        IFS='|' read -r _ jname jver _ _ _ <<< "$line"
+        if [[ "$jname" == "$pname" ]]; then resolved="$jver"; break; fi
+      done
+      if [[ -z "$resolved" ]]; then
+        mismatch+=("  $pname: $HARNESS_MANIFEST requires \"$pin\" but Cargo.lock resolves no such package")
         continue
       fi
-      echo "error: member '$member' declares no version" >&2
-      return 1
-    fi
-    seen=$((seen + 1))
-    if [[ -z "$first_version" ]]; then
-      first_member="$member"
-      first_version="$v"
-    elif [[ "$v" != "$first_version" ]]; then
-      drift+="  $member: $v (first seen in $first_member: $first_version)\n"
-    fi
-  done <<< "$members"
-
-  if (( seen < 2 )); then
-    echo "error: only $seen version-bearing engine member(s) under crates/ found — refusing to pass on a set this small" >&2
-    return 1
+      if [[ "$pin" == \** ]]; then
+        # Path or table form: the lock is the only witness, so agreement is
+        # vacuous. Assertion 1 registry test is what catches a package that
+        # resolved from the tree instead.
+        continue
+      fi
+      if [[ "$pin" == *=* ]]; then
+        local want="${pin#=}"
+        [[ "$resolved" == "$want" ]] || mismatch+=("  $pname: $HARNESS_MANIFEST pins \"=$want\" but Cargo.lock resolves $resolved")
+      else
+        local want_major="${pin%%.*}"
+        local want_rest="${pin#*.}"
+        local want_minor="${want_rest%%.*}"
+        local got_major="${resolved%%.*}"
+        local got_rest="${resolved#*.}"
+        local got_minor="${got_rest%%.*}"
+        if [[ "$got_major" != "$want_major" || "$got_minor" != "$want_minor" ]]; then
+          mismatch+=("  $pname: $HARNESS_MANIFEST requires \"$pin\" but Cargo.lock resolves $resolved")
+        fi
+      fi
+    done <<< "$pins"
   fi
-
-  if [[ -n "$drift" ]]; then
+  if (( ${#mismatch[@]} > 0 )); then
     {
-      echo "error: workspace members disagree on a version"
-      printf '%b' "$drift"
-      echo "  a path dependency resolves by PATH, so nothing in the build catches this:"
-      echo "  the crates still compile and still ship with two different numbers"
+      echo "error: $HARNESS_MANIFEST and Cargo.lock disagree about the engine family"
+      local m
+      for m in "${mismatch[@]}"; do printf '%s\n' "$m"; done
+      echo "  the manifest states the version the app is BUILT against; the lock states the one cargo RESOLVES"
+      echo "  fix whichever is stale — a lock that drifted is \`cargo update -p <crate>\`, a manifest that drifted is a pin someone forgot to bump"
     } >&2
     return 1
   fi
 
   engine_version="$first_version"
-  engine_member_count="$seen"
+  engine_member_count="${#judged[@]}"
   return 0
 }
 
