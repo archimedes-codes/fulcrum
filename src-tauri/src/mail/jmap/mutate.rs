@@ -74,31 +74,55 @@ impl JmapClient {
             // "a null value indicates the property should be unset" and, for a
             // set, that the member is removed). So the patch has to name the
             // mailbox being LEFT for `null` as well as the one being joined.
+            // ARCHIVE / TRASH ARE A PATCH, AND A PATCH IS FLAT — NOT NESTED.
+            //
+            // JMAP has two ways to update a set and they CANNOT be mixed in one
+            // object (RFC 8620 §5.1):
+            //
+            //   whole property:  {"mailboxIds": {"mb-a": true}}
+            //   patch entries:   {"mailboxIds/mb-a": true, "mailboxIds/mb-i": null}
+            //
+            // The nested form takes the set as its COMPLETE value, so every
+            // member is added and the absent ones are removed; a `null` member
+            // inside it is not patch syntax and is rejected. The previous
+            // revision of this fix sent exactly that — `{"mailboxIds":
+            // {"mb-a": true, "mb-i": null}}` — and Fastmail refused it with
+            // `invalidProperties` on `mailboxIds/P-F`. The patch form is the only
+            // one that can both join and leave in a single update.
+            //
+            // `roles()` yields `role -> mailboxId`; the flat keys are built from
+            // it, with `mailboxIds/` prefixed and the value `true` to join or
+            // `null` to leave.
             MailMutation::Archive => {
                 let roles = self.roles().await?;
-                let mut mailbox_ids = serde_json::Map::new();
-                mailbox_ids.insert(Self::role_id(&roles, "archive")?, Value::Bool(true));
-                // Leaving INBOX is the whole point of archiving; removing it is
-                // best-effort because a message can be archived from a mailbox
-                // that is not Inbox (Sent, a filter's mailbox), and `Email/set`
-                // rejects an unknown member rather than ignoring it.
+                let mut patch = serde_json::Map::new();
+                patch.insert(
+                    format!("mailboxIds/{}", Self::role_id(&roles, "archive")?),
+                    Value::Bool(true),
+                );
+                // Leaving INBOX is the whole point of archiving. It is skipped
+                // when the provider reports no `inbox` role rather than guessed
+                // at: a patch naming a mailbox the message is not in is not an
+                // error, but a patch naming a mailbox that does not exist is.
                 if let Some(inbox) = roles.get("inbox") {
-                    mailbox_ids.insert(inbox.clone(), Value::Null);
+                    patch.insert(format!("mailboxIds/{inbox}"), Value::Null);
                 }
-                json!({"mailboxIds": mailbox_ids})
+                json!(patch)
             }
             MailMutation::Trash => {
                 let roles = self.roles().await?;
-                let mut mailbox_ids = serde_json::Map::new();
-                mailbox_ids.insert(Self::role_id(&roles, "trash")?, Value::Bool(true));
-                // Same rule: leaving INBOX. Trash is the one action where
-                // removing the source mailbox is not best-effort — a message
-                // still sitting in Inbox after "Delete" is a message the user
-                // believes is gone.
+                let mut patch = serde_json::Map::new();
+                patch.insert(
+                    format!("mailboxIds/{}", Self::role_id(&roles, "trash")?),
+                    Value::Bool(true),
+                );
+                // Trash is the one action where leaving INBOX is not
+                // best-effort: a message still sitting in Inbox after "Delete" is
+                // a message the user believes is gone.
                 if let Some(inbox) = roles.get("inbox") {
-                    mailbox_ids.insert(inbox.clone(), Value::Null);
+                    patch.insert(format!("mailboxIds/{inbox}"), Value::Null);
                 }
-                json!({"mailboxIds": mailbox_ids})
+                json!(patch)
             }
         };
         let acc = self.account_id()?;

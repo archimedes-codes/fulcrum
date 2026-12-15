@@ -340,7 +340,7 @@ async fn apply_mutations_chunks_by_max_set_and_resolves_archive_role() {
     Mock::given(http_method("POST"))
         .and(path("/api"))
         .and(body_string_contains("Email/set"))
-        .and(body_string_contains("\"mb-a\":true"))
+        .and(body_string_contains("\"mailboxIds/mb-a\":true"))
         .respond_with(api_ok(json!([["Email/set", {"updated": {}}, "c0"]])))
         .expect(2) // 3 ids, maxObjectsInSet = 2
         .mount(&server)
@@ -729,19 +729,33 @@ async fn archive_and_trash_null_out_the_inbox_member_rather_than_only_adding_the
             .find(|b| b.contains("Email/set"))
             .unwrap_or_else(|| panic!("{label}: no Email/set request was sent; sent {bodies:?}"));
 
-        // THE JOIN.
+        // THE JOIN — as a FLAT patch entry, `mailboxIds/<id>`.
         assert!(
-            set_body.contains(&format!("\"{target}\":true")),
-            "{label}: the patch does not join `{target}` — {set_body}"
+            set_body.contains(&format!("\"mailboxIds/{target}\":true")),
+            "{label}: the patch does not join `{target}` with a flat \
+             `mailboxIds/{target}` entry — {set_body}"
         );
-        // THE LEAVE. This is the assertion that reddens on the original patch.
+        // THE LEAVE — also flat. This is the assertion that reddens on the
+        // original patch, which added the archive mailbox and left Inbox alone.
         assert!(
-            set_body.contains("\"mb-i\":null"),
-            "{label}: the patch adds `{target}` but never leaves Inbox. JMAP's \
-             `mailboxIds` is a SET, so `{target}: true` removes nothing and the \
-             message keeps its Inbox membership on the server — the next delta \
-             re-reads that membership and the thread snaps back into Inbox. RFC \
-             8621 §5.1 removes a set member with null. Sent: {set_body}"
+            set_body.contains("\"mailboxIds/mb-i\":null"),
+            "{label}: the patch joins `{target}` but never leaves Inbox, so the \
+             message keeps its Inbox membership and snaps back on the next sync. \
+             Sent: {set_body}"
+        );
+        // AND THE SHAPE ITSELF: the two JMAP syntaxes must not be mixed. A
+        // nested `{"mailboxIds": {…}}` whose members use patch syntax is not
+        // valid — the nested form takes the set as its COMPLETE value, so a
+        // `null` member inside it is rejected with `invalidProperties`. That is
+        // exactly what Fastmail did to the previous revision of this fix, and a
+        // mock cannot catch it: the server, not the client, refuses. So the
+        // absence of the nested form is asserted here, where it can be.
+        assert!(
+            !set_body.contains("\"mailboxIds\":{"),
+            "{label}: the patch nests patch syntax inside a whole-property \
+             `mailboxIds` object. JMAP forbids mixing the two in one update \
+             (RFC 8620 §5.1) and servers reject it with `invalidProperties` on \
+             the nested key. Use flat `mailboxIds/<id>` entries. Sent: {set_body}"
         );
     }
 }
