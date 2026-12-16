@@ -15,6 +15,7 @@
 881	src/store/sessions.ts
 797	src-tauri/src/commands/skill_remotes.rs
 754	src-tauri/src/lib.rs
+744	src-tauri/src/agent/provider_auth/migrate.rs
 729	src/lib/fulcrum-film/scene.ts
 715	src-tauri/src/mail/sync.rs
 704	src/store/mail.ts
