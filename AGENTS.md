@@ -170,9 +170,16 @@ manifest.
 The engine's **coding tools** — `bash`, the file read/write/edit tools, the shell —
 sit in the advertised surface this app serves to the model today. That is a **known
 gap, not a design**, and the reason it is still open is a packaging fact, not a
-decision anyone took here. (The engine's own source says Fulcrum "builds this crate
-with `default-features = false`" — that comment is stale on both halves: the published
-crate has no such feature to disable, and this manifest passes no such flag.)
+decision anyone took here.
+
+The published crate says **nothing** of the kind — 0 hits for `default-features` (in
+either spelling) and 0 for `coding-tools` across its 46 files, and `BUILTIN_TOOLS`
+(`src/tools/exec/registry.rs:536`) carries **no doc comment at all**: the very next
+line is the table literal. The sentence this section used to quote was **this repo's
+own**, in the vendored copy that no longer exists — `88f506f6` added a real
+`coding-tools` pair-gate to the vendored crate along with that comment, `350035d`
+deleted the vendored tree, and the comment went with it. Do not go looking for it in
+a registry dependency: there was never a sentence there to be stale.
 
 Measured against the published `archimedes-codes-harness-coding` **0.12.12**, not
 inferred from this repo's history:
@@ -195,10 +202,18 @@ registry at all — there is no `without` row.
 So **there is no OFF configuration reachable from a registry dependency.** The six
 pins in `src-tauri/Cargo.toml` deliberately pass no `default-features` flag, which
 preserves today's behaviour exactly; the mail-only build stays impossible until
-`archimedes` republishes the crate carrying the gate. Whether the gate was dropped
-deliberately or left behind is **unanswered and not determinable from either repo** —
-it is a question for the `archimedes` maintainers, and it is the precondition for the
-whole mail-only strip.
+`archimedes` ships a crate carrying the gate. Nobody dropped that gate, and no
+maintainer ever decided against it: **this repo wrote it.** `88f506f6` added the
+gate to the vendored crate — the reference implementation is `main`-reachable and is
+the shape to start from — and `350035d` deleted the vendored tree when Fulcrum moved
+to registry dependencies, so the property was lost at a cutover rather than refused
+upstream. Archimedes' own history never carried it: `git log -S coding-tools main`
+there is empty, and `88f506f6` is not an ancestor of its `main`. So the ask is
+**a feature to write, not a gate to restore**, and it is still the precondition for
+the whole mail-only strip. One caveat worth writing down, because the same pickaxe
+will find it: the one ref carrying `coding-tools` in archimedes is a **local,
+unpushed** `feature/email-client` branch, which is not a public artefact and
+therefore not evidence of any upstream decision.
 
 The gate's shape, for when it does come back. This much is true of the engine's own
 **source** — the vendored copy carried it and the published manifest has no trace of
@@ -376,10 +391,14 @@ sign-in rather than a log file. The published engine also resolves
   sets; the old files are kept. No re-authentication. Retirement condition and rationale:
   [ADR 0145](docs/decisions/0145-migrate-the-stranded-credential-store-and-document-the-two-directory-install.md).
 - **The app now spans two per-app directories.** `src-tauri`'s own state —
-  `fulcrum.db`, `crash-*.log`, `diagnostics.log` — still
+  `fulcrum.db`, `diagnostics.log`, and the **Supervisor's** `crash-*.log` — still
   resolves to the `fulcrum` directory, because those paths are this repo's and not
   the engine's (`supervisor.log` is the engine's debug log, so it lives under
-  `archimedes/` with the credentials). Do not "fix" that by renaming the engine's directories.
+  `archimedes/` with the credentials). `crash-*.log` is the one exception, and it is
+  split by **shape**: the Workers' crash logs resolve under `archimedes/`, because the
+  engine's worker crate hands the injected hook `base.join("archimedes")` while the
+  Supervisor's hook is installed on `base.join("fulcrum")` — the full occupant lists,
+  both directions, are in [ADR 0145 §5](docs/decisions/0145-migrate-the-stranded-credential-store-and-document-the-two-directory-install.md#5-why-fulcrums-own-directories-stay-under-fulcrum). Do not "fix" that by renaming the engine's directories.
 
 **Why can't we turn off the coding tools?** The published
 `archimedes-codes-harness-coding` 0.12.12 has no `coding-tools` feature — it has no

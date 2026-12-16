@@ -269,3 +269,177 @@ old file: the stranded cohort and any future downgrade both keep a document to r
   engine reads the same n−1 — and the user simply re-authenticates the dropped provider.
   The drop is real, and this is the place that says so rather than leaving the next
   reader to discover it.
+
+## Amendment (2026-12-16) — the shared `archimedes/` directory has a third secret, and the two engine-side asks that follow from it
+
+**AMENDED 2026-12-16.** One sentence in the shipped body above is now false, and the
+instrument is a dated addition, not an edit: `docs/decisions/` is append-only and a
+merged decision's body is never edited (`0093-…:117-118`), and ADR 0125's carve-out
+(`0125-…:774-782`) licenses only a *pure path-token swap* — explicitly not "a changed
+figure, a changed count … a changed conclusion" — which is what correcting the sentence
+below requires. The 0140 fold's in-place licence does not reach this file either: it
+reaches "the files this fold touches, and only for the fold" (`0140-…:164-167`), and the
+fold commit `8d37b83` touched 72 files under `docs/decisions/` **without touching this
+one** (verified: `git show 8d37b83 --name-only` has zero hits for `decisions/0145`).
+This file took the same route ADR 0130 took for a *smaller* reason
+(`0130-…:29`).
+
+**The stale claim, quoted before it is corrected.** From §5:
+
+> The engine's footprint is exactly the names
+> above — the three it resolves itself plus the worker crash logs written into the
+> directory its own crate hands the desktop's hook — under the data directory, and
+> nothing else.
+
+**The correction is to the sentence's scope, not to its figures.** The engine's
+footprint really is exactly those four names — `provider-auth.json`, `mcp-auth.json`,
+`supervisor.log` and the Worker-shaped `crash-*.log` — and every one of them is still
+measured at `…-0.12.12`. What is false is reading "and nothing else" as a **census of
+the directory**. `<data_dir>/archimedes/` is not the engine's directory; it is a
+directory the engine writes into, and the sibling archimedes app writes into it too.
+The occupants, sharpest first:
+
+- **`lever-device.json`** — a **secret**, and the sharpest of them because it is the
+  same class as the two credential files this ADR migrates. Source:
+  `archimedes/src-tauri/src/lever/store.rs:120-126`, where `credential_dir()` is
+  `dirs::data_dir().join("archimedes")` and `credential_path_in()` joins
+  `lever-device.json` onto it.
+- `archimedes.db`, `chat-workspace/`, `skill-remotes/` and that app's own
+  `diagnostics.log`.
+
+So Fulcrum is a writer into a directory it does not own, into which a sibling now
+writes a third secret. This makes the anticipation in **Honest limits**
+("a machine with the sibling archimedes app installed will show the same `archimedes/`
+occupants plus whatever that app writes") a fact rather than a hedge. The engine's own
+four names stand; only the word "nothing else" was over-reading.
+
+Two asks follow, and **neither is fixable from a registry dependency** — the engine is
+six `=0.12.12` pins and its sources are not in this checkout, so both are `archimedes`
+work recorded here as a handoff. They are written to stay true whether or not
+archimedes ever acts.
+
+### Ask A — give `<data_dir>/archimedes/` an owner
+
+Two apps resolve the same byte-identical credential path
+(`…-core-0.12.12/src/provider_auth/store.rs:152-157` and
+`…-mcp-0.12.12/src/oauth.rs:111-116`, both `dirs::data_dir().join("archimedes")`), and
+**no cross-process lock exists in either repo** (verified by grep: no `fs2`, `fs4`,
+`File::lock` or `flock` in `src-tauri/` or `crates/` on either side, and no lock
+dependency in any manifest).
+
+- **The mechanism is the read-modify-write, not the write.**
+  `store::store_credential` (`…-core-0.12.12/src/provider_auth/store.rs:289-297`) is
+  `load` → `insert` → `save`. `save` itself publishes by stage-then-rename
+  (`:270-278`), so a torn or half-written document is impossible and the failure mode
+  is a **lost rotation**, never corruption.
+- **It bites because LiteLLM rotates on every refresh and refuses a used one**
+  (`…-core-0.12.12/src/provider_auth/litellm_oauth.rs:492-495` and `:513-514`; the
+  shared `invalid_grant` policy is at `:552-557`). Two processes persisting the same
+  provider means one of them holds a refresh token the gateway has already spent.
+- **Severity, corrected downward from how it was filed:** the loser keeps its *valid*
+  access token and keeps serving; its refresher backs off 5 s → 80 s
+  (`src-tauri/src/agent/provider_auth/refresh.rs:294-305`, `5_000 * 2^min(i, 4)`); and
+  the user is forced to re-authenticate **once**, when that access token expires. Not
+  permanent lockout. Neither log names the other process, so **the diagnosis cost is
+  the residual harm.**
+- **The shape any fix must respect: the sharpest writer is unreachable by injection.**
+  The OIDC refresh-before-serve arm persists **inline on the resolve path**
+  (`…-core-0.12.12/src/provider_auth/mod.rs:293-311`) and resolves the shared path
+  itself, while Fulcrum calls only the non-`_at` wrapper — so a fulcrum-side mitigation
+  cannot reach the path that write uses.
+- **Where a lock belongs, and archimedes' stated preference against one.** Archimedes'
+  own source says "A path argument removes a race; a lock only schedules it"
+  (`archimedes/src-tauri/src/lever/notify.rs:600`). If a lock is chosen anyway, note
+  that `refresh.rs` — the loop that iterates every entry — is **desktop-side in both
+  apps**, so a lock in the engine's `store` layer covers both apps and a lock in the
+  refresher covers only one.
+
+### Ask B — introduce a `coding-tools` pair-gate for the first time
+
+There is no gate to restore and no stale comment to fix: the published 0.12.12 has **no
+`[features]` table at all** and `BUILTIN_TOOLS` (`…-coding-0.12.12/src/tools/exec/registry.rs:536`)
+carries **no doc comment** — the next line is the table literal. The reference
+implementation is Fulcrum's own **`88f506f6`**, written here and never upstreamed. It
+must be written to close **three defects that implementation never noticed**:
+
+1. **The feature has to be forwarded.** `BUILTIN_TOOLS` is publicly re-exported
+   (`…-coding-0.12.12/src/tools/exec.rs:25-29`) and `tool_specs` is re-exported on the
+   worker side, so `worker` and the umbrella must forward the feature or the gate cannot
+   be selected from a consumer at all.
+2. **An empty `tool_specs()` would ADMIT the host's tools, the opposite of the intent.**
+   `host_entries` reads `tool_specs()` as its **refusal-name source**
+   (`…-coding-0.12.12/src/tools/exec/registry.rs:474-481`): a spec is refused precisely
+   when its name appears in that list. Gate `tool_specs()` alone and the list empties,
+   so a host's `bash`/`read`/`write` is *accepted* instead of dropped. This is why the
+   pair has to gate together. **And note what "gated together" does NOT buy: the pair
+   leaves NO reserved names at all, so a host may reuse a disabled one.** The refusal
+   list is derived from `tool_specs()` and from nothing else — the module says so in
+   as many words (`registry.rs:458-462`: "**`tool_specs()` is the name source,
+   deliberately.** … A fourth list of engine-owned names is exactly the failure this
+   module was built to remove"). The refusal works TODAY only because that source is
+   non-empty — measured against the published crate, five engine-owned probe names all
+   come back refused (`TOOL_SPECS_LEN=19`, `HOST_ENTRIES_REFUSED_COUNT=5` over
+   `bash,read,write,sudo_exec,codemode`). Gate both sides and the source empties, so
+   the refusal empties with it: an engine name a host reuses becomes admissible, and
+   then `lookup` (`registry.rs:635-636`, a plain first-match `find`) answers it from
+   the HOST frame while the loop arm that made the name interactive or recursive never
+   runs — the shadowing ADR 0102 lists among its REJECTED options. The pair-gate must
+   therefore carry ONE more decision the pair does not settle: either add an
+   always-present reserved-name list, or state explicitly that hosts may reuse a
+   disabled name. Neither is written down anywhere in the published crate.
+3. **Six dispatch arms stay live in the worker crate.** `LOOP_INTERNAL_SCRIPT`
+   (`…-coding-0.12.12/src/tools/exec/registry.rs:570-577`, six entries) and the **six**
+   arms in `…-worker-0.12.12/src/harness/loop/tools.rs:187,211,243,260,261,274` are
+   unaffected by a registry gate. **Say "still callable", never "remains advertised":**
+   a pair-gate removes `sudo_exec` from the ADVERTISED set and leaves the arm reachable.
+   `advertised_tool_specs` (`…-worker-0.12.12/src/harness/loop.rs:2288-2309`) takes its
+   names from `tool_specs()` (line 2293) and appends only registry entries the table
+   does not already carry (2304-2309), so gating the pair removes the spec and nothing
+   re-adds it — `sudo_exec` stops being shown to the model. The arm is a different
+   thing: it is a `match` arm reached only when `lookup` misses
+   (`loop/tools.rs:174-186`, the registry-first lookup, then `186`, the `match`), and
+   `lookup` is a first-match `find` over the
+   registry — measured, `sudo_exec` is NOT a registry entry
+   (`SUDO_EXEC_IS_REGISTRY_ENTRY=false`), so a model that names it anyway falls
+   THROUGH to `tools.rs:211` and runs `sudo_run_flow`. The one thing standing in front
+   of that fall-through is the `enabled_tools` filter at `loop/tools.rs:102`, and it is
+   NOT a stand-in for advertisement: `is_tool_enabled`
+   (`…-core-0.12.12/src/core_tool.rs:228-234`) returns `true` for every name when
+   `enabled_tools` is `None`. Blocking it is a THIRD ask — an arm-level block, or a
+   host that always sends an explicit `enabled_tools` list.
+
+**State that count as six, never seven, and cite the lines.** The figure "7
+loop-internal" in the published crate's own test prose
+(`…-worker-0.12.12/src/harness/loop/tests/tools_enabled.rs:875`, doing the
+`19 − 7 = 12` arithmetic) counts seven loop-internal **names** — the union, which
+includes `subagent`. `subagent` is deliberately **not** a dispatch arm because it is an
+ALIAS resolved before the `match` (`…-coding-0.12.12/src/tools/exec/registry.rs:567-569`,
+"`dispatch_subagent` is deliberately absent"). There is no set of seven arms in either
+crate.
+
+**The ratchet constraint.** Archimedes' `scripts/check-file-size.sh` walks `crates/`
+(since `d593a7d7`), and `tool_specs.rs` is baselined at 1,385 code lines
+(`archimedes/scripts/file-size-baseline.txt:23`), so a `cfg`-split there needs a
+justified `--update` diff. `registry.rs` is in neither ledger and is free.
+
+### The provenance, stated once
+
+Both properties were **Fulcrum's own**, and both were lost in one deletion rather than
+refused by anyone:
+
+- `6640bc7` renamed the vendored engine's data directory to `fulcrum` (the vendored
+  `crates/archimedes-codes-harness-core/src/provider_auth/store.rs`, today
+  `…-core-0.12.12/src/provider_auth/store.rs:152-157`) — a local fix for **Ask A**.
+- `88f506f6` added the `coding-tools` pair-gate (the vendored
+  `crates/archimedes-codes-harness-coding/src/tools/exec/registry.rs`, today
+  `…-coding-0.12.12/src/tools/exec/registry.rs:536`) — **Ask B**.
+- `350035d` deleted the vendored tree when Fulcrum moved to registry dependencies, and
+  both properties went with it.
+
+Neither was ever upstreamed: `88f506f6` is not an ancestor of archimedes' `main`, and
+`git log -S coding-tools main` there is empty. (One local, unpushed archimedes branch,
+`feature/email-client`, carries the name; it is not a public artefact and is not
+evidence of an upstream decision, so its hash is deliberately not cited.) No
+symbol-level override exists in either repo, and none is proposed here: **§6 above
+already carries the correct framing** — the hardcoding is four located sites, and the
+engine change "stays open as a complement, not a prerequisite".

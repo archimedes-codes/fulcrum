@@ -948,8 +948,15 @@ than facts anyone would guess:
 - **The engine's own `coding-tools` gate is not selectable, so the 19 is not
   configurable either.** The published crate has no `[features]` table at all; see
   `AGENTS.md` §*`coding-tools`: the gate that is NOT selectable* for the measurement
-  and for the unanswered question about intent. A future reader looking for an OFF
-  build to pin will not find one, and that is the state, not an oversight.
+  — and for the answer, not a question: **the gate was never archimedes' to drop.** The
+  pair-gate this repo wanted was written **here** and lived only in the vendored tree —
+  `88f506f6` added the `coding-tools` **pair**-gate (`BUILTIN_TOOLS` **and**
+  `tool_specs()`) to the vendored crate, **together with** a doc comment asserting
+  Fulcrum builds with `default-features = false`, and `350035d` deleted the vendored
+  tree, taking gate and comment together. `BUILTIN_TOOLS` in the published
+  **0.12.12** carries no doc comment at all, and `git log -S coding-tools main` in
+  archimedes is empty. A future reader looking for an OFF build to pin will not find
+  one, and that is the state, not an oversight.
 
 **A stale-artifact footnote for `scripts/check-no-stray-processes.sh`.** Its
 `MATCH_IMAGES` still names four images, two of which — `fake_worker_core` and

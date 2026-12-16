@@ -124,19 +124,23 @@ test-doubles = []
 # must be 6 with one block each, plus a `source` + `checksum` line per block.
 #
 # ⚠ THE `coding-tools` GATE IS NOT CONSUMABLE FROM THE REGISTRY, AND THAT IS
-# NOT AN OPTION THIS MANIFEST DECLINED. `crates/archimedes-codes-harness-coding`
-# carries `default = ["coding-tools"]` and gates `BUILTIN_TOOLS` on it, so the
-# vendored copy could be built mail-only with `default-features = false`. The
-# PUBLISHED 0.12.12 has **no `[features]` table at all** — measured:
+# NOT AN OPTION THIS MANIFEST DECLINED, AND NEVER WAS A REGISTRY OPTION EITHER.
+# The vendored `crates/archimedes-codes-harness-coding` — **deleted** from this tree
+# at `350035d` — did carry `default = ["coding-tools"]` and gate `BUILTIN_TOOLS` on
+# it (`88f506f6` added the gate to that crate, and was never upstreamed), so
+# that tree alone could be built mail-only with `default-features = false`.
+# The PUBLISHED 0.12.12 has **no `[features]` table at all** — measured:
 # `cargo add --features coding-tools` against it fails with "package probe
 # depends on archimedes-codes-harness-coding with feature coding-tools but
-# archimedes-codes-harness-coding does not have that feature", and
-# `grep -rn coding-tools` over the tarball's `src/` returns nothing. So the six
+# archimedes-codes-harness-coding does not have that feature", and `grep -rn
+# coding-tools` over the tarball's `src/` returns nothing. So the six
 # lines below deliberately pass NO `default-features` flag: today's build has the
 # gate ON, leaving the defaults alone preserves behaviour exactly, and the
-# mail-only build stays impossible until the engine is republished with the gate.
-# Whether the gate was dropped deliberately or left behind is not determinable
-# from either repo.
+# mail-only build stays impossible until the engine ships a crate with the gate.
+# Nobody dropped it: THIS repo wrote it (`88f506f6`, vendored) and lost it at the
+# `350035d` cutover to registry deps; archimedes never carried it. The ask is a
+# feature to write, not a gate to restore. (One archimedes ref, a local unpushed
+# `feature/email-client` branch, carries the name and is not a public decision.)
 #
 # ⚠ CORE'S `test-support` FEATURE IS ALSO NOT REQUESTED, AND FOR TWO DIFFERENT
 # REASONS that must not be recorded as one. `src-tauri` has its own
