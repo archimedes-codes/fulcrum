@@ -202,10 +202,18 @@ registry at all — there is no `without` row.
 So **there is no OFF configuration reachable from a registry dependency.** The six
 pins in `src-tauri/Cargo.toml` deliberately pass no `default-features` flag, which
 preserves today's behaviour exactly; the mail-only build stays impossible until
-`archimedes` republishes the crate carrying the gate. Whether the gate was dropped
-deliberately or left behind is **unanswered and not determinable from either repo** —
-it is a question for the `archimedes` maintainers, and it is the precondition for the
-whole mail-only strip.
+`archimedes` ships a crate carrying the gate. Nobody dropped that gate, and no
+maintainer ever decided against it: **this repo wrote it.** `88f506f6` added the
+gate to the vendored crate — the reference implementation is `main`-reachable and is
+the shape to start from — and `350035d` deleted the vendored tree when Fulcrum moved
+to registry dependencies, so the property was lost at a cutover rather than refused
+upstream. Archimedes' own history never carried it: `git log -S coding-tools main`
+there is empty, and `88f506f6` is not an ancestor of its `main`. So the ask is
+**a feature to write, not a gate to restore**, and it is still the precondition for
+the whole mail-only strip. One caveat worth writing down, because the same pickaxe
+will find it: the one ref carrying `coding-tools` in archimedes is a **local,
+unpushed** `feature/email-client` branch, which is not a public artefact and
+therefore not evidence of any upstream decision.
 
 The gate's shape, for when it does come back. This much is true of the engine's own
 **source** — the vendored copy carried it and the published manifest has no trace of
