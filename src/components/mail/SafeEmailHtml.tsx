@@ -294,7 +294,7 @@ export default function SafeEmailHtml({
       {hasRemoteImages && !effectiveRemoteLoaded ? (
         <div
           data-testid="remote-images-banner"
-          className="flex items-center justify-between gap-2 rounded-md border border-border bg-surface px-2.5 py-1.5 text-ui-sm text-foreground-subtle"
+          className="flex items-center justify-between gap-2 rounded-xl border border-m3-outline-variant/75 bg-m3-surface-low px-3 py-2 text-ui-sm text-foreground-subtle"
         >
           <span className="flex items-center gap-1.5">
             <ImageOff className="size-3.5 shrink-0" />
@@ -332,7 +332,7 @@ export default function SafeEmailHtml({
           sandbox="allow-same-origin"
           srcDoc={doc}
           onLoad={handleLoad}
-          className="block w-full rounded-md border-0 bg-white"
+          className="block w-full rounded-2xl border-0 bg-white ring-1 ring-black/8"
         />
         {linkHotspots.length > 0 ? (
           <div

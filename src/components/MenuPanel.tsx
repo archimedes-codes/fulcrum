@@ -13,7 +13,7 @@ import type { ReactElement, ReactNode } from "react";
  * `min-height: 0` override is not the one that constrains it.
  */
 const ISLAND =
-  "relative m-1 flex shrink-0 flex-col overflow-hidden rounded-xl bg-chat";
+  "relative m-1 flex shrink-0 flex-col overflow-hidden rounded-[20px] bg-chat";
 
 /**
  * The **Menu panel** shell — the flanking **island** that switches between the

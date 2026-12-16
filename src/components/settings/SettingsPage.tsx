@@ -44,6 +44,56 @@ import SettingsSidebar, {
   type SettingsSection,
 } from "./SettingsSidebar";
 
+const SECTION_HEADERS: Record<
+  SettingsSection,
+  { title: string; subtitle: string }
+> = {
+  general: {
+    title: "General",
+    subtitle: "Session naming, attention alerts, startup behavior, and tool defaults.",
+  },
+  appearance: {
+    title: "Appearance",
+    subtitle: "Theme mode, color palette, typography, and motion preferences.",
+  },
+  models: {
+    title: "Models",
+    subtitle: "Default models, configured providers, and external ACP harnesses.",
+  },
+  agents: {
+    title: "Agents",
+    subtitle: "Custom agent definitions, system prompts, and model overrides.",
+  },
+  skills: {
+    title: "Agent skills",
+    subtitle: "Installed skills and reusable instruction packs.",
+  },
+  mcp: {
+    title: "MCP",
+    subtitle: "Model Context Protocol servers and external tool integrations.",
+  },
+  "web-search": {
+    title: "Web search",
+    subtitle: "Search provider credentials and web retrieval configuration.",
+  },
+  permissions: {
+    title: "Permissions",
+    subtitle: "Filesystem access rules, command policies, and shell sandboxing.",
+  },
+  email: {
+    title: "Email",
+    subtitle: "Connected mail accounts, sync cadence, undo send window, and safety.",
+  },
+  sessions: {
+    title: "Detached sessions",
+    subtitle: "Historical and detached agent sessions stored on disk.",
+  },
+  updates: {
+    title: "Updates",
+    subtitle: "Application version and release update checks.",
+  },
+};
+
 /**
  * The settings page (the approved ZCode-parity design, spec §1/§4): a full
  * content-area view — a 268px **Menu panel** (the eight sections: General /
@@ -426,6 +476,7 @@ export default function SettingsPage({
     updates: updatesSection,
   };
   const activeSection = sectionViews[section];
+  const activeHeader = SECTION_HEADERS[section];
 
   return (
     <div className="flex h-full min-w-0 flex-1">
@@ -440,11 +491,19 @@ export default function SettingsPage({
         </MenuPanel>
       )}
       <section
-        className="relative m-1 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-chat"
+        className="relative m-1 flex min-w-0 flex-1 flex-col overflow-hidden rounded-[20px] bg-chat"
         data-testid="settings-content"
       >
         <div className="flex-1 overflow-y-auto">
-          <div className="w-full px-5 pb-8 pt-4">
+          <div className="w-full px-5 pb-10 pt-5">
+            <header className="mb-5 px-0.5">
+              <h1 className="m3-headline-small-emph text-foreground">
+                {activeHeader.title}
+              </h1>
+              <p className="mt-1 text-ui-sm text-foreground-subtle">
+                {activeHeader.subtitle}
+              </p>
+            </header>
             {activeSection}
           </div>
         </div>

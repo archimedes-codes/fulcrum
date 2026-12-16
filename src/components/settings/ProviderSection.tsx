@@ -376,7 +376,7 @@ export default function ProviderSection({
     (template) => !(FEATURED_PROVIDER_IDS as readonly string[]).includes(template.id),
   );
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {/* Model defaults: the two preferences that pick the model new sessions
           start with. They were rows of General; they live here now because
           they are about models, and the Models section is where a user goes
@@ -479,6 +479,7 @@ export default function ProviderSection({
             variant="outline"
             aria-label={`Add ${template.name}`}
             onClick={() => addTemplate(template)}
+            className="border-m3-outline-variant bg-m3-surface-low hover:bg-m3-secondary-container/70 hover:text-m3-on-secondary-container"
           >
             <ProviderLogo id={template.id} />
             {template.name}
@@ -491,7 +492,7 @@ export default function ProviderSection({
             if (template) addTemplate(template);
           }}
         >
-          <SelectTrigger aria-label="More providers" className="w-56">
+          <SelectTrigger aria-label="More providers" className="w-56 rounded-full">
             <SelectValue placeholder="More providers…" />
           </SelectTrigger>
           <SelectContent>
@@ -502,7 +503,7 @@ export default function ProviderSection({
             ))}
           </SelectContent>
         </Select>
-        <Button variant="outline" onClick={() => onAdd()}>
+        <Button variant="tonal" onClick={() => onAdd()}>
           Custom provider
         </Button>
       </div>

@@ -6,9 +6,9 @@
 # an exemption would be indistinguishable from a grandfathered entry and none applies.
 3320	src/store/sessions.test.ts
 3286	src-tauri/src/agent/session/tests/mod.rs
-2053	src/components/settings/SettingsPage.test.tsx
+2056	src/components/settings/SettingsPage.test.tsx
 1780	src-tauri/tests/worker_e2e.rs
-1559	src/lib/paletteCompleteness.test.ts
+1565	src/lib/paletteCompleteness.test.ts
 1443	src-tauri/tests/ipc.rs
 1179	src/lib/skills.test.ts
 1152	src-tauri/src/storage/db/tests/sessions.rs

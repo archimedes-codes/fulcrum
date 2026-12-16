@@ -27,11 +27,11 @@ const selectTriggerVariants = cva(
           "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 aria-expanded:bg-destructive aria-expanded:text-destructive-foreground",
       },
       size: {
-        xs: "h-5 rounded-sm pl-2 pr-1 text-ui-base [&_svg:not([class*='size-'])]:size-2.5",
-        sm: "h-6 rounded-md pl-2 pr-1 text-ui-base/relaxed [&_svg:not([class*='size-'])]:size-3",
+        xs: "h-6 rounded-full pl-2.5 pr-1.5 text-ui-sm [&_svg:not([class*='size-'])]:size-2.5",
+        sm: "h-7 rounded-full pl-2.5 pr-1.5 text-ui-sm/relaxed [&_svg:not([class*='size-'])]:size-3",
         default:
-          "h-7 rounded-md pl-2 pr-1 text-ui-base/relaxed [&_svg:not([class*='size-'])]:size-3.5",
-        lg: "h-8 rounded-lg pl-3 pr-2 text-ui-base [&_svg:not([class*='size-'])]:size-4",
+          "h-8 rounded-xl pl-3 pr-2 text-ui-base/relaxed [&_svg:not([class*='size-'])]:size-3.5",
+        lg: "h-9 rounded-xl pl-3.5 pr-2.5 text-ui-base [&_svg:not([class*='size-'])]:size-4",
       },
     },
     defaultVariants: {
@@ -103,7 +103,9 @@ function SelectContent({
         data-align-trigger={position === "item-aligned"}
         className={cn(
           // 可操作的 Select 必须高于 z-50 tooltip，避免提示遮住选项。
-          "relative z-[60] max-h-(--radix-select-content-available-height) min-w-32 origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-lg border border-popover-border bg-menu p-1 text-foreground shadow-md duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
+          // M3 Expressive Vertical Menu: CornerLarge (16px) shell with p-1.5 (6px)
+          // and optically nested 10px items (16 - 6 = 10px).
+          "relative z-[60] max-h-(--radix-select-content-available-height) min-w-32 origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-2xl border border-popover-border bg-menu p-1.5 text-foreground shadow-md duration-150 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
           className,
         )}
         position={position}
@@ -151,7 +153,7 @@ const SelectItem = React.forwardRef<React.ElementRef<typeof SelectPrimitive.Item
         ref={ref}
         data-slot="select-item"
         className={cn(
-          "relative flex min-h-7 w-full cursor-default items-center gap-2 rounded-md px-2 py-1 text-ui-base/relaxed text-foreground outline-hidden select-none data-[highlighted]:bg-menu-hover data-[highlighted]:text-foreground data-disabled:pointer-events-none data-disabled:text-foreground-subtlest data-disabled:opacity-100 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+          "relative flex min-h-8 w-full cursor-default items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-ui-base/relaxed text-foreground outline-hidden select-none transition-colors data-[highlighted]:bg-menu-hover data-[highlighted]:text-foreground data-[state=checked]:bg-m3-secondary-container/70 data-[state=checked]:font-medium data-[state=checked]:text-m3-on-secondary-container data-disabled:pointer-events-none data-disabled:text-foreground-subtlest data-disabled:opacity-100 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
           className,
         )}
         {...props}

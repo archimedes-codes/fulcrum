@@ -827,4 +827,28 @@ describe("MailWorkspace + MailSidebar", () => {
     ).toBe(false);
   });
 
+  it("docks Mail Assistant as a co-planar side sheet and shifts MailComposer clear of it when both are open", async () => {
+    render(
+      <div className="flex">
+        <MailSidebar />
+        <MailWorkspace />
+      </div>,
+    );
+    await flushMicrotasks();
+
+    // Open both the Mail Composer and the Mail Assistant side sheet simultaneously.
+    fireEvent.click(screen.getByRole("button", { name: /^Compose$/i }));
+    fireEvent.click(screen.getByTestId("mail-assistant-fab"));
+    await flushMicrotasks();
+
+    const sidecar = screen.getByTestId("mail-session-sidecar");
+    const composer = screen.getByTestId("mail-composer");
+
+    // Sidecar is a co-planar Standard Side Sheet (not fixed over the reading pane).
+    expect(sidecar.className).not.toContain("fixed");
+    expect(sidecar.className).toContain("max-w-[400px]");
+    // Composer shifts left of the 388px side sheet instead of colliding with it.
+    expect(composer.className).toContain("right-[412px]");
+  });
+
 });

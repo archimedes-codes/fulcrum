@@ -140,43 +140,44 @@ export default function PalettePicker({
               );
             }}
             className={cn(
-              "relative flex flex-col gap-2 rounded-lg border p-2 text-left transition-colors",
+              "relative flex flex-col gap-2.5 rounded-2xl border p-2.5 text-left transition-[background-color,border-color,transform] duration-150 active:scale-[0.99]",
               selected
-                ? "border-primary bg-primary/10 after:pointer-events-none after:absolute after:inset-0 after:rounded-lg after:border-2 after:border-primary"
-                : "border-border hover:bg-hover",
+                ? "border-primary bg-m3-primary-container/25 after:pointer-events-none after:absolute after:inset-0 after:rounded-2xl after:border-2 after:border-primary"
+                : "border-m3-outline-variant hover:bg-hover",
             )}
           >
+            {/* Optically nested preview frame: 16px card - 10px pad -> 10px inner radius */}
             <div
               aria-hidden="true"
               data-palette-preview={def.id}
               data-preview-mode={previewMode}
               className={cn(
-                "flex h-24 overflow-hidden rounded-md border border-border bg-frame",
+                "flex h-24 overflow-hidden rounded-[10px] border border-border bg-frame",
                 previewClassNames(def.id, previewMode),
               )}
             >
-              {/* The session-list sliver: a selected row over two quiet ones. */}
-              <div className="flex w-1/4 shrink-0 flex-col gap-1 p-1.5">
-                <div className="h-1.5 rounded-full bg-selected" />
-                <div className="h-1.5 rounded-full bg-foreground-subtle" />
-                <div className="h-1.5 rounded-full bg-foreground-subtle" />
+              {/* The navigation rail sliver: Compose FAB + active pill over quiet items. */}
+              <div className="flex w-[28%] shrink-0 flex-col gap-1.5 p-1.5">
+                <div className="h-3 w-full rounded-[5px] bg-primary" />
+                <div className="h-2 rounded-full bg-selected" />
+                <div className="h-1.5 w-4/5 rounded-full bg-foreground-subtle/70" />
+                <div className="h-1.5 w-3/4 rounded-full bg-foreground-subtle/50" />
               </div>
-              {/* The chat island: two message lines, and the composer at its foot. */}
-              <div className="m-1 flex min-w-0 flex-1 flex-col gap-1 rounded-md bg-chat p-1.5">
-                <div className="h-1.5 w-3/4 rounded-full bg-foreground-subtle" />
-                <div className="h-1.5 w-1/2 rounded-full bg-foreground-subtle" />
-                <div className="mt-auto flex items-center gap-1 rounded bg-composer p-1">
-                  <div className="h-1 w-full rounded-full bg-foreground-subtle" />
-                  <div className="h-1 w-2/3 rounded-full bg-foreground" />
+              {/* The island preview: emphasized headline, card lines, and expressive pill composer. */}
+              <div className="m-1 flex min-w-0 flex-1 flex-col gap-1.5 rounded-[8px] bg-chat p-1.5">
+                <div className="h-2 w-3/5 rounded-full bg-foreground/85" />
+                <div className="h-1.5 w-4/5 rounded-full bg-foreground-subtle/70" />
+                <div className="mt-auto flex items-center gap-1 rounded-full bg-composer p-1">
+                  <div className="h-1 w-full rounded-full bg-foreground-subtle/70" />
                   <div className="h-2.5 w-6 shrink-0 rounded-full bg-primary" />
                 </div>
               </div>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-ui-base font-medium text-foreground">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <span className="truncate m3-title-small-emph text-foreground">
                 {def.label}
               </span>
-              <span className="flex shrink-0 items-center gap-1">
+              <span className="flex shrink-0 items-center gap-1.5">
                 {darkOnly ? (
                   <Badge
                     variant="outline"
@@ -187,11 +188,13 @@ export default function PalettePicker({
                   </Badge>
                 ) : null}
                 {selected ? (
-                  <CheckIcon
-                    aria-hidden="true"
-                    data-palette-check=""
-                    className="size-3.5 text-primary"
-                  />
+                  <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                    <CheckIcon
+                      aria-hidden="true"
+                      data-palette-check=""
+                      className="size-3"
+                    />
+                  </span>
                 ) : null}
               </span>
             </div>

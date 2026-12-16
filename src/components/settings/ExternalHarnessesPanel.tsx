@@ -142,10 +142,10 @@ export default function ExternalHarnessesPanel({
   };
 
   return (
-    <div className="space-y-3">
-      <div className="space-y-1">
-        <h3 className="text-sm font-medium">External harnesses (ACP)</h3>
-        <p className="text-xs text-muted-foreground">
+    <div className="space-y-3 pt-2">
+      <div className="space-y-1 px-0.5">
+        <h3 className="m3-title-medium-emph text-foreground">External harnesses (ACP)</h3>
+        <p className="text-ui-sm text-foreground-subtle">
           Connect external Agent Client Protocol harnesses (such as Antigravity via agy acp). Their
           models appear directly in the session model picker.
         </p>
@@ -252,7 +252,7 @@ export default function ExternalHarnessesPanel({
 
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          variant="outline"
+          variant="tonal"
           disabled={hasAntigravity}
           onClick={addAntigravity}
         >

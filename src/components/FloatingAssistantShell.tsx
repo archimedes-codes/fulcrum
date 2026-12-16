@@ -17,7 +17,21 @@ import { Button } from "./ui/button";
  *  #262626 vs #0a0a0a dark), so it still reads as a raised plane rather than
  *  vanishing into the chrome. */
 export const FLOATING_ASSISTANT_WINDOW_CLASS =
-  "fixed bottom-4 right-4 z-30 flex h-[clamp(560px,78vh,calc(100vh-5rem))] w-[clamp(520px,50vw,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl";
+  "fixed bottom-4 right-4 z-30 flex h-[clamp(560px,78vh,calc(100vh-5rem))] w-[clamp(520px,50vw,calc(100vw-2rem))] flex-col overflow-hidden rounded-[28px] border border-m3-outline-variant bg-popover shadow-2xl";
+
+/**
+ * Co-planar M3 Expressive Standard Side Sheet for the Mail Assistant.
+ *
+ * From M3 (`containment.md`): on expanded desktop windows, a Standard Side Sheet
+ * sits co-planar beside the reading surface (max width 400dp) so opening it
+ * reflows the thread instead of floating over the message or colliding with the
+ * floating Mail Composer.
+ *
+ * Keeps opaque `bg-popover` (never translucent `bg-chat`) and `rounded-[20px]`
+ * island geometry matching `MailReadingPane` and `MenuPanel`.
+ */
+export const COPLANAR_ASSISTANT_SHEET_CLASS =
+  "m-1 ml-0 flex min-h-0 w-[388px] max-w-[400px] shrink-0 flex-col overflow-hidden rounded-[20px] border border-m3-outline-variant bg-popover shadow-sm";
 
 export interface FloatingAssistantFabProps {
   testId: string;
@@ -28,7 +42,11 @@ export interface FloatingAssistantFabProps {
   onClick: () => void;
 }
 
-/** Floating bottom-right launcher shown while an assistant is minimized. */
+/**
+ * M3 Expressive Floating Action Button (`56×56dp`, `16dp` CornerLarge radius,
+ * `24dp` icon) using the Tertiary container role so the AI Assistant never
+ * competes visually with the Primary Compose Extended FAB in the sidebar.
+ */
 export function FloatingAssistantFab({
   testId,
   label,
@@ -40,7 +58,7 @@ export function FloatingAssistantFab({
   return (
     <Button
       type="button"
-      variant="default"
+      variant="tertiary"
       size="icon"
       data-testid={testId}
       aria-label={label}
@@ -48,15 +66,15 @@ export function FloatingAssistantFab({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "fixed bottom-4 right-4 z-30 size-12 rounded-full border-0 bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 active:scale-95",
+        "m3-morph-fab fixed bottom-4 right-4 z-30 size-14 rounded-[16px] border-0 bg-m3-tertiary-container text-m3-on-tertiary-container shadow-lg transition-[transform,border-radius,filter] duration-200 hover:scale-[1.04] hover:brightness-105 active:scale-[0.96]",
       )}
     >
-      <Bot className="size-5" />
+      <Bot className="size-6" />
       {working ? (
         <span
           aria-hidden="true"
           data-testid={`${testId}-working`}
-          className="absolute right-1.5 top-1.5 size-2.5 rounded-full bg-emerald-400 ring-2 ring-primary animate-pulse"
+          className="absolute right-2 top-2 size-2.5 rounded-full bg-emerald-400 ring-2 ring-m3-tertiary-container animate-pulse"
         />
       ) : null}
     </Button>

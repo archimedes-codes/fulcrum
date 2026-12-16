@@ -24,17 +24,17 @@ export default function MailActionToast() {
     <div
       role="status"
       data-testid="mail-action-toast"
-      className="fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-ui-sm text-foreground shadow-lg"
+      className="fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2.5 rounded-2xl bg-m3-inverse-surface px-4 py-2.5 text-ui-sm font-medium text-m3-inverse-on-surface shadow-xl"
     >
-      <Check className="size-3.5 shrink-0 text-brand" />
+      <Check className="size-3.5 shrink-0 text-m3-inverse-primary" />
       <span>{notice.message}</span>
       <button
         type="button"
         aria-label="Dismiss notification"
         onClick={clearActionNotice}
-        className="ml-1 flex size-5 items-center justify-center rounded text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+        className="ml-1 flex size-6 items-center justify-center rounded-full opacity-75 transition-opacity hover:bg-m3-inverse-on-surface/10 hover:opacity-100"
       >
-        <X className="size-3" />
+        <X className="size-3.5" />
       </button>
     </div>
   );

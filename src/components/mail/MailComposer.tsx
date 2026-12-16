@@ -6,7 +6,6 @@ import {
   Link2,
   List,
   ListOrdered,
-  Loader2,
   Maximize2,
   Minimize2,
   Minus,
@@ -24,12 +23,14 @@ import {
   type DraftInput,
 } from "../../lib/tauri";
 import { describeIpcError } from "../../lib/ipcError";
+import { useAppMode } from "../../store/appMode";
 import { useMail } from "../../store/mail";
 import { IpcErrorLine } from "../IpcErrorLine";
 import { cn } from "../lib/utils";
 import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { M3LoadingIndicator } from "../ui/M3LoadingIndicator";
 import {
   Select,
   SelectContent,
@@ -70,6 +71,7 @@ export default function MailComposer() {
   const discardDraft = useMail((s) => s.discardDraft);
   const saveDraft = useMail((s) => s.saveDraft);
   const queueSend = useMail((s) => s.queueSend);
+  const mailSidecarOpen = useAppMode((s) => s.mailSidecarOpen);
 
   const [identityId, setIdentityId] = useState<string>(
     composerDraft?.identityId ?? identities[0]?.id ?? "",
@@ -303,18 +305,21 @@ export default function MailComposer() {
         data-testid="mail-composer"
         data-minimized="true"
         aria-label="Email composer"
-        className="fixed bottom-4 right-20 z-30 flex w-80 items-center justify-between gap-2 rounded-xl border border-border bg-popover px-3.5 py-2.5 shadow-xl"
+        className={cn(
+          "fixed bottom-4 z-30 flex w-80 items-center justify-between gap-2 rounded-[20px] border border-m3-outline-variant bg-popover px-4 py-2.5 shadow-xl transition-[right] duration-300",
+          mailSidecarOpen ? "right-[412px]" : "right-22",
+        )}
       >
         <button
           type="button"
           onClick={() => setMinimized(false)}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
-          <span className="truncate text-ui-sm font-semibold text-foreground">
+          <span className="truncate m3-title-small-emph text-foreground">
             {headerTitle}
           </span>
           {attachments.length > 0 ? (
-            <span className="inline-flex shrink-0 items-center gap-0.5 text-ui-xs text-foreground-subtle">
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-m3-surface-high px-1.5 py-0.5 text-ui-xs text-foreground-subtle m3-tabular">
               <Paperclip className="size-3" />
               {attachments.length}
             </span>
@@ -374,21 +379,29 @@ export default function MailComposer() {
         void uploadFiles(e.dataTransfer.files);
       }}
       className={cn(
-        "fixed z-30 flex flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl",
+        "fixed z-30 flex flex-col overflow-hidden rounded-[28px] border border-m3-outline-variant bg-popover shadow-2xl transition-[right,width] duration-300",
         expanded && "inset-6 z-40",
         !expanded &&
-          "bottom-4 right-20 h-[clamp(540px,76vh,calc(100vh-5rem))] w-[clamp(560px,50vw,calc(100vw-6rem))]",
+          "bottom-4 h-[clamp(540px,76vh,calc(100vh-5rem))]",
+        !expanded &&
+          (mailSidecarOpen
+            ? "right-[412px] w-[clamp(480px,46vw,calc(100vw-27rem))]"
+            : "right-22 w-[clamp(560px,50vw,calc(100vw-6.5rem))]"),
       )}
     >
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-        <span className="min-w-0 truncate text-ui-sm font-semibold text-foreground">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-m3-outline-variant/70 px-5 py-3">
+        <span className="min-w-0 truncate m3-title-medium-emph text-foreground">
           {composerDraft.inReplyTo ? "Reply" : "New Message"}
         </span>
         <div className="flex shrink-0 items-center gap-1.5">
           {saveState === "saving" ? (
-            <MutedCaption>Saving draft…</MutedCaption>
+            <MutedCaption className="rounded-full bg-m3-surface-high px-2.5 py-0.5">
+              Saving draft…
+            </MutedCaption>
           ) : saveState === "saved" ? (
-            <MutedCaption>Draft saved</MutedCaption>
+            <MutedCaption className="rounded-full bg-m3-surface-high px-2.5 py-0.5">
+              Draft saved
+            </MutedCaption>
           ) : null}
           <Button
             type="button"
@@ -430,14 +443,14 @@ export default function MailComposer() {
       {draftAgentNotice ? (
         <div
           data-testid="mail-composer-agent-notice"
-          className="mx-4 mt-2.5 flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1.5 text-ui-sm text-foreground"
+          className="mx-5 mt-3 flex shrink-0 items-center gap-2 rounded-2xl bg-m3-tertiary-container px-3.5 py-2 text-ui-sm font-medium text-m3-on-tertiary-container"
         >
-          <Sparkles className="size-3.5 shrink-0 text-brand" />
+          <Sparkles className="size-3.5 shrink-0" />
           <span>Draft prepared by agent — review before sending.</span>
         </div>
       ) : null}
 
-      <div className="grid shrink-0 grid-cols-[56px_1fr] items-center gap-x-2 gap-y-1.5 border-b border-border/70 px-4 py-2.5">
+      <div className="grid shrink-0 grid-cols-[56px_1fr] items-center gap-x-2 gap-y-2 border-b border-m3-outline-variant/60 px-5 py-3">
         {identities.length > 0 ? (
           <>
             <label
@@ -548,7 +561,7 @@ export default function MailComposer() {
         />
       </div>
 
-      <div className="relative flex min-h-0 flex-1 flex-col px-4 py-3">
+      <div className="relative flex min-h-0 flex-1 flex-col px-5 py-3.5">
         <Textarea
           ref={bodyRef}
           id="mail-composer-body"
@@ -571,7 +584,7 @@ export default function MailComposer() {
         {draggingFiles ? (
           <div
             data-testid="mail-composer-dropzone"
-            className="pointer-events-none absolute inset-2 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary bg-popover/95 text-ui-sm font-medium text-foreground backdrop-blur-xs"
+            className="pointer-events-none absolute inset-3 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary bg-popover/95 text-ui-sm font-medium text-foreground backdrop-blur-xs"
           >
             <Upload className="size-5 text-primary" />
             <span>Drop files to attach</span>
@@ -580,7 +593,7 @@ export default function MailComposer() {
       </div>
 
       {uploadError ? (
-        <div className="shrink-0 px-4 pb-2">
+        <div className="shrink-0 px-5 pb-2">
           <IpcErrorLine error={uploadError} />
         </div>
       ) : null}
@@ -588,17 +601,17 @@ export default function MailComposer() {
       {attachments.length > 0 || uploadingCount > 0 ? (
         <div
           data-testid="mail-composer-attachments"
-          className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-border/60 px-4 py-2"
+          className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-m3-outline-variant/60 px-5 py-2.5"
         >
           {attachments.map((att) => (
             <span
               key={att.blobId}
-              className="inline-flex max-w-64 items-center gap-1.5 rounded-md border border-border bg-surface px-2 py-1 text-ui-xs text-foreground"
+              className="inline-flex max-w-64 items-center gap-1.5 rounded-[8px] border border-m3-outline-variant bg-m3-surface-low px-2.5 py-1 text-ui-xs text-foreground"
             >
               <Paperclip className="size-3 shrink-0 text-foreground-subtle" />
               <span className="truncate">{att.name}</span>
               {att.size > 0 ? (
-                <span className="shrink-0 text-foreground-subtlest">
+                <span className="shrink-0 text-foreground-subtlest m3-tabular">
                   {formatAttachmentSize(att.size)}
                 </span>
               ) : null}
@@ -606,15 +619,15 @@ export default function MailComposer() {
                 type="button"
                 aria-label={`Remove attachment ${att.name}`}
                 onClick={() => removeAttachment(att.blobId)}
-                className="shrink-0 text-foreground-subtle hover:text-foreground"
+                className="shrink-0 rounded-full p-0.5 text-foreground-subtle hover:bg-hover hover:text-foreground"
               >
                 <X className="size-3" />
               </button>
             </span>
           ))}
           {uploadingCount > 0 ? (
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-surface/60 px-2 py-1 text-ui-xs text-foreground-subtle">
-              <Loader2 className="size-3 animate-spin" />
+            <span className="inline-flex items-center gap-1.5 rounded-[8px] border border-m3-outline-variant/60 bg-m3-surface-low/60 px-2.5 py-1 text-ui-xs text-foreground-subtle">
+              <M3LoadingIndicator size="sm" label="Uploading files" />
               <span>
                 Uploading {uploadingCount}{" "}
                 {uploadingCount === 1 ? "file…" : "files…"}
@@ -638,8 +651,8 @@ export default function MailComposer() {
         }}
       />
 
-      <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3 py-2">
-        <div className="flex items-center gap-0.5">
+      <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-m3-outline-variant/70 px-4 py-2.5">
+        <div className="flex items-center gap-0.5 rounded-full border border-m3-outline-variant/55 bg-m3-surface-low/80 p-0.5">
           <Button
             type="button"
             variant="ghost"
@@ -653,7 +666,7 @@ export default function MailComposer() {
           </Button>
           <span
             aria-hidden="true"
-            className="mx-1 h-4 w-px bg-border"
+            className="mx-1 h-4 w-px bg-m3-outline-variant"
           />
           {FORMAT_ACTIONS.map(({ kind, label, icon: Icon }) => (
             <Button
@@ -692,7 +705,7 @@ export default function MailComposer() {
             disabled={sending || uploadingCount > 0}
             onClick={() => void handleSend()}
             title="Send (⌘Enter)"
-            className="bg-primary text-primary-foreground"
+            className="bg-primary px-4 font-semibold text-primary-foreground shadow-xs"
           >
             <Send className="size-3.5" />
             Send

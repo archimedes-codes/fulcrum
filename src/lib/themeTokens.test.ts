@@ -990,6 +990,8 @@ const PALETTE_ROW_READINGS: Record<
   ".theme-rose-pine-dark": { icon: ALIAS_ICON, verb: ALIAS_VERB },
   ".theme-kanagawa-light": { icon: ALIAS_ICON, verb: ALIAS_VERB },
   ".theme-kanagawa-dark": { icon: ALIAS_ICON, verb: ALIAS_VERB },
+  ".theme-material-expressive-light": { icon: ALIAS_ICON, verb: ALIAS_VERB },
+  ".theme-material-expressive-dark": { icon: ALIAS_ICON, verb: ALIAS_VERB },
 };
 
 /** The base layers' pinned readings (rule (2): the alias IS the contract there). */
@@ -1506,6 +1508,8 @@ const FILM_PALETTE_READINGS: Record<string, string> = {
   ".theme-rose-pine-light": "#9893a5",
   ".theme-kanagawa-dark": "#54546d",
   ".theme-kanagawa-light": "#a09cac",
+  ".theme-material-expressive-dark": "#797486",
+  ".theme-material-expressive-light": "#79747e",
 };
 
 const FILM_READINGS: Record<string, string> = {

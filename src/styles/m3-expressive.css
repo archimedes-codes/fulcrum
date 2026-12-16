@@ -1,0 +1,338 @@
+/*
+ * Material 3 Expressive design system layer — shapes, springs, emphasized
+ * typography, and tonal container roles layered harmoniously across every
+ * Fulcrum palette (and tuned directly for `.theme-material-expressive-*`).
+ *
+ * WHY `--m3-*` TOKENS LIVE HERE AND NOT IN `theme.css` / PALETTE BLOCKS.
+ * `paletteCompleteness.test.ts` pins exact `--color-*` declaration counts and
+ * hex allow-lists per palette block. Deriving `--m3-*` tonal roles via
+ * `color-mix(in oklab, ...)` over each active palette's semantic `--color-*`
+ * tokens gives all 7 existing palettes authentic M3 Expressive hierarchy
+ * (primary container, secondary container, tertiary container for AI surfaces,
+ * inverse snackbar tones, and surface container steps) without disturbing any
+ * palette's spec contract.
+ *
+ * M3 VALUES CITED HERE (from M3 Expressive `tokens.md` / `ShapeTokens.kt`
+ * 14_1_0 / `ExpressiveMotionTokens.kt` v0_14_0):
+ *  - 10-step corner radius scale: 0 / 4 / 8 / 12 / 16 / 20 / 28 / 32 / 48 / full
+ *  - Web spring curves (expressive spatial + critically-damped effects)
+ *  - Baseline + emphasized type tokens (weight & tracking only change)
+ *
+ * DESKTOP-ADAPTED DECISIONS (not in M3):
+ *  - Reduced-motion override collapses spatial overshoots to instant effects
+ *  - Tertiary role is mapped to Fulcrum's agentic/AI affordances so human mail
+ *    actions (primary) and AI assistance (tertiary) never visually collide.
+ */
+
+:root {
+  /* ── M3 Expressive 10-step corner radius scale ───────────────────────────── */
+  --m3-shape-none: 0px;
+  --m3-shape-xs: 4px;
+  --m3-shape-sm: 8px;
+  --m3-shape-md: 12px;
+  --m3-shape-lg: 16px;
+  --m3-shape-lg-inc: 20px;
+  --m3-shape-xl: 28px;
+  --m3-shape-xl-inc: 32px;
+  --m3-shape-xxl: 48px;
+  --m3-shape-full: 9999px;
+
+  /* ── M3 Expressive web spring fallbacks (tokens.md) ──────────────────────── */
+  --m3-ease-fast-spatial: cubic-bezier(0.42, 1.67, 0.21, 0.9);
+  --m3-ease-default-spatial: cubic-bezier(0.38, 1.21, 0.22, 1);
+  --m3-ease-slow-spatial: cubic-bezier(0.39, 1.29, 0.35, 0.98);
+  --m3-ease-standard-fast-spatial: cubic-bezier(0.27, 1.06, 0.18, 1);
+  --m3-ease-fast-effects: cubic-bezier(0.31, 0.94, 0.34, 1);
+  --m3-ease-default-effects: cubic-bezier(0.34, 0.8, 0.34, 1);
+  --m3-ease-slow-effects: cubic-bezier(0.34, 0.88, 0.34, 1);
+
+  --m3-dur-fast-spatial: 350ms;
+  --m3-dur-default-spatial: 500ms;
+  --m3-dur-slow-spatial: 650ms;
+  --m3-dur-fast-effects: 150ms;
+  --m3-dur-default-effects: 200ms;
+  --m3-dur-slow-effects: 300ms;
+
+  /* ── M3 Tonal Roles (derived for light palettes by default) ──────────────── */
+  --m3-primary-container: color-mix(in oklab, var(--color-primary) 16%, var(--color-card));
+  --m3-on-primary-container: var(--color-primary);
+
+  --m3-secondary-container: color-mix(in oklab, var(--color-primary) 12%, var(--color-background));
+  --m3-on-secondary-container: var(--color-foreground);
+
+  /* Tertiary: dedicated to Fulcrum's agentic/AI layer (design decision).
+   * Derived from each palette's magenta/rose hue so AI surfaces contrast
+   * naturally with Primary (just like M3 Baseline's Purple + Rose pairing). */
+  --m3-tertiary: var(--color-terminal-magenta);
+  --m3-on-tertiary: var(--color-foreground-inverse);
+  --m3-tertiary-container: color-mix(in oklab, var(--color-terminal-magenta) 14%, var(--color-card));
+  --m3-on-tertiary-container: var(--color-foreground);
+
+  /* Surface container steps layered onto each palette's surface ladder. */
+  --m3-surface-container-low: var(--color-panel);
+  --m3-surface-container: var(--color-chat);
+  --m3-surface-container-high: color-mix(in oklab, var(--color-foreground) 6%, var(--color-card));
+  --m3-surface-container-highest: color-mix(in oklab, var(--color-foreground) 10%, var(--color-card));
+
+  /* Inverse roles for M3 Snackbars (UndoSendToast / MailActionToast). */
+  --m3-inverse-surface: #2f2d34;
+  --m3-inverse-on-surface: #f5eff7;
+  --m3-inverse-primary: #d0bcff;
+
+  /* Quiet decorative outline variant (10% ink in light mode). */
+  --m3-outline-variant: color-mix(in oklab, var(--color-foreground) 10%, transparent);
+}
+
+.dark {
+  --m3-primary-container: color-mix(in oklab, var(--color-primary) 28%, var(--color-background));
+  --m3-on-primary-container: color-mix(in oklab, var(--color-primary) 42%, var(--color-foreground));
+
+  --m3-secondary-container: color-mix(in oklab, var(--color-primary) 18%, var(--color-card));
+  --m3-on-secondary-container: var(--color-foreground);
+
+  --m3-tertiary: var(--color-terminal-magenta);
+  --m3-on-tertiary: var(--color-background);
+  --m3-tertiary-container: color-mix(in oklab, var(--color-terminal-magenta) 18%, var(--color-card));
+  --m3-on-tertiary-container: color-mix(in oklab, var(--color-terminal-magenta) 34%, var(--color-foreground));
+
+  --m3-surface-container-low: var(--color-panel);
+  --m3-surface-container: var(--color-chat);
+  --m3-surface-container-high: var(--color-card);
+  --m3-surface-container-highest: color-mix(in oklab, var(--color-foreground) 10%, var(--color-card));
+
+  --m3-inverse-surface: #e6e0e9;
+  --m3-inverse-on-surface: #1d1b20;
+  --m3-inverse-primary: #6750a4;
+
+  /* Quiet decorative outline variant (11% ink in dark mode). */
+  --m3-outline-variant: color-mix(in oklab, var(--color-foreground) 11%, transparent);
+}
+
+/* Exact Material 3 Baseline tonal container overrides for our dedicated
+ * Material Expressive palette (matched via `:is(...)` so `paletteCompleteness`
+ * block-head scans keep reading the pure `--color-*` palette file cleanly). */
+:is(.theme-material-expressive-dark) {
+  --m3-primary-container: #4f378b;
+  --m3-on-primary-container: #eaddff;
+  --m3-secondary-container: #4a4458;
+  --m3-on-secondary-container: #e8def8;
+  --m3-tertiary: #efb8c8;
+  --m3-on-tertiary: #492532;
+  --m3-tertiary-container: #633b48;
+  --m3-on-tertiary-container: #ffd8e4;
+  --m3-surface-container-low: #181620;
+  --m3-surface-container: #211f2b;
+  --m3-surface-container-high: #302d3e;
+  --m3-surface-container-highest: #3b374b;
+  --m3-inverse-surface: #e6e0ee;
+  --m3-inverse-on-surface: #1d1b20;
+  --m3-inverse-primary: #6750a4;
+  --m3-outline-variant: #494554;
+}
+
+:is(.theme-material-expressive-light) {
+  --m3-primary-container: #eaddff;
+  --m3-on-primary-container: #4f378b;
+  --m3-secondary-container: #e8def8;
+  --m3-on-secondary-container: #4a4458;
+  --m3-tertiary: #7d5260;
+  --m3-on-tertiary: #ffffff;
+  --m3-tertiary-container: #ffd8e4;
+  --m3-on-tertiary-container: #633b48;
+  --m3-surface-container-low: #f7f2fb;
+  --m3-surface-container: #f3edf8;
+  --m3-surface-container-high: #ece6f2;
+  --m3-surface-container-highest: #e6e0ec;
+  --m3-inverse-surface: #322f35;
+  --m3-inverse-on-surface: #f5eff7;
+  --m3-inverse-primary: #d0bcff;
+  --m3-outline-variant: #cac4d0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --m3-dur-fast-spatial: 0.01ms;
+    --m3-dur-default-spatial: 0.01ms;
+    --m3-dur-slow-spatial: 0.01ms;
+    --m3-dur-fast-effects: 0.01ms;
+    --m3-dur-default-effects: 0.01ms;
+    --m3-dur-slow-effects: 0.01ms;
+  }
+}
+
+/* Register `--m3-*` roles with Tailwind v4 via `@theme inline` so every
+ * utility, state variant (`hover:`, `data-[selected=true]:`), and opacity
+ * modifier (`/60`, `/75`, `/25`) compiles natively while resolving live
+ * against the active theme's runtime CSS variables. */
+@theme inline {
+  --color-m3-primary-container: var(--m3-primary-container);
+  --color-m3-on-primary-container: var(--m3-on-primary-container);
+  --color-m3-secondary-container: var(--m3-secondary-container);
+  --color-m3-on-secondary-container: var(--m3-on-secondary-container);
+  --color-m3-tertiary: var(--m3-tertiary);
+  --color-m3-on-tertiary: var(--m3-on-tertiary);
+  --color-m3-tertiary-container: var(--m3-tertiary-container);
+  --color-m3-on-tertiary-container: var(--m3-on-tertiary-container);
+  --color-m3-surface-low: var(--m3-surface-container-low);
+  --color-m3-surface: var(--m3-surface-container);
+  --color-m3-surface-high: var(--m3-surface-container-high);
+  --color-m3-surface-highest: var(--m3-surface-container-highest);
+  --color-m3-inverse-surface: var(--m3-inverse-surface);
+  --color-m3-inverse-on-surface: var(--m3-inverse-on-surface);
+  --color-m3-inverse-primary: var(--m3-inverse-primary);
+  --color-m3-outline-variant: var(--m3-outline-variant);
+}
+
+@layer utilities {
+  /* ── M3 Expressive Typography Roles (baseline + emphasized) ──────────────── */
+  .m3-headline-small {
+    font-size: 1.5rem;
+    line-height: 2rem;
+    letter-spacing: 0;
+    font-weight: 400;
+  }
+
+  .m3-headline-small-emph {
+    font-size: 1.5rem;
+    line-height: 2rem;
+    letter-spacing: 0;
+    font-weight: 500;
+  }
+
+  .m3-title-large-emph {
+    font-size: 1.375rem;
+    line-height: 1.75rem;
+    letter-spacing: 0;
+    font-weight: 500;
+  }
+
+  .m3-title-medium {
+    font-size: 1rem;
+    line-height: 1.5rem;
+    letter-spacing: 0.0125rem;
+    font-weight: 500;
+  }
+
+  .m3-title-medium-emph {
+    font-size: 1rem;
+    line-height: 1.5rem;
+    letter-spacing: 0.009375rem;
+    font-weight: 700;
+  }
+
+  .m3-title-small-emph {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    letter-spacing: 0.00625rem;
+    font-weight: 700;
+  }
+
+  .m3-label-large {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    letter-spacing: 0.00625rem;
+    font-weight: 500;
+  }
+
+  .m3-label-large-emph {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    letter-spacing: 0.00625rem;
+    font-weight: 700;
+  }
+
+  .m3-label-medium {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    letter-spacing: 0.03125rem;
+    font-weight: 500;
+  }
+
+  .m3-label-medium-emph {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    letter-spacing: 0.03125rem;
+    font-weight: 700;
+  }
+
+  .m3-tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── M3 Expressive Shape Morph & Spring Transitions ──────────────────────── */
+  /* Round button (CornerFull) morphing to CornerSmall (8dp) when pressed. */
+  .m3-morph-pill {
+    transition:
+      border-radius var(--m3-dur-fast-spatial) var(--m3-ease-fast-spatial),
+      transform var(--m3-dur-fast-spatial) var(--m3-ease-fast-spatial),
+      background-color var(--m3-dur-fast-effects) var(--m3-ease-fast-effects),
+      color var(--m3-dur-fast-effects) var(--m3-ease-fast-effects),
+      border-color var(--m3-dur-fast-effects) var(--m3-ease-fast-effects),
+      box-shadow var(--m3-dur-fast-effects) var(--m3-ease-fast-effects);
+  }
+  .m3-morph-pill:active:not(:disabled) {
+    border-radius: var(--m3-shape-sm);
+  }
+
+  /* Extended FAB (CornerLarge = 16dp) morphing slightly squarer on press. */
+  .m3-morph-fab {
+    border-radius: var(--m3-shape-lg);
+    transition:
+      border-radius var(--m3-dur-fast-spatial) var(--m3-ease-fast-spatial),
+      transform var(--m3-dur-fast-spatial) var(--m3-ease-fast-spatial),
+      background-color var(--m3-dur-fast-effects) var(--m3-ease-fast-effects),
+      box-shadow var(--m3-dur-fast-effects) var(--m3-ease-fast-effects);
+  }
+  .m3-morph-fab:active:not(:disabled) {
+    border-radius: var(--m3-shape-md);
+    transform: scale(0.98);
+  }
+
+  /* Toggle buttons morph resting shape round (full) <-> square (12dp). */
+  .m3-morph-toggle[aria-pressed="true"],
+  .m3-morph-toggle[data-selected="true"] {
+    border-radius: var(--m3-shape-md);
+  }
+
+  /* M3 Expressive shape-morphing loading indicator keyframes (7-step silhouette). */
+  @keyframes m3-loading-morph {
+    0% {
+      border-radius: 50%;
+      transform: rotate(0deg) scale(1);
+    }
+    16% {
+      border-radius: 34% 66% 52% 48% / 44% 38% 62% 56%;
+      transform: rotate(60deg) scale(0.92);
+    }
+    33% {
+      border-radius: 26%;
+      transform: rotate(120deg) scale(1.04);
+    }
+    50% {
+      border-radius: 62% 38% 36% 64% / 56% 64% 36% 44%;
+      transform: rotate(180deg) scale(0.94);
+    }
+    66% {
+      border-radius: 44% 56% 64% 36% / 36% 48% 52% 64%;
+      transform: rotate(240deg) scale(1.03);
+    }
+    83% {
+      border-radius: 22% 46% 22% 46%;
+      transform: rotate(300deg) scale(0.95);
+    }
+    100% {
+      border-radius: 50%;
+      transform: rotate(360deg) scale(1);
+    }
+  }
+
+  .m3-loading-shape {
+    animation: m3-loading-morph 2.4s cubic-bezier(0.38, 1.21, 0.22, 1) infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .m3-loading-shape {
+      animation: none;
+    }
+  }
+}

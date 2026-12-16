@@ -48,6 +48,7 @@ const UI_FONT_OPTIONS = [
     label: "Monospace",
   },
   { value: '"Noto Sans"', label: "Noto Sans" },
+  { value: '"Roboto Flex"', label: "Roboto Flex" },
   { value: '"Fira Sans"', label: "Fira Sans" },
   { value: '"Martel Sans"', label: "Martel Sans" },
 ] as const;

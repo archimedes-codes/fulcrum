@@ -350,6 +350,8 @@ describe("the board pills' fill, per palette (the default-dark collision)", () =
       ".theme-everforest-light",
       ".theme-kanagawa-dark",
       ".theme-kanagawa-light",
+      ".theme-material-expressive-dark",
+      ".theme-material-expressive-light",
       ".theme-rose-pine-dark",
       ".theme-rose-pine-light",
     ]);

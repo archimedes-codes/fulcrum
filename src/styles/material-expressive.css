@@ -1,0 +1,269 @@
+/*
+ * The Material Expressive PALETTE — Material Design 3's tonal baseline
+ * (Indigo/Violet primary + Lavender neutral-variant surfaces + Rose-Plum
+ * tertiary) adapted to Fulcrum's two-mode palette architecture (dark + light).
+ *
+ * SOURCE OF TRUTH: Material Design 3 baseline color scheme and HCT tonal
+ * palettes (https://m3.material.io/styles/color/system/overview):
+ *  - Dark surfaces ascend monotonically from surfaceContainerLowest (#111017)
+ *    through surface (#181620), surfaceContainer (#211f2b), and
+ *    surfaceContainerHigh (#302d3e), with surfaceContainerHighest (#3b374b)
+ *    reserved as the selection state strictly above every resting rung.
+ *  - Light surfaces ascend from surfaceContainerHighest (#e6e0ec) for recessed
+ *    chips through surfaceContainerHigh (#ece6f2), surfaceContainer (#f3edf8),
+ *    surfaceContainerLow (#f7f2fb), to surface tone 98 (#fef7ff) as the top
+ *    plateau.
+ *
+ * Every hex declared below is listed in `src/lib/palettes/material-expressive.ts`
+ * (or allow-listed by name for the 24 file-type descriptors inherited from
+ * `.theme-default-dark`, with `file-css` taking this palette's own primary80
+ * violet `#d0bcff`).
+ */
+.theme-material-expressive-dark {
+  /* ── surfaces — five M3 dark tonal steps, darkest first:
+   *      #111017  0.0055  surfaceContainerLowest (chrome frame, recessed panel, inputs)
+   *      #181620  0.0087  surface / surfaceDim (page plane, composer island)
+   *      #211f2b  0.0148  surfaceContainer (content slab, inspector, floats)
+   *      #302d3e  0.0294  surfaceContainerHigh (raised cards, chips, context track)
+   *      #3b374b  0.0422  surfaceContainerHighest (selection state, strictly above all) */
+  --color-frame: #111017;
+  --color-panel: #111017;
+  --color-input: #111017;
+  --color-input-focused: var(--color-input);
+  --color-popover-header: #111017;
+  --color-terminal-bg: #111017;
+
+  --color-background: #181620;
+  --color-composer: #181620;
+
+  --color-chat: #211f2b;
+  --color-inspector: var(--color-chat);
+  --color-background-win-alt: #211f2b;
+  --color-header: #211f2b;
+  --color-tab: #211f2b;
+  --color-tab-active: #211f2b;
+  --color-menu: #211f2b;
+  --color-popover: #211f2b;
+  --color-toast: #211f2b;
+  --color-tooltip: #211f2b;
+
+  --color-card: #302d3e;
+  --color-secondary: #302d3e;
+  --color-tag: #302d3e;
+  --color-tooltip-tag: #302d3e;
+  --color-menu-hover: #302d3e;
+  --color-context-track: #302d3e;
+
+  --color-card-selected: #3b374b;
+  --color-selected: color-mix(in oklab, #d0bcff 18%, transparent);
+
+  --color-card-border: #181620;
+  --color-popover-foreground: var(--color-foreground);
+  --color-popover-border: var(--color-border);
+  --color-tab-border: var(--color-border);
+  --color-input-border: var(--color-border);
+  --color-input-border-hover: var(--color-border-hover);
+  --color-input-border-focused: var(--color-brand);
+
+  --color-find-highlight: color-mix(in oklab, #4f378b 65%, transparent);
+  --color-find-highlight-active: #f5c16c;
+  --color-plugin-paid-plan-badge: color-mix(in oklab, #f5c16c 24%, transparent);
+  --color-plugin-paid-plan-badge-foreground: #f5c16c;
+
+  /* ── text — M3 onSurface / onSurfaceVariant tiers, all clearing 4.5:1 on every rung */
+  --color-foreground: #e6e0ee;
+  --color-foreground-subtle: #cac4d6;
+  --color-foreground-subtlest: #b4adc4;
+  --color-foreground-inverse: #111017;
+  --color-tooltip-foreground: #e6e0ee;
+  --color-tooltip-tag-foreground: #cac4d6;
+
+  /* ── borders — M3 outlineVariant (#494554) and outline (#938f9f) */
+  --color-border: #494554;
+  --color-border-hover: #938f9f;
+
+  /* ── accents — M3 Primary80 (#d0bcff), OnPrimary (#381e72), Tertiary80 (#efb8c8) */
+  --color-brand: #d0bcff;
+  --color-primary: #d0bcff;
+  --color-primary-foreground: #381e72;
+  --color-accent: #ccc2dc;
+  --color-idle-task: #efb8c8;
+  --color-idle-task-surface: color-mix(in oklab, #efb8c8 18%, transparent);
+
+  /* ── semantic status — every token clears 4.5:1 across all resting/raised/selected rungs */
+  --color-success: #8fd9a8;
+  --color-success-foreground: #111017;
+  --color-warning: #f5c16c;
+  --color-warning-foreground: #111017;
+  --color-caution: #e6d27a;
+  --color-destructive: #ffb4ab;
+  --color-destructive-foreground: #690005;
+  --color-diff-added: #8fd9a8;
+  --color-diff-added-foreground: #111017;
+  --color-diff-removed: #ffb4ab;
+  --color-diff-removed-foreground: #690005;
+
+  --color-interaction-ask-surface: color-mix(in oklab, #4f378b 36%, transparent);
+  --color-interaction-ask-foreground: #d0bcff;
+  --color-interaction-ask-fill: color-mix(in oklab, #8fd9a8 24%, transparent);
+  --color-interaction-confirmation-surface: color-mix(in oklab, #8fd9a8 16%, transparent);
+  --color-interaction-confirmation-foreground: #8fd9a8;
+
+  /* ── row & film tokens (ADR 0062 / ADR 0071) */
+  --color-row-icon: var(--color-foreground-subtle);
+  --color-row-verb: var(--color-foreground-subtlest);
+  --color-film-glyph: #797486;
+
+  /* ── terminal ANSI palette */
+  --color-terminal-fg: #e6e0ee;
+  --color-terminal-cursor: #d0bcff;
+  --color-terminal-cursor-accent: #111017;
+  --color-terminal-selection: color-mix(in oklab, #4f378b 65%, transparent);
+  --color-terminal-selection-inactive: color-mix(in oklab, #e6e0ee 12%, transparent);
+  --color-terminal-black: #111017;
+  --color-terminal-red: #ffb4ab;
+  --color-terminal-green: #8fd9a8;
+  --color-terminal-yellow: #f5c16c;
+  --color-terminal-blue: #a8c7fa;
+  --color-terminal-magenta: #d0bcff;
+  --color-terminal-cyan: #88d4e8;
+  --color-terminal-white: #cac4d6;
+  --color-terminal-bright-black: #797486;
+  --color-terminal-bright-red: #ffd9d4;
+  --color-terminal-bright-green: #b5ecc6;
+  --color-terminal-bright-yellow: #fde0a8;
+  --color-terminal-bright-blue: #a8c7fa;
+  --color-terminal-bright-magenta: #eaddff;
+  --color-terminal-bright-cyan: #b5e7f5;
+  --color-terminal-bright-white: #e6e0ee;
+
+  /* ── thinking level ramp — monotonic cool-to-hot identity hues */
+  --color-thinking-low: #88d4e8;
+  --color-thinking-medium: #9cb5f8;
+  --color-thinking-high: #c4a8f8;
+  --color-thinking-xhigh: #f0a0c4;
+  --color-thinking-max: #ff8c94;
+
+  /* ── 25 file-type descriptors (default-dark vivid hues + palette primary80 for CSS) */
+  --color-file-ts: #0288d1;
+  --color-file-react: #00bcd4;
+  --color-file-js: #ffca28;
+  --color-file-json: #f9a825;
+  --color-file-html: #e65100;
+  --color-file-css: #d0bcff;
+  --color-file-sass: #ec407a;
+  --color-file-md: #42a5f5;
+  --color-file-rs: #ff7043;
+  --color-file-py: #0288d1;
+  --color-file-sh: #ff7043;
+  --color-file-yaml: #ff5252;
+  --color-file-toml: #cfd8dc;
+  --color-file-lock: #ffd54f;
+  --color-file-image: #26a69a;
+  --color-file-svg: #ffb300;
+  --color-file-archive: #afb42b;
+  --color-file-go: #00acc1;
+  --color-file-vue: #41b883;
+  --color-file-svelte: #ff5722;
+  --color-file-java: #f44336;
+  --color-file-php: #1e88e5;
+  --color-file-xml: #8bc34a;
+  --color-file-graphql: #ec407a;
+  --color-file-db: #ffca28;
+}
+
+.theme-material-expressive-light {
+  /* ── surfaces — five M3 light tonal steps, darkest first:
+   *      #e6e0ec  0.7619  surfaceContainerHighest (recessed chips/tags)
+   *      #ece6f2  0.8084  surfaceContainerHigh (chrome frame, tabs, menu hover, tooltip)
+   *      #f3edf8  0.8640  surfaceContainer (recessed panel cards inside slab)
+   *      #f7f2fb  0.9024  surfaceContainerLow (page plane, composer island)
+   *      #fef7ff  0.9481  surface tone 98 (content slab, cards, floats, inputs) */
+  --color-secondary: #e6e0ec;
+  --color-tag: #e6e0ec;
+  --color-tooltip-tag: #e6e0ec;
+
+  --color-frame: #ece6f2;
+  --color-tab: #ece6f2;
+  --color-menu-hover: #ece6f2;
+  --color-tooltip: #ece6f2;
+
+  --color-panel: #f3edf8;
+  --color-popover-header: #f3edf8;
+  --color-background-win-alt: #f3edf8;
+  --color-terminal-bg: #f3edf8;
+
+  --color-background: #f7f2fb;
+  --color-composer: #f7f2fb;
+
+  --color-chat: #fef7ff;
+  --color-inspector: var(--color-chat);
+  --color-header: #fef7ff;
+  --color-card: #fef7ff;
+  --color-input: #fef7ff;
+  --color-input-focused: var(--color-input);
+  --color-menu: #fef7ff;
+  --color-popover: #fef7ff;
+  --color-tab-active: #fef7ff;
+  --color-toast: #fef7ff;
+
+  --color-card-selected: var(--color-input);
+  --color-selected: color-mix(in oklab, #6750a4 14%, transparent);
+  --color-context-track: var(--color-foreground-subtlest);
+
+  --color-card-border: #e6e0ec;
+  --color-popover-foreground: var(--color-foreground);
+  --color-popover-border: var(--color-border);
+  --color-tab-border: var(--color-border);
+  --color-input-border: var(--color-border);
+  --color-input-border-hover: var(--color-border-hover);
+  --color-input-border-focused: var(--color-brand);
+
+  --color-find-highlight: color-mix(in oklab, #eaddff 75%, transparent);
+  --color-find-highlight-active: #9a5000;
+  --color-plugin-paid-plan-badge: #ffd8e4;
+  --color-plugin-paid-plan-badge-foreground: #633b48;
+
+  /* ── text — M3 onSurface (#1d1b20) and onSurfaceVariant (#49454f) */
+  --color-foreground: #1d1b20;
+  --color-foreground-subtle: #49454f;
+  --color-foreground-subtlest: #5d5866;
+  --color-foreground-inverse: #ffffff;
+  --color-tooltip-foreground: #1d1b20;
+  --color-tooltip-tag-foreground: #49454f;
+
+  /* ── borders — M3 outlineVariant (#cac4d0) and outline (#79747e) */
+  --color-border: #cac4d0;
+  --color-border-hover: #79747e;
+
+  /* ── accents — M3 Primary40 (#6750a4), Tertiary40 (#7d5260) */
+  --color-brand: #6750a4;
+  --color-primary: #6750a4;
+  --color-primary-foreground: #ffffff;
+  --color-accent: #625b71;
+  --color-idle-task: #7d5260;
+  --color-idle-task-surface: #ffd8e4;
+
+  /* ── semantic status — every declared hue clears 4.5:1 on all light rungs */
+  --color-success: #1f6f43;
+  --color-success-foreground: #ffffff;
+  --color-warning: #9a5000;
+  --color-warning-foreground: #ffffff;
+  --color-destructive: #b3261e;
+  --color-destructive-foreground: #ffffff;
+  --color-diff-added: #1f6f43;
+  --color-diff-added-foreground: #ffffff;
+  --color-diff-removed: #b3261e;
+  --color-diff-removed-foreground: #ffffff;
+
+  --color-interaction-ask-surface: #eaddff;
+  --color-interaction-ask-foreground: #4f378b;
+  --color-interaction-ask-fill: color-mix(in oklab, #1f6f43 20%, transparent);
+  --color-interaction-confirmation-surface: #d7f2e1;
+  --color-interaction-confirmation-foreground: #1f6f43;
+
+  /* ── row & film tokens (ADR 0062 / ADR 0071) */
+  --color-row-icon: var(--color-foreground-subtle);
+  --color-row-verb: var(--color-foreground-subtlest);
+  --color-film-glyph: #79747e;
+}

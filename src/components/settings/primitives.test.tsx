@@ -110,9 +110,11 @@ describe("settings primitives (the ZCode port)", () => {
       />,
     );
     const button = screen.getByRole("button", { name: "General" });
-    // Active = the surface-hover fill; inactive would be `hover:bg-surface-hover`.
-    expect(button.className).toContain("bg-surface-hover");
+    // Active = M3 Expanded Navigation Rail secondary-container pill; inactive
+    // carries `hover:bg-surface-hover` and never overlaps the active arm.
+    expect(button.className).toContain("bg-m3-secondary-container");
     expect(button.className).not.toContain("hover:bg-surface-hover");
+    expect(button.className).not.toContain("hover:bg-m3-secondary-container");
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledTimes(1);
   });
@@ -172,7 +174,7 @@ describe("settings primitives (the ZCode port)", () => {
     expect(screen.getByText("child-content")).toBeTruthy();
     const card = container.querySelector('[data-slot="card"]') as HTMLElement;
     expect(card).toBeTruthy();
-    expect(card.className).toContain("rounded-xl");
+    expect(card.className).toContain("rounded-[20px]");
     // THE RECESSED TOKEN, not the raised one. `dracula.css` states the rule this
     // pins: *"the slab is a high plane, so the only way to separate from it is
     // downward"* — a section card lives INSIDE a `bg-chat` island, so it recesses

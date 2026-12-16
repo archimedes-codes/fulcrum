@@ -3,7 +3,6 @@ import {
   ChevronDown,
   ChevronRight,
   Languages,
-  Loader2,
   PenLine,
   ShieldAlert,
   Sparkles,
@@ -14,6 +13,8 @@ import { cacheKey, useMailAi } from "../../store/mailAi";
 import { cn } from "../lib/utils";
 import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
+import { Chip } from "../ui/chip";
+import { M3LoadingIndicator } from "../ui/M3LoadingIndicator";
 import {
   Select,
   SelectContent,
@@ -114,26 +115,26 @@ export default function MailAiBar() {
 
   const riskBadgeClass = phishingResult
     ? cn(
-        "rounded px-1.5 py-0.5 text-ui-xs font-medium uppercase",
+        "rounded-full px-2 py-0.5 text-ui-xs font-semibold uppercase tracking-wide",
         phishingResult.riskLevel === "high" &&
           "bg-destructive text-destructive-foreground",
         phishingResult.riskLevel === "medium" &&
           "bg-caution text-foreground-inverse",
         phishingResult.riskLevel === "low" &&
-          "border border-border bg-surface text-foreground",
+          "border border-m3-outline-variant bg-surface text-foreground",
       )
     : "";
 
   return (
     <div
       data-testid="mail-ai-bar"
-      className="flex shrink-0 flex-col border-b border-border bg-surface/50"
+      className="flex shrink-0 flex-col gap-2.5"
     >
-      <div className="flex flex-wrap items-center gap-1 px-3 py-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
+      {/* Inline M3 AI Assist Chips tucked beneath the thread subject — no second
+          full-width bordered chrome bar competing with the action toolbar above. */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Chip
+          variant="aiAssist"
           disabled={summarizing}
           onClick={() => {
             setSummaryOpen(true);
@@ -141,38 +142,37 @@ export default function MailAiBar() {
           }}
         >
           {summarizing ? (
-            <Loader2 className="size-3 animate-spin" />
+            <M3LoadingIndicator size="sm" tone="tertiary" label="Summarizing" />
           ) : (
-            <Sparkles className="size-3" />
+            <Sparkles className="size-3.5 text-m3-on-tertiary-container" />
           )}
           Summarize
-        </Button>
+        </Chip>
 
-        <div className="flex items-center gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
+        <div className="flex items-center gap-0.5">
+          <Chip
+            variant="aiAssist"
             disabled={!latestMessageId || translating}
             onClick={() => {
               if (!latestMessageId) return;
               setTranslationOpen(true);
               void runTranslate(accountId, latestMessageId, targetLang);
             }}
+            className="rounded-r-[4px]"
           >
             {translating ? (
-              <Loader2 className="size-3 animate-spin" />
+              <M3LoadingIndicator size="sm" tone="tertiary" label="Translating" />
             ) : (
-              <Languages className="size-3" />
+              <Languages className="size-3.5 text-m3-on-tertiary-container" />
             )}
             Translate
-          </Button>
+          </Chip>
           <Select value={targetLang} onValueChange={setTargetLang}>
             <SelectTrigger
               variant="ghost"
               size="sm"
               aria-label="Target language"
-              className="text-ui-xs"
+              className="h-7 rounded-l-[4px] rounded-r-[8px] border-0 bg-m3-tertiary-container/50 px-2 text-ui-xs font-medium text-m3-on-tertiary-container hover:bg-m3-tertiary-container"
             >
               <SelectValue />
             </SelectTrigger>
@@ -186,10 +186,8 @@ export default function MailAiBar() {
           </Select>
         </div>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
+        <Chip
+          variant="aiAssist"
           disabled={!latestMessageId || checkingPhishing}
           onClick={() => {
             if (!latestMessageId) return;
@@ -198,33 +196,31 @@ export default function MailAiBar() {
           }}
         >
           {checkingPhishing ? (
-            <Loader2 className="size-3 animate-spin" />
+            <M3LoadingIndicator size="sm" tone="tertiary" label="Checking phishing" />
           ) : (
-            <ShieldAlert className="size-3" />
+            <ShieldAlert className="size-3.5 text-m3-on-tertiary-container" />
           )}
           Phishing Check
-        </Button>
+        </Chip>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
+        <Chip
+          variant="aiAssist"
           disabled={drafting}
           onClick={() => void runQuickDraft(accountId, threadId)}
         >
           {drafting ? (
-            <Loader2 className="size-3 animate-spin" />
+            <M3LoadingIndicator size="sm" tone="tertiary" label="Drafting reply" />
           ) : (
-            <PenLine className="size-3" />
+            <PenLine className="size-3.5 text-m3-on-tertiary-container" />
           )}
           Draft reply
-        </Button>
+        </Chip>
       </div>
 
       {aiError ? (
         <div
           data-testid="mail-ai-error"
-          className="flex items-center justify-between gap-2 border-t border-border bg-destructive/10 px-3 py-1.5 text-ui-sm text-destructive"
+          className="flex items-center justify-between gap-2 rounded-xl bg-destructive/10 px-3.5 py-2 text-ui-sm text-destructive"
         >
           <span className="min-w-0 flex-1 truncate">{aiError}</span>
           <Button
@@ -240,11 +236,11 @@ export default function MailAiBar() {
       ) : null}
 
       {summaryResult || translationResult || phishingResult ? (
-        <div className="flex flex-col gap-2 border-t border-border px-3 py-2">
+        <div className="flex flex-col gap-2.5">
           {summaryResult ? (
             <div
               data-testid="mail-ai-summary-card"
-              className="rounded-lg border border-border bg-card p-2.5"
+              className="rounded-2xl border border-card-border bg-card p-3.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -252,14 +248,16 @@ export default function MailAiBar() {
                   aria-label="Toggle summary"
                   aria-expanded={summaryOpen}
                   onClick={() => setSummaryOpen((prev) => !prev)}
-                  className="flex items-center gap-1 text-ui-sm font-medium text-foreground"
+                  className="flex items-center gap-2 m3-title-small-emph text-foreground"
                 >
                   {summaryOpen ? (
                     <ChevronDown className="size-3.5 text-foreground-subtle" />
                   ) : (
                     <ChevronRight className="size-3.5 text-foreground-subtle" />
                   )}
-                  <Sparkles className="size-3.5 text-brand" />
+                  <span className="inline-flex size-5 items-center justify-center rounded-full bg-m3-tertiary-container text-m3-on-tertiary-container">
+                    <Sparkles className="size-3" />
+                  </span>
                   <span>Summary</span>
                 </button>
                 <Button
@@ -273,18 +271,20 @@ export default function MailAiBar() {
                 </Button>
               </div>
               {summaryOpen ? (
-                <div className="mt-2 flex flex-col gap-2 text-ui-sm text-foreground">
-                  <p>{summaryResult.summary}</p>
+                <div className="mt-2.5 flex flex-col gap-2 text-ui-sm text-foreground">
+                  <p className="leading-relaxed">{summaryResult.summary}</p>
                   {summaryResult.keyPoints.length > 0 ? (
-                    <ul className="list-disc space-y-0.5 pl-4 text-foreground-subtle">
+                    <ul className="list-disc space-y-1 pl-4 text-foreground-subtle">
                       {summaryResult.keyPoints.map((point, idx) => (
                         <li key={idx}>{point}</li>
                       ))}
                     </ul>
                   ) : null}
                   {summaryResult.actionItems.length > 0 ? (
-                    <div className="flex flex-col gap-1">
-                      <MutedCaption>Action items</MutedCaption>
+                    <div className="flex flex-col gap-1.5 rounded-xl bg-m3-surface-low/80 p-2.5">
+                      <MutedCaption className="m3-label-medium uppercase tracking-wider">
+                        Action items
+                      </MutedCaption>
                       {summaryResult.actionItems.map((item, idx) => {
                         // Account-scoped for the same reason the caches are: the
                         // bar stays mounted across an account switch, so a bare
@@ -295,13 +295,13 @@ export default function MailAiBar() {
                         return (
                           <label
                             key={key}
-                            className="flex items-center gap-2 text-ui-sm text-foreground"
+                            className="flex cursor-pointer items-center gap-2 text-ui-sm text-foreground"
                           >
                             <input
                               type="checkbox"
                               checked={checked}
                               onChange={() => toggleActionItem(key)}
-                              className="size-3.5 rounded border-input-border"
+                              className="size-3.5 rounded accent-primary"
                             />
                             <span
                               className={cn(
@@ -318,7 +318,7 @@ export default function MailAiBar() {
                   <div className="flex justify-end pt-1">
                     <Button
                       type="button"
-                      variant="outline"
+                      variant="tertiary"
                       size="xs"
                       onClick={handleEscalateSummary}
                     >
@@ -333,7 +333,7 @@ export default function MailAiBar() {
           {translationResult && latestMessageId ? (
             <div
               data-testid="mail-ai-translation-card"
-              className="rounded-lg border border-border bg-card p-2.5"
+              className="rounded-2xl border border-card-border bg-card p-3.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -341,16 +341,18 @@ export default function MailAiBar() {
                   aria-label="Toggle translation"
                   aria-expanded={translationOpen}
                   onClick={() => setTranslationOpen((prev) => !prev)}
-                  className="flex items-center gap-1.5 text-ui-sm font-medium text-foreground"
+                  className="flex items-center gap-2 m3-title-small-emph text-foreground"
                 >
                   {translationOpen ? (
                     <ChevronDown className="size-3.5 text-foreground-subtle" />
                   ) : (
                     <ChevronRight className="size-3.5 text-foreground-subtle" />
                   )}
-                  <Languages className="size-3.5 text-foreground-subtle" />
+                  <span className="inline-flex size-5 items-center justify-center rounded-full bg-m3-tertiary-container text-m3-on-tertiary-container">
+                    <Languages className="size-3" />
+                  </span>
                   <span>Translated to {translationResult.targetLanguage}</span>
-                  <span className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-ui-xs text-foreground-subtle">
+                  <span className="rounded-full border border-m3-outline-variant bg-m3-surface-low px-2 py-0.5 font-mono text-ui-xs font-normal text-foreground-subtle">
                     {translationResult.modelUsed}
                   </span>
                 </button>
@@ -365,7 +367,7 @@ export default function MailAiBar() {
                 </Button>
               </div>
               {translationOpen ? (
-                <p className="mt-2 whitespace-pre-wrap text-ui-sm text-foreground">
+                <p className="mt-2.5 whitespace-pre-wrap text-ui-sm leading-relaxed text-foreground">
                   {translationResult.translatedText}
                 </p>
               ) : null}
@@ -375,7 +377,7 @@ export default function MailAiBar() {
           {phishingResult && latestMessageId ? (
             <div
               data-testid="mail-ai-phishing-card"
-              className="rounded-lg border border-border bg-card p-2.5"
+              className="rounded-2xl border border-card-border bg-card p-3.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -383,7 +385,7 @@ export default function MailAiBar() {
                   aria-label="Toggle phishing check"
                   aria-expanded={phishingOpen}
                   onClick={() => setPhishingOpen((prev) => !prev)}
-                  className="flex items-center gap-1.5 text-ui-sm font-medium text-foreground"
+                  className="flex items-center gap-2 m3-title-small-emph text-foreground"
                 >
                   {phishingOpen ? (
                     <ChevronDown className="size-3.5 text-foreground-subtle" />
@@ -410,21 +412,21 @@ export default function MailAiBar() {
                 </Button>
               </div>
               {phishingOpen ? (
-                <div className="mt-2 flex flex-col gap-2 text-ui-sm text-foreground">
-                  <p>{phishingResult.summary}</p>
+                <div className="mt-2.5 flex flex-col gap-2 text-ui-sm text-foreground">
+                  <p className="leading-relaxed">{phishingResult.summary}</p>
                   <div className="flex flex-wrap gap-1.5">
-                    <span className="rounded border border-border bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+                    <span className="rounded-full border border-m3-outline-variant bg-m3-surface-low px-2.5 py-0.5 text-ui-xs text-foreground-subtle">
                       SPF: {phishingResult.spf ?? "unknown"}
                     </span>
-                    <span className="rounded border border-border bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+                    <span className="rounded-full border border-m3-outline-variant bg-m3-surface-low px-2.5 py-0.5 text-ui-xs text-foreground-subtle">
                       DKIM: {phishingResult.dkim ?? "unknown"}
                     </span>
-                    <span className="rounded border border-border bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+                    <span className="rounded-full border border-m3-outline-variant bg-m3-surface-low px-2.5 py-0.5 text-ui-xs text-foreground-subtle">
                       DMARC: {phishingResult.dmarc ?? "unknown"}
                     </span>
                   </div>
                   {phishingResult.signals.length > 0 ? (
-                    <ul className="list-disc space-y-0.5 pl-4 text-foreground-subtle">
+                    <ul className="list-disc space-y-1 pl-4 text-foreground-subtle">
                       {phishingResult.signals.map((signal, idx) => (
                         <li key={idx}>{signal}</li>
                       ))}

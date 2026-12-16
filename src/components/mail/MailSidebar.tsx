@@ -37,23 +37,23 @@ interface SmartFilterItem {
 }
 
 const SMART_FILTERS: readonly SmartFilterItem[] = [
-  { id: "people", label: "People", icon: <Users className="size-3.5 shrink-0" /> },
+  { id: "people", label: "People", icon: <Users className="size-4 shrink-0" /> },
   {
     id: "notifications",
     label: "Notifications",
-    icon: <Bell className="size-3.5 shrink-0" />,
+    icon: <Bell className="size-4 shrink-0" />,
   },
   {
     id: "newsletters",
     label: "Newsletters",
-    icon: <Newspaper className="size-3.5 shrink-0" />,
+    icon: <Newspaper className="size-4 shrink-0" />,
   },
   {
     id: "invitations",
     label: "Invitations",
-    icon: <Calendar className="size-3.5 shrink-0" />,
+    icon: <Calendar className="size-4 shrink-0" />,
   },
-  { id: "all", label: "All Mail", icon: <Mail className="size-3.5 shrink-0" /> },
+  { id: "all", label: "All Mail", icon: <Mail className="size-4 shrink-0" /> },
 ];
 
 const ROLE_ORDER: Record<string, number> = {
@@ -68,20 +68,20 @@ const ROLE_ORDER: Record<string, number> = {
 function mailboxIcon(role: string | null): ReactNode {
   switch (role?.toLowerCase()) {
     case "inbox":
-      return <Inbox className="size-3.5 shrink-0" />;
+      return <Inbox className="size-4 shrink-0" />;
     case "sent":
-      return <Send className="size-3.5 shrink-0" />;
+      return <Send className="size-4 shrink-0" />;
     case "drafts":
-      return <FileEdit className="size-3.5 shrink-0" />;
+      return <FileEdit className="size-4 shrink-0" />;
     case "archive":
-      return <Archive className="size-3.5 shrink-0" />;
+      return <Archive className="size-4 shrink-0" />;
     case "junk":
     case "spam":
-      return <ShieldAlert className="size-3.5 shrink-0" />;
+      return <ShieldAlert className="size-4 shrink-0" />;
     case "trash":
-      return <Trash2 className="size-3.5 shrink-0" />;
+      return <Trash2 className="size-4 shrink-0" />;
     default:
-      return <Folder className="size-3.5 shrink-0" />;
+      return <Folder className="size-4 shrink-0" />;
   }
 }
 
@@ -95,11 +95,14 @@ function sortMailboxes(mailboxes: Mailbox[]): Mailbox[] {
   });
 }
 
+// M3 Expressive Expanded Navigation Rail items: CornerFull pill active indicator
+// backed by `secondary container` / `on secondary container` and emphasized label.
 const ROW_BASE =
-  "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-ui-sm transition-colors";
-const ROW_ACTIVE = "bg-selected font-medium text-foreground";
+  "m3-morph-pill flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-full px-3.5 text-left text-ui-sm";
+const ROW_ACTIVE =
+  "bg-m3-secondary-container font-semibold text-m3-on-secondary-container [&_svg]:stroke-[2.25]";
 const ROW_IDLE =
-  "text-foreground-subtle hover:bg-surface-hover hover:text-foreground";
+  "font-medium text-foreground-subtle hover:bg-surface-hover hover:text-foreground";
 
 export default function MailSidebar() {
   const accounts = useMail((s) => s.accounts);
@@ -159,15 +162,15 @@ export default function MailSidebar() {
           account means nothing to sync — and it is `activeMailAccountId` rather
           than a count, because syncing an account that is not selected is not
           what this button promises. */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2 px-0.5 pt-0.5">
         <Button
           type="button"
           variant="default"
           size="lg"
-          className="min-w-0 flex-1 justify-center bg-primary text-primary-foreground"
+          className="m3-morph-fab h-11 min-w-0 flex-1 justify-center gap-2 rounded-[16px] bg-m3-primary-container px-4 text-m3-on-primary-container shadow-none hover:bg-m3-primary-container hover:brightness-105 hover:shadow-xs m3-label-large-emph"
           onClick={() => openComposer()}
         >
-          <PenSquare className="size-3.5" />
+          <PenSquare className="size-4" />
           Compose
         </Button>
         <Button
@@ -178,7 +181,7 @@ export default function MailSidebar() {
           title="Sync now"
           disabled={!activeAccountId}
           onClick={() => void syncNow()}
-          className="size-10 shrink-0 px-0"
+          className="size-11 shrink-0 rounded-full bg-surface/65 px-0 text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
         >
           <RefreshCw className="size-4" />
         </Button>
@@ -208,7 +211,7 @@ export default function MailSidebar() {
       ) : null}
 
       <nav aria-label="Smart inbox" className="flex flex-col gap-0.5">
-        <MutedCaption className="px-2 pb-1 uppercase tracking-wide">
+        <MutedCaption className="px-3.5 pb-1 m3-label-medium text-foreground-subtlest">
           Smart Inbox
         </MutedCaption>
         {SMART_FILTERS.map((item) => {
@@ -229,12 +232,13 @@ export default function MailSidebar() {
       </nav>
 
       <nav aria-label="Mailboxes" className="flex flex-col gap-0.5">
-        <MutedCaption className="px-2 pb-1 uppercase tracking-wide">
+        <MutedCaption className="px-3.5 pb-1 m3-label-medium text-foreground-subtlest">
           Mailboxes
         </MutedCaption>
         {sortedMailboxes.map((mb) => {
           const active = activeMailboxId === mb.id;
           const unread = mb.unreadThreads || mb.unreadEmails;
+          const isInbox = mb.role?.toLowerCase() === "inbox";
           return (
             <button
               key={mb.id}
@@ -246,9 +250,18 @@ export default function MailSidebar() {
               {mailboxIcon(mb.role)}
               <span className="min-w-0 flex-1 truncate">{mb.name}</span>
               {unread > 0 ? (
-                <MutedCaption className="shrink-0 font-medium">
+                <span
+                  className={cn(
+                    "m3-tabular shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold leading-4",
+                    active
+                      ? "bg-primary/15 text-m3-on-secondary-container"
+                      : isInbox
+                        ? "bg-m3-primary-container text-m3-on-primary-container"
+                        : "text-foreground-subtle",
+                  )}
+                >
                   {unread}
-                </MutedCaption>
+                </span>
               ) : null}
             </button>
           );
