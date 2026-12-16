@@ -170,9 +170,16 @@ manifest.
 The engine's **coding tools** — `bash`, the file read/write/edit tools, the shell —
 sit in the advertised surface this app serves to the model today. That is a **known
 gap, not a design**, and the reason it is still open is a packaging fact, not a
-decision anyone took here. (The engine's own source says Fulcrum "builds this crate
-with `default-features = false`" — that comment is stale on both halves: the published
-crate has no such feature to disable, and this manifest passes no such flag.)
+decision anyone took here.
+
+The published crate says **nothing** of the kind — 0 hits for `default-features` (in
+either spelling) and 0 for `coding-tools` across its 46 files, and `BUILTIN_TOOLS`
+(`src/tools/exec/registry.rs:536`) carries **no doc comment at all**: the very next
+line is the table literal. The sentence this section used to quote was **this repo's
+own**, in the vendored copy that no longer exists — `88f506f6` added a real
+`coding-tools` pair-gate to the vendored crate along with that comment, `350035d`
+deleted the vendored tree, and the comment went with it. Do not go looking for it in
+a registry dependency: there was never a sentence there to be stale.
 
 Measured against the published `archimedes-codes-harness-coding` **0.12.12**, not
 inferred from this repo's history:
