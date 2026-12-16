@@ -49,11 +49,14 @@ make_fixture() {
 
 # ── The lockfile fixture builder ─────────────────────────────────────────────
 #
-# A SECOND builder, deliberately, and not an extension of `make_fixture`: the
-# 22 existing call sites are a three-file tree with no `[workspace]` table and no
-# lockfile, and every one of them passes whatever this guard does. Adding lock
-# fields to `make_fixture` would change the shape under those cases, and a case
-# that changes shape while you add cases is a case you can no longer reason about.
+# A SECOND builder, deliberately, and not an extension of `make_fixture`: its
+# 8 call sites are a three-file tree with no `[workspace]` table and no lockfile,
+# and every one of them passes whatever this guard does — which is a
+# claim about `make_fixture`'s sites ONLY, not about this builder's. The
+# `make_lock_fixture` call sites are the ones that exercise the guard; that is
+# what this builder exists for. Adding lock fields to `make_fixture` would change
+# the shape under those cases, and a case that changes shape while you add cases
+# is a case you can no longer reason about.
 #
 # The shape mirrors what cargo actually writes: a `version = 4` header, one
 # `[[package]]` block per package, `name` then `version` then — for a REGISTRY
@@ -247,14 +250,19 @@ assert_eq "a missing --tag leaves the three-file check alone" "1" "$status"
 
 # ── 11. The engine family, read from the LOCKFILE ────────────────────────────
 #
-# The six cases below are the whole reason this file grew a second fixture
+# The twelve cases below — 11a to 11j, plus `caret-major-refused` and
+# `double-eq-exact-agrees` — are the whole reason this file grew a second fixture
 # builder. Before the move to crates.io the family was seven `[workspace] members`
 # vendored into the tree, and `make_fixture` writes no workspace and no lockfile,
-# so all 22 call sites above passed whatever the guard did — this behaviour had
-# ZERO coverage. Each case plants ONE regression and asserts the guard refuses it
-# for that reason alone; a fixture that passes on the broken lock proves nothing,
-# so each one was mutation-proved by breaking the assertion it covers and watching
-# it redden (the matrix is in the commit message and the report).
+# so all 8 `make_fixture` sites above passed whatever the guard did — this
+# behaviour had ZERO coverage. The counts split, and the split matters: 8
+# `make_fixture` sites sit above this paragraph and 12 `make_lock_fixture` sites
+# sit below it, 8 + 12 = 20 fixtures in the file, and only the second group
+# exercises the engine family at all. Each case plants ONE regression and asserts
+# the guard refuses it for that reason alone; a fixture that passes on the broken
+# lock proves nothing, so each one was mutation-proved by breaking the assertion
+# it covers and watching it redden (the matrix is in the commit message and the
+# report).
 #
 # The fixtures are the POST-removal shape: the vendored tree is gone, so the six
 # sub-crates exist only as registry blocks. A mid-chain tree — where the vendored

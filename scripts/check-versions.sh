@@ -34,10 +34,12 @@
 # rounds in a row have produced the same defect here — a comment naming the right
 # VERDICT and the wrong MECHANISM. Round 1 said 11e reddened because "the caret
 # comparison catches it by accident"; round 2 said the caret branch "extracts
-# `want_major="^0"`"; both are false, because `pin_of` rewrites a caret to `*`
-# before the branch test and the `*` arm skips the comparison, so no caret ever
-# reaches that code. Every verdict those comments reached was correct; every
-# mechanism they named was invented.
+# `want_major="^0"`"; both were false. On the tree those rounds reviewed,
+# `pin_of` rewrote a caret to `*` before the branch test and the `*` arm skipped
+# the comparison, so no caret ever reached that code — that rewriting is gone
+# now, and the refusal arm in assertion 3 is what judges a caret instead. What
+# survives the fix is the lesson: every verdict those comments reached was
+# correct, and every mechanism they named was invented.
 #
 # So: DO NOT WRITE A SENTENCE ABOUT HOW THIS GUARD WORKS UNTIL YOU HAVE READ THE
 # FUNCTION THAT DOES IT. If you cannot verify a mechanism by reading the code
@@ -329,7 +331,9 @@ harness_family_scan() {
 # assertion 3 is the form the manifest actually wrote:
 #
 #   * `=0.12.12` and `==0.12.12` are returned WHOLE, `=` included. Both are
-#     exact-pin syntax, so both are the form assertion 3 compares;
+#     exact-pin syntax and both are accepted as exact: assertion 3's exact arm
+#     strips EVERY leading `=` before comparing, so `==0.12.12` is compared as
+#     `0.12.12` against the lock and a healthy tree is not false-refused;
 #   * a literal `*` is returned as `*`, and ONLY a literal `*` is;
 #   * EVERYTHING ELSE — a caret, a tilde, a bare `0.12.12`, a comparison
 #     operator, a path or a table value — is returned AS WRITTEN. That is what
@@ -339,7 +343,10 @@ harness_family_scan() {
 #
 # So `*` carries exactly ONE meaning here — the manifest wrote `*` — and nothing
 # downstream has to guess whether a `*` was requested or invented by this
-# scanner.
+# scanner. The three tests above add up to "starts with `=`, or is a literal
+# `*`, or comes back as written", and note that `==0.12.12` satisfies the first
+# test but NOT a "starts with `=X.Y.Z`" reading of it — which is why the exact
+# arm's strip is `##` and not `#`.
 #
 # THE `=` IS PART OF THE VALUE, AND IT IS NOT DECORATION. Assertion 3 decides
 # what to do with a requirement by the form it arrives in: an `=`-prefixed pin is
