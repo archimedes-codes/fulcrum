@@ -528,3 +528,29 @@ describe("MailReadingPane remote-image auto-load is gated on authentication", ()
     expect(screen.getByText(/Remote images blocked/i)).toBeTruthy();
   });
 });
+
+describe("MailReadingPane reply action bar", () => {
+  beforeEach(() => {
+    resetStores();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("wraps Reply / Reply All / Forward instead of clipping on narrow reading panes", () => {
+    useMail.setState({
+      activeAccountId: "acc_1",
+      activeThreadId: "t_1",
+      activeThread: makeThread([makeMessage()]),
+    });
+
+    render(<MailReadingPane />);
+
+    const group = screen.getByTestId("mail-reply-actions");
+    expect(group.className).toContain("flex-wrap");
+    expect(screen.getByRole("button", { name: /^Reply$/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Reply All$/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Forward$/i })).toBeTruthy();
+  });
+});

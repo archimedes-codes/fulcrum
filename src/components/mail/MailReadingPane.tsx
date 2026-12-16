@@ -621,8 +621,11 @@ export default function MailReadingPane() {
           </Button>
         </div>
 
-        {/* M3 Connected Button Group: outer pill ends, 6px inner seams, primary tonal emphasis on lead verb */}
-        <div className="flex items-center gap-0.5">
+        {/* M3 Connected Button Group: outer pill ends, 6px inner seams, primary tonal emphasis on lead verb; wraps cleanly when the reading pane is narrow */}
+        <div
+          data-testid="mail-reply-actions"
+          className="flex flex-wrap items-center gap-0.5"
+        >
           {isDraftThread ? (
             // The draft is already on the server, so the affordance that matters is
             // CONTINUING it. The Reply buttons below stay and delegate to the same
