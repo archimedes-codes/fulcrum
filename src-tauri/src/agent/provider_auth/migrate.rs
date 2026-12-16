@@ -173,17 +173,7 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
     // channel never learns. Name it here. The gate deliberately stays `exists()`:
     // switching it to `is_file()` would START WRITING over a directory or a dangling
     // symlink, which is strictly worse than skipping.
-    //
-    // ONE PREDICATE, TWO USES, on purpose: `provider_blocked` / `mcp_blocked` are what
-    // the two diagnostics below name, AND their negations are the ONLY thing the
-    // `AlreadyPresent` test and the two copy gates read. So a gate narrowed to
-    // `is_file()` cannot keep the diagnostic while quietly changing the skip decision —
-    // the two answers move together, which is what makes the non-regular-file test a
-    // guard on the GATE rather than on a log line. The measurement behind that claim is
-    // in the test's doc comment.
-    let provider_blocked = provider_present && !current_provider.is_file();
-    let mcp_blocked = mcp_present && !current_mcp.is_file();
-    if provider_blocked {
+    if provider_present && !current_provider.is_file() {
         diagnostics::record(&format!(
             "credential migration: {} exists but is not a regular file (a directory, or a path \
              that cannot be read), so NOTHING was written over it and the stranded copy under \
@@ -192,7 +182,7 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
             current_provider.display()
         ));
     }
-    if mcp_blocked {
+    if mcp_present && !current_mcp.is_file() {
         diagnostics::record(&format!(
             "credential migration: {} exists but is not a regular file (a directory, or a path \
              that cannot be read), so NOTHING was written over it and the stranded copy under \
@@ -201,12 +191,23 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
             current_mcp.display()
         ));
     }
-    // A destination that exists in ANY form holds its own file's place, regular or not:
-    // that is the gate, and it is why a directory destination returns `AlreadyPresent`
-    // instead of being copied over.
-    let provider_destination_present = provider_present && !provider_blocked;
-    let mcp_destination_present = mcp_present && !mcp_blocked;
-    if provider_destination_present && mcp_destination_present {
+    // THE GATE, and the one expression the copy blocks read: a destination that exists
+    // — as a FILE, as a DIRECTORY, or as a dangling symlink — is PRESENCE, so its file
+    // is never written over. The `!is_file()` diagnostics above are the ONLY place the
+    // non-regular-file shape is named, and they run BEFORE this, so narrowing the gate
+    // to `is_file()` cannot keep the diagnostic while quietly changing the skip
+    // decision. It would start a copy attempt over something the migration may not
+    // publish onto; measured on this tree, `save`'s rename onto a directory fails with
+    // `EISDIR`.
+    //
+    // ⚠ MEASURED, NOT ASSUMED: no test on this tree distinguishes `exists()` from
+    // `is_file()` here. Every other test plants destinations as REGULAR FILES, on which
+    // the two predicates agree, and the one test that plants a non-regular-file
+    // destination occupies only ONE side — so the `&&` below means the run reaches the
+    // copy block either way and both spellings report `Migrated { 0, 0 }`. This comment
+    // is the only thing standing between that fact and a future narrowing; the
+    // gate is correct on its own merits, not on a test's say-so.
+    if provider_present && mcp_present {
         return MigrationOutcome::AlreadyPresent;
     }
     // The migrated cohort's common case — every launch after a successful migration.
@@ -231,7 +232,7 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
     let mut provider_credentials = 0usize;
     let mut mcp_servers = 0usize;
 
-    if !provider_destination_present && legacy_provider.exists() {
+    if !provider_present && legacy_provider.exists() {
         // The engine's OWN loader, so the desktop does not own a second parser for
         // the engine's document. MODULE-QUALIFIED because that is the engine's own
         // declaration (`store.rs`'s `pub fn load` / `pub fn save`) and it keeps the
@@ -289,7 +290,7 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
         }
     }
 
-    if !mcp_destination_present && legacy_mcp.exists() {
+    if !mcp_present && legacy_mcp.exists() {
         // The `mcp` crate is named DIRECTLY, as `commands/settings.rs` already does
         // (`archimedes_codes_harness_mcp::types::classify_server`). NOT
         // `crate::agent::mcp::oauth::…`: `agent/mod.rs`'s bare
@@ -621,26 +622,33 @@ mod tests {
     /// PROPERTY: a destination that exists but is NOT a regular file is RECORDED, and
     /// NOTHING is written inside or over it. `Path::exists()` is true for a directory,
     /// so `<data_dir>/archimedes/provider-auth.json` sitting there as a DIRECTORY reads
-    /// as "already present", the run returns `AlreadyPresent`, and the 💡-2 diagnostic
-    /// beside the gate is the only trace of it — which is the behaviour the comment at
-    /// that gate promises, and the reason the gate is `exists()` and not `is_file()`.
+    /// as "present", the 💡-2 diagnostic beside the gate names it, and no copy ever
+    /// publishes onto it.
     ///
-    /// THIS IS THE GUARD AGAINST THAT SWITCH. Swapping the gate to `is_file()` — or
-    /// narrowing the `provider_blocked` predicate that the skip test reads — makes
-    /// `current_provider` not present, this test's stranded source then gets copied, and
-    /// `save` stages a file INSIDE the directory and renames it over the directory's own
-    /// path. Measured on this tree, that rename fails (`EISDIR`, os error 21), so the
-    /// outcome becomes `Migrated { 0, 0 }` and this test's FIRST assertion goes red:
-    /// "nothing was written" turns into "an attempt was made and failed". The assertions
-    /// after it pin the rest — the directory survives, nothing appeared inside it, and
-    /// the stranded original is untouched.
+    /// THIS IS A GUARD AGAINST THE NO-WRITE HALF ONLY. What it does NOT do is pin the
+    /// gate's spelling, and the reason is worth stating rather than rediscovering: the
+    /// early return is `provider_present && mcp_present` — BOTH — so a run with only the
+    /// provider destination occupied reaches the copy block under EITHER spelling of the
+    /// gate. `exists()` skips it and returns `Migrated { 0, 0 }` for "nothing copied";
+    /// `is_file()` enters it, `store::save` tries to rename over the directory, fails
+    /// (`EISDIR`, os error 21) and the run returns `Migrated { 0, 0 }` for "the copy was
+    /// attempted and failed". The two are indistinguishable from the outside, so this
+    /// test asserts the outcome they share and the no-write they share: the directory
+    /// survives, nothing appears inside it, and the stranded original is untouched.
     ///
-    /// ⚠ The litter that switch would leave is NOT asserted, deliberately: the staging
-    /// file's `Drop` is a bare best-effort `remove_file`, so whether `<data_dir>/
-    /// archimedes/provider-auth.<pid>.<n>.json.tmp` survives a failed rename is the
-    /// engine's business and this tree's filesystem, not this module's contract. What
-    /// this test pins is the module's own half — the gate, the outcome, and the
-    /// no-write.
+    /// ⚠ MEASURED: narrowing the gate to `is_file()` does NOT turn ANY test on this
+    /// tree red, this one included. The other tests plant destinations as regular
+    /// files, where `exists()` and `is_file()` agree, so they never exercise the
+    /// difference; and this one occupies only one side of the `&&`. A future narrowing
+    /// is therefore caught by nothing but review — do not read a green suite here as
+    /// evidence the gate's spelling is load-bearing.
+    ///
+    /// ⚠ The litter a narrowed gate would leave is NOT asserted, deliberately: the
+    /// staging file's `Drop` is a bare best-effort `remove_file`, so whether
+    /// `<data_dir>/archimedes/provider-auth.<pid>.<n>.json.tmp` survives a failed rename
+    /// is the engine's business and this tree's filesystem, not this module's contract.
+    /// What this test pins is the module's own half — the diagnostic, the outcome, and
+    /// the no-write.
     #[test]
     fn a_destination_that_is_not_a_regular_file_is_recorded_and_never_written_over() {
         let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "not-a-file");
@@ -654,19 +662,24 @@ mod tests {
             "an occupant of the directory, which a copy must never disturb",
         )
         .expect("the directory's occupant");
-        // The stranded source is present, so a gate narrowed to `is_file()` has every
-        // reason to copy — that is the regression this test exists to fail on.
+        // The stranded source is present, so the copy block has every reason to try —
+        // and must still leave the directory alone.
         plant(legacy.path(), PROVIDER_JSON, &stranded_provider_doc());
 
         let outcome = migrate_stranded_credentials(legacy.path(), &current);
 
         assert_eq!(
             outcome,
-            MigrationOutcome::AlreadyPresent,
-            "`exists()` is true for a directory, so the destination reads as present and the run \
-             returns AlreadyPresent — a gate narrowed to `is_file()` falls through to the copy \
-             branch, whose `save` then fails on the directory (EISDIR) and lands on a zero-count \
-             Migrated here instead"
+            MigrationOutcome::Migrated {
+                provider_credentials: 0,
+                mcp_servers: 0,
+            },
+            "only ONE destination is occupied, so the `provider_present && mcp_present` early \
+             return does not fire and the copy block runs. Zero credentials are reported under \
+             either spelling of the gate — `exists()` skips the block outright, `is_file()` \
+             enters it and `save` fails on the directory (EISDIR) — so the OUTCOME does not \
+             pin the gate; the assertions below pin the no-write, which both spellings \
+             preserve"
         );
         assert!(
             blocked.is_dir(),
