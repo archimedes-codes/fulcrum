@@ -41,11 +41,17 @@
 //! branch NEVER FIRES: there is no third state to reason about, and the rule needs no
 //! clock, no expiry comparison and no tie-break.
 //!
-//! "No document at all" is the whole point of `exists()` rather than `is_file()`: a
-//! destination that is a DIRECTORY, or a dangling symlink, holds no document but is
-//! still PRESENCE, so the run skips it, records a diagnostic naming it, and writes
-//! nothing over it. Narrowing the gate to `is_file()` would turn that skip into a copy
-//! attempt onto something the migration was never allowed to publish over;
+//! "No document at all" is the whole point of the gate's entry test rather than
+//! `is_file()`: a destination that is a DIRECTORY, a symlink (live or DANGLING) is
+//! PRESENCE — a symlink's target may be gone, but the LINK is still an entry the
+//! module must not replace — so the run skips it, records a diagnostic naming it,
+//! and writes nothing over it. The entry test is
+//! `symlink_metadata()`, because `Path::exists()` FOLLOWS the link and answers
+//! `false` for a dangling one, which would let the writer's `rename(2)` replace
+//! the link with a regular file; `symlink_metadata()` is `Ok` for a link whatever
+//! it points at, and `Err` for absence. Narrowing the gate to `is_file()` would
+//! turn that skip into a copy attempt onto something the migration was never
+//! allowed to publish over;
 //! `a_destination_that_is_not_a_regular_file_is_recorded_and_never_written_over` is
 //! what makes that narrowing red.
 //!
@@ -162,51 +168,69 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
     // PER-FILE, not all-or-nothing: a user could have signed into a provider and
     // never into an MCP server, and a stranded provider file must not be held
     // hostage by an MCP destination that already exists, or the reverse.
-    // `Path::exists()` is the gate, and the loaders cannot answer this question —
-    // both are total, so neither can tell "a document is here" from "nothing is
-    // here".
-    let provider_present = current_provider.exists();
-    let mcp_present = current_mcp.exists();
-    // `exists()` is true for a DIRECTORY and for a path the process cannot
-    // `stat`, so a destination that is NOT a regular file still takes the skip
-    // branch and `AlreadyPresent` can strand a credential SILENTLY — the always-on
-    // channel never learns. Name it here. The gate deliberately stays `exists()`:
-    // switching it to `is_file()` would START WRITING over a directory or a dangling
-    // symlink, which is strictly worse than skipping.
-    if provider_present && !current_provider.is_file() {
-        diagnostics::record(&format!(
-            "credential migration: {} exists but is not a regular file (a directory, or a path \
-             that cannot be read), so NOTHING was written over it and the stranded copy under \
-             fulcrum/ was NOT migrated — the credential stays stranded until the entry is \
-             cleared by hand",
-            current_provider.display()
-        ));
-    }
-    if mcp_present && !current_mcp.is_file() {
-        diagnostics::record(&format!(
-            "credential migration: {} exists but is not a regular file (a directory, or a path \
-             that cannot be read), so NOTHING was written over it and the stranded copy under \
-             fulcrum/ was NOT migrated — the credential stays stranded until the entry is \
-             cleared by hand",
-            current_mcp.display()
-        ));
-    }
-    // THE GATE, and the one expression the copy blocks read: a destination that exists
-    // — as a FILE, as a DIRECTORY, or as a dangling symlink — is PRESENCE, so its file
-    // is never written over. The `!is_file()` diagnostics above are the ONLY place the
-    // non-regular-file shape is named, and they run BEFORE this, so narrowing the gate
-    // to `is_file()` cannot keep the diagnostic while quietly changing the skip
-    // decision. It would start a copy attempt over something the migration may not
-    // publish onto; measured on this tree, `save`'s rename onto a directory fails with
-    // `EISDIR`.
+    // The GATE below is the question the loaders cannot answer — both are total,
+    // so neither can tell "a document is here" from "nothing is here".
     //
-    // ⚠ MEASURED, NOT ASSUMED: no test on this tree distinguishes `exists()` from
-    // `is_file()` here. Every other test plants destinations as REGULAR FILES, on which
-    // the two predicates agree, and the one test that plants a non-regular-file
-    // destination occupies only ONE side — so the `&&` below means the run reaches the
-    // copy block either way and both spellings report `Migrated { 0, 0 }`. This comment
-    // is the only thing standing between that fact and a future narrowing; the
-    // gate is correct on its own merits, not on a test's say-so.
+    // THE GATE, spelled with `symlink_metadata()` and NOT `Path::exists()`:
+    // `exists()` FOLLOWS a symlink, so a DANGLING one — a link whose target is
+    // missing — answers `false`, the gate would read "absent", and the engine
+    // writer's `rename(2)` would REPLACE THE LINK with a regular file, breaking
+    // the promise to leave existing entries untouched. `symlink_metadata()` is
+    // `Ok` for a symlink whatever it points at, so a link is PRESENCE either way:
+    // a live link takes the diagnostic + skip branch (its target is a real file,
+    // so `is_file()` follows it and agrees), a dangling one takes the skip branch
+    // and the link entry itself is never touched. `Err` means the path does not
+    // exist (the common absence case) OR the lookup itself failed (`EACCES` and
+    // friends) — and a failed lookup must never read as "absent", because "the
+    // migration may publish there" is the wrong answer to a permission error.
+    // Both `Err` kinds therefore take the skip branch; only an `Ok` entry that is
+    // not a regular file additionally gets named on the always-on channel, below.
+    let provider_entry = std::fs::symlink_metadata(&current_provider);
+    let mcp_entry = std::fs::symlink_metadata(&current_mcp);
+    let provider_present = provider_entry.is_ok();
+    let mcp_present = mcp_entry.is_ok();
+    // `Ok` but NOT a regular file — a directory, a live symlink to a file (the
+    // target `is_file()` follows and agrees with), or a path the process cannot
+    // `stat` further — still takes the skip branch and can strand a credential
+    // SILENTLY: name it on the always-on channel. The gate deliberately stays on
+    // ENTRY presence: switching it to `is_file()` would START WRITING over a
+    // directory or a symlink, which is strictly worse than skipping. A lookup
+    // `Err` is deliberately NOT named here — a dangling symlink is routine
+    // presence and naming every launch's dangling link would litter a supporter's
+    // diagnostics — and it is not a silent strand either: the skip is recorded
+    // below, and the file the link points at (if any) is not a credential the
+    // engine would ever read through it.
+    if let Ok(entry) = &provider_entry {
+        if !entry.is_file() {
+            diagnostics::record(&format!(
+                "credential migration: {} exists but is not a regular file (a directory, a \
+                 symlink, or a path that cannot be read), so NOTHING was written over it and the \
+                 stranded copy under fulcrum/ was NOT migrated — the credential stays stranded \
+                 until the entry is cleared by hand",
+                current_provider.display()
+            ));
+        }
+    }
+    if let Ok(entry) = &mcp_entry {
+        if !entry.is_file() {
+            diagnostics::record(&format!(
+                "credential migration: {} exists but is not a regular file (a directory, a \
+                 symlink, or a path that cannot be read), so NOTHING was written over it and the \
+                 stranded copy under fulcrum/ was NOT migrated — the credential stays stranded \
+                 until the entry is cleared by hand",
+                current_mcp.display()
+            ));
+        }
+    }
+    // THE GATE proper, and the one expression the copy blocks read: a destination
+    // that EXISTS as an entry — a file, a directory, a live symlink, a dangling
+    // symlink, or a path whose metadata cannot even be read — is PRESENCE, so its
+    // file is never written over. The `!is_file()` diagnostics above are the ONLY
+    // place the non-regular-file shape is named, and they run BEFORE this, so
+    // narrowing the gate to `is_file()` cannot keep the diagnostic while quietly
+    // changing the skip decision. It would start a copy attempt over something the
+    // migration may not publish onto; measured on this tree, `save`'s rename onto a
+    // directory fails with `EISDIR`.
     if provider_present && mcp_present {
         return MigrationOutcome::AlreadyPresent;
     }
@@ -483,6 +507,15 @@ mod tests {
         std::fs::write(dir.join(name), contents).expect("planting the stranded file");
     }
 
+    /// Plant a SYMLINK at `dir/name`, pointing at `target`. `#[cfg(unix)]`: the
+    /// dangling-link property is a POSIX filesystem question, and the gate's
+    /// `symlink_metadata()` spelling has no equivalent trap on Windows without
+    /// the unprivileged-symlink story this repo does not rely on.
+    #[cfg(unix)]
+    fn plant_symlink(dir: &Path, name: &str, target: &Path) {
+        std::os::unix::fs::symlink(target, dir.join(name)).expect("planting the symlink");
+    }
+
     /// The provider ids at a store path. For CONTENT questions only — a test
     /// asserting ABSENCE asserts on `Path::exists()`, never on this, because `load`
     /// answers "nothing there" with an empty map.
@@ -620,28 +653,33 @@ mod tests {
     }
 
     /// PROPERTY: a destination that exists but is NOT a regular file is RECORDED, and
-    /// NOTHING is written inside or over it. `Path::exists()` is true for a directory,
-    /// so `<data_dir>/archimedes/provider-auth.json` sitting there as a DIRECTORY reads
-    /// as "present", the 💡-2 diagnostic beside the gate names it, and no copy ever
+    /// NOTHING is written inside or over it. The gate's entry test is
+    /// `symlink_metadata()`, which is `Ok` for a directory, so
+    /// `<data_dir>/archimedes/provider-auth.json` sitting there as a DIRECTORY reads
+    /// as "present", the diagnostic beside the gate names it, and no copy ever
     /// publishes onto it.
     ///
     /// THIS IS A GUARD AGAINST THE NO-WRITE HALF ONLY. What it does NOT do is pin the
     /// gate's spelling, and the reason is worth stating rather than rediscovering: the
     /// early return is `provider_present && mcp_present` — BOTH — so a run with only the
-    /// provider destination occupied reaches the copy block under EITHER spelling of the
-    /// gate. `exists()` skips it and returns `Migrated { 0, 0 }` for "nothing copied";
-    /// `is_file()` enters it, `store::save` tries to rename over the directory, fails
-    /// (`EISDIR`, os error 21) and the run returns `Migrated { 0, 0 }` for "the copy was
-    /// attempted and failed". The two are indistinguishable from the outside, so this
-    /// test asserts the outcome they share and the no-write they share: the directory
-    /// survives, nothing appears inside it, and the stranded original is untouched.
+    /// provider destination occupied reaches the copy block under EITHER of the two
+    /// wrong spellings. An `is_file()` gate enters it, `store::save` tries to rename
+    /// over the directory, fails (`EISDIR`, os error 21) and the run returns
+    /// `Migrated { 0, 0 }` for "the copy was attempted and failed"; the gate the
+    /// review flagged — `Path::exists()` — skips it here exactly as the shipped gate
+    /// does, because `exists()` is true for a directory too. The two wrong spellings
+    /// are indistinguishable from the outside on THIS shape, so this test asserts the
+    /// outcome they share and the no-write they share: the directory survives, nothing
+    /// appears inside it, and the stranded original is untouched. The dangling-symlink
+    /// test below is what kills the `exists()` spelling specifically.
     ///
-    /// ⚠ MEASURED: narrowing the gate to `is_file()` does NOT turn ANY test on this
-    /// tree red, this one included. The other tests plant destinations as regular
-    /// files, where `exists()` and `is_file()` agree, so they never exercise the
-    /// difference; and this one occupies only one side of the `&&`. A future narrowing
-    /// is therefore caught by nothing but review — do not read a green suite here as
-    /// evidence the gate's spelling is load-bearing.
+    /// ⚠ MEASURED: narrowing the gate to `is_file()` does NOT turn this test red — the
+    /// outcome is `Migrated { 0, 0 }` either way, as the assertion message says. That
+    /// gap is a property of THIS test's one-sided, directory shape and nothing else:
+    /// the dangling-symlink test pins the gate against the `exists()` spelling, and
+    /// `a_fresh_install_migrates_nothing` pins `symlink_metadata`'s `Err`-as-absence
+    /// against an always-present reading. Do not read a green suite here as evidence
+    /// THIS test pins the gate; it pins the no-write.
     ///
     /// ⚠ The litter a narrowed gate would leave is NOT asserted, deliberately: the
     /// staging file's `Drop` is a bare best-effort `remove_file`, so whether
@@ -653,8 +691,9 @@ mod tests {
     fn a_destination_that_is_not_a_regular_file_is_recorded_and_never_written_over() {
         let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "not-a-file");
         let current = legacy.path().join("current");
-        // The destination, planted as a DIRECTORY: a shape `exists()` accepts and
-        // `is_file()` refuses, which is exactly the difference the gate must keep.
+        // The destination, planted as a DIRECTORY: a shape `symlink_metadata()`
+        // reports `Ok` for and `is_file()` refuses, which is exactly the difference
+        // the gate must keep.
         let blocked = current.join(PROVIDER_JSON);
         std::fs::create_dir_all(&blocked).expect("the non-regular-file destination");
         std::fs::write(
@@ -675,10 +714,12 @@ mod tests {
                 mcp_servers: 0,
             },
             "only ONE destination is occupied, so the `provider_present && mcp_present` early \
-             return does not fire and the copy block runs. Zero credentials are reported under \
-             either spelling of the gate — `exists()` skips the block outright, `is_file()` \
-             enters it and `save` fails on the directory (EISDIR) — so the OUTCOME does not \
-             pin the gate; the assertions below pin the no-write, which both spellings \
+             return does not fire and the copy block runs, and the gate skips the occupied side: \
+             `symlink_metadata` is `Ok` for the directory, so it is PRESENCE and nothing is \
+             written over it. Zero credentials is the shared answer of every wrong spelling \
+             considered here — an `is_file()` gate enters the block and `save` fails on the \
+             directory (EISDIR), and the flagged `exists()` gate also skips — so the OUTCOME \
+             does not pin the gate; the assertions below pin the no-write, which all of them \
              preserve"
         );
         assert!(
@@ -701,6 +742,120 @@ mod tests {
         assert!(
             legacy.path().join(PROVIDER_JSON).exists(),
             "the stranded original survives — a skipped copy never deletes the source"
+        );
+    }
+
+    /// PROPERTY: a DANGLING symlink at a destination is PRESENCE — the link entry
+    /// survives, and nothing is published over it. This is the test the flagged
+    /// `exists()` spelling fails: `Path::exists()` FOLLOWS the link, answers `false`
+    /// for a dangling one, reads "absent", and the engine writer's `rename(2)`
+    /// replaces the LINK with a regular file — the link is gone, its (missing)
+    /// target was never the migration's to touch, and the module's "existing
+    /// entries are never replaced" contract is broken silently. `symlink_metadata()`
+    /// does not follow, so the link is `Ok` = presence, the skip branch fires, and
+    /// the entry is untouched. BOTH files are covered, as the review asked: phase 1
+    /// plants BOTH destinations dangling (both gate arms read PRESENCE, and the
+    /// `&&` gate short-circuits to `AlreadyPresent`), and phase 2 removes the MCP
+    /// link so the blocked provider side and the migrated MCP side are pinned in
+    /// the same run — the dangling-link counterpart of
+    /// `one_destination_present_does_not_hold_the_other_file_hostage`.
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_symlink_destination_is_presence_and_is_never_replaced() {
+        let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "dangling");
+        let current = legacy.path().join("current");
+        std::fs::create_dir_all(&current).expect("the destination dir");
+        // The dangling link's target: absent, and it STAYS absent — the test must
+        // prove nothing creates it either.
+        let missing_target = current.join("no-such-target.json");
+        // Both destinations dangling, one per file, so both gate arms are pinned.
+        plant_symlink(&current, PROVIDER_JSON, &missing_target);
+        plant_symlink(&current, MCP_JSON, &missing_target);
+        // Both stranded sources present, so BOTH copy blocks have every reason to
+        // try — and must still leave both links alone.
+        plant(legacy.path(), PROVIDER_JSON, &stranded_provider_doc());
+        plant(legacy.path(), MCP_JSON, &stranded_mcp_doc());
+
+        let outcome = migrate_stranded_credentials(legacy.path(), &current);
+
+        assert_eq!(
+            outcome,
+            MigrationOutcome::AlreadyPresent,
+            "BOTH destinations are dangling symlinks, which `symlink_metadata()` reports as \
+             PRESENCE, so the `provider_present && mcp_present` gate fires and the run skips \
+             everything. Under the flagged `exists()` spelling both links would read ABSENT, the \
+             gate would not fire, and `save`/`save_credentials` would rename REGULAR FILES over \
+             the links — the filesystem assertions below would then all fail"
+        );
+        for name in [PROVIDER_JSON, MCP_JSON] {
+            let dest = current.join(name);
+            // `symlink_metadata().is_ok()` on the destination: the entry is still
+            // there. `dest.exists()` would be FALSE even for the untouched link —
+            // it follows the link to the missing target — so the assertion has to
+            // name the entry test the gate uses, or it proves nothing.
+            assert!(
+                std::fs::symlink_metadata(&dest).is_ok(),
+                "{name}: the destination entry survived the run"
+            );
+            let meta = std::fs::symlink_metadata(&dest).expect("the destination entry");
+            assert!(
+                meta.file_type().is_symlink(),
+                "{name}: the destination is STILL A SYMLINK — a copy that renamed over it would \
+                 have replaced the link with a regular file"
+            );
+            assert!(
+                !dest.exists(),
+                "{name}: the link is still dangling — nothing was published at its target either"
+            );
+        }
+        assert!(
+            !missing_target.exists(),
+            "the link's missing target was never created — the migration does not materialise \
+             one through the link"
+        );
+        assert!(
+            legacy.path().join(PROVIDER_JSON).exists(),
+            "the stranded provider original survives untouched"
+        );
+        assert!(
+            legacy.path().join(MCP_JSON).exists(),
+            "the stranded MCP original survives untouched"
+        );
+
+        // PHASE 2 — per-file independence under the new entry test: remove the MCP
+        // link only. The provider link is still PRESENCE and must still block its
+        // own file, while the MCP side — now genuinely absent at the destination —
+        // migrates. This is the dangling-link counterpart of
+        // `one_destination_present_does_not_hold_the_other_file_hostage`, and it
+        // pins BOTH files' gate arms in one test: phase 1 pinned both dangling,
+        // phase 2 pins the blocked one against a migrated sibling.
+        std::fs::remove_file(current.join(MCP_JSON)).expect("removing the MCP link");
+        let outcome = migrate_stranded_credentials(legacy.path(), &current);
+        assert_eq!(
+            outcome,
+            MigrationOutcome::Migrated {
+                provider_credentials: 0,
+                mcp_servers: 1,
+            },
+            "with the MCP link gone the MCP side migrates on its own; the provider side is \
+             still blocked by its dangling link"
+        );
+        let provider_dest = current.join(PROVIDER_JSON);
+        assert!(
+            std::fs::symlink_metadata(&provider_dest)
+                .expect("the provider destination entry")
+                .file_type()
+                .is_symlink(),
+            "the provider link is STILL A SYMLINK even though its sibling migrated"
+        );
+        assert_eq!(
+            mcp_keys(&current.join(MCP_JSON)),
+            vec!["github".to_string()],
+            "the MCP destination was created as a regular file from the stranded source"
+        );
+        assert!(
+            legacy.path().join(PROVIDER_JSON).exists(),
+            "the blocked provider original still survives"
         );
     }
 
