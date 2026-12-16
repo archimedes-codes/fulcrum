@@ -11,6 +11,7 @@ import { mergeMailTranscript, useMailAi } from "../../store/mailAi";
 import { useSessions } from "../../store/sessions";
 import { groupConsecutiveFileWrites } from "../../lib/toolGroups";
 import { COPLANAR_ASSISTANT_SHEET_CLASS } from "../FloatingAssistantShell";
+import { cn } from "../lib/utils";
 import { IpcErrorLine } from "../IpcErrorLine";
 import { TranscriptUnitList } from "../TranscriptUnitList";
 import { MutedCaption } from "../MutedCaption";
@@ -35,7 +36,16 @@ function sessionOptionLabel(sessionId: string, createdAtMs: number): string {
   return `${shortId} (${time})`;
 }
 
-export default function MailSessionSidecar() {
+export interface MailSessionSidecarProps {
+  /** Below `xl:`, brings the overlay sheet above a floating `MailComposer`. */
+  raised?: boolean;
+  onBringToFront?: () => void;
+}
+
+export default function MailSessionSidecar({
+  raised = false,
+  onBringToFront,
+}: MailSessionSidecarProps = {}) {
   const setMailSidecarOpen = useAppMode((s) => s.setMailSidecarOpen);
   const activeAccountId = useMail((s) => s.activeAccountId);
   const activeThreadId = useMail((s) => s.activeThreadId);
@@ -161,7 +171,9 @@ export default function MailSessionSidecar() {
     <aside
       data-testid="mail-session-sidecar"
       aria-label="Mail Assistant"
-      className={COPLANAR_ASSISTANT_SHEET_CLASS}
+      onPointerDown={onBringToFront}
+      onFocusCapture={onBringToFront}
+      className={cn(COPLANAR_ASSISTANT_SHEET_CLASS, raised && "z-40")}
     >
       <header className="flex shrink-0 items-center gap-2 border-b border-m3-outline-variant/70 px-3.5 py-2.5">
         <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-m3-tertiary-container text-m3-on-tertiary-container">

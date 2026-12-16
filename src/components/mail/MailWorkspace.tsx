@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAppMode } from "../../store/appMode";
 import { useMail } from "../../store/mail";
 import { useMailAi } from "../../store/mailAi";
@@ -13,12 +13,43 @@ import UndoSendToast from "./UndoSendToast";
 
 export default function MailWorkspace() {
   const composerOpen = useMail((s) => s.composerDraft !== null);
+  const composerSeed = useMail((s) => s.composerSeed);
   const mailSidecarOpen = useAppMode((s) => s.mailSidecarOpen);
   const toggleMailSidecar = useAppMode((s) => s.toggleMailSidecar);
   const activeMailSessionId = useMailAi((s) => s.activeMailSessionId);
   const mailAssistantWorking = useSessions((s) =>
     activeMailSessionId ? Boolean(s.inTurn[activeMailSessionId]) : false,
   );
+  // Below `xl:`, MailComposer and MailSessionSidecar both float over narrow
+  // viewports (e.g. the 800×600 default window). Track which surface is raised
+  // so opening Mail Assistant while drafting puts it immediately in front, and
+  // interacting with either surface brings it forward cleanly. Keying the
+  // composer transition off `composerOpen` + `composerSeed` (never the draft
+  // object reference) prevents debounced autosaves from stealing focus back.
+  const [frontSurface, setFrontSurface] = useState<"composer" | "assistant">(
+    "composer",
+  );
+  const prevSidecarOpenRef = useRef(mailSidecarOpen);
+  const prevComposerOpenRef = useRef(composerOpen);
+  const prevComposerSeedRef = useRef(composerSeed);
+
+  useEffect(() => {
+    if (mailSidecarOpen && !prevSidecarOpenRef.current) {
+      setFrontSurface("assistant");
+    }
+    prevSidecarOpenRef.current = mailSidecarOpen;
+  }, [mailSidecarOpen]);
+
+  useEffect(() => {
+    const opened = composerOpen && !prevComposerOpenRef.current;
+    const reseeded =
+      composerOpen && composerSeed !== prevComposerSeedRef.current;
+    if (opened || reseeded) {
+      setFrontSurface("composer");
+    }
+    prevComposerOpenRef.current = composerOpen;
+    prevComposerSeedRef.current = composerSeed;
+  }, [composerOpen, composerSeed]);
 
   // MOUNT-TIME REFRESH, not a `loadedOnce` gate.
   //
@@ -58,9 +89,17 @@ export default function MailWorkspace() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <MailReadingPane />
       </div>
-      {composerOpen ? <MailComposer /> : null}
+      {composerOpen ? (
+        <MailComposer
+          raised={!mailSidecarOpen || frontSurface === "composer"}
+          onBringToFront={() => setFrontSurface("composer")}
+        />
+      ) : null}
       {mailSidecarOpen ? (
-        <MailSessionSidecar />
+        <MailSessionSidecar
+          raised={!composerOpen || frontSurface === "assistant"}
+          onBringToFront={() => setFrontSurface("assistant")}
+        />
       ) : (
         <FloatingAssistantFab
           testId="mail-assistant-fab"

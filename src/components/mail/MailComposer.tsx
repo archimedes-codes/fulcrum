@@ -62,7 +62,16 @@ const FORMAT_ACTIONS: {
   { kind: "link", label: "Insert link", icon: Link2 },
 ];
 
-export default function MailComposer() {
+export interface MailComposerProps {
+  /** Below `xl:`, brings the non-expanded composer above an overlay `MailSessionSidecar`. */
+  raised?: boolean;
+  onBringToFront?: () => void;
+}
+
+export default function MailComposer({
+  raised = true,
+  onBringToFront,
+}: MailComposerProps = {}) {
   const composerDraft = useMail((s) => s.composerDraft);
   const draftAgentNotice = useMail((s) => s.draftAgentNotice);
   const composerSeed = useMail((s) => s.composerSeed);
@@ -306,13 +315,18 @@ export default function MailComposer() {
         data-minimized="true"
         aria-label="Email composer"
         className={cn(
-          "fixed bottom-4 z-30 flex w-80 items-center justify-between gap-2 rounded-[20px] border border-m3-outline-variant bg-popover px-4 py-2.5 shadow-xl transition-[right] duration-300",
-          mailSidecarOpen ? "right-[412px]" : "right-22",
+          "fixed bottom-4 z-30 flex items-center justify-between gap-2 rounded-[20px] border border-m3-outline-variant bg-popover px-4 py-2.5 shadow-xl transition-[right,width] duration-300",
+          mailSidecarOpen
+            ? "left-4 w-[min(20rem,calc(100vw-2rem))] xl:left-auto xl:right-[412px]"
+            : "right-22 w-[min(20rem,calc(100vw-6.5rem))]",
         )}
       >
         <button
           type="button"
-          onClick={() => setMinimized(false)}
+          onClick={() => {
+            onBringToFront?.();
+            setMinimized(false);
+          }}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
           <span className="truncate m3-title-small-emph text-foreground">
@@ -332,7 +346,10 @@ export default function MailComposer() {
             size="icon-xs"
             aria-label="Restore composer"
             title="Restore"
-            onClick={() => setMinimized(false)}
+            onClick={() => {
+              onBringToFront?.();
+              setMinimized(false);
+            }}
           >
             <Maximize2 className="size-3" />
           </Button>
@@ -355,6 +372,8 @@ export default function MailComposer() {
     <section
       data-testid="mail-composer"
       aria-label="Email composer"
+      onPointerDown={onBringToFront}
+      onFocusCapture={onBringToFront}
       onDragEnter={(e) => {
         if (!e.dataTransfer?.types.includes("Files")) return;
         e.preventDefault();
@@ -379,13 +398,13 @@ export default function MailComposer() {
         void uploadFiles(e.dataTransfer.files);
       }}
       className={cn(
-        "fixed z-40 flex flex-col overflow-hidden rounded-[28px] border border-m3-outline-variant bg-popover shadow-2xl transition-[right,width] duration-300",
-        expanded && "inset-6 z-50",
+        "fixed flex flex-col overflow-hidden rounded-[28px] border border-m3-outline-variant bg-popover shadow-2xl transition-[right,width] duration-300",
+        expanded ? "inset-6 z-50" : raised ? "z-40" : "z-30",
         !expanded &&
-          "bottom-4 h-[clamp(540px,76vh,calc(100vh-5rem))]",
+          "bottom-4 h-[min(clamp(540px,76vh,680px),calc(100vh-5rem))]",
         !expanded &&
           (mailSidecarOpen
-            ? "right-4 w-[min(clamp(480px,46vw,640px),calc(100vw-2rem))] xl:right-[412px] xl:w-[clamp(480px,46vw,calc(100vw-27rem))]"
+            ? "left-4 w-[min(clamp(480px,46vw,640px),calc(100vw-2rem))] xl:left-auto xl:right-[412px] xl:w-[clamp(480px,46vw,calc(100vw-27rem))]"
             : "right-22 w-[min(clamp(560px,50vw,680px),calc(100vw-6.5rem))]"),
       )}
     >

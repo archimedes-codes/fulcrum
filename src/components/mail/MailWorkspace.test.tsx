@@ -827,16 +827,19 @@ describe("MailWorkspace + MailSidebar", () => {
     ).toBe(false);
   });
 
-  it("docks Mail Assistant as a responsive side sheet and shifts MailComposer clear at xl", async () => {
+  it("docks Mail Assistant as a responsive side sheet, separates narrow overlays, and lets either surface come forward", async () => {
     render(
-      <div className="flex">
-        <MailSidebar />
-        <MailWorkspace />
-      </div>,
+      <>
+        <MailEventBridge />
+        <div className="flex">
+          <MailSidebar />
+          <MailWorkspace />
+        </div>
+      </>,
     );
     await flushMicrotasks();
 
-    // Open both the Mail Composer and the Mail Assistant side sheet simultaneously.
+    // Open the Mail Composer first, then open the Mail Assistant side sheet.
     fireEvent.click(screen.getByRole("button", { name: /^Compose$/i }));
     fireEvent.click(screen.getByTestId("mail-assistant-fab"));
     await flushMicrotasks();
@@ -844,15 +847,75 @@ describe("MailWorkspace + MailSidebar", () => {
     const sidecar = screen.getByTestId("mail-session-sidecar");
     const composer = screen.getByTestId("mail-composer");
 
-    // Below `xl:`, sidecar overlays cleanly inside the viewport so an 800px window
-    // never clips it; at `xl:` (>= 1280px), it docks as a co-planar Standard Side Sheet.
+    // Below `xl:`, sidecar overlays on the right (`fixed inset-y-2 right-2`)
+    // while composer anchors on the opposite edge (`left-4`) so neither hides
+    // the other on narrow windows; at `xl:` (>= 1280px), sidecar docks as a
+    // co-planar Standard Side Sheet and composer shifts beside it.
     expect(sidecar.className).toContain("fixed");
     expect(sidecar.className).toContain("xl:static");
     expect(sidecar.className).toContain("xl:max-w-[400px]");
-    // Composer stays onscreen on narrow windows (`right-4`) and shifts clear of the
-    // 388px co-planar side sheet on `xl:` windows (`xl:right-[412px]`).
-    expect(composer.className).toContain("right-4");
+    expect(composer.className).toContain("left-4");
+    expect(composer.className).toContain("xl:left-auto");
     expect(composer.className).toContain("xl:right-[412px]");
+
+    // Opening Mail Assistant while a draft is open raises the assistant (`z-40`)
+    // above the non-expanded composer (`z-30`) so its input is immediately usable.
+    expect(sidecar.className).toContain("z-40");
+    expect(composer.className).toContain("z-30");
+    expect(composer.className).not.toContain("z-40");
+
+    // Clicking the composer brings it forward (`z-40`) and drops sidecar to `z-30`.
+    fireEvent.pointerDown(composer);
+    expect(composer.className).toContain("z-40");
+    expect(sidecar.className).toContain("z-30");
+    expect(sidecar.className).not.toContain("z-40");
+
+    // Clicking the Mail Assistant brings it back to the front (`z-40`).
+    fireEvent.pointerDown(sidecar);
+    expect(sidecar.className).toContain("z-40");
+    expect(composer.className).toContain("z-30");
+
+    // An autosave write that updates `composerDraft` without bumping `composerSeed`
+    // must NOT yank the composer in front of Mail Assistant.
+    act(() => {
+      const current = useMail.getState().composerDraft!;
+      useMail.setState({ composerDraft: { ...current, draftId: "draft_saved" } });
+    });
+    expect(sidecar.className).toContain("z-40");
+    expect(composer.className).toContain("z-30");
+
+    // A genuinely new draft from `mail:draft-ready` (bumps `composerSeed`) raises
+    // the composer so the user sees the prepared draft immediately.
+    act(() => {
+      eventCapture.draftReady?.({
+        accountId: "acc_1",
+        draftEmailId: "draft_agent",
+        threadId: "t1",
+        subject: "Re: Quarterly roadmap",
+        to: [{ name: "Carol", email: "carol@example.com" }],
+        cc: [],
+        bcc: [],
+        textBody: "Draft from assistant",
+        htmlBody: null,
+        identityId: "id_1",
+      });
+    });
+    expect(composer.className).toContain("z-40");
+    expect(sidecar.className).toContain("z-30");
+
+    // Minimizing composer anchors the pill cleanly on narrow windows (`left-4`),
+    // and restoring it raises the composer back to the front.
+    fireEvent.pointerDown(sidecar);
+    expect(sidecar.className).toContain("z-40");
+    fireEvent.click(screen.getByRole("button", { name: /Minimize composer/i }));
+    const minimized = screen.getByTestId("mail-composer");
+    expect(minimized.getAttribute("data-minimized")).toBe("true");
+    expect(minimized.className).toContain("left-4");
+    expect(minimized.className).toContain("xl:right-[412px]");
+
+    fireEvent.click(screen.getByRole("button", { name: /Restore composer/i }));
+    expect(screen.getByTestId("mail-composer").className).toContain("z-40");
+    expect(screen.getByTestId("mail-session-sidecar").className).toContain("z-30");
   });
 
 });
