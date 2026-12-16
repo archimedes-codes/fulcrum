@@ -408,26 +408,35 @@ harness_manifest_pins() {
       #     prefixed, so it takes the EXACT arm and the guard refuses it as a
       #     DISAGREEMENT ("pins \"=0.12.12\" # engine\" but Cargo.lock resolves
       #     0.12.12"), exit 1 — not accepted.
-      #   * `""=0.12.12""` — a doubled quote. One layer comes off each end and the
-      #     result is `=0.12.12"` — the trailing quote left behind. That is not
-      #     `=`-prefixed, so it takes the exact-FORM refusal, exit 1.
+      #   * `""=0.12.12""` — a doubled quote. The leading alternative strips
+      #     spaces plus ONE quote — the outer-left — and the `$`-anchored
+      #     alternative strips only the outer-right, so the result is
+      #     `"=0.12.12"`: the inner pair is intact and a quote survives on each
+      #     end. That is not `=`-prefixed, so it takes the exact-FORM refusal
+      #     ("does not pin the engine family exactly"), exit 1 — not accepted.
       # Neither shape is accepted, so this is a limit of what the strip claims, not
       # a wrong exit. The near-miss that DOES change the message: an UNQUOTED value
       # with a leading space keeps that space, because the leading `[[:space:]]*`
       # alternative is only ever reached once a `"` follows it.
       # MEASURED, `archimedes-codes-harness-core = =0.12.12,` (note: unquoted — the
       # quoted `" =0.12.12"` loses its space and is accepted as exact): the
-      # requirement comes back ` =0.12.12,`, space and comma both kept, so it is
-      # not `=`-prefixed and takes the DISAGREEMENT message rather than the
-      # exact-form refusal. Exit is 1 on this branch either way. `main` does NOT
-      # identically here, and the difference is the reason the strip has to keep
-      # the space: MEASURED on the same fixture, `main` (`d0d621e`) exits 0 with
-      # `versions match: 1.2.3` — it ACCEPTS the shape. Its `pin_of` takes the
-      # unquoted branch and strips EVERY `,` and space wherever they sit
-      # (`gsub(/[][,[:space:]]/, "", req)`), so the leading space goes too, the
-      # requirement becomes `=0.12.12`, the `/^=/` arm returns it, and the guard
-      # compares it exactly against the lock and passes. This branch keeps the
-      # space, so the same line is refused here. Same fixture, opposite verdicts.
+      # requirement comes back ` =0.12.12,`, space and comma both kept. It is NOT
+      # `=`-prefixed, so the `!= =*` arm of assertion 3 (`if [[ "$pin" != =* ]]`)
+      # catches it and it takes the EXACT-FORM refusal ("does not pin the engine
+      # family exactly"), NOT the DISAGREEMENT message. Exit is 1 on this branch
+      # either way. `main` does NOT identically here, and the difference is the
+      # reason the strip has to keep the space: MEASURED on the same fixture,
+      # `main` (`d0d621e`) exits 0 with `versions match: 1.2.3` — it ACCEPTS the
+      # shape. Its `pin_of` takes the unquoted branch, and `sub(/^.*=/, "", req)`
+      # is GREEDY: `.*` eats through the `=` OF THE PIN ITSELF as well as the
+      # separator `=`, so the value comes back `=0.12.12,`. The following
+      # `gsub(/[][,[:space:]]/, "", req)` then strips every remaining `,` and
+      # space, leaving BARE `0.12.12` — no `=` at all. So the `/^=/` arm is not
+      # taken: `req !~ /^[0-9]/` is false, the bare-digit return fires, and
+      # assertion 3 ON MAIN judges the pin on MAJOR/MINOR, not exactly — 0.12 ==
+      # 0.12 passes, and a PATCH-level difference in the lock would pass main
+      # too, measured. This branch keeps the space, so the same line is refused
+      # here. Same fixture, opposite verdicts.
       if (match(line, /=/)) req = substr(line, RSTART + 1)
       else { req = line; sub(/^.*=/, "", req) }
       gsub(/^[[:space:]]*"[[:space:]]*|"[[:space:]]*[,[:space:]]*$/, "", req)
