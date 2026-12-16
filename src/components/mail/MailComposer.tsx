@@ -379,14 +379,14 @@ export default function MailComposer() {
         void uploadFiles(e.dataTransfer.files);
       }}
       className={cn(
-        "fixed z-30 flex flex-col overflow-hidden rounded-[28px] border border-m3-outline-variant bg-popover shadow-2xl transition-[right,width] duration-300",
-        expanded && "inset-6 z-40",
+        "fixed z-40 flex flex-col overflow-hidden rounded-[28px] border border-m3-outline-variant bg-popover shadow-2xl transition-[right,width] duration-300",
+        expanded && "inset-6 z-50",
         !expanded &&
           "bottom-4 h-[clamp(540px,76vh,calc(100vh-5rem))]",
         !expanded &&
           (mailSidecarOpen
-            ? "right-[412px] w-[clamp(480px,46vw,calc(100vw-27rem))]"
-            : "right-22 w-[clamp(560px,50vw,calc(100vw-6.5rem))]"),
+            ? "right-4 w-[min(clamp(480px,46vw,640px),calc(100vw-2rem))] xl:right-[412px] xl:w-[clamp(480px,46vw,calc(100vw-27rem))]"
+            : "right-22 w-[min(clamp(560px,50vw,680px),calc(100vw-6.5rem))]"),
       )}
     >
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-m3-outline-variant/70 px-5 py-3">

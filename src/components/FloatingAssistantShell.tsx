@@ -20,18 +20,21 @@ export const FLOATING_ASSISTANT_WINDOW_CLASS =
   "fixed bottom-4 right-4 z-30 flex h-[clamp(560px,78vh,calc(100vh-5rem))] w-[clamp(520px,50vw,calc(100vw-2rem))] flex-col overflow-hidden rounded-[28px] border border-m3-outline-variant bg-popover shadow-2xl";
 
 /**
- * Co-planar M3 Expressive Standard Side Sheet for the Mail Assistant.
+ * Responsive M3 Expressive Side Sheet for the Mail Assistant.
  *
- * From M3 (`containment.md`): on expanded desktop windows, a Standard Side Sheet
- * sits co-planar beside the reading surface (max width 400dp) so opening it
- * reflows the thread instead of floating over the message or colliding with the
- * floating Mail Composer.
+ * From M3 (`containment.md`): on expanded desktop windows (`xl:` >= 1280px), a
+ * Standard Side Sheet sits co-planar beside the reading surface (max width
+ * 400dp) so opening it reflows the thread instead of floating over the message
+ * or colliding with the floating Mail Composer. Below `xl:` (e.g. an 800px
+ * default window where sidebar + thread list + 388px would clip the pane), it
+ * adapts to an anchored Modal/Overlay Side Sheet (`fixed inset-y-2 right-2`)
+ * so its controls never clip offscreen.
  *
  * Keeps opaque `bg-popover` (never translucent `bg-chat`) and `rounded-[20px]`
  * island geometry matching `MailReadingPane` and `MenuPanel`.
  */
 export const COPLANAR_ASSISTANT_SHEET_CLASS =
-  "m-1 ml-0 flex min-h-0 w-[388px] max-w-[400px] shrink-0 flex-col overflow-hidden rounded-[20px] border border-m3-outline-variant bg-popover shadow-sm";
+  "fixed inset-y-2 right-2 z-30 flex w-[min(388px,calc(100vw-1rem))] flex-col overflow-hidden rounded-[20px] border border-m3-outline-variant bg-popover shadow-2xl xl:static xl:inset-auto xl:z-auto xl:m-1 xl:ml-0 xl:min-h-0 xl:w-[388px] xl:max-w-[400px] xl:shrink-0 xl:shadow-sm";
 
 export interface FloatingAssistantFabProps {
   testId: string;

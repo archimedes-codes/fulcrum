@@ -185,73 +185,75 @@
 
 @layer utilities {
   /* ── M3 Expressive Typography Roles (baseline + emphasized) ──────────────── */
+  /* Scaled from `--ui-font-size` (default 14px) so Appearance -> Font Size
+     adjusts every M3 role proportionally while preserving exact M3 ratios. */
   .m3-headline-small {
-    font-size: 1.5rem;
-    line-height: 2rem;
+    font-size: calc(var(--ui-font-size, 14px) * 1.7143);
+    line-height: 1.333;
     letter-spacing: 0;
     font-weight: 400;
   }
 
   .m3-headline-small-emph {
-    font-size: 1.5rem;
-    line-height: 2rem;
+    font-size: calc(var(--ui-font-size, 14px) * 1.7143);
+    line-height: 1.333;
     letter-spacing: 0;
     font-weight: 500;
   }
 
   .m3-title-large-emph {
-    font-size: 1.375rem;
-    line-height: 1.75rem;
+    font-size: calc(var(--ui-font-size, 14px) * 1.5714);
+    line-height: 1.273;
     letter-spacing: 0;
     font-weight: 500;
   }
 
   .m3-title-medium {
-    font-size: 1rem;
-    line-height: 1.5rem;
-    letter-spacing: 0.0125rem;
+    font-size: calc(var(--ui-font-size, 14px) * 1.1429);
+    line-height: 1.5;
+    letter-spacing: 0.0125em;
     font-weight: 500;
   }
 
   .m3-title-medium-emph {
-    font-size: 1rem;
-    line-height: 1.5rem;
-    letter-spacing: 0.009375rem;
+    font-size: calc(var(--ui-font-size, 14px) * 1.1429);
+    line-height: 1.5;
+    letter-spacing: 0.009375em;
     font-weight: 700;
   }
 
   .m3-title-small-emph {
-    font-size: 0.875rem;
-    line-height: 1.25rem;
-    letter-spacing: 0.00625rem;
+    font-size: var(--ui-font-size, 14px);
+    line-height: 1.4286;
+    letter-spacing: 0.00714em;
     font-weight: 700;
   }
 
   .m3-label-large {
-    font-size: 0.875rem;
-    line-height: 1.25rem;
-    letter-spacing: 0.00625rem;
+    font-size: var(--ui-font-size, 14px);
+    line-height: 1.4286;
+    letter-spacing: 0.00714em;
     font-weight: 500;
   }
 
   .m3-label-large-emph {
-    font-size: 0.875rem;
-    line-height: 1.25rem;
-    letter-spacing: 0.00625rem;
+    font-size: var(--ui-font-size, 14px);
+    line-height: 1.4286;
+    letter-spacing: 0.00714em;
     font-weight: 700;
   }
 
   .m3-label-medium {
-    font-size: 0.75rem;
-    line-height: 1rem;
-    letter-spacing: 0.03125rem;
+    font-size: calc(var(--ui-font-size, 14px) * 0.8571);
+    line-height: 1.333;
+    letter-spacing: 0.04167em;
     font-weight: 500;
   }
 
   .m3-label-medium-emph {
-    font-size: 0.75rem;
-    line-height: 1rem;
-    letter-spacing: 0.03125rem;
+    font-size: calc(var(--ui-font-size, 14px) * 0.8571);
+    line-height: 1.333;
+    letter-spacing: 0.04167em;
     font-weight: 700;
   }
 

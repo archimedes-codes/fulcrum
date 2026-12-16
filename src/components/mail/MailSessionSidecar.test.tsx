@@ -58,15 +58,15 @@ describe("MailSessionSidecar", () => {
     render(<MailSessionSidecar />);
 
     const island = screen.getByTestId("mail-session-sidecar");
-    // OPAQUE CO-PLANAR M3 STANDARD SIDE SHEET, NOT `bg-chat` AND NOT `fixed`.
-    // The side sheet sits co-planar beside `MailReadingPane` (up to 400dp wide)
-    // so opening Mail Assistant reflows the reading pane instead of floating
-    // over the email or colliding with `MailComposer`. It keeps opaque
-    // `bg-popover` so translucent `bg-chat` never bleeds behind the transcript.
+    // OPAQUE RESPONSIVE M3 SIDE SHEET (`bg-popover`, never translucent `bg-chat`).
+    // Below `xl:` (narrow windows like 800px) it overlays cleanly inside the
+    // viewport (`fixed inset-y-2 right-2`) so it never clips offscreen; at `xl:`
+    // (expanded desktop >= 1280px) it transitions to a co-planar Standard Side
+    // Sheet (`xl:static xl:max-w-[400px]`) beside `MailReadingPane`.
     expect(island.className).toContain("bg-popover");
     expect(island.className).not.toContain("bg-chat");
-    expect(island.className).not.toContain("fixed");
-    expect(island.className).toContain("max-w-[400px]");
+    expect(island.className).toContain("xl:static");
+    expect(island.className).toContain("xl:max-w-[400px]");
     expect(island.className).toContain("rounded-[20px]");
     expect(screen.getByText("Mail Assistant")).toBeTruthy();
     expect(loadMailSessions).toHaveBeenCalledTimes(1);
