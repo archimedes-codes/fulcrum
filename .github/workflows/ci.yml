@@ -91,7 +91,7 @@ jobs:
       # to discover, which is the slowest possible way to read the list.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, warp-macos-26-arm64-6x]
 
     env:
       # Inherited by every process the Rust suite spawns, so the stray-process
