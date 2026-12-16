@@ -647,6 +647,22 @@ assert_contains "the commented-pin refusal says the manifest and the lock disagr
 assert_contains "the commented-pin refusal names the version in the PIN" "0.12.13" "$output"
 assert_contains "the commented-pin refusal names the resolved version" "0.12.12" "$output"
 assert_contains "the commented-pin refusal says an exact pin is compared exactly" "compared exactly" "$output"
+# AND THE PIN IS QUOTED EXACTLY AS THE MANIFEST WROTE IT. This is the needle for
+# the second review finding on the same function — "Errors add an equals sign".
+# The value `pin_of` hands back is BOTH what the guard judges and what the
+# disagreement message prints, so an exact form that gets normalised on the way
+# out invents a requirement the author never wrote: measured, a manifest pinning
+# `=0.12.13` was reported as `pins "==0.12.13"`, and an operator is then sent to
+# go looking for a second `=` that is not there. The manifest line above writes
+# ONE `=`, so the needle is that one `=` and the doubled form is the failure.
+assert_contains "the commented-pin refusal quotes the pin as written" 'pins "=0.12.13"' "$output"
+if [[ "$output" == *'pins "==0.12.13"'* ]]; then
+  echo "FAIL the refusal does not invent an equals sign"
+  echo "       actual output: $output"
+  failures=$((failures + 1))
+else
+  echo "ok   the refusal does not invent an equals sign"
+fi
 # AND BY NAME, the other direction: the comment must not be what the guard read.
 # The disagreement message quotes the pin as the guard judged it, so a value that
 # still carries the comment's text is the broken shape.
@@ -873,10 +889,15 @@ assert_contains "the manifest-only umbrella says it came from the manifest" "man
 #                                             in place of the scan reddens exactly this
 #                                             block's 3 assertions and nothing else.
 #
-#   MUTATION PROOF, the two that are load-bearing, both measured on this tree:
+#   MUTATION PROOF, the three that are load-bearing, all measured on this tree:
 #     * single-quote unwrap reverted to the old `gsub` alternation ->
 #       77 ok / 3 FAIL, and the 3 are exactly `single-quoted-exact-agrees`'
-#     * the exact-form normalisation reordered (strip the leading `=`s BEFORE
+#     * the exact `=` count normalised on the way out (put one `=` back on the
+#       exact shape, so `=0.12.13` is reported as `==0.12.13`) ->
+#       80 ok / 2 FAIL, and the 2 are exactly `commented-version-hides-drift`'s
+#       quoted-pin needles. That is the mutation that proves the guard prints the
+#       requirement as the author wrote it rather than a form of its own.
+#     * the exact-form recognition reordered (strip the leading `=`s BEFORE
 #       testing the shape, so the `=` is gone by the time the test runs) ->
 #       64 ok / 16 FAIL across every fixture that pins an exact pin, including
 #       the real tree. That is the mutation that proves the exact arm is live:
