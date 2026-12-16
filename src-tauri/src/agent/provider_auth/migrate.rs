@@ -562,6 +562,19 @@ mod tests {
         std::os::unix::fs::symlink(target, dir.join(name)).expect("planting the symlink");
     }
 
+    /// DISARMS the process-wide diagnostics channel on drop, so a test that armed
+    /// it at a scratch dir never leaves it armed at a dir the `ScratchDir` guard
+    /// is about to remove. Declared LAST in a test (locals drop in reverse) so it
+    /// drops FIRST — the global target is UNARMED before the dir it names is
+    /// removed. The `naming.rs` / `host_dispatch.rs` precedent, with the same
+    /// shape.
+    struct DisableDiagnosticsOnExit;
+    impl Drop for DisableDiagnosticsOnExit {
+        fn drop(&mut self) {
+            diagnostics::init(None);
+        }
+    }
+
     /// The provider ids at a store path. For CONTENT questions only — a test
     /// asserting ABSENCE asserts on `Path::exists()`, never on this, because `load`
     /// answers "nothing there" with an empty map.
@@ -911,14 +924,24 @@ mod tests {
     /// warning the review flagged: the engine's loaders FOLLOW a symlink, so the
     /// target may hold perfectly usable credentials, and a message that told a
     /// support advisor to "clear the entry by hand" would have them delete a link
-    /// the user still needs. The channel is observable without arming it globally:
-    /// `diagnostics::init(Some(dir))` points it at a scratch dir, `record` appends
-    /// to `FILE_NAME` there, and `init(None)` disarms — with the guard's restore
-    /// behind an `unwrap_or_else` so a panic in the assertions cannot leave the
-    /// PROCESS-wide channel armed at a scratch dir other tests share.
+    /// the user still needs.
+    ///
+    /// The channel is observed through `diagnostics::init(Some(dir))`, which points
+    /// the PROCESS-WIDE channel at a scratch dir, so the test takes
+    /// `test_support::env_lock()` for its whole body — the `naming.rs` /
+    /// `host_dispatch.rs` precedent — because a sibling test arming or disarming
+    /// the same channel concurrently would redirect this test's log mid-flight (and
+    /// this test would redirect theirs). The disarm is a Drop guard declared LAST,
+    /// so it drops FIRST: the global target is UNARMED before the dir it names is
+    /// removed, whatever the assertions do.
     #[cfg(unix)]
     #[test]
     fn a_live_symlink_destination_is_working_presence_and_the_warning_says_do_not_clear_it() {
+        // The lock is declared FIRST so it outlives everything (the
+        // `naming.rs` / `host_dispatch.rs` precedent), and `_disable` LAST so it
+        // drops FIRST — the global `DIR` is cleared before the dir it names is
+        // removed.
+        let _lock = crate::test_support::env_lock();
         let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "live-link");
         let current = legacy.path().join("current");
         std::fs::create_dir_all(&current).expect("the destination dir");
@@ -932,15 +955,10 @@ mod tests {
         // try — and must still leave the link alone.
         plant(legacy.path(), PROVIDER_JSON, &stranded_provider_doc());
 
-        // ARM the always-on channel at a scratch dir, and DISARM it no matter how
-        // this test ends.
         let diag_dir = ScratchDir::in_env_temp("provider-auth-migrate-diag-", "live-link");
-        archimedes_codes_harness_core::diagnostics::init(Some(diag_dir.path().to_path_buf()));
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            migrate_stranded_credentials(legacy.path(), &current)
-        }));
-        archimedes_codes_harness_core::diagnostics::init(None);
-        let outcome = outcome.expect("the migration did not panic");
+        let _disable = DisableDiagnosticsOnExit;
+        diagnostics::init(Some(diag_dir.path().to_path_buf()));
+        let outcome = migrate_stranded_credentials(legacy.path(), &current);
 
         assert_eq!(
             outcome,
