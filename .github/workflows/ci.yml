@@ -84,13 +84,7 @@ jobs:
     # and the mingw check sets `unix = false`, so this leg is the only compile the macOS arm ever
     # gets. It is a required status check for exactly that reason.
     # `docs/features/macos-cfg-known-gaps.md` carries the measurements.
-    # Route same-repo macOS runs to WarpBuild (`warp-macos-26-arm64-6x`, 6 vCPU
-    # Apple Silicon on the same macOS 26 image family) to avoid GitHub's free
-    # MacCloud arm64 15-minute runner-acquisition aborts during peak hours.
-    # External fork PRs fall back to free `macos-latest` so untrusted forks
-    # cannot spend WarpBuild credits. `matrix.os` stays `macos-latest` so the
-    # job display name and required status-check template remain unchanged.
-    runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'warp-macos-26-arm64-6x' || matrix.os }}
+    runs-on: ${{ matrix.os }}
     strategy:
       # One platform's red must not cancel the other two: a Windows-only
       # compile error hiding a macOS-only one costs a second full round-trip
@@ -125,10 +119,6 @@ jobs:
           rustup toolchain install
           rustup default "$(rustup show active-toolchain | cut -d' ' -f1)"
           rustc --version
-          if [ "${RUNNER_OS:-}" = "macOS" ]; then
-            echo "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" >> "$GITHUB_ENV"
-            echo "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" >> "$GITHUB_ENV"
-          fi
 
       # The pnpm store is cached (see `cache: pnpm` on setup-node below); the Rust
       # target dir is not, on either OS, so every run recompiles the dependency
