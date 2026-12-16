@@ -49,11 +49,14 @@ make_fixture() {
 
 # ── The lockfile fixture builder ─────────────────────────────────────────────
 #
-# A SECOND builder, deliberately, and not an extension of `make_fixture`: the
-# 22 existing call sites are a three-file tree with no `[workspace]` table and no
-# lockfile, and every one of them passes whatever this guard does. Adding lock
-# fields to `make_fixture` would change the shape under those cases, and a case
-# that changes shape while you add cases is a case you can no longer reason about.
+# A SECOND builder, deliberately, and not an extension of `make_fixture`: its
+# 8 call sites are a three-file tree with no `[workspace]` table and no lockfile,
+# and every one of them passes whatever this guard does — which is a
+# claim about `make_fixture`'s sites ONLY, not about this builder's. The
+# `make_lock_fixture` call sites are the ones that exercise the guard; that is
+# what this builder exists for. Adding lock fields to `make_fixture` would change
+# the shape under those cases, and a case that changes shape while you add cases
+# is a case you can no longer reason about.
 #
 # The shape mirrors what cargo actually writes: a `version = 4` header, one
 # `[[package]]` block per package, `name` then `version` then — for a REGISTRY
@@ -247,14 +250,20 @@ assert_eq "a missing --tag leaves the three-file check alone" "1" "$status"
 
 # ── 11. The engine family, read from the LOCKFILE ────────────────────────────
 #
-# The six cases below are the whole reason this file grew a second fixture
-# builder. Before the move to crates.io the family was seven `[workspace] members`
+# The thirteen cases below — 11a to 11j, plus `caret-major-refused`,
+# `double-eq-exact-agrees` and `quoted-key-exact-agrees` — are the whole reason
+# this file grew a second fixture builder. Before the move to crates.io the family
+# was seven `[workspace] members`
 # vendored into the tree, and `make_fixture` writes no workspace and no lockfile,
-# so all 22 call sites above passed whatever the guard did — this behaviour had
-# ZERO coverage. Each case plants ONE regression and asserts the guard refuses it
-# for that reason alone; a fixture that passes on the broken lock proves nothing,
-# so each one was mutation-proved by breaking the assertion it covers and watching
-# it redden (the matrix is in the commit message and the report).
+# so all 8 `make_fixture` sites above passed whatever the guard did — this
+# behaviour had ZERO coverage. The counts split, and the split matters: 8
+# `make_fixture` sites sit above this paragraph and 13 `make_lock_fixture` sites
+# sit below it, 8 + 13 = 21 fixtures in the file, and only the second group
+# exercises the engine family at all. Each case plants ONE regression and asserts
+# the guard refuses it for that reason alone; a fixture that passes on the broken
+# lock proves nothing, so each one was mutation-proved by breaking the assertion
+# it covers and watching it redden (the matrix is in the commit message and the
+# report).
 #
 # The fixtures are the POST-removal shape: the vendored tree is gone, so the six
 # sub-crates exist only as registry blocks. A mid-chain tree — where the vendored
@@ -272,6 +281,23 @@ make_lock_fixture "$root" "1.2.3" "0.12.12"
 run_check "$root"
 assert_eq "an agreeing six-crate harness family exits 0" "0" "$status"
 assert_contains "an agreeing family still reports the app version" "versions match: 1.2.3" "$output"
+# THE NEGATIVE HALF OF A HEALTHY TREE. Both requirement-string needles in this
+# section are asserted on a REFUSAL fixture (the two caret cases), so nothing so
+# far said that a healthy tree emits no refusal AT ALL. The needle is the
+# exact-form refusal's own header — emitted at exactly ONE place in
+# `check-versions.sh`, inside the `nonexact` arm, so a tree that prints it has a
+# manifest pin that is not `=`-prefixed. On this fixture the whole output is
+# `versions match: 1.2.3` (measured), so the needle is absent by one line.
+# Inline `if [[ … ]]` and not a helper: this file has no negative-assert helper,
+# and this is the third negative check in it — the other two are under
+# `quoted-key-exact-agrees` and `harness-unresolved-harness-block`.
+if [[ "$output" == *"does not pin the engine family exactly"* ]]; then
+  echo "FAIL the healthy tree emits no exact-form refusal"
+  echo "       actual output: $output"
+  failures=$((failures + 1))
+else
+  echo "ok   the healthy tree emits no exact-form refusal"
+fi
 
 # 11b. Two versions in one family -> exit 1, naming BOTH numbers. This is the
 #      original failure mode the guard was written for, preserved across the move:
@@ -416,48 +442,280 @@ assert_contains "the patch drift names the pinned version" "0.12.13" "$output"
 assert_contains "the patch drift names the resolved version" "0.12.12" "$output"
 assert_contains "the patch drift says an exact pin is compared exactly" "compared exactly" "$output"
 
-# 11h. A CARET requirement whose patch disagrees with the lock -> exit 0. The
-#      control for 11g. WITHOUT this case the only way to make 11g pass is to
-#      compare every requirement exactly, which would redden a tree that moved a
-#      caret pin's patch on purpose.
+# 11h. A CARET requirement on the engine family is REFUSED -> exit 1, on the
+#      FORM of the requirement and not on any comparison. The lock resolves
+#      0.12.12 and the manifest asks for `^0.12.12`, which the lock SATISFIES —
+#      cargo could resolve that manifest. The guard refuses it anyway, because a
+#      range admits several versions and so there is no single version for the
+#      lock to agree with. That is the rule this fixture pins, and the
+#      satisfiable shape is what makes it the stronger control: `^0.12.12` over a
+#      lock at `0.12.12` is the one shape a future reader could mistake for
+#      "cargo would accept this", so a refusal here is a refusal on form alone
+#      and cannot be explained away as cargo disagreeing.
 #
-#      ⚠ IT DOES NOT PIN THE BRANCHING, which this case's comment used to claim.
-#      Both stay green either way: measured, 11h exits 0 on `31916a5`'s script too,
-#      so it cannot tell the two branches apart — and cannot in principle, because
-#      the pre- and post-fix caret branches are the same code. What it pins is the
-#      caret branch's LENIENCY surviving the change: that a stricter exact-pin rule
-#      did not leak into the caret path. 11g is the mutation-sensitive fixture;
-#      11h is the control that says the change stayed inside its lane. ("Pre-fix"
-#      here means `31916a5`; see the sensitivity table under case 11j for why the
-#      baseline SHA has to be named.)
+#      WHAT ITS PREDECESSOR ASSERTED, AND WHY IT WAS REBUILT. The old 11h asserted
+#      the opposite — `a caret pin whose patch disagrees exits 0` — and that
+#      assertion described a GAP, not a rule: nothing was compared, so the exit
+#      was 0 because no code had an opinion. Its comment claimed the `^` went on
+#      "one pin only"; its `sed` had no address and no `/g`, so it rewrote all six
+#      (counted 6 of 6). And its shape was `^0.12.13` over a lock at `0.12.12`,
+#      which is UNSATISFIABLE — the caret's floor is not met — so cargo could not
+#      resolve that manifest at all and the fixture's verdict was unattributable
+#      to any real tree. There was no correct reading of what it controlled, so
+#      it is rebuilt rather than kept as a control.
 #
-#      ⚠⚠ AND THE "LENIENT CARET RULE" THIS CASE IS NAMED FOR DOES NOT EXIST AS
-#      CODE. This comment used to say a caret "claims major.minor and nothing
-#      finer, so `^0.12.13` against a lock at `0.12.12` AGREES" — as though some
-#      comparison ran and passed. Measured: `pin_of` rewrites `^0.12.13` to `*`
-#      before assertion 3 sees it, and assertion 3's `*` arm skips the comparison
-#      entirely, so NOTHING is compared. 11h is green because the caret pin is
-#      UNCOMPARABLE, not because a lenient rule agreed with it. Proof that no
-#      rule ran: `^0.13.0` and `^0.13.12` over a lock at `0.12.12` — different
-#      MAJOR, different MINOR — also exit 0. A lenient major/minor rule would
-#      refuse both.
+#      ⚠ `exit 1` ALONE IS NOT THE DISCRIMINATOR HERE, AND NEITHER IS THE MANIFEST
+#      PATH. With the exact-form refusal arm disabled, `^0.12.12` falls through to
+#      the major/minor `else` arm at the foot of assertion 3's loop, and that arm
+#      ALSO exits 1 and ALSO prints `src-tauri/Cargo.toml` and `0.12.12`. So a
+#      fixture that asserted only "exits 1" and "names the manifest" would pass on
+#      the broken thing. The two needles that prove the refusal arm ran are
+#      `does not pin the engine family exactly` and `that is not an exact` —
+#      nothing else in the script produces either string. Mutation-proofed:
+#      turning the arm off reddens exactly those two of this block's six.
 #
-#      So this fixture's honest value is narrower than its name: it pins that a
-#      caret pin does NOT redden the guard, which is the behaviour a reader should
-#      expect — but it does so by way of a gap, not a rule. It is NOT evidence
-#      that assertion 3 handles carets correctly, and it must not be cited that
-#      way. The gap is recorded in `check-versions.sh` at `pin_of` and at
-#      assertion 3's `*` arm; closing it is a behaviour change and is out of scope
-#      here.
-root="$tmp_root/harness-caret-patch-agrees"
+#      The third needle, `'"^0.12.12"'` (single-quoted, so the needle carries the
+#      double quotes the script prints), pins a different defect: that the refusal
+#      saw the requirement AS WRITTEN. A scanner that normalised a caret to `*`
+#      would still exit 1 here and would still print the manifest path, so without
+#      this needle the fixture could not tell the fix from the gap it replaced.
+root="$tmp_root/harness-caret-refused"
 make_lock_fixture "$root" "1.2.3" "0.12.12"
-# `^` rather than `=` on one pin only, so the family still agrees on 0.12 and the
-# caret path is the only one whose treatment of this pin is in question.
-sed 's/"=0\.12\.12"/"^0.12.13"/' "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
+# Satisfiable caret: the lock resolves 0.12.12 and `^0.12.12` admits it.
+sed 's/"=0\.12\.12"/"^0.12.12"/' "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
   mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
 run_check "$root"
-assert_eq "a caret pin whose patch disagrees exits 0" "0" "$status"
-assert_contains "the caret control still reports the app version" "versions match: 1.2.3" "$output"
+assert_eq "a caret requirement on the engine family exits 1" "1" "$status"
+assert_contains "the caret refusal names the manifest" "src-tauri/Cargo.toml" "$output"
+assert_contains "the caret refusal names the requirement as written" '"^0.12.12"' "$output"
+assert_contains "the caret refusal names the resolved version" "0.12.12" "$output"
+assert_contains "the caret refusal states the exact-pin rule" "does not pin the engine family exactly" "$output"
+assert_contains "the caret refusal names the per-pin reason" "that is not an exact" "$output"
+
+# 11h-2. A caret on a DIFFERENT MAJOR is refused -> exit 1. This is the exact
+#        shape the card measured as silently passing: `^0.13.0` against a lock
+#        resolving `0.12.12` differs in major AND in minor, and before the
+#        exact-form rule landed it printed `versions match: 1.2.3` and exited 0.
+#
+#        ⚠ THIS FIXTURE IS RED ON THE PRE-FIX TREE AND GREEN AFTER THE REFUSAL
+#        LANDED — a forward claim, not a revert sensitivity. Re-derive the baseline
+#        by content, not by hash: `git log --oneline -S 'does not pin the engine
+#        family exactly' -- scripts/check-versions.sh` names the commit that added
+#        the refusal, and its parent is the pre-fix tree. (ADR 0125 §2: a
+#        branch-local hash is not a citation, and this file already carries three
+#        unreachable ones.)
+#
+#        ⚠ AND THE SAME CAVEAT AS 11h APPLIES HARDER HERE. `exit 1` does not
+#        prove the refusal arm: the `else` arm's major/minor comparison also exits
+#        1 on this shape (`0.13 != 0.12`), and it also prints the manifest path.
+#        The as-written needle `'"^0.13.0"'` is likewise not sufficient on its own
+#        to prove the arm ran, because the `else` arm's message quotes the
+#        requirement too. Only `does not pin the engine family exactly` and
+#        `that is not an exact` are refusal-only, and those two are the proof.
+root="$tmp_root/caret-major-refused"
+make_lock_fixture "$root" "1.2.3" "0.12.12"
+sed 's/"=0\.12\.12"/"^0.13.0"/' "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
+  mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
+run_check "$root"
+assert_eq "a caret on a different major exits 1" "1" "$status"
+assert_contains "the different-major caret names the requirement as written" '"^0.13.0"' "$output"
+assert_contains "the different-major caret states the exact-pin rule" "does not pin the engine family exactly" "$output"
+assert_contains "the different-major caret names the per-pin reason" "that is not an exact" "$output"
+
+# 11h-3. `==0.12.12` is legal cargo exact syntax and must AGREE with the lock ->
+#        exit 0. This fixture is the proof for the strip fix in the exact arm and
+#        NOT for the refusal arm: `==0.12.12` starts with `=`, so it takes the
+#        exact arm either way, and measured, disabling the refusal arm leaves both
+#        assertions below green. What it pins is the strip. Reverting only
+#        `local want="${pin##*=}"` to `local want="${pin#=}"` reddens BOTH of them
+#        (2 of 2, with the manifest and the lock in agreement): stripping exactly
+#        one `=` left `=0.12.12` being compared against the lock's `0.12.12`, so a
+#        perfectly healthy tree was false-refused.
+root="$tmp_root/double-eq-exact-agrees"
+make_lock_fixture "$root" "1.2.3" "0.12.12"
+sed 's/"=0\.12\.12"/"==0.12.12"/' "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
+  mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
+run_check "$root"
+assert_eq "a double-equals exact pin agrees with the lock and exits 0" "0" "$status"
+assert_contains "the double-equals pin reports the app version" "versions match: 1.2.3" "$output"
+
+# 11h-4. A QUOTED-KEY manifest with exact pins is HEALTHY -> exit 0. This fixture
+#        pins the value extraction in `pin_of`: a legal TOML quoted key must NOT be
+#        read as the requirement. The extraction used to take the FIRST quoted
+#        string on the line, which for `"archimedes-codes-harness-core" = "=0.12.12"`
+#        is the KEY, so a perfectly healthy tree was refused with a message naming
+#        the crate name as the requirement.
+#
+#        BASELINE, MEASURED — and it is NOT `main`. Measured by checking out each
+#        baseline's `scripts/check-versions.sh` and running this fixture against it:
+#          * `main` (`d0d621e`): exit 0, `versions match: 1.2.3` — GREEN. main has
+#            no exact-form refusal at all, so the mis-extracted key never became a
+#            refusal; the fixture cannot be a revert-sensitivity for main.
+#          * `31916a5`, `5a5c9e2`, `a5f8309`: exit 0 each, same output — GREEN.
+#            None of the three has the refusal string, so none reddens on this
+#            shape either. (All three are unreachable from `main` and from `HEAD`;
+#            they are quoted here only because the sensitivity table below names
+#            them, and the honest reading of that table is that it says nothing
+#            about this fixture.)
+#          * `HEAD` at the time of writing (`d128e57`, the branch tip before this
+#            fix): exit 1, six lines of `requires "archimedes-codes-harness-core"`
+#            and friends — RED. The refusal arm added on this branch turned a
+#            silently-skipped extraction into a false refusal, and THIS fixture is
+#            what reddens there.
+#        So the claim this fixture pins is branch-local: it is red on the branch tip
+#        that introduced the exact-form refusal and green on every baseline above.
+#
+#        The two needles are the shape of a PASS, and `exit 0` alone would not be
+#        enough: a fixture whose manifest pins nothing is also green, so
+#        `versions match: 1.2.3` is what says the three app files still agree after
+#        the `sed` rewrote the pins, and the quoted-key rewrite is counted below so
+#        a `sed` that silently matched nothing cannot leave this fixture asserting
+#        the unquoted shape it is named after.
+root="$tmp_root/quoted-key-exact-agrees"
+make_lock_fixture "$root" "1.2.3" "0.12.12"
+# The quoted-key form of all six pins. No `/g` and no address beyond the line
+# start, so every one of the six is rewritten — counted, not assumed.
+sed 's/^archimedes-codes-harness-\(.*\) = "=0\.12\.12"/"archimedes-codes-harness-\1" = "=0.12.12"/' \
+  "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
+  mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
+quoted_keys="$(grep -c '^"archimedes-codes-harness-.*" = "=0\.12\.12"$' "$root/src-tauri/Cargo.toml")"
+assert_eq "the quoted-key fixture really rewrote all six pins" "6" "$quoted_keys"
+run_check "$root"
+assert_eq "a quoted-key manifest with exact pins exits 0" "0" "$status"
+assert_contains "the quoted-key manifest reports the app version" "versions match: 1.2.3" "$output"
+# BY NAME: the false refusal named a CRATE NAME as the requirement. That string
+# must not appear anywhere in the output of a healthy tree.
+if [[ "$output" == *'requires "archimedes-codes-harness'* ]]; then
+  echo "FAIL a quoted key is not read as the requirement"
+  echo "       actual output: $output"
+  failures=$((failures + 1))
+else
+  echo "ok   a quoted key is not read as the requirement"
+fi
+
+# 11h-5. A TRAILING `#` COMMENT CANNOT STAND IN FOR THE PIN. -> exit 1, naming
+#        the version in the PIN. This is the review finding "Commented versions
+#        can hide drift", and the shape it names is a pin that was bumped and the
+#        old one left behind in a comment:
+#        `archimedes-codes-harness-core = "=0.12.13" # previously "=0.12.12"`
+#        against a lock resolving 0.12.12.
+#
+#        BASELINE, MEASURED — and here the regression is on THIS BRANCH, not on
+#        `main`. Both baselines were run against this exact fixture:
+#          * `main` (`d0d621e`): exit 1 — it reads the value with
+#            `match(body, /"[^"]*"/)`, which stops at the closing quote and never
+#            reaches the comment, so `=0.12.13` is what gets compared.
+#          * The branch tip before the fix (`07523d0`): exit 0, `versions match:
+#            1.2.3`. The comment's version was compared and the PIN's version
+#            never was. `pin_of` left the comment on the line, and the
+#            single-pass `gsub` that unwrapped quotes paired the value's opening
+#            `"` with the FIRST `"` INSIDE THE COMMENT — so the value came back
+#            `=0.12.13" # previously "=0.12.12`, and the strip cut it at the
+#            comment's quote. A comment could therefore hide a patch-level pin
+#            drift, which is the one thing assertion 3 exists to catch.
+#        So this fixture is a REVERT SENSITIVITY in the ordinary direction: it is
+#        red on the tree that shipped the gap and green after the comment is
+#        stripped before the value is read. Re-derive the pre-fix tree by content:
+#        `git log --oneline -S 'sub(/#./, "", req)' -- scripts/check-versions.sh`.
+#
+#        ⚠ WHAT THIS FIXTURE PINS, AND WHAT IT CANNOT. It pins the SHAPE: a
+#        comment on an engine pin must not stand in for the pin. It does NOT pin
+#        the ORDER of the comment strip inside `pin_of`, and that is worth saying
+#        because the first draft of this block claimed it did. MEASURED: with the
+#        scan in `pin_of` doing the unwrapping, moving `sub(/#.*/, "", req)` to
+#        AFTER the unwrap, or deleting it outright, leaves this fixture GREEN —
+#        the scan stops at the value's own closing quote and never reaches the
+#        comment, so the comment cannot corrupt the value any more. The mutation
+#        that reddens the OLD behaviour is the one that was actually there: the
+#        single-pass `gsub` alternation that paired the value's opening `"` with
+#        the FIRST `"` inside the comment. Restoring that gsub in place of the
+#        scan reddens the single-quote fixture instead (11h-6), which is the
+#        mutation with a proof of its own. So the honest claim for 11h-5 is the
+#        shape and the baseline: it is RED on the tree that shipped the gap and
+#        GREEN after, and no reordering of the strip can move it.
+root="$tmp_root/commented-version-hides-drift"
+make_lock_fixture "$root" "1.2.3" "0.12.12"
+sed 's/^archimedes-codes-harness-core = "=0\.12\.12"$/archimedes-codes-harness-core = "=0.12.13" # previously "=0.12.12"/' \
+  "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
+  mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
+# Counted, not assumed: the rewrite has to have landed on the one crate named.
+commented="$(grep -c '^archimedes-codes-harness-core = "=0\.12\.13" # previously "=0\.12\.12"$' "$root/src-tauri/Cargo.toml")"
+assert_eq "the commented-pin fixture really planted the commented pin" "1" "$commented"
+run_check "$root"
+assert_eq "a commented pin that drifts from the lock exits 1" "1" "$status"
+assert_contains "the commented-pin refusal says the manifest and the lock disagree" "disagree about the engine family" "$output"
+assert_contains "the commented-pin refusal names the version in the PIN" "0.12.13" "$output"
+assert_contains "the commented-pin refusal names the resolved version" "0.12.12" "$output"
+assert_contains "the commented-pin refusal says an exact pin is compared exactly" "compared exactly" "$output"
+# AND THE PIN IS QUOTED EXACTLY AS THE MANIFEST WROTE IT. This is the needle for
+# the second review finding on the same function — "Errors add an equals sign".
+# The value `pin_of` hands back is BOTH what the guard judges and what the
+# disagreement message prints, so an exact form that gets normalised on the way
+# out invents a requirement the author never wrote: measured, a manifest pinning
+# `=0.12.13` was reported as `pins "==0.12.13"`, and an operator is then sent to
+# go looking for a second `=` that is not there. The manifest line above writes
+# ONE `=`, so the needle is that one `=` and the doubled form is the failure.
+assert_contains "the commented-pin refusal quotes the pin as written" 'pins "=0.12.13"' "$output"
+if [[ "$output" == *'pins "==0.12.13"'* ]]; then
+  echo "FAIL the refusal does not invent an equals sign"
+  echo "       actual output: $output"
+  failures=$((failures + 1))
+else
+  echo "ok   the refusal does not invent an equals sign"
+fi
+# AND BY NAME, the other direction: the comment must not be what the guard read.
+# The disagreement message quotes the pin as the guard judged it, so a value that
+# still carries the comment's text is the broken shape.
+if [[ "$output" == *'previously'* ]]; then
+  echo "FAIL the comment is not read as part of the requirement"
+  echo "       actual output: $output"
+  failures=$((failures + 1))
+else
+  echo "ok   the comment is not read as part of the requirement"
+fi
+
+# 11h-6. A SINGLE-QUOTED exact pin is the same pin as a double-quoted one and must
+#        AGREE with the lock -> exit 0. This is the review finding "Single-quoted
+#        exact pins fail": TOML admits a single-quoted basic string and cargo
+#        accepts it, so `archimedes-codes-harness-core = '=0.12.12'` is legal and
+#        is the exact form.
+#
+#        BASELINE, MEASURED:
+#          * `main` (`d0d621e`): exit 0 — its `pin_of` takes the QUOTED branch,
+#            `match(body, /"[^"]*"/)`, and for a single-quoted value that match
+#            finds no `"` at all, so it falls to the unquoted branch whose
+#            `gsub` removes every space and comma and leaves bare `0.12.12`.
+#          * The branch tip before the fix (`07523d0`): exit 1, REFUSED as not
+#            exact, with the value reported as `" '=0.12.12'"` — the leading space
+#            and BOTH quotes still attached. The unwrapping alternation named only
+#            the double quote. A false refusal on a legal manifest is a CI failure
+#            nobody earned, so this fixture is a REVERT SENSITIVITY in the other
+#            direction: red on the tree that shipped it, green after single quotes
+#            are unwrapped.
+#
+#        The needle here is the PASS shape, and `exit 0` alone would not be
+#        enough — a manifest pinning nothing is also green. `versions match: 1.2.3`
+#        says the three app files still agree after the rewrite, the rewrite is
+#        COUNTED below so a `sed` that matched nothing cannot leave this fixture
+#        asserting the double-quoted shape it is named after, and the BY-NAME check
+#        is the one that would catch the false refusal coming back.
+root="$tmp_root/single-quoted-exact-agrees"
+make_lock_fixture "$root" "1.2.3" "0.12.12"
+sed 's/^archimedes-codes-harness-core = "=0\.12\.12"$/archimedes-codes-harness-core = '"'"'=0.12.12'"'"'/' \
+  "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
+  mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
+single_quoted="$(grep -c "^archimedes-codes-harness-core = '=0\.12\.12'$" "$root/src-tauri/Cargo.toml")"
+assert_eq "the single-quoted fixture really rewrote the core pin" "1" "$single_quoted"
+run_check "$root"
+assert_eq "a single-quoted exact pin agrees with the lock and exits 0" "0" "$status"
+assert_contains "the single-quoted pin reports the app version" "versions match: 1.2.3" "$output"
+if [[ "$output" == *"does not pin the engine family exactly"* ]]; then
+  echo "FAIL a single-quoted exact pin is not refused on form"
+  echo "       actual output: $output"
+  failures=$((failures + 1))
+else
+  echo "ok   a single-quoted exact pin is not refused on form"
+fi
 
 # 11i. The UMBRELLA required ONLY in the manifest -> exit 1, with the UMBRELLA
 #      message. Nit A. The refusal iterated the lock's resolved requirement lines
@@ -584,7 +842,7 @@ assert_contains "the manifest-only umbrella says it came from the manifest" "man
 #   baseline `5a5c9e2`: 0 failures for all five. Both fixes are already in it,
 #     so it is not a usable baseline for any of these claims.
 #
-#   baseline `a5f8309` (this tree): 0 failures for all five — the suite is green.
+#   baseline `a5f8309`: 0 failures for all five — the suite is green.
 #
 # So the accurate one-line statement is: 11g and 11i are sensitive to a revert of
 # `5a5c9e2` (measured against `31916a5`: 5 and 3 failures, all in those two
@@ -595,6 +853,77 @@ assert_contains "the manifest-only umbrella says it came from the manifest" "man
 # loop to `${req_names[@]}` alone makes 11j go RED (exit 1, count floor "resolves
 # 5 …"), and no baseline revert does. A mutation that reddens the fixture and a
 # revert that does not are different claims, and only the first one is true here.
+
+#   baseline: the tree BEFORE the exact-form refusal landed
+#             (re-derive with: git log --oneline -S 'does not pin the engine family exactly'
+#              -- scripts/check-versions.sh   # the commit listed ADDED the refusal;
+#                                             # its parent is the pre-fix baseline)
+#     11h                exit 0, 6 failures   RED — asserted the gap; the rebuilt block
+#                                             inverts all six, so this is a forward change
+#                                             and not a revert sensitivity
+#     caret-major-refused  exit 0, 4 failures  RED — the TDD-first proof: "^0.13.0" over
+#                                             0.12.12 printed "versions match" and exited 0
+#     double-eq-exact-agrees  exit 1, 2 failures  RED — "==0.12.12" false-refused a
+#                                             healthy tree
+#
+#   baseline: the branch tip BEFORE the two review findings were fixed
+#             (`07523d0`, the tip this round started from — re-derive with
+#              `git log --oneline -S 'sub(/#./, "", req)' -- scripts/check-versions.sh`,
+#              whose parent is that baseline)
+#     commented-version-hides-drift  exit 0, 0 failures  GREEN ON THE BASELINE TOO —
+#                                             this fixture is NOT a revert sensitivity.
+#                                             `07523d0` prints "versions match: 1.2.3"
+#                                             and exits 0 on the shape, so the fixture
+#                                             IS red there on the exit code and the
+#                                             needles, but no reordering or removal of
+#                                             the comment strip moves it: with the scan
+#                                             in `pin_of` doing the unwrapping the
+#                                             comment cannot corrupt the value at all.
+#                                             Measured — deleting the strip or moving
+#                                             it after the unwrap both leave this block
+#                                             green. It pins the SHAPE, not the order.
+#     single-quoted-exact-agrees  exit 1, 3 failures  RED — the single-quote unwrap is
+#                                             what fixes it, and the mutation that
+#                                             reddens it is the one that was there:
+#                                             restoring the old double-quote-only gsub
+#                                             in place of the scan reddens exactly this
+#                                             block's 3 assertions and nothing else.
+#
+#   MUTATION PROOF, the three that are load-bearing, all measured on this tree:
+#     * single-quote unwrap reverted to the old `gsub` alternation ->
+#       77 ok / 3 FAIL, and the 3 are exactly `single-quoted-exact-agrees`'
+#     * the exact `=` count normalised on the way out (put one `=` back on the
+#       exact shape, so `=0.12.13` is reported as `==0.12.13`) ->
+#       80 ok / 2 FAIL, and the 2 are exactly `commented-version-hides-drift`'s
+#       quoted-pin needles. That is the mutation that proves the guard prints the
+#       requirement as the author wrote it rather than a form of its own.
+#     * the exact-form recognition reordered (strip the leading `=`s BEFORE
+#       testing the shape, so the `=` is gone by the time the test runs) ->
+#       64 ok / 16 FAIL across every fixture that pins an exact pin, including
+#       the real tree. That is the mutation that proves the exact arm is live:
+#       with it, a healthy tree is refused.
+#
+#   ⚠ THE THIRD MUTATION ABOVE IS A HISTORY NOTE, NOT SOMETHING YOU CAN RUN
+#   AGAINST THIS FILE. It was measured while `pin_of` still carried a shape test
+#   of its own; the test and the `sub(/^=+/, "", req)` that fed it are gone, so
+#   there is no ordering left to reorder and the mutation cannot be planted.
+#   Re-run the first two, which are both against live code:
+#     * restore `gsub(/^[[:space:]]*"[[:space:]]*|"[[:space:]]*[,[:space:]]*$/,
+#       "", req)` in place of the scan -> 3 FAIL, all in
+#       `single-quoted-exact-agrees`
+#     * put `if (req ~ /^==?[0-9]/) return "=" req` and
+#       `sub(/^=+/, "", req)` back at the foot of `pin_of` -> 2 FAIL, both in
+#       `commented-version-hides-drift`
+#   What the exact arm being LIVE is proved by now is simpler and needs no
+#   mutation at all: plant a non-exact pin on the real tree and watch the guard
+#   redden. `archimedes-codes-harness-core = "^0.12.12"` in
+#   `src-tauri/Cargo.toml` exits 1 with `does not pin the engine family exactly`
+#   and names `^0.12.12`; a bare `0.12.12` at the SAME version the lock resolves
+#   also exits 1, which is the shape that proves the rule is on FORM and not on
+#   the comparison. `git checkout -- src-tauri/Cargo.toml` and it is green again.
+#   And the two that are NOT load-bearing, recorded so the next reader does not
+#   have to rediscover them: deleting the comment strip, and moving it after the
+#   unwrap.
 root="$tmp_root/harness-unresolved-harness-block"
 make_lock_fixture "$root" "1.2.3" "0.12.12"
 # Drop the app block's resolved-dependency line for `core` and leave `core`'s own

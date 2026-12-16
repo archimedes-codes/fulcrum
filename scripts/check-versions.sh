@@ -34,10 +34,12 @@
 # rounds in a row have produced the same defect here — a comment naming the right
 # VERDICT and the wrong MECHANISM. Round 1 said 11e reddened because "the caret
 # comparison catches it by accident"; round 2 said the caret branch "extracts
-# `want_major="^0"`"; both are false, because `pin_of` rewrites a caret to `*`
-# before the branch test and the `*` arm skips the comparison, so no caret ever
-# reaches that code. Every verdict those comments reached was correct; every
-# mechanism they named was invented.
+# `want_major="^0"`"; both were false. On the tree those rounds reviewed,
+# `pin_of` rewrote a caret to `*` before the branch test and the `*` arm skipped
+# the comparison, so no caret ever reached that code — that rewriting is gone
+# now, and the refusal arm in assertion 3 is what judges a caret instead. What
+# survives the fix is the lesson: every verdict those comments reached was
+# correct, and every mechanism they named was invented.
 #
 # So: DO NOT WRITE A SENTENCE ABOUT HOW THIS GUARD WORKS UNTIL YOU HAVE READ THE
 # FUNCTION THAT DOES IT. If you cannot verify a mechanism by reading the code
@@ -324,41 +326,67 @@ harness_family_scan() {
 }
 
 # Emits `pin|<name>|<requirement>` for every `archimedes-codes-harness*`
-# requirement in a manifest dependency table, in the manifest OWN notation — with
-# ONE normalisation, and it is the normalisation that matters:
+# requirement in a manifest dependency table, in the manifest's OWN notation.
+# Nothing is rewritten to a stand-in any more, so the form that arrives at
+# assertion 3 is the form the manifest actually wrote. There are TWO rules and
+# they cover every input:
 #
-#   * `=0.12.12` is returned WHOLE, `=` included: the exact-pin form;
-#   * a bare `0.12.12` is returned as written;
-#   * EVERYTHING ELSE IS RETURNED AS `*` — and that includes a CARET. `^0.12.13`
-#     never leaves this function as `^0.12.13`; `pin_of`'s last test is "does the
-#     requirement start with a digit?", a `^` does not, so it returns `*`. Measured
-#     on this function: `=0.12.12`→`=0.12.12`, `0.12.12`→`0.12.12`, and
-#     `^0.12.13`, `^0.12`, `~1.2` and `>=1.0, <2.0` ALL →`*`.
+#   * `=X.Y.Z` / `==X.Y.Z` — an `=`, an optional second `=`, then a DIGIT — is
+#     returned WHOLE, `=` included AND EXACTLY AS WRITTEN, so `==0.12.12` comes
+#     back `==0.12.12` and not `=0.12.12`. Both are exact-pin syntax and both
+#     are accepted as exact: assertion 3's exact arm strips EVERY leading `=`
+#     before comparing, so `==0.12.12` is compared as `0.12.12` against the
+#     lock and a healthy tree is not false-refused. The `=` count is NOT
+#     normalised, and normalising it was measured to be a defect: the
+#     DISAGREEMENT message quotes the pin, so a manifest pinning `=0.12.13`
+#     against a lock at `0.12.12` would be reported as `pins "==0.12.13"` —
+#     a requirement the author never wrote, sent to an operator to go and
+#     find. `commented-version-hides-drift` names the needle that catches it.
+#   * EVERYTHING ELSE is returned AS WRITTEN — a literal `*`, a caret, a tilde,
+#     a bare `0.12.12`. That is what lets the refusal name the requirement
+#     instead of a placeholder: measured on a fixture whose manifest
+#     says `^0.12.12`, the guard prints `requires "^0.12.12"`, and it never
+#     prints `requires "*"`. A TABLE VALUE is refused too but NOT as written, and
+#     this covers a table of EITHER kind — `version` or `path`. The scan below
+#     unwraps one quoted string at each END of the value only, so what comes back is
+#     the RAW TEXT AFTER THE FIRST `=`: the leading space, the braces and any
+#     trailing comma at the far end all stay. Measured, both shapes come back with
+#     the space and the braces attached:
+#     `core = { version = "=0.12.12" }` returns
+#     ` { version = "=0.12.12" }`, and `core = { path = "../harness-core" }`
+#     returns ` { path = "../harness-core" }`. Each is refused with the whole
+#     table printed as the requirement, and both exit 0 on `main`, which has no
+#     refusal at all. "A path" therefore does NOT belong in the as-written list
+#     above: a `path` value is refused, just not as written.
 #
-# So `*` carries TWO different meanings and nothing downstream can tell them
-# apart: a form this scanner will not guess at (a path or table dependency, which
-# is what the `*` arm's comment in assertion 3 is written for), and a requirement
-# this scanner DID see but has no rule for. The second meaning is the one to
-# remember, because it is why no caret is ever compared — see assertion 3.
+# So `*` carries exactly ONE meaning here — the manifest wrote `*` — because
+# nothing in this function rewrites anything: a literal `*` is the second rule's
+# "returned as written", not the output of a test that recognised it, and `**` or
+# `*/2.0` come back as `**` and `*/2.0`. Nothing downstream has to guess whether
+# a `*` was requested or invented by this scanner. The two rules above add up to
+# "= then an optional second `=` then a digit, or comes back as written", and
+# note that `==0.12.12` satisfies the first rule but NOT a "starts with
+# `=X.Y.Z`" reading of it — which is why the exact arm's strip is `##` and not
+# `#`.
 #
-# THE `=` IS PART OF THE VALUE, AND IT IS NOT DECORATION. An exact pin and a bare
-# requirement are compared by different rules (assertion 3: an exact pin exactly,
-# anything else on `major.minor`), and the form is the only thing in the record
-# that says which rule applies — so this function must not normalise it away. It
-# used to strip the leading `=`, which left every exact pin indistinguishable from
-# a bare requirement and made a patch-level pin drift pass.
-# `check-versions.test.sh` case 11g is the fixture that catches it.
+# THE `=` IS PART OF THE VALUE, AND IT IS NOT DECORATION. Assertion 3 decides
+# what to do with a requirement by the form it arrives in: an `=`-prefixed pin is
+# compared against the lock as an exact string, and anything not `=`-prefixed is
+# refused for not being exact. The form is therefore the only thing in the record
+# that says which happens, and this function must not normalise it away. It used
+# to strip the leading `=`, which left every exact pin indistinguishable from a
+# bare requirement and made a patch-level pin drift pass.
+# `check-versions.test.sh` case 11g is the fixture that catches the stripping.
 #
-# ⚠ GAP, RECORDED NOT FIXED: a caret requirement is UNCOMPARABLE here, not
-# "compared on major.minor". `pin_of` turns it into `*`, assertion 3's `*` arm
-# skips it, so `^99.0.0` against a lock at `0.12.12` is silent. The `major.minor`
-# comparison below the `=` arm is unreachable for every shape cargo actually
-# writes for a caret; it is live only for a bare requirement with no `=` and no
-# `^`. Fixing it means teaching `pin_of` to pass `^` through and giving the
-# comparison a rule for it — a behaviour change, deliberately out of scope for a
-# comment pass. Do not read any comment in this file as saying the caret path is
-# covered. 11h's fixture comment in `check-versions.test.sh` is the place a
-# reader looks for the caret rule, so it carries the same correction.
+# WHAT CLOSED THE CARET GAP, AND WHAT TO READ INSTEAD. A caret requirement used to
+# be unreachable here: this function returned `*` for it and assertion 3's `*` arm
+# skipped the comparison, so `^99.0.0` against a lock at `0.12.12` printed
+# "versions match" and exited 0. That is fixed. The refusal is an arm of assertion
+# 3, above the `*` arm, and it reports the requirement as written — see
+# `check_engine_versions_agree`. Fixtures: 11h (`^0.12.12` over a lock at
+# `0.12.12`, refused on form even though the version would satisfy the lock) and
+# `caret-major-refused` (`^0.13.0` over `0.12.12`, the shape that used to print
+# "versions match"). This is the place a reader looks for the caret rule.
 #
 # The table test is written as a bracket-expression literal for the optional
 # quote, never as `\"?`: inside the single-quoted awk program below, a
@@ -369,12 +397,153 @@ harness_manifest_pins() {
   local manifest="$1"
   [[ -f "$manifest" ]] || return 1
   awk -v prefix="$HARNESS_PREFIX" '
-    function pin_of(line,    req) {
+    function pin_of(line,    req, i, ch) {
       req = ""
-      if (match(line, /"[^"]*"/)) req = substr(line, RSTART + 1, RLENGTH - 2)
-      else { req = line; sub(/^.*=/, "", req); gsub(/[][,[:space:]]/, "", req) }
-      if (req ~ /^=/) return req
-      if (req !~ /^[0-9]/) return "*"
+      # Split on the FIRST `=` and take what follows, because a legal TOML QUOTED
+      # KEY carries its own quoted string BEFORE the `=`: reading the first quoted
+      # string on the line instead made `"archimedes-codes-harness-core" = "=0.12.12"`
+      # return the KEY as the requirement, and the refusal then named a crate name.
+      # The table test below admits a quoted key (`"?`), so both shapes are read.
+      #
+      # THEN THE VALUE IS CLEANED IN THREE STEPS: DROP THE COMMENT, UNWRAP ONE
+      # QUOTE LAYER, THEN NORMALISE THE FORM.
+      #
+      # (1) THE `#` COMMENT IS DROPPED. It used to be left on the line, and that
+      # was a hole in the one assertion this function feeds: measured, a manifest
+      # reading `archimedes-codes-harness-core = "=0.12.13" # previously "=0.12.12"`
+      # against a lock resolving 0.12.12 printed `versions match: 1.2.3` and
+      # exited 0 — the version inside the comment was compared and the version in
+      # the PIN never was. `main` refuses that same line (exit 1): its `pin_of`
+      # takes the QUOTED branch, whose `match(body, /"[^"]*"/)` stops at the
+      # closing quote and so never reaches the comment. So leaving the comment on
+      # was a regression introduced on this branch, not a limit carried over from
+      # `main`. `commented-version-hides-drift` in `check-versions.test.sh` pins
+      # the shape.
+      #
+      # ⚠ WHAT MADE THE OLD BEHAVIOUR WRONG IS NOT THE ORDER OF THIS STEP, AND A
+      # READER SHOULD NOT TAKE THE ORDER FOR LOAD-BEARING. It is that the unwrap
+      # used to be a single-pass `gsub` over an alternation, which pairs the FIRST
+      # `"` it sees with the opening quote on the value: for the fixture above the
+      # value came back `=0.12.13" # previously "=0.12.12`, the quote inside the comment
+      # stood in as the closing character, and the version in the pin was cut off
+      # with it. MEASURED, with the scan in (2) below doing the unwrapping, moving
+      # this line to after (2) — or deleting it and letting the trailing-strip
+      # `sub` take the comment — leaves the value `=0.12.13` either way, because
+      # the scan stops at the OWN closing quote on the value and never reaches the
+      # comment. So the comment is dropped here for the reason the fix needs: the
+      # comment is not part of the requirement, and a value with a comment on it
+      # must read the same as the same value without one.
+      #
+      # (2) ONE QUOTE LAYER IS UNWRAPED, `"` OR A SINGLE QUOTE, BY AN EXPLICIT
+      #     LEFT-TO-RIGHT SCAN AND NOT BY AN ALTERNATION PATTERN. Two reasons,
+      #     both measured:
+      #   * A single-quoted TOML string is legal and cargo accepts it, and the
+      #     alternation it replaced only ever named the double quote. Measured, a
+      #     manifest pinning `core` with a single-quoted `=0.12.12` against a lock
+      #     at 0.12.12 was REFUSED as not-exact — the value came back with the
+      #     leading space and BOTH quotes attached — while `main` exited 0. A
+      #     false refusal on a legal manifest is a CI failure nobody earned, so
+      #     `single-quoted-exact-agrees` pins the shape.
+      #   * `length()` of a `substr()` of a region `match()` just reported is not
+      #     trustworthy in gawk 5.4 (measured: a 2-byte region reported
+      #     RLENGTH=2, and `length()` of a 1-char `substr()` of it returned 2),
+      #     so an implementation that measures the quote run with `length()` and
+      #     searches for its closing copy silently fails to strip it. The scan
+      #     below compares ONE character at a time with `substr(req, i, 1)` and
+      #     never measures a run, so it does not depend on that behaviour. It is
+      #     the slower way round on purpose: the shape that works beats the shape
+      #     that reads better.
+      #     ⚠ AND THE SINGLE QUOTE IS WRITTEN `\047`, NOT LITERALLY, FOR A REASON
+      #     THAT HAS NOTHING TO DO WITH AWK: this whole program is ONE single-
+      #     quoted shell word, so a literal single quote ANYWHERE inside it — in a
+      #     string literal, in a regex, or in a comment — ENDS THE WORD. The
+      #     resulting parse error is not local either: it lands on whatever line
+      #     follows, so the symptom points away from the cause. The existing
+      #     `\"` in this program is the same constraint met the other way round,
+      #     and the header comment above `harness_manifest_pins` warns about it
+      #     for `\"?`. `\047` is the octal escape for the single quote and is safe
+      #     in both grammars.
+      #     The scan finds the FIRST quote after the leading whitespace and strips
+      #     its closing copy, so a doubled quote is a limit of the strip and not a
+      #     wrong exit: `""=0.12.12""` unwraps the OUTER pair and returns
+      #     `=0.12.12"`. That is still `=`-prefixed, so assertion 3 takes the
+      #     exact arm, strips the leading `=` and compares `0.12.12"` against the
+      #     lock — a disagreement, not an acceptance, and the dangling quote is
+      #     visible in the message rather than silently compared away.
+      #
+      # (3) RETURN THE VALUE UNMUTATED. This step removes nothing and tests
+      #     nothing: the comment is already gone, one quote layer is already
+      #     unwrapped, and the trailing comma and whitespace are already off. What
+      #     is left IS the requirement, and it goes out as written — no character
+      #     added or removed.
+      #
+      #     THE FORM TEST IS NOT HERE, AND IT IS NOT SUPPOSED TO BE. Deciding
+      #     whether a pin is exact, assertion 3 decides it, and it does so with
+      #     `[[ "$pin" != =* ]]`: a pin carrying a leading `=` takes the exact arm,
+      #     which strips EVERY leading `=` and compares the rest as a string, and
+      #     everything else takes the exact-FORM refusal. `pin_of` deliberately
+      #     does not second-guess that, because the value it returns is what the
+      #     guard JUDGES and what its messages PRINT, and a form decided here would
+      #     be a form the operator never wrote.
+      #
+      #     ⚠ THE PREVIOUS DRAFT OF THIS COMMENT DESCRIBED A TEST THAT IS NOT IN
+      #     THE CODE, and it is worth naming why rather than just deleting the
+      #     sentence. An earlier draft normalised the exact form here — it tested
+      #     the shape and put one `=` back — and a later review round was right
+      #     that the test belonged nowhere: the value is printed, so a normalised
+      #     form is a requirement the author did not write. Measured, a manifest
+      #     pinning `=0.12.13` against a lock at `0.12.12` was reported as
+      #     `pins "==0.12.13"` and an operator was sent to go looking for a second
+      #     `=` that is not there. Both the test and the `sub(/^=+/, "", req)` that
+      #     fed it are gone; this comment now describes the code that is here. The
+      #     mutation that reddens the regression is recorded in
+      #     `check-versions.test.sh` as "normalise the exact `=` count on the way
+      #     out", which is a mutation you can actually run against this file.
+      #
+      #     There is deliberately NO branch for a bare digit either. A bare
+      #     `0.12.12` is returned bare and the refusal names it, which is the same
+      #     verdict as every other non-exact form and the one this guard exists to
+      #     give.
+      #
+      # THE SHAPES THAT DO NOT GET NORMALISED, and why that is correct rather than
+      # an oversight. The scan stops at the first non-space and only unwraps if a
+      # quote is THERE, so an unquoted value keeps its leading space and a table
+      # value keeps its braces:
+      #   * `=0.12.12,` (unquoted) comes back ` =0.12.12` — the leading space is
+      #     kept and the comma is not. Space-first means the `=` is not at index 1,
+      #     so it is not `=`-prefixed and the exact-FORM refusal fires. `main`
+      #     ACCEPTS this shape: its unquoted branch runs `sub(/^.*=/, "", req)`
+      #     GREEDY and eats the `=` of the pin as well as the separator `=`, and
+      #     its `gsub(/[][,[:space:]]/, "", req)` then removes every remaining
+      #     space and comma, leaving BARE `0.12.12` — no `=` at all — which its
+      #     bare-digit return hands to a major/minor comparison. Measured on
+      #     `main` (`d0d621e`): exit 0, `versions match: 1.2.3`. Same fixture,
+      #     opposite verdicts, and the verdict this branch reaches is the stricter
+      #     of the two.
+      #   * `{ version = "=0.12.12" }` and `{ path = "../harness-core" }` come back
+      #     as written, braces and all. Neither is rescued: the whitespace before
+      #     `{` means the `=` is not at index 1, so assertion 3 does not see a
+      #     leading `=` and the table is refused on form. A path value is refused
+      #     too, and neither is a thing cargo writes for a registry pin.
+      if (match(line, /=/)) req = substr(line, RSTART + 1)
+      else { req = line; sub(/^.*=/, "", req) }
+      sub(/#.*/, "", req)
+      i = 1
+      while (i <= length(req)) {
+        ch = substr(req, i, 1)
+        if (ch != " " && ch != "\t") break
+        i++
+      }
+      if (substr(req, i, 1) == "\"") {
+        req = substr(req, i + 1)
+        i = index(req, "\"")
+        if (i > 0) req = substr(req, 1, i - 1)
+      } else if (substr(req, i, 1) == "\047") {
+        req = substr(req, i + 1)
+        i = index(req, "\047")
+        if (i > 0) req = substr(req, 1, i - 1)
+      }
+      sub(/[,[:space:]]*$/, "", req)
       return req
     }
     /^[[:space:]]*\[/ {
@@ -645,20 +814,29 @@ check_engine_versions_agree() {
   # Teeth this guard never had. The manifest requirement and the resolved version
   # are two statements about the same package and nothing else in the repo
   # compares them: a `cargo update` that moves a pin, or a hand-edited lock,
-  # leaves the manifest claiming a version the build does not use. An exact pin is
-  # compared exactly; a requirement in any OTHER form is compared on its
-  # `major.minor`, because that is all it claims.
+  # leaves the manifest claiming a version the build does not use.
   #
-  # ⚠ "ANY OTHER FORM" IS NOT "A CARET", AND THE DIFFERENCE IS A GAP IN THIS GUARD.
-  # `harness_manifest_pins` normalises a caret to `*` before this loop ever sees it
-  # (`pin_of`'s "does it start with a digit?" test), and the `*` arm below then
-  # skips the comparison. So a caret requirement is not compared on `major.minor` —
-  # it is not compared AT ALL. Measured: `^0.13.0` and `^0.13.12` over a lock
-  # resolving `0.12.12` both print "versions match" and exit 0. The `major.minor`
-  # comparison at the foot of this loop is reachable only for a bare requirement
-  # with no `=` and no `^`, which is not a shape cargo writes for a caret pin.
-  # Recorded, not fixed: closing it is a behaviour change.
-  local -a mismatch=()
+  # THE RULE IS A FORM RULE, AND IT HAS TWO ARMS. A requirement in the exact form
+  # `=X.Y.Z` (or `==X.Y.Z`, which cargo accepts too) is compared against the lock
+  # as an exact string. A requirement in ANY OTHER form is refused outright,
+  # without being compared at all: a range admits several versions, so there is no
+  # single version for the lock to agree with, and a caret is the shape a reader is
+  # most likely to mistake for "something finer than exact". The refusal names the
+  # requirement as the manifest wrote it.
+  #
+  # WHAT REPLACED THE CARET GAP. Before the exact-form rule landed this region
+  # claimed that "a requirement in any OTHER form is compared on its major.minor".
+  # Neither half of that was true. A caret never reached the major/minor
+  # comparison — this function's `pin_of` returned `*` for it and the `*` arm
+  # below skipped it — so a caret was not compared at all: measured on a fixture
+  # whose manifest said `^0.13.0` against a lock resolving `0.12.12`, a different
+  # major AND a different minor, the guard printed "versions match" and exited 0.
+  # And the major/minor comparison itself was reachable only from a bare
+  # requirement, which is not a form cargo writes for a caret pin. Both halves of
+  # the sentence are now false by construction: see the `!= =*` arm below for the
+  # rule that closed it, and `caret-major-refused` in `check-versions.test.sh` for
+  # the fixture that pins the refusal.
+  local -a mismatch=() nonexact=()
   if [[ -f "$manifest" ]]; then
     local pins
     pins="$(harness_manifest_pins "$manifest" || true)"
@@ -674,22 +852,30 @@ check_engine_versions_agree() {
         mismatch+=("  $pname: $HARNESS_MANIFEST requires \"$pin\" but Cargo.lock resolves no such package")
         continue
       fi
+      if [[ "$pin" != =* ]]; then
+        nonexact+=("  $pname: $HARNESS_MANIFEST requires \"$pin\" and Cargo.lock resolves $resolved — that is not an exact (\"=X.Y.Z\") pin")
+        continue
+      fi
       if [[ "$pin" == \** ]]; then
-        # ⚠ THIS ARM IS REACHED BY TWO DIFFERENT SHAPES, AND ONLY ONE OF THEM IS
-        # "path or table form". `pin_of` returns `*` both for a dependency this
-        # scanner will not guess at (a path or table value) AND for every caret,
-        # because a `^` is not a digit. So this arm's original claim — "path or
-        # table form: the lock is the only witness" — is true of one caller and
-        # false of the other, and the second one is the common case.
+        # ⚠ THIS ARM IS UNREACHABLE UNDER THE CURRENT ARM ORDERING, AND IT IS LEFT
+        # IN PLACE DELIBERATELY. The `!= =*` refusal immediately above it catches a
+        # literal `*` pin first and `continue`s, so nothing arrives here. Verified
+        # BY HAND, NOT BY A FIXTURE IN THE SUITE: a tree whose manifest pins
+        # `archimedes-codes-harness-core = "*"` (all six rewritten) against a lock
+        # at `0.12.12` exits 1 with "does not pin the engine family exactly" and
+        # names `"*"` as the requirement — the refusal's message, not this arm's —
+        # and the same tree exits 0 on `main`. Nothing in
+        # `check-versions.test.sh` builds that shape, so re-measure it before
+        # trusting this sentence.
         #
-        # The CONSEQUENCE, stated plainly because it is a gap and not a design:
-        # skipping here means a caret requirement is UNCOMPARABLE against the
-        # lock. Measured, `^0.13.0` over a lock at `0.12.12` — a different MAJOR —
-        # prints "versions match" and exits 0, and so does `^0.13.12`. Assertion 3
-        # therefore judges ONLY the exact (`=`) pins in this manifest.
-        # Assertion 1 registry test is what catches a package that resolved from
-        # the tree instead, and it is the only other rule with any teeth over a
-        # caret pin. Recorded, not fixed.
+        # This comment used to claim the arm was reached by two shapes — a path or
+        # table value AND every caret — and that the second was the common case.
+        # Both halves are false now. `pin_of` no longer rewrites a caret to `*` (it
+        # returns the requirement as written), and a `*` pin is caught above.
+        #
+        # The arm stays because deleting it is out of scope for this change, and
+        # because a reader who reorders the arms — refusal below this one, say —
+        # will find it reachable again. Do not cite it as live behaviour.
         continue
       fi
       if [[ "$pin" == =* ]]; then
@@ -701,18 +887,18 @@ check_engine_versions_agree() {
         # to the `else` branch at the foot of this loop and was compared on
         # `major.minor` ONLY. Measured:
         # `=0.12.13` in the manifest against `0.12.12` in the lock printed
-        # "versions match" and exited 0 on `31916a5`'s script — a patch-level pin
-        # drift sailed through the one assertion whose whole job is to catch a pin
-        # nobody bumped. The existing fixture could not see it, and NOT for the
-        # reason this sentence used to name. It was not that 11e's `=0.13.0`
-        # tripped any caret comparison: measured, a caret form against a lock of
-        # another MAJOR (`^0.13.0` over `0.12.12`) prints "versions match" and
-        # exits 0 on BOTH this script and `31916a5`'s — but NOT because of
+        # "versions match" and exited 0 on the script `31916a5` shipped — a
+        # patch-level pin drift sailed through the one assertion whose whole job is
+        # to catch a pin nobody bumped. The existing fixture could not see it, and
+        # NOT for the reason this sentence used to name. It was not that 11e's
+        # `=0.13.0` tripped any caret comparison: measured, a caret form against a
+        # lock of another MAJOR (`^0.13.0` over `0.12.12`) printed "versions match"
+        # and exited 0 on BOTH this script and `31916a5`'s — but NOT because of
         # anything the `else` branch does. The caret never reaches that branch:
-        # `pin_of` has already turned `^0.13.0` into `*` (its `if (req !~ /^[0-9]/)
-        # return "*"` test), so the `*` arm above skips the comparison before any
-        # major/minor is extracted. The `want_major="^0"` explanation this comment
-        # used to give describes code the caret never runs.
+        # `pin_of` turned `^0.13.0` into `*` (its "does it start with a digit?"
+        # test), so the `*` arm above skipped the comparison before any major/minor
+        # was extracted. The `want_major="^0"` explanation this comment used to
+        # give describes code the caret never runs.
         #
         # And 11e was NOT reddened by the exact-string comparison either — that is
         # the second half of the wrong mechanism. Measured, 11e's shape (`=0.13.0`
@@ -722,15 +908,28 @@ check_engine_versions_agree() {
         # a PATCH-level drift, which keeps the same M.m and differs only below the
         # point that branch looks at — so it stays green there and reddens only
         # once the `=` is kept and this arm compares the string. No caret-handling
-        # code was involved on either side of that.
+        # code was involved on either side of that. `31916a5` is a hash quoted from
+        # this comment's own history, not a citation: it is not reachable from
+        # `main`, and every claim above was measured before the crates.io move.
         #
-        # Which leaves the `else` branch's major/minor comparison UNTESTED for
-        # refusal by any shape cargo writes for a caret, since only a bare
-        # requirement reaches it. So the stated contract was stronger than the
-        # implementation, in the direction that matters.
+        # The `else` branch's major/minor comparison is now UNREACHABLE FOR EVERY
+        # POSSIBLE OUTPUT OF THIS FUNCTION, by construction rather than by shape:
+        # the `!= =*` refusal above catches everything not `=`-prefixed, so only an
+        # `=`-prefixed pin reaches the pair of arms below it, and EVERY `=`-prefixed
+        # pin takes this arm. Enumerated: `=0`, `=latest` and `==latest` all get
+        # this arm's message; bare `0.12.13`, a caret, a tilde and `*` all get the
+        # refusal. Nothing reaches `else`. It stays because deleting it is out of
+        # scope for this change, NOT because leaving it is free — a reader who
+        # reorders the arms will find it reachable again, and its comparison is now
+        # the loosest rule in the function.
         #
-        # The leading `=` is now KEPT and this tests the FORM first.
-        local want="${pin#=}"
+        # The leading `=`s are KEPT, and `==0.12.12` — legal cargo exact syntax —
+        # is accepted here alongside `=0.12.12`. The strip below removes EVERY
+        # leading `=` (`##`, not `#`): stripping exactly one left `==0.12.12`
+        # comparing `=0.12.12` against the lock's `0.12.12`, which false-refused a
+        # healthy tree. `double-eq-exact-agrees` in `check-versions.test.sh` is
+        # the fixture that pins it.
+        local want="${pin##*=}"
         [[ "$resolved" == "$want" ]] || mismatch+=("  $pname: $HARNESS_MANIFEST pins \"$pin\" but Cargo.lock resolves $resolved — an exact (\"=\") pin is compared exactly, so a PATCH-level drift counts")
       else
         local want_major="${pin%%.*}"
@@ -752,6 +951,24 @@ check_engine_versions_agree() {
       for m in "${mismatch[@]}"; do printf '%s\n' "$m"; done
       echo "  the manifest states the version the app is BUILT against; the lock states the one cargo RESOLVES"
       echo "  fix whichever is stale — a lock that drifted is \`cargo update -p <crate>\`, a manifest that drifted is a pin someone forgot to bump"
+    } >&2
+    return 1
+  fi
+  if (( ${#nonexact[@]} > 0 )); then
+    # HISTORY FOR THE READER OF THE CODE, NOT OF THE FAILURE — this used to be a
+    # fourth line of the message, and on a tree refusing a tilde, a bare pin or a
+    # `*` the operator was handed a paragraph about a caret they do not have. It
+    # belongs here: a caret is precisely the shape this guard used to skip
+    # silently, because before the exact-form rule landed the comparison never ran
+    # at all — measured, `^0.13.0` over a lock at `0.12.12` printed "versions
+    # match" and exited 0 (re-measured on `main`, `d0d621e`: exit 0). That is why
+    # the refusal is on FORM and not on a comparison.
+    {
+      echo "error: $HARNESS_MANIFEST does not pin the engine family exactly"
+      local n
+      for n in "${nonexact[@]}"; do printf '%s\n' "$n"; done
+      echo "  every $HARNESS_PREFIX* requirement must be the exact form \"=X.Y.Z\": a range admits several versions, so there is no single one for the lock to agree with"
+      echo "  fix it by pinning exactly (\"=X.Y.Z\" on each of the six) and then \`cargo update -p <crate>\` so the lock agrees"
     } >&2
     return 1
   fi
