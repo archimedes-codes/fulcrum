@@ -466,35 +466,39 @@ harness_manifest_pins() {
       #     The scan finds the FIRST quote after the leading whitespace and strips
       #     its closing copy, so a doubled quote is a limit of the strip and not a
       #     wrong exit: `""=0.12.12""` unwraps the OUTER pair and returns
-      #     `=0.12.12"`. Step (3) is what stops that from being accepted: it is
-      #     `=`-prefixed, so a naive "strip the leading `=`" would hand the exact
-      #     arm `0.12.12"` and refuse a tree that differs from the lock by nothing
-      #     but a dangling quote.
+      #     `=0.12.12"`. That is still `=`-prefixed, so assertion 3 takes the
+      #     exact arm, strips the leading `=` and compares `0.12.12"` against the
+      #     lock — a disagreement, not an acceptance, and the dangling quote is
+      #     visible in the message rather than silently compared away.
       #
-      # (3) RECOGNISE THE EXACT FORM, AND RETURN THE VALUE UNMUTATED EITHER WAY.
-      #     The test is the only thing this step does. If what is left after
-      #     unwrapping is the exact shape `=X.Y.Z` / `==X.Y.Z`, the pin is exact;
-      #     everything else goes to assertion 3, where the `!= =*` arm refuses it and
-      #     names it. The value itself is returned AS WRITTEN in both cases —
-      #     comment dropped and one quote layer unwrapped, but no character added
-      #     or removed from the requirement itself.
+      # (3) RETURN THE VALUE UNMUTATED. This step removes nothing and tests
+      #     nothing: the comment is already gone, one quote layer is already
+      #     unwrapped, and the trailing comma and whitespace are already off. What
+      #     is left IS the requirement, and it goes out as written — no character
+      #     added or removed.
       #
-      #     ⚠ THE ORDER OF THESE LINES IS THE WHOLE STEP, AND GETTING IT WRONG IS
-      #     SILENT. Measured: stripping the leading `=`s FIRST and then testing the
-      #     shape left `0.12.12` — no `=` left to test — so the exact shape was
-      #     never recognised, every exact pin on the tree was returned BARE, and
-      #     the guard refused a perfectly healthy tree with `requires "0.12.12"`.
-      #     The test has to run on the value BEFORE the `=`s come off.
+      #     THE FORM TEST IS NOT HERE, AND IT IS NOT SUPPOSED TO BE. Deciding
+      #     whether a pin is exact, assertion 3 decides it, and it does so with
+      #     `[[ "$pin" != =* ]]`: a pin carrying a leading `=` takes the exact arm,
+      #     which strips EVERY leading `=` and compares the rest as a string, and
+      #     everything else takes the exact-FORM refusal. `pin_of` deliberately
+      #     does not second-guess that, because the value it returns is what the
+      #     guard JUDGES and what its messages PRINT, and a form decided here would
+      #     be a form the operator never wrote.
       #
-      #     ⚠ AND THE `=` COUNT IS NOT NORMALISED. An earlier draft of this step
-      #     put back exactly one `=` on the exact shape, on the theory that one is
-      #     all the comparison needs. Measured, that was a defect and not a
-      #     tidy-up: a manifest pinning `=0.12.13` against a lock at `0.12.12` was
-      #     reported as `pins "==0.12.13"` — the guard invented a second `=` and
-      #     sent an operator to go looking for one the manifest does not have. The
-      #     value is what the guard judges AND what it prints, so it has to be the
-      #     string the author wrote. `commented-version-hides-drift` asserts the
-      #     printed form and is what reddens if the normalisation comes back.
+      #     ⚠ THE PREVIOUS DRAFT OF THIS COMMENT DESCRIBED A TEST THAT IS NOT IN
+      #     THE CODE, and it is worth naming why rather than just deleting the
+      #     sentence. An earlier draft normalised the exact form here — it tested
+      #     the shape and put one `=` back — and a later review round was right
+      #     that the test belonged nowhere: the value is printed, so a normalised
+      #     form is a requirement the author did not write. Measured, a manifest
+      #     pinning `=0.12.13` against a lock at `0.12.12` was reported as
+      #     `pins "==0.12.13"` and an operator was sent to go looking for a second
+      #     `=` that is not there. Both the test and the `sub(/^=+/, "", req)` that
+      #     fed it are gone; this comment now describes the code that is here. The
+      #     mutation that reddens the regression is recorded in
+      #     `check-versions.test.sh` as "normalise the exact `=` count on the way
+      #     out", which is a mutation you can actually run against this file.
       #
       #     There is deliberately NO branch for a bare digit either. A bare
       #     `0.12.12` is returned bare and the refusal names it, which is the same
@@ -517,9 +521,9 @@ harness_manifest_pins() {
       #     opposite verdicts, and the verdict this branch reaches is the stricter
       #     of the two.
       #   * `{ version = "=0.12.12" }` and `{ path = "../harness-core" }` come back
-      #     as written, braces and all. The first is NOT rescued by (3): the
-      #     whitespace before `{` means the `=` is not at index 1, so nothing is
-      #     stripped and the table is refused on form. A path value is refused
+      #     as written, braces and all. Neither is rescued: the whitespace before
+      #     `{` means the `=` is not at index 1, so assertion 3 does not see a
+      #     leading `=` and the table is refused on form. A path value is refused
       #     too, and neither is a thing cargo writes for a registry pin.
       if (match(line, /=/)) req = substr(line, RSTART + 1)
       else { req = line; sub(/^.*=/, "", req) }

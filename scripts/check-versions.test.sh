@@ -902,8 +902,28 @@ assert_contains "the manifest-only umbrella says it came from the manifest" "man
 #       64 ok / 16 FAIL across every fixture that pins an exact pin, including
 #       the real tree. That is the mutation that proves the exact arm is live:
 #       with it, a healthy tree is refused.
-#   And the two that are NOT, recorded so the next reader does not have to
-#   rediscover them: deleting the comment strip, and moving it after the unwrap.
+#
+#   ⚠ THE THIRD MUTATION ABOVE IS A HISTORY NOTE, NOT SOMETHING YOU CAN RUN
+#   AGAINST THIS FILE. It was measured while `pin_of` still carried a shape test
+#   of its own; the test and the `sub(/^=+/, "", req)` that fed it are gone, so
+#   there is no ordering left to reorder and the mutation cannot be planted.
+#   Re-run the first two, which are both against live code:
+#     * restore `gsub(/^[[:space:]]*"[[:space:]]*|"[[:space:]]*[,[:space:]]*$/,
+#       "", req)` in place of the scan -> 3 FAIL, all in
+#       `single-quoted-exact-agrees`
+#     * put `if (req ~ /^==?[0-9]/) return "=" req` and
+#       `sub(/^=+/, "", req)` back at the foot of `pin_of` -> 2 FAIL, both in
+#       `commented-version-hides-drift`
+#   What the exact arm being LIVE is proved by now is simpler and needs no
+#   mutation at all: plant a non-exact pin on the real tree and watch the guard
+#   redden. `archimedes-codes-harness-core = "^0.12.12"` in
+#   `src-tauri/Cargo.toml` exits 1 with `does not pin the engine family exactly`
+#   and names `^0.12.12`; a bare `0.12.12` at the SAME version the lock resolves
+#   also exits 1, which is the shape that proves the rule is on FORM and not on
+#   the comparison. `git checkout -- src-tauri/Cargo.toml` and it is green again.
+#   And the two that are NOT load-bearing, recorded so the next reader does not
+#   have to rediscover them: deleting the comment strip, and moving it after the
+#   unwrap.
 root="$tmp_root/harness-unresolved-harness-block"
 make_lock_fixture "$root" "1.2.3" "0.12.12"
 # Drop the app block's resolved-dependency line for `core` and leave `core`'s own
