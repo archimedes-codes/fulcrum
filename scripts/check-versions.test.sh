@@ -252,8 +252,8 @@ assert_eq "a missing --tag leaves the three-file check alone" "1" "$status"
 #
 # The thirteen cases below — 11a to 11j, plus `caret-major-refused`,
 # `double-eq-exact-agrees` and `quoted-key-exact-agrees` — are the whole reason
-# this file grew a second fixture
-# builder. Before the move to crates.io the family was seven `[workspace] members`
+# this file grew a second fixture builder. Before the move to crates.io the family
+# was seven `[workspace] members`
 # vendored into the tree, and `make_fixture` writes no workspace and no lockfile,
 # so all 8 `make_fixture` sites above passed whatever the guard did — this
 # behaviour had ZERO coverage. The counts split, and the split matters: 8
@@ -281,6 +281,23 @@ make_lock_fixture "$root" "1.2.3" "0.12.12"
 run_check "$root"
 assert_eq "an agreeing six-crate harness family exits 0" "0" "$status"
 assert_contains "an agreeing family still reports the app version" "versions match: 1.2.3" "$output"
+# THE NEGATIVE HALF OF A HEALTHY TREE. Both requirement-string needles in this
+# section are asserted on a REFUSAL fixture (the two caret cases), so nothing so
+# far said that a healthy tree emits no refusal AT ALL. The needle is the
+# exact-form refusal's own header — emitted at exactly ONE place in
+# `check-versions.sh`, inside the `nonexact` arm, so a tree that prints it has a
+# manifest pin that is not `=`-prefixed. On this fixture the whole output is
+# `versions match: 1.2.3` (measured), so the needle is absent by one line.
+# Inline `if [[ … ]]` and not a helper: this file has no negative-assert helper,
+# and this is the third negative check in it — the other two are under
+# `quoted-key-exact-agrees` and `harness-unresolved-harness-block`.
+if [[ "$output" == *"does not pin the engine family exactly"* ]]; then
+  echo "FAIL the healthy tree emits no exact-form refusal"
+  echo "       actual output: $output"
+  failures=$((failures + 1))
+else
+  echo "ok   the healthy tree emits no exact-form refusal"
+fi
 
 # 11b. Two versions in one family -> exit 1, naming BOTH numbers. This is the
 #      original failure mode the guard was written for, preserved across the move:

@@ -337,15 +337,21 @@ harness_family_scan() {
 #     comparing, so `==0.12.12` is compared as `0.12.12` against the lock and a
 #     healthy tree is not false-refused;
 #   * EVERYTHING ELSE is returned AS WRITTEN — a literal `*`, a caret, a tilde,
-#     a bare `0.12.12`, a path. That is what lets the refusal name the
-#     requirement instead of a placeholder: measured on a fixture whose manifest
+#     a bare `0.12.12`. That is what lets the refusal name the requirement
+#     instead of a placeholder: measured on a fixture whose manifest
 #     says `^0.12.12`, the guard prints `requires "^0.12.12"`, and it never
-#     prints `requires "*"`. A TABLE VALUE is refused too but NOT as written —
-#     the `gsub` below unwraps a quoted string at each END of the value only, so
-#     `core = { version = "=0.12.12" }` comes back as ` { version = "=0.12.12" }`,
-#     leading space and braces and all; measured, that shape is refused with the
-#     whole table printed as the requirement (and it exits 0 on `main`, which
-#     has no refusal).
+#     prints `requires "*"`. A TABLE VALUE is refused too but NOT as written, and
+#     this covers a table of EITHER kind — `version` or `path`. The `gsub` below
+#     unwraps a quoted string at each END of the value only, so what comes back is
+#     the RAW TEXT AFTER THE FIRST `=`: the leading space, the braces and any
+#     trailing comma at the far end all stay. Measured, both shapes come back with
+#     the space and the braces attached:
+#     `core = { version = "=0.12.12" }` returns
+#     ` { version = "=0.12.12" }`, and `core = { path = "../harness-core" }`
+#     returns ` { path = "../harness-core" }`. Each is refused with the whole
+#     table printed as the requirement, and both exit 0 on `main`, which has no
+#     refusal at all. "A path" therefore does NOT belong in the as-written list
+#     above: a `path` value is refused, just not as written.
 #
 # So `*` carries exactly ONE meaning here — the manifest wrote `*` — because
 # nothing in this function rewrites anything: a literal `*` is the second rule's
@@ -393,6 +399,35 @@ harness_manifest_pins() {
       # return the KEY as the requirement, and the refusal then named a crate name.
       # The table test below admits a quoted key (`"?`), so both shapes are read.
       # The strip then unwraps quotes, whitespace and a trailing comma from the VALUE.
+      # ONE LAYER AT EACH END, IN ONE PASS — the `gsub` is a single left-to-right
+      # scan over an alternation, so it cannot peel a second layer off either end.
+      # Two shapes it therefore does NOT unwrap, both MEASURED on a fixture whose
+      # `core` pin is the shape named (the lock stays at 0.12.12):
+      #   * `"=0.12.12" # engine` — a trailing `#` comment. The value comes back
+      #     `=0.12.12" # engine`, the dangling quote still attached. It is `=`-
+      #     prefixed, so it takes the EXACT arm and the guard refuses it as a
+      #     DISAGREEMENT ("pins \"=0.12.12\" # engine\" but Cargo.lock resolves
+      #     0.12.12"), exit 1 — not accepted.
+      #   * `""=0.12.12""` — a doubled quote. One layer comes off each end and the
+      #     result is `=0.12.12"` — the trailing quote left behind. That is not
+      #     `=`-prefixed, so it takes the exact-FORM refusal, exit 1.
+      # Neither shape is accepted, so this is a limit of what the strip claims, not
+      # a wrong exit. The near-miss that DOES change the message: an UNQUOTED value
+      # with a leading space keeps that space, because the leading `[[:space:]]*`
+      # alternative is only ever reached once a `"` follows it.
+      # MEASURED, `archimedes-codes-harness-core = =0.12.12,` (note: unquoted — the
+      # quoted `" =0.12.12"` loses its space and is accepted as exact): the
+      # requirement comes back ` =0.12.12,`, space and comma both kept, so it is
+      # not `=`-prefixed and takes the DISAGREEMENT message rather than the
+      # exact-form refusal. Exit is 1 on this branch either way. `main` does NOT
+      # identically here, and the difference is the reason the strip has to keep
+      # the space: MEASURED on the same fixture, `main` (`d0d621e`) exits 0 with
+      # `versions match: 1.2.3` — it ACCEPTS the shape. Its `pin_of` takes the
+      # unquoted branch and strips EVERY `,` and space wherever they sit
+      # (`gsub(/[][,[:space:]]/, "", req)`), so the leading space goes too, the
+      # requirement becomes `=0.12.12`, the `/^=/` arm returns it, and the guard
+      # compares it exactly against the lock and passes. This branch keeps the
+      # space, so the same line is refused here. Same fixture, opposite verdicts.
       if (match(line, /=/)) req = substr(line, RSTART + 1)
       else { req = line; sub(/^.*=/, "", req) }
       gsub(/^[[:space:]]*"[[:space:]]*|"[[:space:]]*[,[:space:]]*$/, "", req)
