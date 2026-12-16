@@ -38,7 +38,7 @@ jobs:
   create-release:
     name: Create the draft release
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: avrea-ubuntu-latest-2-vcpu
     # Explicit, not the runner's implicit default: `gh` inside a `run:` step only
     # finds a token when one is in its environment, and the implicit
     # `GITHUB_TOKEN` that `actions/checkout` and the toolkit injects for us is a
@@ -115,9 +115,9 @@ jobs:
           # ship on one glibc baseline. The shipped AppImage's minimum glibc is
           # the BUILD runner's — there is no auto-compat magic, so building on a
           # newer image than CI tests on would ship something CI never proved.
-          - os: windows-latest
+          - os: avrea-windows-latest-2-vcpu
             args: ""
-          - os: ubuntu-latest
+          - os: avrea-ubuntu-latest-2-vcpu
             args: ""
 
           # ----------------------------------------------------------------
@@ -167,7 +167,7 @@ jobs:
           # (e) `--no-sign` in dispatch mode applies to this row too, so a
           #     rehearsal proves the universal COMPILE and not the signature; on
           #     the tag path nothing is appended and signing stays on.
-          - os: warp-macos-26-arm64-6x
+          - os: avrea-macos-26-8-vcpu
             args: "--target universal-apple-darwin"
           # ----------------------------------------------------------------
     env:
@@ -602,7 +602,7 @@ jobs:
     # `== 'success'` for BOTH jobs: nothing may go public unless the release
     # object exists and every platform's bundles were uploaded.
     if: always() && needs.create-release.result == 'success' && needs.build.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: avrea-ubuntu-latest-2-vcpu
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ needs.create-release.outputs.tag }}

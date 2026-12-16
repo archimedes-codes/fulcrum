@@ -91,7 +91,7 @@ jobs:
       # to discover, which is the slowest possible way to read the list.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, warp-macos-26-arm64-6x]
+        os: [avrea-ubuntu-latest-2-vcpu, avrea-windows-latest-2-vcpu, avrea-macos-26-8-vcpu]
 
     env:
       # Inherited by every process the Rust suite spawns, so the stray-process
@@ -457,7 +457,7 @@ jobs:
   # one answer.
   scripts:
     name: Shell scripts
-    runs-on: ubuntu-latest
+    runs-on: avrea-ubuntu-latest-2-vcpu
     env:
       # The same value `lint-test-build` exports, and the same reason it is a
       # JOB-level `env` rather than a step-level one: `check-no-stray-processes.sh`
