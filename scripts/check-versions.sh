@@ -328,25 +328,34 @@ harness_family_scan() {
 # Emits `pin|<name>|<requirement>` for every `archimedes-codes-harness*`
 # requirement in a manifest dependency table, in the manifest's OWN notation.
 # Nothing is rewritten to a stand-in any more, so the form that arrives at
-# assertion 3 is the form the manifest actually wrote:
+# assertion 3 is the form the manifest actually wrote. There are TWO rules and
+# they cover every input:
 #
-#   * `=0.12.12` and `==0.12.12` are returned WHOLE, `=` included. Both are
-#     exact-pin syntax and both are accepted as exact: assertion 3's exact arm
-#     strips EVERY leading `=` before comparing, so `==0.12.12` is compared as
-#     `0.12.12` against the lock and a healthy tree is not false-refused;
-#   * a literal `*` is returned as `*`, and ONLY a literal `*` is;
-#   * EVERYTHING ELSE — a caret, a tilde, a bare `0.12.12`, a comparison
-#     operator, a path or a table value — is returned AS WRITTEN. That is what
-#     lets the refusal name the requirement instead of a placeholder: measured
-#     on a fixture whose manifest says `^0.12.12`, the guard prints
-#     `requires "^0.12.12"`, and it never prints `requires "*"`.
+#   * `=X.Y.Z` / `==X.Y.Z` — an `=`, an optional second `=`, then a DIGIT — is
+#     returned WHOLE, `=` included. Both are exact-pin syntax and both are
+#     accepted as exact: assertion 3's exact arm strips EVERY leading `=` before
+#     comparing, so `==0.12.12` is compared as `0.12.12` against the lock and a
+#     healthy tree is not false-refused;
+#   * EVERYTHING ELSE is returned AS WRITTEN — a literal `*`, a caret, a tilde,
+#     a bare `0.12.12`, a path. That is what lets the refusal name the
+#     requirement instead of a placeholder: measured on a fixture whose manifest
+#     says `^0.12.12`, the guard prints `requires "^0.12.12"`, and it never
+#     prints `requires "*"`. A TABLE VALUE is refused too but NOT as written —
+#     the `gsub` below unwraps a quoted string at each END of the value only, so
+#     `core = { version = "=0.12.12" }` comes back as ` { version = "=0.12.12" }`,
+#     leading space and braces and all; measured, that shape is refused with the
+#     whole table printed as the requirement (and it exits 0 on `main`, which
+#     has no refusal).
 #
-# So `*` carries exactly ONE meaning here — the manifest wrote `*` — and nothing
-# downstream has to guess whether a `*` was requested or invented by this
-# scanner. The three tests above add up to "starts with `=`, or is a literal
-# `*`, or comes back as written", and note that `==0.12.12` satisfies the first
-# test but NOT a "starts with `=X.Y.Z`" reading of it — which is why the exact
-# arm's strip is `##` and not `#`.
+# So `*` carries exactly ONE meaning here — the manifest wrote `*` — because
+# nothing in this function rewrites anything: a literal `*` is the second rule's
+# "returned as written", not the output of a test that recognised it, and `**` or
+# `*/2.0` come back as `**` and `*/2.0`. Nothing downstream has to guess whether
+# a `*` was requested or invented by this scanner. The two rules above add up to
+# "= then an optional second `=` then a digit, or comes back as written", and
+# note that `==0.12.12` satisfies the first rule but NOT a "starts with
+# `=X.Y.Z`" reading of it — which is why the exact arm's strip is `##` and not
+# `#`.
 #
 # THE `=` IS PART OF THE VALUE, AND IT IS NOT DECORATION. Assertion 3 decides
 # what to do with a requirement by the form it arrives in: an `=`-prefixed pin is
@@ -378,10 +387,16 @@ harness_manifest_pins() {
   awk -v prefix="$HARNESS_PREFIX" '
     function pin_of(line,    req) {
       req = ""
-      if (match(line, /"[^"]*"/)) req = substr(line, RSTART + 1, RLENGTH - 2)
-      else { req = line; sub(/^.*=/, "", req); gsub(/[][,[:space:]]/, "", req) }
+      # Split on the FIRST `=` and take what follows, because a legal TOML QUOTED
+      # KEY carries its own quoted string BEFORE the `=`: reading the first quoted
+      # string on the line instead made `"archimedes-codes-harness-core" = "=0.12.12"`
+      # return the KEY as the requirement, and the refusal then named a crate name.
+      # The table test below admits a quoted key (`"?`), so both shapes are read.
+      # The strip then unwraps quotes, whitespace and a trailing comma from the VALUE.
+      if (match(line, /=/)) req = substr(line, RSTART + 1)
+      else { req = line; sub(/^.*=/, "", req) }
+      gsub(/^[[:space:]]*"[[:space:]]*|"[[:space:]]*[,[:space:]]*$/, "", req)
       if (req ~ /^==?[0-9]/) return req
-      if (req ~ /^[*]/) return "*"
       return req
     }
     /^[[:space:]]*\[/ {
@@ -697,11 +712,14 @@ check_engine_versions_agree() {
       if [[ "$pin" == \** ]]; then
         # ⚠ THIS ARM IS UNREACHABLE UNDER THE CURRENT ARM ORDERING, AND IT IS LEFT
         # IN PLACE DELIBERATELY. The `!= =*` refusal immediately above it catches a
-        # literal `*` pin first and `continue`s, so nothing arrives here. Verified,
-        # not assumed: a fixture whose manifest pins `archimedes-codes-harness-core
-        # = "*"` against a lock at `0.12.12` exits 1 with "does not pin the engine
-        # family exactly" and names `"*"` as the requirement — the refusal's
-        # message, not this arm's. It exited 0 before the exact-form rule landed.
+        # literal `*` pin first and `continue`s, so nothing arrives here. Verified
+        # BY HAND, NOT BY A FIXTURE IN THE SUITE: a tree whose manifest pins
+        # `archimedes-codes-harness-core = "*"` (all six rewritten) against a lock
+        # at `0.12.12` exits 1 with "does not pin the engine family exactly" and
+        # names `"*"` as the requirement — the refusal's message, not this arm's —
+        # and the same tree exits 0 on `main`. Nothing in
+        # `check-versions.test.sh` builds that shape, so re-measure it before
+        # trusting this sentence.
         #
         # This comment used to claim the arm was reached by two shapes — a path or
         # table value AND every caret — and that the second was the common case.
@@ -790,12 +808,19 @@ check_engine_versions_agree() {
     return 1
   fi
   if (( ${#nonexact[@]} > 0 )); then
+    # HISTORY FOR THE READER OF THE CODE, NOT OF THE FAILURE — this used to be a
+    # fourth line of the message, and on a tree refusing a tilde, a bare pin or a
+    # `*` the operator was handed a paragraph about a caret they do not have. It
+    # belongs here: a caret is precisely the shape this guard used to skip
+    # silently, because before the exact-form rule landed the comparison never ran
+    # at all — measured, `^0.13.0` over a lock at `0.12.12` printed "versions
+    # match" and exited 0 (re-measured on `main`, `d0d621e`: exit 0). That is why
+    # the refusal is on FORM and not on a comparison.
     {
       echo "error: $HARNESS_MANIFEST does not pin the engine family exactly"
       local n
       for n in "${nonexact[@]}"; do printf '%s\n' "$n"; done
       echo "  every $HARNESS_PREFIX* requirement must be the exact form \"=X.Y.Z\": a range admits several versions, so there is no single one for the lock to agree with"
-      echo "  and a caret is precisely the shape this guard used to skip silently: before the exact-form rule landed, the comparison never ran, so \"^0.13.0\" over a lock at 0.12.12 printed \"versions match\" and exited 0"
       echo "  fix it by pinning exactly (\"=X.Y.Z\" on each of the six) and then \`cargo update -p <crate>\` so the lock agrees"
     } >&2
     return 1

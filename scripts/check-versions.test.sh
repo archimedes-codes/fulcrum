@@ -250,14 +250,15 @@ assert_eq "a missing --tag leaves the three-file check alone" "1" "$status"
 
 # ── 11. The engine family, read from the LOCKFILE ────────────────────────────
 #
-# The twelve cases below — 11a to 11j, plus `caret-major-refused` and
-# `double-eq-exact-agrees` — are the whole reason this file grew a second fixture
+# The thirteen cases below — 11a to 11j, plus `caret-major-refused`,
+# `double-eq-exact-agrees` and `quoted-key-exact-agrees` — are the whole reason
+# this file grew a second fixture
 # builder. Before the move to crates.io the family was seven `[workspace] members`
 # vendored into the tree, and `make_fixture` writes no workspace and no lockfile,
 # so all 8 `make_fixture` sites above passed whatever the guard did — this
 # behaviour had ZERO coverage. The counts split, and the split matters: 8
-# `make_fixture` sites sit above this paragraph and 12 `make_lock_fixture` sites
-# sit below it, 8 + 12 = 20 fixtures in the file, and only the second group
+# `make_fixture` sites sit above this paragraph and 13 `make_lock_fixture` sites
+# sit below it, 8 + 13 = 21 fixtures in the file, and only the second group
 # exercises the engine family at all. Each case plants ONE regression and asserts
 # the guard refuses it for that reason alone; a fixture that passes on the broken
 # lock proves nothing, so each one was mutation-proved by breaking the assertion
@@ -520,6 +521,60 @@ sed 's/"=0\.12\.12"/"==0.12.12"/' "$root/src-tauri/Cargo.toml" >"$root/src-tauri
 run_check "$root"
 assert_eq "a double-equals exact pin agrees with the lock and exits 0" "0" "$status"
 assert_contains "the double-equals pin reports the app version" "versions match: 1.2.3" "$output"
+
+# 11h-4. A QUOTED-KEY manifest with exact pins is HEALTHY -> exit 0. This fixture
+#        pins the value extraction in `pin_of`: a legal TOML quoted key must NOT be
+#        read as the requirement. The extraction used to take the FIRST quoted
+#        string on the line, which for `"archimedes-codes-harness-core" = "=0.12.12"`
+#        is the KEY, so a perfectly healthy tree was refused with a message naming
+#        the crate name as the requirement.
+#
+#        BASELINE, MEASURED — and it is NOT `main`. Measured by checking out each
+#        baseline's `scripts/check-versions.sh` and running this fixture against it:
+#          * `main` (`d0d621e`): exit 0, `versions match: 1.2.3` — GREEN. main has
+#            no exact-form refusal at all, so the mis-extracted key never became a
+#            refusal; the fixture cannot be a revert-sensitivity for main.
+#          * `31916a5`, `5a5c9e2`, `a5f8309`: exit 0 each, same output — GREEN.
+#            None of the three has the refusal string, so none reddens on this
+#            shape either. (All three are unreachable from `main` and from `HEAD`;
+#            they are quoted here only because the sensitivity table below names
+#            them, and the honest reading of that table is that it says nothing
+#            about this fixture.)
+#          * `HEAD` at the time of writing (`d128e57`, the branch tip before this
+#            fix): exit 1, six lines of `requires "archimedes-codes-harness-core"`
+#            and friends — RED. The refusal arm added on this branch turned a
+#            silently-skipped extraction into a false refusal, and THIS fixture is
+#            what reddens there.
+#        So the claim this fixture pins is branch-local: it is red on the branch tip
+#        that introduced the exact-form refusal and green on every baseline above.
+#
+#        The two needles are the shape of a PASS, and `exit 0` alone would not be
+#        enough: a fixture whose manifest pins nothing is also green, so
+#        `versions match: 1.2.3` is what says the three app files still agree after
+#        the `sed` rewrote the pins, and the quoted-key rewrite is counted below so
+#        a `sed` that silently matched nothing cannot leave this fixture asserting
+#        the unquoted shape it is named after.
+root="$tmp_root/quoted-key-exact-agrees"
+make_lock_fixture "$root" "1.2.3" "0.12.12"
+# The quoted-key form of all six pins. No `/g` and no address beyond the line
+# start, so every one of the six is rewritten — counted, not assumed.
+sed 's/^archimedes-codes-harness-\(.*\) = "=0\.12\.12"/"archimedes-codes-harness-\1" = "=0.12.12"/' \
+  "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
+  mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
+quoted_keys="$(grep -c '^"archimedes-codes-harness-.*" = "=0\.12\.12"$' "$root/src-tauri/Cargo.toml")"
+assert_eq "the quoted-key fixture really rewrote all six pins" "6" "$quoted_keys"
+run_check "$root"
+assert_eq "a quoted-key manifest with exact pins exits 0" "0" "$status"
+assert_contains "the quoted-key manifest reports the app version" "versions match: 1.2.3" "$output"
+# BY NAME: the false refusal named a CRATE NAME as the requirement. That string
+# must not appear anywhere in the output of a healthy tree.
+if [[ "$output" == *'requires "archimedes-codes-harness'* ]]; then
+  echo "FAIL a quoted key is not read as the requirement"
+  echo "       actual output: $output"
+  failures=$((failures + 1))
+else
+  echo "ok   a quoted key is not read as the requirement"
+fi
 
 # 11i. The UMBRELLA required ONLY in the manifest -> exit 1, with the UMBRELLA
 #      message. Nit A. The refusal iterated the lock's resolved requirement lines
