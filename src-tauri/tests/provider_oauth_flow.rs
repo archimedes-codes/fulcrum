@@ -6,7 +6,9 @@
 //! Hermeticity: every exchange hits a `wiremock` server, never a real IdP; no
 //! test launches a real browser (the opener seam is injected); every store
 //! write goes to a `ScratchDir` path (ADR 0078 — dash prefix, no dot), so the
-//! real `dirs::data_dir()/fulcrum/provider-auth.json` is never touched.
+//! real `dirs::data_dir()/archimedes/provider-auth.json` is never touched — the store
+//! the engine resolves, whose stranded `fulcrum/`-era predecessor `migrate.rs` copies
+//! in on first launch (ADR 0145).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -1317,26 +1319,43 @@ async fn store_writes_land_in_the_scratch_path_never_the_real_dir() {
     // to build against said `fulcrum`
     // (`crates/archimedes-codes-harness-core/src/provider_auth/store.rs:155` in the
     // VENDORED tree this desktop used to build against — the same line, one word:
-    // the crates.io 0.12.12 tarball says `archimedes` there) — the Nothing in `src-tauri` overrides it: `auth_file_path()`
+    // the crates.io 0.12.12 tarball says `archimedes` there) — the nothing in `src-tauri` overrides it: `auth_file_path()`
     // has ZERO re-definitions here (measured — every hit is a CALL site or a doc
     // comment naming it), so the desktop reads and writes wherever the engine says.
     //
-    // CONSEQUENCE, stated so it is not discovered later: a user's existing
-    // `<data_dir>/fulcrum/provider-auth.json` is NOT migrated and NOT read — their
-    // OAuth / CLI-SSO / OIDC credentials stop resolving and the providers fall back
-    // to their static `api_key` until they re-authenticate. The two things that DO
-    // stay put are the desktop's OWN dirs, which are `dirs`-joined in
+    // THE OLD PATH, named verbatim, because naming it is the reason this comment
+    // exists: a `v0.1.0` user's `<data_dir>/fulcrum/provider-auth.json` — and
+    // `<data_dir>/fulcrum/mcp-auth.json` beside it, the same one-word change having
+    // stranded both — IS migrated now. `agent/provider_auth/migrate.rs` COPIES both
+    // into `<data_dir>/archimedes/` on the first launch after upgrading (never a
+    // move, never a delete: the old files stay, so a rollback still finds them
+    // where the old build looked), verifies each copy by re-reading it and comparing
+    // key sets, and runs ONLY while the destination is absent, so every later launch
+    // is a no-op and the "which copy wins" branch never fires. No re-authentication:
+    // the OAuth / CLI-SSO / OIDC credentials keep resolving at the engine's own path.
+    // ADR 0145 records the decision, including its retirement condition.
+    //
+    // WHAT STAYS PUT is the desktop's OWN dirs, which are `dirs`-joined in
     // `src-tauri` and never touched by the engine (`lib.rs`'s
     // `base.join("fulcrum")` for `crashlog`/`diagnostics`, `linux_env.rs`,
     // `mail/auth/secret_store.rs`) — so after this change the app's crash log and
     // its provider-auth store are in DIFFERENT per-app directories. That split is
-    // the engine's identity choice landing, and the alternative (re-implementing
-    // `auth_file_path` in the desktop, plus a migration) is an API change across a
-    // registry dependency and a credential-path rewrite, which is out of scope here.
+    // the engine's identity choice landing, and ADR 0145 §5 is now the DOCUMENTED
+    // ruling on it rather than an accident: Fulcrum's own state stays under
+    // `fulcrum/`, because moving it is a silent loss of `fulcrum.db`,
+    // `settings.json`, `email-auth.json` and the mail blobs, not a rename.
+    //
+    // The other alternative is still NOT taken either: the desktop does not
+    // re-implement `auth_file_path` itself. That half is an API change across a
+    // registry dependency and a credential-path rewrite, and a migration was never a
+    // substitute for it — so the credential path moves and the migration carries it.
     //
     // WHAT THIS TEST STILL PINS, unchanged: the FILE name, that the injected path is
     // not the production one, and that the production path is under the DATA dir
-    // rather than `config_dir`. Only the segment's spelling moved.
+    // rather than `config_dir`. Only the segment's spelling moved. The migration above
+    // is deliberately NOT asserted here: under CI neither the old nor the new path
+    // exists, so the copy is a no-op and an assertion on the real path would be
+    // vacuous — `migrate.rs` tests it by path injection instead.
     assert_eq!(
         real.file_name().and_then(|s| s.to_str()),
         Some("provider-auth.json"),

@@ -865,6 +865,24 @@ pub fn run() {
                     )) as Box<dyn std::error::Error>
                 })?;
             }
+            // THE STRANDED-CREDENTIAL MIGRATION — one code line, and its position
+            // is load-bearing, not stylistic. AFTER the `create_dir_all` loop above
+            // (the app's own dirs must exist) and BEFORE `setup_dirs_with_factory_refresher`
+            // below, which calls `init_dir_deps_with_mail` and resolves
+            // `provider_auth::store::auth_file_path()` at `:322-335` — handing that
+            // `PathBuf` to the budget poller and the refresher, where it is CACHED FOR
+            // THE PROCESS LIFETIME (`refresh.rs:434` → `run_loop`'s parameter). A
+            // migration placed after that line is ONE BOOT LATE: the loop re-reads the
+            // file each iteration, so correctness would eventually arrive, but
+            // `next_sleep_millis` maps an empty store to `MAX_SLEEP_MILLIS`
+            // (`refresh.rs:284-292`) — 60 s (`refresh.rs:37`), not one tick.
+            //
+            // `app_data_dir` is `<data_dir>/fulcrum` — which is ALSO the stranded
+            // store's directory, and not by accident: `v0.1.0`'s own `lib.rs:795` was
+            // already `dirs::data_dir().map(|p| p.join("fulcrum"))`. Passing it in
+            // adds no second `dirs::data_dir()` call, which is the ruling this file
+            // states at `:332-333` and `:473`.
+            provider_auth::migrate_stranded_credentials_at_startup(&app_data_dir);
             // The production entry: the shared core WITH the credential
             // refresher (`setup_dirs_with_factory` is the test-facing entry
             // and starts NO loop — see the seam's docs).

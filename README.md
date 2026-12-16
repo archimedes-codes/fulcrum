@@ -70,16 +70,17 @@ The full reasoning, including why an interactive "are you sure?" gate was explic
 
 ## Local-first by construction
 
-Your mail is your mail. Everything the app needs lives in one platform directory:
+Your mail is your mail. Everything the app needs lives in one platform **data** directory per app — and, since the engine swap, the engine keeps its own `archimedes/` directory beside it:
 
 | Platform | Directory |
 |---|---|
 | **Linux** | `~/.local/share/fulcrum` (settings in `~/.config/fulcrum`) |
 | **Windows** | `%APPDATA%\fulcrum` |
 | **macOS** | `~/Library/Application Support/fulcrum` |
+| **Engine state** | `<same platform data dir>/archimedes/` — `provider-auth.json`, `mcp-auth.json` and `supervisor.log` |
 
 - **`mail.db`** — accounts metadata, identities, mailboxes, threads, sanitised messages, attachment metadata, the FTS5 search index, sync state, and the Undo Send outbox. Rebuildable: if it's lost, it re-syncs from your provider.
-- **Credentials never touch that database.** OAuth tokens and API keys live in the OS keyring, with an atomic `0600` file fallback. `mail_accounts` stores only non-secret metadata.
+- **Mail credentials never touch that database.** Mail OAuth tokens and API keys live in the OS keyring, with an atomic `0600` file fallback (`email-auth.json`, under the `fulcrum` directory). `mail_accounts` stores only non-secret metadata. This is a **different store** from the agent engine's coding-tool credentials (`provider-auth.json` / `mcp-auth.json`, under `archimedes/`).
 
 Mail state is deliberately split from the app's other database so that a bursty mail sync — backfill, SSE delta ingestion, FTS5 updates — can never contend with a live agent turn.
 
@@ -150,10 +151,10 @@ second member ever appears, it has to go in *both* lists.
 
 **The coding tools are in the advertised set today, and that is a known gap, not a design.** The engine gates `bash`, the file read/write/edit tools and the shell behind a `coding-tools` cargo feature; that gate is **not present in the published crate** (its manifest has no `[features]` table at all), so it cannot be selected from a registry dependency and Fulcrum keeps every coding tool it has always had. The reason to want them off — mail bodies are untrusted input, and shell access is the path from a poisoned email to your machine — still stands; making it true needs the engine republished with the gate first. There is no `send` verb in any of it: the mail surface is draft-only, and that is the capability this app removes structurally.
 
-⚠ **Where the app keeps its data changed with this swap, and it is breaking for existing installs.** The engine names its own directories and it owns that naming, so the published engine writes the MCP OAuth state to `~/.config/archimedes/` and its debug log under `<data dir>/archimedes/`, where the vendored tree used `fulcrum`. Two consequences:
+⚠ **Where the app keeps its data changed with this swap, and it is breaking for existing installs.** The engine names its own directories and it owns that naming, so the published engine writes its credentials (`provider-auth.json`, `mcp-auth.json`) and its debug log under `<data dir>/archimedes/`, where the vendored tree used `fulcrum` — it calls no `dirs::config_dir()` at all. Two consequences:
 
-- **Credentials already on disk are neither migrated nor read.** Existing OAuth / CLI-SSO / OIDC sign-ins sit at the old `fulcrum` path and the new build looks in `archimedes`, so **you will be asked to sign in again**. Nothing is deleted; the old files are simply not where this build looks. A one-time migration is not implemented and belongs on a card of its own.
-- **The app now spans two per-app directories.** `src-tauri`'s own state — `fulcrum.db`, `crash-*.log`, `diagnostics.log`, `supervisor.log` — still resolves to the `fulcrum` directory, because those paths are this repo's, not the engine's.
+- **Credentials already on disk migrate themselves.** On first launch the app **copies** the stranded OAuth / CLI-SSO / OIDC sign-ins and MCP authorisations from the old `<data dir>/fulcrum/` into the engine's `<data dir>/archimedes/`, re-reads the copies and checks their key sets against the originals, and **keeps the old files** — nothing is deleted and nothing is moved. The copy fires only when the destination is absent, so it is a one-time no-op on every later launch; a user with no old files is unaffected. No re-authentication, ever. The decision and its retirement condition: [ADR 0145](docs/decisions/0145-migrate-the-stranded-credential-store-and-document-the-two-directory-install.md).
+- **The app now spans two per-app directories.** `src-tauri`'s own state — `fulcrum.db`, `crash-*.log`, `diagnostics.log` — still resolves to the `fulcrum` directory, because those paths are this repo's, not the engine's (`supervisor.log` is the engine's debug log, so it is under `archimedes/` with the credentials).
 
 ---
 

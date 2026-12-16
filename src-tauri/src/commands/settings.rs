@@ -444,7 +444,7 @@ pub async fn provider_login_oidc(
 /// shell that supplies the production store path and the real opener — the
 /// `auth_mcp_server` / `authenticate_server` split, so NO test path can reach
 /// `crate::open::open` or the real data-dir store (ruling R3: the real store is
-/// `dirs::data_dir()/fulcrum/provider-auth.json`; a test passes a scratch path).
+/// `dirs::data_dir()/archimedes/provider-auth.json`; a test passes a scratch path).
 pub(crate) async fn provider_login_oidc_with(
     provider_id: &str,
     config: Value,

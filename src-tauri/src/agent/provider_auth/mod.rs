@@ -82,6 +82,23 @@ mod desktop_runner;
 // `pub(crate)` re-export is a fine default and the wrong one here.
 pub use desktop_runner::install_desktop_key_helper_runner;
 
+// ── the STRANDED-CREDENTIAL COPY (the `fulcrum/` → `archimedes/` path move) ───
+// The engine moved BOTH credential paths from `<data_dir>/fulcrum/` to
+// `<data_dir>/archimedes/` and nothing migrated them, so a `v0.1.0` user's
+// sign-ins sit on disk read by nothing. Own module for the reason
+// `desktop_runner` has one: `lib.rs` has zero size-ratchet headroom, so the
+// argument lives in a file whose header is written for exactly that.
+mod migrate;
+// ONE named function, the same shape as the block above, and `pub` for the same
+// reason: an integration target under `src-tauri/tests/` must be able to name it,
+// and a `pub(crate)` re-export is "a fine default and the wrong one here". Note
+// what the `mod` above does NOT permit — the call site in `lib.rs`'s `.setup()`
+// has to spell `provider_auth::migrate_stranded_credentials_at_startup(..)`,
+// because `lib.rs` is the CRATE ROOT and not a descendant of `provider_auth`, so
+// a `provider_auth::migrate::…` spelling from there is a visibility error on the
+// private module. One name out, so `lib.rs` stays at one code line.
+pub use migrate::migrate_stranded_credentials_at_startup;
+
 // ── T7/S7.1 + S7.2: the seven files that moved, as MODULE aliases (six today) ─
 // The exact list this file declared before the move, minus `refresh` (declared
 // above), `headers` (aliased below) and `key_helper` (the crate owns it, but no
