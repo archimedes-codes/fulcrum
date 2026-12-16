@@ -371,12 +371,42 @@ must be written to close **three defects that implementation never noticed**:
    (`…-coding-0.12.12/src/tools/exec/registry.rs:474-481`): a spec is refused precisely
    when its name appears in that list. Gate `tool_specs()` alone and the list empties,
    so a host's `bash`/`read`/`write` is *accepted* instead of dropped. This is why the
-   pair has to gate together.
+   pair has to gate together. **And note what "gated together" does NOT buy: the pair
+   leaves NO reserved names at all, so a host may reuse a disabled one.** The refusal
+   list is derived from `tool_specs()` and from nothing else — the module says so in
+   as many words (`registry.rs:458-462`: "**`tool_specs()` is the name source,
+   deliberately.** … A fourth list of engine-owned names is exactly the failure this
+   module was built to remove"). The refusal works TODAY only because that source is
+   non-empty — measured against the published crate, five engine-owned probe names all
+   come back refused (`TOOL_SPECS_LEN=19`, `HOST_ENTRIES_REFUSED_COUNT=5` over
+   `bash,read,write,sudo_exec,codemode`). Gate both sides and the source empties, so
+   the refusal empties with it: an engine name a host reuses becomes admissible, and
+   then `lookup` (`registry.rs:635-636`, a plain first-match `find`) answers it from
+   the HOST frame while the loop arm that made the name interactive or recursive never
+   runs — the shadowing ADR 0102 lists among its REJECTED options. The pair-gate must
+   therefore carry ONE more decision the pair does not settle: either add an
+   always-present reserved-name list, or state explicitly that hosts may reuse a
+   disabled name. Neither is written down anywhere in the published crate.
 3. **Six dispatch arms stay live in the worker crate.** `LOOP_INTERNAL_SCRIPT`
    (`…-coding-0.12.12/src/tools/exec/registry.rs:570-577`, six entries) and the **six**
    arms in `…-worker-0.12.12/src/harness/loop/tools.rs:187,211,243,260,261,274` are
-   unaffected by a registry gate, so `sudo_exec` (`tools.rs:211`) remains advertised
-   under a pair-gate alone.
+   unaffected by a registry gate. **Say "still callable", never "remains advertised":**
+   a pair-gate removes `sudo_exec` from the ADVERTISED set and leaves the arm reachable.
+   `advertised_tool_specs` (`…-worker-0.12.12/src/harness/loop.rs:2288-2309`) takes its
+   names from `tool_specs()` (line 2293) and appends only registry entries the table
+   does not already carry (2304-2309), so gating the pair removes the spec and nothing
+   re-adds it — `sudo_exec` stops being shown to the model. The arm is a different
+   thing: it is a `match` arm reached only when `lookup` misses
+   (`loop/tools.rs:174-186`, the registry-first lookup, then `186`, the `match`), and
+   `lookup` is a first-match `find` over the
+   registry — measured, `sudo_exec` is NOT a registry entry
+   (`SUDO_EXEC_IS_REGISTRY_ENTRY=false`), so a model that names it anyway falls
+   THROUGH to `tools.rs:211` and runs `sudo_run_flow`. The one thing standing in front
+   of that fall-through is the `enabled_tools` filter at `loop/tools.rs:102`, and it is
+   NOT a stand-in for advertisement: `is_tool_enabled`
+   (`…-core-0.12.12/src/core_tool.rs:228-234`) returns `true` for every name when
+   `enabled_tools` is `None`. Blocking it is a THIRD ask — an arm-level block, or a
+   host that always sends an explicit `enabled_tools` list.
 
 **State that count as six, never seven, and cite the lines.** The figure "7
 loop-internal" in the published crate's own test prose
