@@ -391,10 +391,14 @@ sign-in rather than a log file. The published engine also resolves
   sets; the old files are kept. No re-authentication. Retirement condition and rationale:
   [ADR 0145](docs/decisions/0145-migrate-the-stranded-credential-store-and-document-the-two-directory-install.md).
 - **The app now spans two per-app directories.** `src-tauri`'s own state —
-  `fulcrum.db`, `crash-*.log`, `diagnostics.log` — still
+  `fulcrum.db`, `diagnostics.log`, and the **Supervisor's** `crash-*.log` — still
   resolves to the `fulcrum` directory, because those paths are this repo's and not
   the engine's (`supervisor.log` is the engine's debug log, so it lives under
-  `archimedes/` with the credentials). Do not "fix" that by renaming the engine's directories.
+  `archimedes/` with the credentials). `crash-*.log` is the one exception, and it is
+  split by **shape**: the Workers' crash logs resolve under `archimedes/`, because the
+  engine's worker crate hands the injected hook `base.join("archimedes")` while the
+  Supervisor's hook is installed on `base.join("fulcrum")` — the full occupant lists,
+  both directions, are in [ADR 0145 §5](docs/decisions/0145-migrate-the-stranded-credential-store-and-document-the-two-directory-install.md#5-why-fulcrums-own-directories-stay-under-fulcrum). Do not "fix" that by renaming the engine's directories.
 
 **Why can't we turn off the coding tools?** The published
 `archimedes-codes-harness-coding` 0.12.12 has no `coding-tools` feature — it has no
