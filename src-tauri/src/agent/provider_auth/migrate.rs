@@ -189,37 +189,29 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
     let mcp_entry = std::fs::symlink_metadata(&current_mcp);
     let provider_present = provider_entry.is_ok();
     let mcp_present = mcp_entry.is_ok();
-    // `Ok` but NOT a regular file — a directory, a live symlink to a file (the
-    // target `is_file()` follows and agrees with), or a path the process cannot
-    // `stat` further — still takes the skip branch and can strand a credential
-    // SILENTLY: name it on the always-on channel. The gate deliberately stays on
-    // ENTRY presence: switching it to `is_file()` would START WRITING over a
-    // directory or a symlink, which is strictly worse than skipping. A lookup
-    // `Err` is deliberately NOT named here — a dangling symlink is routine
-    // presence and naming every launch's dangling link would litter a supporter's
-    // diagnostics — and it is not a silent strand either: the skip is recorded
-    // below, and the file the link points at (if any) is not a credential the
-    // engine would ever read through it.
+    // `Ok` but NOT a regular file — a directory, a live symlink, or a path the
+    // process cannot `stat` further — still takes the skip branch and can strand a
+    // credential SILENTLY: name it on the always-on channel. The gate deliberately
+    // stays on ENTRY presence: switching it to `is_file()` would START WRITING over
+    // a directory or a symlink, which is strictly worse than skipping. A lookup
+    // `Err` is deliberately NOT named here — a dangling symlink is routine presence
+    // and naming every launch's dangling link would litter a supporter's diagnostics
+    // — and it is not a silent strand either: the skip is recorded below, and the
+    // file the link points at (if any) is not a credential the engine would ever
+    // read through it. The naming itself is
+    // [`record_blocked_destination`], because a LIVE symlink must not be told to
+    // the user as an entry to clear by hand: the engine's loaders FOLLOW the link,
+    // so the target may hold perfectly usable credentials, and a support advisor
+    // reading "cleared by hand" would delete a link the user still needs. The
+    // message branches on what the entry points at and names the truth either way.
     if let Ok(entry) = &provider_entry {
         if !entry.is_file() {
-            diagnostics::record(&format!(
-                "credential migration: {} exists but is not a regular file (a directory, a \
-                 symlink, or a path that cannot be read), so NOTHING was written over it and the \
-                 stranded copy under fulcrum/ was NOT migrated — the credential stays stranded \
-                 until the entry is cleared by hand",
-                current_provider.display()
-            ));
+            record_blocked_destination(&current_provider);
         }
     }
     if let Ok(entry) = &mcp_entry {
         if !entry.is_file() {
-            diagnostics::record(&format!(
-                "credential migration: {} exists but is not a regular file (a directory, a \
-                 symlink, or a path that cannot be read), so NOTHING was written over it and the \
-                 stranded copy under fulcrum/ was NOT migrated — the credential stays stranded \
-                 until the entry is cleared by hand",
-                current_mcp.display()
-            ));
+            record_blocked_destination(&current_mcp);
         }
     }
     // THE GATE proper, and the one expression the copy blocks read: a destination
@@ -362,6 +354,60 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
         provider_credentials,
         mcp_servers,
     }
+}
+
+/// Name a destination the migration refused to publish onto on the always-on
+/// channel, WITHOUT ever advising the user to clear a LIVE symlink by hand.
+///
+/// The caller has already established the destination is an ENTRY
+/// (`symlink_metadata()` `Ok`) that is not a regular file as the process sees it.
+/// The three shapes get different truths:
+///
+/// - A SYMLINK whose target `is_file()` follows to a real file is WORKING, not
+///   blocked: the engine's loaders follow the link too, so the target may hold
+///   perfectly usable credentials and the migration's skip costs nothing. The
+///   message says so and names the target, and says NOTHING about clearing — a
+///   support advisor reading "cleared by hand" here would delete a link the user
+///   still needs, which is exactly the false warning this branch exists to kill.
+/// - A DANGLING or broken symlink: the link points at nothing readable, so the
+///   stranded copy under `fulcrum/` genuinely stays stranded — but the remedy is
+///   to repair or remove the LINK, not a document at that path, and the message
+///   says that instead of "the entry is cleared by hand".
+/// - Everything else (a directory, a path that cannot be read): the original
+///   wording — the credential stays stranded until the entry is cleared by hand.
+///
+/// `diagnostics::record` is total about its string, so a failed target re-stat
+/// degrades into the dangling branch rather than panicking: nothing in the
+/// migration may fail a launch.
+fn record_blocked_destination(dest: &Path) {
+    if let Ok(meta) = std::fs::symlink_metadata(dest) {
+        if meta.file_type().is_symlink() {
+            if dest.is_file() {
+                diagnostics::record(&format!(
+                    "credential migration: {} is a symlink to a readable file, so the engine \
+                     reads it through the link and NOTHING is stranded behind it — the migration \
+                     deliberately leaves the link untouched (a copy would replace the link with a \
+                     regular file), and the link should NOT be cleared: it is working",
+                    dest.display()
+                ));
+            } else {
+                diagnostics::record(&format!(
+                    "credential migration: {} is a symlink whose target is missing or unreadable, \
+                     so NOTHING was written over it and the stranded copy under fulcrum/ was NOT \
+                     migrated — the credential stays stranded until the symlink itself is \
+                     repaired or removed (no document sits at that path to clear)",
+                    dest.display()
+                ));
+            }
+            return;
+        }
+    }
+    diagnostics::record(&format!(
+        "credential migration: {} exists but is not a regular file (a directory, or a path that \
+         cannot be read), so NOTHING was written over it and the stranded copy under fulcrum/ was \
+         NOT migrated — the credential stays stranded until the entry is cleared by hand",
+        dest.display()
+    ));
 }
 
 /// The startup entry: runs the migration and logs the outcome. Never fails.
@@ -856,6 +902,89 @@ mod tests {
         assert!(
             legacy.path().join(PROVIDER_JSON).exists(),
             "the blocked provider original still survives"
+        );
+    }
+
+    /// PROPERTY: a LIVE symlink at a destination is WORKING PRESENCE, not a blocked
+    /// entry — the link and its target are untouched, the run skips it, and the
+    /// always-on diagnostic says the link should NOT be cleared. This is the false
+    /// warning the review flagged: the engine's loaders FOLLOW a symlink, so the
+    /// target may hold perfectly usable credentials, and a message that told a
+    /// support advisor to "clear the entry by hand" would have them delete a link
+    /// the user still needs. The channel is observable without arming it globally:
+    /// `diagnostics::init(Some(dir))` points it at a scratch dir, `record` appends
+    /// to `FILE_NAME` there, and `init(None)` disarms — with the guard's restore
+    /// behind an `unwrap_or_else` so a panic in the assertions cannot leave the
+    /// PROCESS-wide channel armed at a scratch dir other tests share.
+    #[cfg(unix)]
+    #[test]
+    fn a_live_symlink_destination_is_working_presence_and_the_warning_says_do_not_clear_it() {
+        let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "live-link");
+        let current = legacy.path().join("current");
+        std::fs::create_dir_all(&current).expect("the destination dir");
+        // The target: a REAL file holding a real stranded-era document, reached
+        // through the link. The engine's loaders would read it through the link,
+        // so nothing is stranded behind it.
+        let target = current.join("real-provider-auth.json");
+        std::fs::write(&target, stranded_provider_doc()).expect("the link's target");
+        plant_symlink(&current, PROVIDER_JSON, &target);
+        // The stranded source is present, so the copy block has every reason to
+        // try — and must still leave the link alone.
+        plant(legacy.path(), PROVIDER_JSON, &stranded_provider_doc());
+
+        // ARM the always-on channel at a scratch dir, and DISARM it no matter how
+        // this test ends.
+        let diag_dir = ScratchDir::in_env_temp("provider-auth-migrate-diag-", "live-link");
+        archimedes_codes_harness_core::diagnostics::init(Some(diag_dir.path().to_path_buf()));
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            migrate_stranded_credentials(legacy.path(), &current)
+        }));
+        archimedes_codes_harness_core::diagnostics::init(None);
+        let outcome = outcome.expect("the migration did not panic");
+
+        assert_eq!(
+            outcome,
+            MigrationOutcome::Migrated {
+                provider_credentials: 0,
+                mcp_servers: 0,
+            },
+            "the live link is PRESENCE: the run skips the provider side and copies nothing"
+        );
+        let dest = current.join(PROVIDER_JSON);
+        let meta = std::fs::symlink_metadata(&dest).expect("the destination entry");
+        assert!(
+            meta.file_type().is_symlink(),
+            "the link is STILL A SYMLINK — a copy that renamed over it would have replaced the \
+             link with a regular file"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&target).expect("read"),
+            stranded_provider_doc(),
+            "the link's target is byte-for-byte untouched"
+        );
+        // THE POINT OF THE TEST: the diagnostic that fired names the working shape
+        // and forbids the manual cleanup. A support advisor reading it must not be
+        // led to remove a link the user still needs.
+        let diag_file = diag_dir
+            .path()
+            .join(archimedes_codes_harness_core::diagnostics::FILE_NAME);
+        let diag = std::fs::read_to_string(&diag_file).unwrap_or_else(|e| {
+            panic!(
+                "the diagnostics channel wrote nothing to {}: {e}",
+                diag_file.display()
+            )
+        });
+        assert!(
+            diag.contains("symlink to a readable file"),
+            "the recorded line names the working shape: {diag}"
+        );
+        assert!(
+            diag.contains("should NOT be cleared"),
+            "the recorded line forbids the manual cleanup: {diag}"
+        );
+        assert!(
+            !diag.contains("cleared by hand"),
+            "the recorded line does NOT tell anyone to clear the entry by hand: {diag}"
         );
     }
 
