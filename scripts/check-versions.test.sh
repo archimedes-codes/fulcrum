@@ -593,6 +593,114 @@ else
   echo "ok   a quoted key is not read as the requirement"
 fi
 
+# 11h-5. A TRAILING `#` COMMENT CANNOT STAND IN FOR THE PIN. -> exit 1, naming
+#        the version in the PIN. This is the review finding "Commented versions
+#        can hide drift", and the shape it names is a pin that was bumped and the
+#        old one left behind in a comment:
+#        `archimedes-codes-harness-core = "=0.12.13" # previously "=0.12.12"`
+#        against a lock resolving 0.12.12.
+#
+#        BASELINE, MEASURED — and here the regression is on THIS BRANCH, not on
+#        `main`. Both baselines were run against this exact fixture:
+#          * `main` (`d0d621e`): exit 1 — it reads the value with
+#            `match(body, /"[^"]*"/)`, which stops at the closing quote and never
+#            reaches the comment, so `=0.12.13` is what gets compared.
+#          * The branch tip before the fix (`07523d0`): exit 0, `versions match:
+#            1.2.3`. The comment's version was compared and the PIN's version
+#            never was. `pin_of` left the comment on the line, and the
+#            single-pass `gsub` that unwrapped quotes paired the value's opening
+#            `"` with the FIRST `"` INSIDE THE COMMENT — so the value came back
+#            `=0.12.13" # previously "=0.12.12`, and the strip cut it at the
+#            comment's quote. A comment could therefore hide a patch-level pin
+#            drift, which is the one thing assertion 3 exists to catch.
+#        So this fixture is a REVERT SENSITIVITY in the ordinary direction: it is
+#        red on the tree that shipped the gap and green after the comment is
+#        stripped before the value is read. Re-derive the pre-fix tree by content:
+#        `git log --oneline -S 'sub(/#./, "", req)' -- scripts/check-versions.sh`.
+#
+#        ⚠ WHAT THIS FIXTURE PINS, AND WHAT IT CANNOT. It pins the SHAPE: a
+#        comment on an engine pin must not stand in for the pin. It does NOT pin
+#        the ORDER of the comment strip inside `pin_of`, and that is worth saying
+#        because the first draft of this block claimed it did. MEASURED: with the
+#        scan in `pin_of` doing the unwrapping, moving `sub(/#.*/, "", req)` to
+#        AFTER the unwrap, or deleting it outright, leaves this fixture GREEN —
+#        the scan stops at the value's own closing quote and never reaches the
+#        comment, so the comment cannot corrupt the value any more. The mutation
+#        that reddens the OLD behaviour is the one that was actually there: the
+#        single-pass `gsub` alternation that paired the value's opening `"` with
+#        the FIRST `"` inside the comment. Restoring that gsub in place of the
+#        scan reddens the single-quote fixture instead (11h-6), which is the
+#        mutation with a proof of its own. So the honest claim for 11h-5 is the
+#        shape and the baseline: it is RED on the tree that shipped the gap and
+#        GREEN after, and no reordering of the strip can move it.
+root="$tmp_root/commented-version-hides-drift"
+make_lock_fixture "$root" "1.2.3" "0.12.12"
+sed 's/^archimedes-codes-harness-core = "=0\.12\.12"$/archimedes-codes-harness-core = "=0.12.13" # previously "=0.12.12"/' \
+  "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
+  mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
+# Counted, not assumed: the rewrite has to have landed on the one crate named.
+commented="$(grep -c '^archimedes-codes-harness-core = "=0\.12\.13" # previously "=0\.12\.12"$' "$root/src-tauri/Cargo.toml")"
+assert_eq "the commented-pin fixture really planted the commented pin" "1" "$commented"
+run_check "$root"
+assert_eq "a commented pin that drifts from the lock exits 1" "1" "$status"
+assert_contains "the commented-pin refusal says the manifest and the lock disagree" "disagree about the engine family" "$output"
+assert_contains "the commented-pin refusal names the version in the PIN" "0.12.13" "$output"
+assert_contains "the commented-pin refusal names the resolved version" "0.12.12" "$output"
+assert_contains "the commented-pin refusal says an exact pin is compared exactly" "compared exactly" "$output"
+# AND BY NAME, the other direction: the comment must not be what the guard read.
+# The disagreement message quotes the pin as the guard judged it, so a value that
+# still carries the comment's text is the broken shape.
+if [[ "$output" == *'previously'* ]]; then
+  echo "FAIL the comment is not read as part of the requirement"
+  echo "       actual output: $output"
+  failures=$((failures + 1))
+else
+  echo "ok   the comment is not read as part of the requirement"
+fi
+
+# 11h-6. A SINGLE-QUOTED exact pin is the same pin as a double-quoted one and must
+#        AGREE with the lock -> exit 0. This is the review finding "Single-quoted
+#        exact pins fail": TOML admits a single-quoted basic string and cargo
+#        accepts it, so `archimedes-codes-harness-core = '=0.12.12'` is legal and
+#        is the exact form.
+#
+#        BASELINE, MEASURED:
+#          * `main` (`d0d621e`): exit 0 — its `pin_of` takes the QUOTED branch,
+#            `match(body, /"[^"]*"/)`, and for a single-quoted value that match
+#            finds no `"` at all, so it falls to the unquoted branch whose
+#            `gsub` removes every space and comma and leaves bare `0.12.12`.
+#          * The branch tip before the fix (`07523d0`): exit 1, REFUSED as not
+#            exact, with the value reported as `" '=0.12.12'"` — the leading space
+#            and BOTH quotes still attached. The unwrapping alternation named only
+#            the double quote. A false refusal on a legal manifest is a CI failure
+#            nobody earned, so this fixture is a REVERT SENSITIVITY in the other
+#            direction: red on the tree that shipped it, green after single quotes
+#            are unwrapped.
+#
+#        The needle here is the PASS shape, and `exit 0` alone would not be
+#        enough — a manifest pinning nothing is also green. `versions match: 1.2.3`
+#        says the three app files still agree after the rewrite, the rewrite is
+#        COUNTED below so a `sed` that matched nothing cannot leave this fixture
+#        asserting the double-quoted shape it is named after, and the BY-NAME check
+#        is the one that would catch the false refusal coming back.
+root="$tmp_root/single-quoted-exact-agrees"
+make_lock_fixture "$root" "1.2.3" "0.12.12"
+sed 's/^archimedes-codes-harness-core = "=0\.12\.12"$/archimedes-codes-harness-core = '"'"'=0.12.12'"'"'/' \
+  "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
+  mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
+single_quoted="$(grep -c "^archimedes-codes-harness-core = '=0\.12\.12'$" "$root/src-tauri/Cargo.toml")"
+assert_eq "the single-quoted fixture really rewrote the core pin" "1" "$single_quoted"
+run_check "$root"
+assert_eq "a single-quoted exact pin agrees with the lock and exits 0" "0" "$status"
+assert_contains "the single-quoted pin reports the app version" "versions match: 1.2.3" "$output"
+if [[ "$output" == *"does not pin the engine family exactly"* ]]; then
+  echo "FAIL a single-quoted exact pin is not refused on form"
+  echo "       actual output: $output"
+  failures=$((failures + 1))
+else
+  echo "ok   a single-quoted exact pin is not refused on form"
+fi
+
 # 11i. The UMBRELLA required ONLY in the manifest -> exit 1, with the UMBRELLA
 #      message. Nit A. The refusal iterated the lock's resolved requirement lines
 #      only, and a manifest-only requirement resolves to nothing — so a compat shim
@@ -741,6 +849,40 @@ assert_contains "the manifest-only umbrella says it came from the manifest" "man
 #                                             0.12.12 printed "versions match" and exited 0
 #     double-eq-exact-agrees  exit 1, 2 failures  RED — "==0.12.12" false-refused a
 #                                             healthy tree
+#
+#   baseline: the branch tip BEFORE the two review findings were fixed
+#             (`07523d0`, the tip this round started from — re-derive with
+#              `git log --oneline -S 'sub(/#./, "", req)' -- scripts/check-versions.sh`,
+#              whose parent is that baseline)
+#     commented-version-hides-drift  exit 0, 0 failures  GREEN ON THE BASELINE TOO —
+#                                             this fixture is NOT a revert sensitivity.
+#                                             `07523d0` prints "versions match: 1.2.3"
+#                                             and exits 0 on the shape, so the fixture
+#                                             IS red there on the exit code and the
+#                                             needles, but no reordering or removal of
+#                                             the comment strip moves it: with the scan
+#                                             in `pin_of` doing the unwrapping the
+#                                             comment cannot corrupt the value at all.
+#                                             Measured — deleting the strip or moving
+#                                             it after the unwrap both leave this block
+#                                             green. It pins the SHAPE, not the order.
+#     single-quoted-exact-agrees  exit 1, 3 failures  RED — the single-quote unwrap is
+#                                             what fixes it, and the mutation that
+#                                             reddens it is the one that was there:
+#                                             restoring the old double-quote-only gsub
+#                                             in place of the scan reddens exactly this
+#                                             block's 3 assertions and nothing else.
+#
+#   MUTATION PROOF, the two that are load-bearing, both measured on this tree:
+#     * single-quote unwrap reverted to the old `gsub` alternation ->
+#       77 ok / 3 FAIL, and the 3 are exactly `single-quoted-exact-agrees`'
+#     * the exact-form normalisation reordered (strip the leading `=`s BEFORE
+#       testing the shape, so the `=` is gone by the time the test runs) ->
+#       64 ok / 16 FAIL across every fixture that pins an exact pin, including
+#       the real tree. That is the mutation that proves the exact arm is live:
+#       with it, a healthy tree is refused.
+#   And the two that are NOT, recorded so the next reader does not have to
+#   rediscover them: deleting the comment strip, and moving it after the unwrap.
 root="$tmp_root/harness-unresolved-harness-block"
 make_lock_fixture "$root" "1.2.3" "0.12.12"
 # Drop the app block's resolved-dependency line for `core` and leave `core`'s own

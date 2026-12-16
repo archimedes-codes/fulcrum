@@ -391,56 +391,149 @@ harness_manifest_pins() {
   local manifest="$1"
   [[ -f "$manifest" ]] || return 1
   awk -v prefix="$HARNESS_PREFIX" '
-    function pin_of(line,    req) {
+    function pin_of(line,    req, i, ch) {
       req = ""
       # Split on the FIRST `=` and take what follows, because a legal TOML QUOTED
       # KEY carries its own quoted string BEFORE the `=`: reading the first quoted
       # string on the line instead made `"archimedes-codes-harness-core" = "=0.12.12"`
       # return the KEY as the requirement, and the refusal then named a crate name.
       # The table test below admits a quoted key (`"?`), so both shapes are read.
-      # The strip then unwraps quotes, whitespace and a trailing comma from the VALUE.
-      # ONE LAYER AT EACH END, IN ONE PASS — the `gsub` is a single left-to-right
-      # scan over an alternation, so it cannot peel a second layer off either end.
-      # Two shapes it therefore does NOT unwrap, both MEASURED on a fixture whose
-      # `core` pin is the shape named (the lock stays at 0.12.12):
-      #   * `"=0.12.12" # engine` — a trailing `#` comment. The value comes back
-      #     `=0.12.12" # engine`, the dangling quote still attached. It is `=`-
-      #     prefixed, so it takes the EXACT arm and the guard refuses it as a
-      #     DISAGREEMENT ("pins \"=0.12.12\" # engine\" but Cargo.lock resolves
-      #     0.12.12"), exit 1 — not accepted.
-      #   * `""=0.12.12""` — a doubled quote. The leading alternative strips
-      #     spaces plus ONE quote — the outer-left — and the `$`-anchored
-      #     alternative strips only the outer-right, so the result is
-      #     `"=0.12.12"`: the inner pair is intact and a quote survives on each
-      #     end. That is not `=`-prefixed, so it takes the exact-FORM refusal
-      #     ("does not pin the engine family exactly"), exit 1 — not accepted.
-      # Neither shape is accepted, so this is a limit of what the strip claims, not
-      # a wrong exit. The near-miss that DOES change the message: an UNQUOTED value
-      # with a leading space keeps that space, because the leading `[[:space:]]*`
-      # alternative is only ever reached once a `"` follows it.
-      # MEASURED, `archimedes-codes-harness-core = =0.12.12,` (note: unquoted — the
-      # quoted `" =0.12.12"` loses its space and is accepted as exact): the
-      # requirement comes back ` =0.12.12,`, space and comma both kept. It is NOT
-      # `=`-prefixed, so the `!= =*` arm of assertion 3 (`if [[ "$pin" != =* ]]`)
-      # catches it and it takes the EXACT-FORM refusal ("does not pin the engine
-      # family exactly"), NOT the DISAGREEMENT message. Exit is 1 on this branch
-      # either way. `main` does NOT identically here, and the difference is the
-      # reason the strip has to keep the space: MEASURED on the same fixture,
-      # `main` (`d0d621e`) exits 0 with `versions match: 1.2.3` — it ACCEPTS the
-      # shape. Its `pin_of` takes the unquoted branch, and `sub(/^.*=/, "", req)`
-      # is GREEDY: `.*` eats through the `=` OF THE PIN ITSELF as well as the
-      # separator `=`, so the value comes back `=0.12.12,`. The following
-      # `gsub(/[][,[:space:]]/, "", req)` then strips every remaining `,` and
-      # space, leaving BARE `0.12.12` — no `=` at all. So the `/^=/` arm is not
-      # taken: `req !~ /^[0-9]/` is false, the bare-digit return fires, and
-      # assertion 3 ON MAIN judges the pin on MAJOR/MINOR, not exactly — 0.12 ==
-      # 0.12 passes, and a PATCH-level difference in the lock would pass main
-      # too, measured. This branch keeps the space, so the same line is refused
-      # here. Same fixture, opposite verdicts.
+      #
+      # THEN THE VALUE IS CLEANED IN THREE STEPS: DROP THE COMMENT, UNWRAP ONE
+      # QUOTE LAYER, THEN NORMALISE THE FORM.
+      #
+      # (1) THE `#` COMMENT IS DROPPED. It used to be left on the line, and that
+      # was a hole in the one assertion this function feeds: measured, a manifest
+      # reading `archimedes-codes-harness-core = "=0.12.13" # previously "=0.12.12"`
+      # against a lock resolving 0.12.12 printed `versions match: 1.2.3` and
+      # exited 0 — the version inside the comment was compared and the version in
+      # the PIN never was. `main` refuses that same line (exit 1): its `pin_of`
+      # takes the QUOTED branch, whose `match(body, /"[^"]*"/)` stops at the
+      # closing quote and so never reaches the comment. So leaving the comment on
+      # was a regression introduced on this branch, not a limit carried over from
+      # `main`. `commented-version-hides-drift` in `check-versions.test.sh` pins
+      # the shape.
+      #
+      # ⚠ WHAT MADE THE OLD BEHAVIOUR WRONG IS NOT THE ORDER OF THIS STEP, AND A
+      # READER SHOULD NOT TAKE THE ORDER FOR LOAD-BEARING. It is that the unwrap
+      # used to be a single-pass `gsub` over an alternation, which pairs the FIRST
+      # `"` it sees with the opening quote on the value: for the fixture above the
+      # value came back `=0.12.13" # previously "=0.12.12`, the quote inside the comment
+      # stood in as the closing character, and the version in the pin was cut off
+      # with it. MEASURED, with the scan in (2) below doing the unwrapping, moving
+      # this line to after (2) — or deleting it and letting the trailing-strip
+      # `sub` take the comment — leaves the value `=0.12.13` either way, because
+      # the scan stops at the OWN closing quote on the value and never reaches the
+      # comment. So the comment is dropped here for the reason the fix needs: the
+      # comment is not part of the requirement, and a value with a comment on it
+      # must read the same as the same value without one.
+      #
+      # (2) ONE QUOTE LAYER IS UNWRAPED, `"` OR A SINGLE QUOTE, BY AN EXPLICIT
+      #     LEFT-TO-RIGHT SCAN AND NOT BY AN ALTERNATION PATTERN. Two reasons,
+      #     both measured:
+      #   * A single-quoted TOML string is legal and cargo accepts it, and the
+      #     alternation it replaced only ever named the double quote. Measured, a
+      #     manifest pinning `core` with a single-quoted `=0.12.12` against a lock
+      #     at 0.12.12 was REFUSED as not-exact — the value came back with the
+      #     leading space and BOTH quotes attached — while `main` exited 0. A
+      #     false refusal on a legal manifest is a CI failure nobody earned, so
+      #     `single-quoted-exact-agrees` pins the shape.
+      #   * `length()` of a `substr()` of a region `match()` just reported is not
+      #     trustworthy in gawk 5.4 (measured: a 2-byte region reported
+      #     RLENGTH=2, and `length()` of a 1-char `substr()` of it returned 2),
+      #     so an implementation that measures the quote run with `length()` and
+      #     searches for its closing copy silently fails to strip it. The scan
+      #     below compares ONE character at a time with `substr(req, i, 1)` and
+      #     never measures a run, so it does not depend on that behaviour. It is
+      #     the slower way round on purpose: the shape that works beats the shape
+      #     that reads better.
+      #     ⚠ AND THE SINGLE QUOTE IS WRITTEN `\047`, NOT LITERALLY, FOR A REASON
+      #     THAT HAS NOTHING TO DO WITH AWK: this whole program is ONE single-
+      #     quoted shell word, so a literal single quote ANYWHERE inside it — in a
+      #     string literal, in a regex, or in a comment — ENDS THE WORD. The
+      #     resulting parse error is not local either: it lands on whatever line
+      #     follows, so the symptom points away from the cause. The existing
+      #     `\"` in this program is the same constraint met the other way round,
+      #     and the header comment above `harness_manifest_pins` warns about it
+      #     for `\"?`. `\047` is the octal escape for the single quote and is safe
+      #     in both grammars.
+      #     The scan finds the FIRST quote after the leading whitespace and strips
+      #     its closing copy, so a doubled quote is a limit of the strip and not a
+      #     wrong exit: `""=0.12.12""` unwraps the OUTER pair and returns
+      #     `=0.12.12"`. Step (3) is what stops that from being accepted: it is
+      #     `=`-prefixed, so a naive "strip the leading `=`" would hand the exact
+      #     arm `0.12.12"` and refuse a tree that differs from the lock by nothing
+      #     but a dangling quote.
+      #
+      # (3) NORMALISE THE FORM ONLY AFTER UNWRAPPING, WITH ONE TEST AND NO
+      #     MUTATION. If what is left after unwrapping is the exact shape
+      #     `=X.Y.Z` / `==X.Y.Z`, the value is returned with EXACTLY ONE leading
+      #     `=`; everything else is returned AS WRITTEN, and that is the whole
+      #     contract — the `!= =*` arm of assertion 3 is what refuses it, and the
+      #     message has to be able to name it. One leading `=` is enough because
+      #     the strip below removes EVERY leading `=` and compares the rest.
+      #
+      #     ⚠ THE ORDER OF THESE LINES IS THE WHOLE STEP, AND GETTING IT WRONG IS
+      #     SILENT. Measured: stripping the leading `=`s FIRST and then testing the
+      #     shape left `0.12.12` — no `=` left to test — so the exact shape was
+      #     never recognised, every exact pin on the tree was returned BARE, and
+      #     the guard refused a perfectly healthy tree with `requires "0.12.12"`.
+      #     The test has to run on the value BEFORE the `=`s come off.
+      #
+      #     And the value handed back for an exact pin carries ONE leading `=`, not
+      #     two, even when the manifest wrote two. That is not cosmetic: the
+      #     DISAGREEMENT message quotes the pin, so `==0.12.13` in the manifest
+      #     would otherwise be reported as `pins "==0.12.13"` and an operator would
+      #     go looking for a second `=` that the manifest does not have in the form
+      #     the guard judged. Measured, a manifest pinning `==0.12.13` against a
+      #     lock at 0.12.12 reports `pins "=0.12.13"`.
+      #
+      #     There is deliberately NO branch for a bare digit either. A bare
+      #     `0.12.12` is returned bare and the refusal names it, which is the same
+      #     verdict as every other non-exact form and the one this guard exists to
+      #     give.
+      #
+      # THE SHAPES THAT DO NOT GET NORMALISED, and why that is correct rather than
+      # an oversight. The scan stops at the first non-space and only unwraps if a
+      # quote is THERE, so an unquoted value keeps its leading space and a table
+      # value keeps its braces:
+      #   * `=0.12.12,` (unquoted) comes back ` =0.12.12` — the leading space is
+      #     kept and the comma is not. Space-first means the `=` is not at index 1,
+      #     so it is not `=`-prefixed and the exact-FORM refusal fires. `main`
+      #     ACCEPTS this shape: its unquoted branch runs `sub(/^.*=/, "", req)`
+      #     GREEDY and eats the `=` of the pin as well as the separator `=`, and
+      #     its `gsub(/[][,[:space:]]/, "", req)` then removes every remaining
+      #     space and comma, leaving BARE `0.12.12` — no `=` at all — which its
+      #     bare-digit return hands to a major/minor comparison. Measured on
+      #     `main` (`d0d621e`): exit 0, `versions match: 1.2.3`. Same fixture,
+      #     opposite verdicts, and the verdict this branch reaches is the stricter
+      #     of the two.
+      #   * `{ version = "=0.12.12" }` and `{ path = "../harness-core" }` come back
+      #     as written, braces and all. The first is NOT rescued by (3): the
+      #     whitespace before `{` means the `=` is not at index 1, so nothing is
+      #     stripped and the table is refused on form. A path value is refused
+      #     too, and neither is a thing cargo writes for a registry pin.
       if (match(line, /=/)) req = substr(line, RSTART + 1)
       else { req = line; sub(/^.*=/, "", req) }
-      gsub(/^[[:space:]]*"[[:space:]]*|"[[:space:]]*[,[:space:]]*$/, "", req)
-      if (req ~ /^==?[0-9]/) return req
+      sub(/#.*/, "", req)
+      i = 1
+      while (i <= length(req)) {
+        ch = substr(req, i, 1)
+        if (ch != " " && ch != "\t") break
+        i++
+      }
+      if (substr(req, i, 1) == "\"") {
+        req = substr(req, i + 1)
+        i = index(req, "\"")
+        if (i > 0) req = substr(req, 1, i - 1)
+      } else if (substr(req, i, 1) == "\047") {
+        req = substr(req, i + 1)
+        i = index(req, "\047")
+        if (i > 0) req = substr(req, 1, i - 1)
+      }
+      sub(/[,[:space:]]*$/, "", req)
+      if (req ~ /^==?[0-9]/) return "=" req
+      sub(/^=+/, "", req)
       return req
     }
     /^[[:space:]]*\[/ {
