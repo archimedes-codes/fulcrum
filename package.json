@@ -3,7 +3,7 @@
   "license": "MIT",
   "packageManager": "pnpm@12.26.0",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "//three": "three + @types/three are pinned EXACT and must move together. three ships no .d.ts, so a floated @types/three can describe an API the bundled runtime does not have \u2014 same reasoning AGENTS.md applies to @tauri-apps/cli: a floated pin changes shipped output that no local build reproduces. The pair is SKewed by one patch line on purpose: DefinitelyTyped publishes one types bump per three MINOR, so 0.186.0 is the only 0.186.x of @types/three that exists and three@0.186.1's patch changes ride along. ADOPTING A NEW three MINOR MEANS BUMPING BOTH LINES.",
   "scripts": {
