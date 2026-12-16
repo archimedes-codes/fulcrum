@@ -567,8 +567,11 @@ mod tests {
     /// is about to remove. Declared LAST in a test (locals drop in reverse) so it
     /// drops FIRST — the global target is UNARMED before the dir it names is
     /// removed. The `naming.rs` / `host_dispatch.rs` precedent, with the same
-    /// shape.
+    /// shape. `#[cfg(unix)]` with its ONLY consumer, the live-symlink test — on
+    /// Windows an unused struct is a `dead_code` error under `--all-targets`.
+    #[cfg(unix)]
     struct DisableDiagnosticsOnExit;
+    #[cfg(unix)]
     impl Drop for DisableDiagnosticsOnExit {
         fn drop(&mut self) {
             diagnostics::init(None);
