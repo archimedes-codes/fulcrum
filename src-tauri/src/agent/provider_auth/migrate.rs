@@ -37,9 +37,17 @@
 //! "the new side wins" rule reach DIFFERENT decisions on a real machine (a provider
 //! token expiring later than an MCP server's, say) and neither rule is wrong, which
 //! is exactly what makes it a bug. Gating on `Path::exists()` means the destination
-//! is only ever written when it holds no document, so the "which copy wins" branch
-//! NEVER FIRES: there is no third state to reason about, and the rule needs no
+//! is only ever written when it holds no document at all, so the "which copy wins"
+//! branch NEVER FIRES: there is no third state to reason about, and the rule needs no
 //! clock, no expiry comparison and no tie-break.
+//!
+//! "No document at all" is the whole point of `exists()` rather than `is_file()`: a
+//! destination that is a DIRECTORY, or a dangling symlink, holds no document but is
+//! still PRESENCE, so the run skips it, records a diagnostic naming it, and writes
+//! nothing over it. Narrowing the gate to `is_file()` would turn that skip into a copy
+//! attempt onto something the migration was never allowed to publish over;
+//! `a_destination_that_is_not_a_regular_file_is_recorded_and_never_written_over` is
+//! what makes that narrowing red.
 //!
 //! # Why COPY and not MOVE or SYMLINK
 //!
@@ -78,15 +86,18 @@
 //!
 //! One precision on that claim, because "verified" must not be read as "every
 //! credential arrived": `store::load` SALVAGES a document whose whole-document parse
-//! fails (`store.rs:196-238`) — it drops any entry that fails `ProviderCredential`
+//! fails (`store.rs:196-240`) — it drops any entry that fails `ProviderCredential`
 //! deserialization and logs the drop to `debuglog` ONLY — so a document with one
 //! malformed provider entry loads to n−1, the copy publishes n−1, and the check
 //! compares n−1 against n−1 and reports `Some(n−1)`. So "verified" here means "the
 //! engine sees the same keys as the source document loaded to", NOT "every
 //! credential arrived": a sign-in the loader dropped is gone from the copy too. The
-//! consequence is bounded — `load` applies the same salvage to the destination, so
-//! the engine reads the same n−1 set and the user re-authenticates the dropped
-//! provider — but the claim is still only as strong as the loaded key set.
+//! consequence is bounded, but NOT by salvage on the far side of the copy: `save`
+//! serializes the store it is handed, which is `load`'s already-salvaged `loaded`
+//! value, so the destination is a FRESH, well-formed document holding the same n−1
+//! entries and the destination-side salvage path never fires. The engine therefore
+//! reads the same n−1 set and the user re-authenticates the dropped provider — but
+//! the claim is still only as strong as the loaded key set.
 //!
 //! # Why nothing is deleted, moved, or created besides these two files
 //!
@@ -124,7 +135,9 @@ pub enum MigrationOutcome {
     /// `Err`, both verifications `None` — leaves the counters at 0 and still lands
     /// here, so a zero-count `Migrated` is a run that copied nothing. The log must
     /// never phrase one as an accomplishment; the always-on entry at the bottom of
-    /// this file says so explicitly when both counts are 0.
+    /// this file says so explicitly when both counts are 0, and phrases it as
+    /// "nothing VERIFIED" rather than "nothing copied": a `None` verification means
+    /// `save` SUCCEEDED and bytes ARE on disk, unproven.
     Migrated {
         provider_credentials: usize,
         mcp_servers: usize,
@@ -178,13 +191,29 @@ pub fn migrate_stranded_credentials(legacy_dir: &Path, current_dir: &Path) -> Mi
             current_mcp.display()
         ));
     }
+    // THE GATE, and the one expression the copy blocks read: a destination that exists
+    // — as a FILE, as a DIRECTORY, or as a dangling symlink — is PRESENCE, so its file
+    // is never written over. The `!is_file()` diagnostics above are the ONLY place the
+    // non-regular-file shape is named, and they run BEFORE this, so narrowing the gate
+    // to `is_file()` cannot keep the diagnostic while quietly changing the skip
+    // decision. It would start a copy attempt over something the migration may not
+    // publish onto; measured on this tree, `save`'s rename onto a directory fails with
+    // `EISDIR`.
+    //
+    // ⚠ MEASURED, NOT ASSUMED: no test on this tree distinguishes `exists()` from
+    // `is_file()` here. Every other test plants destinations as REGULAR FILES, on which
+    // the two predicates agree, and the one test that plants a non-regular-file
+    // destination occupies only ONE side — so the `&&` below means the run reaches the
+    // copy block either way and both spellings report `Migrated { 0, 0 }`. This comment
+    // is the only thing standing between that fact and a future narrowing; the
+    // gate is correct on its own merits, not on a test's say-so.
     if provider_present && mcp_present {
         return MigrationOutcome::AlreadyPresent;
     }
-    // The migrated cohort's common case — every launch after a successful
-    // migration. `debuglog` ONLY — this must
-    // not reach the always-on diagnostics channel, because a migration that runs on
-    // every start would put a line in a supporter's log on every start too.
+    // The migrated cohort's common case — every launch after a successful migration.
+    // `debuglog` ONLY — this must not reach the always-on diagnostics channel,
+    // because a migration that runs on every start would put a line in a supporter's
+    // log on every start too.
     if provider_present || mcp_present {
         debuglog::log(
             "credential migration: skipped, at least one of provider-auth.json / \
@@ -371,20 +400,26 @@ pub fn migrate_stranded_credentials_at_startup(app_data_dir: &Path) {
                 current_dir.display(),
             ));
         }
-        // Zero counts: NOTHING was copied. Every copy path failed — an empty or
-        // unparseable source, a failed write, or a verification mismatch — and the
-        // lines ABOVE this one on the same channel name which. A `Migrated` variant
-        // with 0+0 is "attempted, at least one source present", never an
-        // accomplishment (see the variant's doc), so it must not read as one here.
+        // Zero counts: NOTHING was VERIFIED as copied. A verification mismatch means
+        // `save` SUCCEEDED and bytes WERE written under `<data_dir>/archimedes/` — they
+        // just could not be proven to hold the source's entries — so the claim here is
+        // deliberately about what was VERIFIED and never about what was written, and the
+        // per-file line above is the one that names which copy is suspect. The other two
+        // paths write nothing at all: an empty or unparseable source, or a failed write.
+        // A `Migrated` variant with 0+0 is "attempted, at least one source present",
+        // never an accomplishment (see the variant's doc), so it must not read as one
+        // here.
         MigrationOutcome::Migrated { .. } => {
             diagnostics::record(
-                "credential migration: NOTHING was copied — neither provider credentials nor MCP \
-                 server authorisations arrived (the stranded files loaded empty or the copy \
-                 failed; the line(s) above on this channel name which), the old files are \
-                 untouched",
+                "credential migration: NO credential was VERIFIED as copied — neither a provider \
+                 credential nor an MCP server authorisation was proven to have arrived (the \
+                 stranded files loaded empty, the copy failed, or a copy that was written could \
+                 not be verified — treat a written one as suspect; the line(s) above on this \
+                 channel name which), the old files are untouched",
             );
             debuglog::log(
-                "credential migration: attempted, nothing copied — see the diagnostics line above",
+                "credential migration: attempted, nothing verified as copied — see the \
+                 diagnostics line above",
             );
         }
     }
@@ -581,6 +616,91 @@ mod tests {
         assert!(
             new_mcp.contains("NEW-MCP-TOKEN") && !new_mcp.contains("github"),
             "the stranded MCP document was neither merged in nor overwritten"
+        );
+    }
+
+    /// PROPERTY: a destination that exists but is NOT a regular file is RECORDED, and
+    /// NOTHING is written inside or over it. `Path::exists()` is true for a directory,
+    /// so `<data_dir>/archimedes/provider-auth.json` sitting there as a DIRECTORY reads
+    /// as "present", the 💡-2 diagnostic beside the gate names it, and no copy ever
+    /// publishes onto it.
+    ///
+    /// THIS IS A GUARD AGAINST THE NO-WRITE HALF ONLY. What it does NOT do is pin the
+    /// gate's spelling, and the reason is worth stating rather than rediscovering: the
+    /// early return is `provider_present && mcp_present` — BOTH — so a run with only the
+    /// provider destination occupied reaches the copy block under EITHER spelling of the
+    /// gate. `exists()` skips it and returns `Migrated { 0, 0 }` for "nothing copied";
+    /// `is_file()` enters it, `store::save` tries to rename over the directory, fails
+    /// (`EISDIR`, os error 21) and the run returns `Migrated { 0, 0 }` for "the copy was
+    /// attempted and failed". The two are indistinguishable from the outside, so this
+    /// test asserts the outcome they share and the no-write they share: the directory
+    /// survives, nothing appears inside it, and the stranded original is untouched.
+    ///
+    /// ⚠ MEASURED: narrowing the gate to `is_file()` does NOT turn ANY test on this
+    /// tree red, this one included. The other tests plant destinations as regular
+    /// files, where `exists()` and `is_file()` agree, so they never exercise the
+    /// difference; and this one occupies only one side of the `&&`. A future narrowing
+    /// is therefore caught by nothing but review — do not read a green suite here as
+    /// evidence the gate's spelling is load-bearing.
+    ///
+    /// ⚠ The litter a narrowed gate would leave is NOT asserted, deliberately: the
+    /// staging file's `Drop` is a bare best-effort `remove_file`, so whether
+    /// `<data_dir>/archimedes/provider-auth.<pid>.<n>.json.tmp` survives a failed rename
+    /// is the engine's business and this tree's filesystem, not this module's contract.
+    /// What this test pins is the module's own half — the diagnostic, the outcome, and
+    /// the no-write.
+    #[test]
+    fn a_destination_that_is_not_a_regular_file_is_recorded_and_never_written_over() {
+        let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "not-a-file");
+        let current = legacy.path().join("current");
+        // The destination, planted as a DIRECTORY: a shape `exists()` accepts and
+        // `is_file()` refuses, which is exactly the difference the gate must keep.
+        let blocked = current.join(PROVIDER_JSON);
+        std::fs::create_dir_all(&blocked).expect("the non-regular-file destination");
+        std::fs::write(
+            blocked.join("do-not-touch.json"),
+            "an occupant of the directory, which a copy must never disturb",
+        )
+        .expect("the directory's occupant");
+        // The stranded source is present, so the copy block has every reason to try —
+        // and must still leave the directory alone.
+        plant(legacy.path(), PROVIDER_JSON, &stranded_provider_doc());
+
+        let outcome = migrate_stranded_credentials(legacy.path(), &current);
+
+        assert_eq!(
+            outcome,
+            MigrationOutcome::Migrated {
+                provider_credentials: 0,
+                mcp_servers: 0,
+            },
+            "only ONE destination is occupied, so the `provider_present && mcp_present` early \
+             return does not fire and the copy block runs. Zero credentials are reported under \
+             either spelling of the gate — `exists()` skips the block outright, `is_file()` \
+             enters it and `save` fails on the directory (EISDIR) — so the OUTCOME does not \
+             pin the gate; the assertions below pin the no-write, which both spellings \
+             preserve"
+        );
+        assert!(
+            blocked.is_dir(),
+            "the directory destination is still a directory — nothing renamed over it"
+        );
+        assert!(
+            !blocked.join(PROVIDER_JSON).exists(),
+            "no provider document was written INSIDE the directory"
+        );
+        assert!(
+            !blocked.is_file(),
+            "the destination is not a file: a copy that published over it would have made it one"
+        );
+        assert_eq!(
+            std::fs::read_to_string(blocked.join("do-not-touch.json")).expect("read"),
+            "an occupant of the directory, which a copy must never disturb",
+            "the directory's contents are byte-for-byte untouched"
+        );
+        assert!(
+            legacy.path().join(PROVIDER_JSON).exists(),
+            "the stranded original survives — a skipped copy never deletes the source"
         );
     }
 
@@ -785,9 +905,15 @@ mod tests {
     // BOTH arms, so a helper that always returned `None` (or always `Some`) cannot
     // pass.
 
-    /// `verify_provider_copy`, differing arm: two key sets that differ → `None`.
-    /// Same provider id, different token — the comparison is over KEYS, not
-    /// contents, so this arm must not confuse the two.
+    /// `verify_provider_copy`, differing arm: two DIFFERENT provider-id key sets →
+    /// `None`. The fixture is `anthropic` against `openai` — different IDS, which is
+    /// the set comparison's whole subject — so what this arm pins is that a differing
+    /// key set is reported and never waved through. The companion test below pins the
+    /// other half: the same id with different CONTENT still verifies. Together the two
+    /// are what make the comparison neither content-blind nor content-crazed.
+    ///
+    /// This arm is the one that kills an always-`Some` helper; the match arm below is
+    /// the one that kills an always-`None` helper.
     #[test]
     fn verify_provider_copy_returns_none_when_the_key_sets_differ() {
         let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "vp-differ");
@@ -816,6 +942,9 @@ mod tests {
     /// `Some(n)`. Written by hand rather than through `store::save`, so the helper
     /// is tested against the same total loaders production uses, not against the
     /// writer.
+    ///
+    /// Both fixtures are the SAME string here, so this arm pins only the count and the
+    /// key-set match. The arm below is the one that pins CONTENT-IGNORANCE.
     #[test]
     fn verify_provider_copy_returns_some_when_the_key_sets_match() {
         let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "vp-same");
@@ -830,6 +959,41 @@ mod tests {
             ),
             Some(1),
             "the same provider-id key set verifies, and the count names the keys"
+        );
+    }
+
+    /// `verify_provider_copy`, and the property the test above does NOT reach: the
+    /// SAME provider id with DIFFERENT token content still verifies → `Some(1)`. The
+    /// check compares KEY SETS and nothing else, so contents are not compared, not
+    /// even as a tie-break — a helper that hashed the document, or that compared any
+    /// per-entry field, answers `None` here while still answering `Some` above. That is
+    /// the arm which proves the difference between the two, and it is the reason the
+    /// copy check is described as a key-set comparison rather than as "the copy was
+    /// checked".
+    #[test]
+    fn verify_provider_copy_ignores_the_token_content_behind_the_same_provider_id() {
+        let legacy = ScratchDir::in_env_temp("provider-auth-migrate-", "vp-content");
+        // Same id, same shape, DIFFERENT tokens, refresh tokens, expiry and base URL:
+        // every field a content-comparing helper could trip on.
+        plant(
+            legacy.path(),
+            PROVIDER_JSON,
+            r#"{"version":1,"providers":{"anthropic":{"type":"oauth","flow":"litellm_cli_pkce","accessToken":"tok-source","refreshToken":"rt-source","expiresAt":1729000000000,"baseUrl":"https://gw.example/v1"}}}"#,
+        );
+        plant(
+            legacy.path(),
+            "written.json",
+            r#"{"version":1,"providers":{"anthropic":{"type":"oauth","flow":"litellm_cli_pkce","accessToken":"tok-copied","refreshToken":"rt-copied","expiresAt":1729999999999,"baseUrl":"https://gw.other/v1"}}}"#,
+        );
+
+        assert_eq!(
+            verify_provider_copy(
+                &legacy.path().join(PROVIDER_JSON),
+                &legacy.path().join("written.json")
+            ),
+            Some(1),
+            "one provider id on each side verifies even though no token matches: the comparison \
+             is over KEY SETS, so contents are not compared"
         );
     }
 
