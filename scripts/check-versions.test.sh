@@ -416,48 +416,102 @@ assert_contains "the patch drift names the pinned version" "0.12.13" "$output"
 assert_contains "the patch drift names the resolved version" "0.12.12" "$output"
 assert_contains "the patch drift says an exact pin is compared exactly" "compared exactly" "$output"
 
-# 11h. A CARET requirement whose patch disagrees with the lock -> exit 0. The
-#      control for 11g. WITHOUT this case the only way to make 11g pass is to
-#      compare every requirement exactly, which would redden a tree that moved a
-#      caret pin's patch on purpose.
+# 11h. A CARET requirement on the engine family is REFUSED -> exit 1, on the
+#      FORM of the requirement and not on any comparison. The lock resolves
+#      0.12.12 and the manifest asks for `^0.12.12`, which the lock SATISFIES —
+#      cargo could resolve that manifest. The guard refuses it anyway, because a
+#      range admits several versions and so there is no single version for the
+#      lock to agree with. That is the rule this fixture pins, and the
+#      satisfiable shape is what makes it the stronger control: `^0.12.12` over a
+#      lock at `0.12.12` is the one shape a future reader could mistake for
+#      "cargo would accept this", so a refusal here is a refusal on form alone
+#      and cannot be explained away as cargo disagreeing.
 #
-#      ⚠ IT DOES NOT PIN THE BRANCHING, which this case's comment used to claim.
-#      Both stay green either way: measured, 11h exits 0 on `31916a5`'s script too,
-#      so it cannot tell the two branches apart — and cannot in principle, because
-#      the pre- and post-fix caret branches are the same code. What it pins is the
-#      caret branch's LENIENCY surviving the change: that a stricter exact-pin rule
-#      did not leak into the caret path. 11g is the mutation-sensitive fixture;
-#      11h is the control that says the change stayed inside its lane. ("Pre-fix"
-#      here means `31916a5`; see the sensitivity table under case 11j for why the
-#      baseline SHA has to be named.)
+#      WHAT ITS PREDECESSOR ASSERTED, AND WHY IT WAS REBUILT. The old 11h asserted
+#      the opposite — `a caret pin whose patch disagrees exits 0` — and that
+#      assertion described a GAP, not a rule: nothing was compared, so the exit
+#      was 0 because no code had an opinion. Its comment claimed the `^` went on
+#      "one pin only"; its `sed` had no address and no `/g`, so it rewrote all six
+#      (counted 6 of 6). And its shape was `^0.12.13` over a lock at `0.12.12`,
+#      which is UNSATISFIABLE — the caret's floor is not met — so cargo could not
+#      resolve that manifest at all and the fixture's verdict was unattributable
+#      to any real tree. There was no correct reading of what it controlled, so
+#      it is rebuilt rather than kept as a control.
 #
-#      ⚠⚠ AND THE "LENIENT CARET RULE" THIS CASE IS NAMED FOR DOES NOT EXIST AS
-#      CODE. This comment used to say a caret "claims major.minor and nothing
-#      finer, so `^0.12.13` against a lock at `0.12.12` AGREES" — as though some
-#      comparison ran and passed. Measured: `pin_of` rewrites `^0.12.13` to `*`
-#      before assertion 3 sees it, and assertion 3's `*` arm skips the comparison
-#      entirely, so NOTHING is compared. 11h is green because the caret pin is
-#      UNCOMPARABLE, not because a lenient rule agreed with it. Proof that no
-#      rule ran: `^0.13.0` and `^0.13.12` over a lock at `0.12.12` — different
-#      MAJOR, different MINOR — also exit 0. A lenient major/minor rule would
-#      refuse both.
+#      ⚠ `exit 1` ALONE IS NOT THE DISCRIMINATOR HERE, AND NEITHER IS THE MANIFEST
+#      PATH. With the exact-form refusal arm disabled, `^0.12.12` falls through to
+#      the major/minor `else` arm at the foot of assertion 3's loop, and that arm
+#      ALSO exits 1 and ALSO prints `src-tauri/Cargo.toml` and `0.12.12`. So a
+#      fixture that asserted only "exits 1" and "names the manifest" would pass on
+#      the broken thing. The two needles that prove the refusal arm ran are
+#      `does not pin the engine family exactly` and `that is not an exact` —
+#      nothing else in the script produces either string. Mutation-proofed:
+#      turning the arm off reddens exactly those two of this block's six.
 #
-#      So this fixture's honest value is narrower than its name: it pins that a
-#      caret pin does NOT redden the guard, which is the behaviour a reader should
-#      expect — but it does so by way of a gap, not a rule. It is NOT evidence
-#      that assertion 3 handles carets correctly, and it must not be cited that
-#      way. The gap is recorded in `check-versions.sh` at `pin_of` and at
-#      assertion 3's `*` arm; closing it is a behaviour change and is out of scope
-#      here.
-root="$tmp_root/harness-caret-patch-agrees"
+#      The third needle, `'"^0.12.12"'` (single-quoted, so the needle carries the
+#      double quotes the script prints), pins a different defect: that the refusal
+#      saw the requirement AS WRITTEN. A scanner that normalised a caret to `*`
+#      would still exit 1 here and would still print the manifest path, so without
+#      this needle the fixture could not tell the fix from the gap it replaced.
+root="$tmp_root/harness-caret-refused"
 make_lock_fixture "$root" "1.2.3" "0.12.12"
-# `^` rather than `=` on one pin only, so the family still agrees on 0.12 and the
-# caret path is the only one whose treatment of this pin is in question.
-sed 's/"=0\.12\.12"/"^0.12.13"/' "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
+# Satisfiable caret: the lock resolves 0.12.12 and `^0.12.12` admits it.
+sed 's/"=0\.12\.12"/"^0.12.12"/' "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
   mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
 run_check "$root"
-assert_eq "a caret pin whose patch disagrees exits 0" "0" "$status"
-assert_contains "the caret control still reports the app version" "versions match: 1.2.3" "$output"
+assert_eq "a caret requirement on the engine family exits 1" "1" "$status"
+assert_contains "the caret refusal names the manifest" "src-tauri/Cargo.toml" "$output"
+assert_contains "the caret refusal names the requirement as written" '"^0.12.12"' "$output"
+assert_contains "the caret refusal names the resolved version" "0.12.12" "$output"
+assert_contains "the caret refusal states the exact-pin rule" "does not pin the engine family exactly" "$output"
+assert_contains "the caret refusal names the per-pin reason" "that is not an exact" "$output"
+
+# 11h-2. A caret on a DIFFERENT MAJOR is refused -> exit 1. This is the exact
+#        shape the card measured as silently passing: `^0.13.0` against a lock
+#        resolving `0.12.12` differs in major AND in minor, and before the
+#        exact-form rule landed it printed `versions match: 1.2.3` and exited 0.
+#
+#        ⚠ THIS FIXTURE IS RED ON THE PRE-FIX TREE AND GREEN AFTER THE REFUSAL
+#        LANDED — a forward claim, not a revert sensitivity. Re-derive the baseline
+#        by content, not by hash: `git log --oneline -S 'does not pin the engine
+#        family exactly' -- scripts/check-versions.sh` names the commit that added
+#        the refusal, and its parent is the pre-fix tree. (ADR 0125 §2: a
+#        branch-local hash is not a citation, and this file already carries three
+#        unreachable ones.)
+#
+#        ⚠ AND THE SAME CAVEAT AS 11h APPLIES HARDER HERE. `exit 1` does not
+#        prove the refusal arm: the `else` arm's major/minor comparison also exits
+#        1 on this shape (`0.13 != 0.12`), and it also prints the manifest path.
+#        The as-written needle `'"^0.13.0"'` is likewise not sufficient on its own
+#        to prove the arm ran, because the `else` arm's message quotes the
+#        requirement too. Only `does not pin the engine family exactly` and
+#        `that is not an exact` are refusal-only, and those two are the proof.
+root="$tmp_root/caret-major-refused"
+make_lock_fixture "$root" "1.2.3" "0.12.12"
+sed 's/"=0\.12\.12"/"^0.13.0"/' "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
+  mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
+run_check "$root"
+assert_eq "a caret on a different major exits 1" "1" "$status"
+assert_contains "the different-major caret names the requirement as written" '"^0.13.0"' "$output"
+assert_contains "the different-major caret states the exact-pin rule" "does not pin the engine family exactly" "$output"
+assert_contains "the different-major caret names the per-pin reason" "that is not an exact" "$output"
+
+# 11h-3. `==0.12.12` is legal cargo exact syntax and must AGREE with the lock ->
+#        exit 0. This fixture is the proof for the strip fix in the exact arm and
+#        NOT for the refusal arm: `==0.12.12` starts with `=`, so it takes the
+#        exact arm either way, and measured, disabling the refusal arm leaves both
+#        assertions below green. What it pins is the strip. Reverting only
+#        `local want="${pin##*=}"` to `local want="${pin#=}"` reddens BOTH of them
+#        (2 of 2, with the manifest and the lock in agreement): stripping exactly
+#        one `=` left `=0.12.12` being compared against the lock's `0.12.12`, so a
+#        perfectly healthy tree was false-refused.
+root="$tmp_root/double-eq-exact-agrees"
+make_lock_fixture "$root" "1.2.3" "0.12.12"
+sed 's/"=0\.12\.12"/"==0.12.12"/' "$root/src-tauri/Cargo.toml" >"$root/src-tauri/Cargo.toml.tmp" &&
+  mv "$root/src-tauri/Cargo.toml.tmp" "$root/src-tauri/Cargo.toml"
+run_check "$root"
+assert_eq "a double-equals exact pin agrees with the lock and exits 0" "0" "$status"
+assert_contains "the double-equals pin reports the app version" "versions match: 1.2.3" "$output"
 
 # 11i. The UMBRELLA required ONLY in the manifest -> exit 1, with the UMBRELLA
 #      message. Nit A. The refusal iterated the lock's resolved requirement lines
@@ -584,7 +638,7 @@ assert_contains "the manifest-only umbrella says it came from the manifest" "man
 #   baseline `5a5c9e2`: 0 failures for all five. Both fixes are already in it,
 #     so it is not a usable baseline for any of these claims.
 #
-#   baseline `a5f8309` (this tree): 0 failures for all five — the suite is green.
+#   baseline `a5f8309`: 0 failures for all five — the suite is green.
 #
 # So the accurate one-line statement is: 11g and 11i are sensitive to a revert of
 # `5a5c9e2` (measured against `31916a5`: 5 and 3 failures, all in those two
@@ -595,6 +649,18 @@ assert_contains "the manifest-only umbrella says it came from the manifest" "man
 # loop to `${req_names[@]}` alone makes 11j go RED (exit 1, count floor "resolves
 # 5 …"), and no baseline revert does. A mutation that reddens the fixture and a
 # revert that does not are different claims, and only the first one is true here.
+
+#   baseline: the tree BEFORE the exact-form refusal landed
+#             (re-derive with: git log --oneline -S 'does not pin the engine family exactly'
+#              -- scripts/check-versions.sh   # the commit listed ADDED the refusal;
+#                                             # its parent is the pre-fix baseline)
+#     11h                exit 0, 6 failures   RED — asserted the gap; the rebuilt block
+#                                             inverts all six, so this is a forward change
+#                                             and not a revert sensitivity
+#     caret-major-refused  exit 0, 4 failures  RED — the TDD-first proof: "^0.13.0" over
+#                                             0.12.12 printed "versions match" and exited 0
+#     double-eq-exact-agrees  exit 1, 2 failures  RED — "==0.12.12" false-refused a
+#                                             healthy tree
 root="$tmp_root/harness-unresolved-harness-block"
 make_lock_fixture "$root" "1.2.3" "0.12.12"
 # Drop the app block's resolved-dependency line for `core` and leave `core`'s own
