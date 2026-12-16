@@ -1172,6 +1172,8 @@ describe("the .theme-dracula-dark palette block (ADR 0027 completeness)", () => 
       ".theme-rose-pine-light",
       ".theme-kanagawa-dark",
       ".theme-kanagawa-light",
+      ".theme-material-expressive-dark",
+      ".theme-material-expressive-light",
     ]);
   });
 
@@ -2326,6 +2328,7 @@ describe("every REGISTERED Palette is wired (registry, not spec directory)", () 
       "dracula",
       "everforest",
       "kanagawa",
+      "material-expressive",
       "rose-pine",
     ]);
     // THE ORDER, PINNED UNsorted. The `.sort()` above proves MEMBERSHIP and cannot
@@ -2350,6 +2353,7 @@ describe("every REGISTERED Palette is wired (registry, not spec directory)", () 
       "ayu",
       "rose-pine",
       "kanagawa",
+      "material-expressive",
     ]);
     // And the picker really does render THAT list rather than a re-sorted copy —
     // the coupling the sentence above rests on. `PALETTE_PICKER_VALUES` is derived
@@ -2371,6 +2375,8 @@ describe("every REGISTERED Palette is wired (registry, not spec directory)", () 
       "github-light",
       "kanagawa-lotus",
       "kanagawa-wave",
+      "material-theme-lighter",
+      "material-theme-palenight",
       "rose-pine",
       "rose-pine-dawn",
     ]);

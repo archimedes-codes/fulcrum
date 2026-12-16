@@ -4,12 +4,6 @@ import type { LucideIcon } from "lucide-react";
 import { cn } from "@/components/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 
 /**
  * A settings section card: a rounded-xl card hosting rows (the ZCode
@@ -37,7 +31,7 @@ import {
  */
 export function SettingsGroupCard({ children }: { children: ReactNode }): ReactElement {
   return (
-    <Card className="overflow-hidden rounded-xl bg-panel py-0 shadow-none">
+    <Card className="overflow-hidden rounded-[20px] bg-panel py-0 shadow-none">
       <CardContent className="space-y-0 px-0">{children}</CardContent>
     </Card>
   );
@@ -64,7 +58,7 @@ export function SettingsRow({
   controlLayout?: "default" | "wide";
 }): ReactElement {
   return (
-    <div className="border-t border-border px-4 py-3 first:border-t-0">
+    <div className="border-t border-border px-5 py-3.5 first:border-t-0">
       <div
         className={cn(
           "grid items-center gap-4",
@@ -74,9 +68,9 @@ export function SettingsRow({
         )}
       >
         <div className="min-w-0">
-          <div className="text-ui-base font-medium text-foreground">{label}</div>
+          <div className="m3-title-small-emph text-foreground">{label}</div>
           {description ? (
-            <div className="mt-1 text-ui-base leading-6 text-foreground-subtle">
+            <div className="mt-1 text-ui-sm leading-5 text-foreground-subtle">
               {description}
             </div>
           ) : null}
@@ -233,67 +227,38 @@ export function SettingsSidebarButton({
   indicator?: boolean;
   onClick?: () => void;
 }): ReactElement {
+  // No always-on Tooltip wrapper: the settings rail is always expanded with full
+  // labels visible, so wrapping each row in a right-aligned Tooltip painted an
+  // overlapping label box on top of the adjacent Settings content pane on hover.
   return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="link"
-            size="lg"
-            aria-label={label}
-            onClick={onClick}
-            className={cn(
-              NAV_BUTTON_WALL,
-              "flex h-8 w-full items-center gap-2 rounded-xl px-2.5 text-left transition-colors",
-              active
-                ? "bg-surface-hover text-foreground"
-                : "text-foreground-subtle hover:bg-surface-hover hover:text-foreground",
-            )}
-          >
-            <span className="relative flex size-4 shrink-0 items-center justify-center text-current">
-              <Icon className="size-4 text-foreground" />
-              {indicator ? (
-                // THE DOT IS AN OFFER, NOT A FAULT. `getUpdatePending`
-                // (`src/lib/updateStore.ts`) is the install OFFER; `bg-destructive`
-                // claims a failure that does not exist, and a red mark on the
-                // `Updates` entry says "Settings is in a bad state" — suppressing the
-                // one surface that holds the Install button, so the mark fought its
-                // own purpose. Rule: docs/css-theme-tokens.md § "A mark's ink is a
-                // claim". Wording matches the pane dot in `SpacesList.tsx`: one idiom,
-                // two sites. MEASURED BY HAND, both arms (no gate grades a component
-                // fill against its surface): PLAIN, on `MenuPanel`'s `bg-chat`,
-                // `caution` holds >=3:1 in all six light readings, worst 3.47 (ayu)
-                // against `destructive`'s 2.86 (everforest). HOVERED/PRESSED — the arm
-                // that matters, because this row takes `bg-surface-hover` when `active`
-                // and `hover:bg-surface-hover` otherwise: `caution` still holds >=3:1
-                // in all six light rows, floor 3.12 (ayu-light), against
-                // `destructive`'s 2.58 (everforest-light) — but `caution` is the WORSE
-                // ink in two readings (ayu-light 3.12 v 3.39, catppuccin-light 3.91 v
-                // 4.31). Exact only for default-light, the sole LIGHT reading that
-                // DECLARES a `--color-surface-hover` of its own
-                // (`src/styles/theme.css:459`); the other five inherit
-                // `var(--color-neutral-950)`, which has no literal in `src/styles/`
-                // and throws in `resolveToHex`, so their rows are ESTIMATES against a
-                // documented ~`#0a0a0a`. Semantics carry this change; the numbers are
-                // here so the arms are known, not discovered.
-                <span
-                  data-slot="indicator"
-                  aria-hidden="true"
-                  className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-caution"
-                />
-              ) : null}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="truncate text-ui-base text-foreground">{label}</span>
-            </span>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="right" align="center">
-          {label}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <Button
+      type="button"
+      variant="link"
+      size="lg"
+      aria-label={label}
+      onClick={onClick}
+      className={cn(
+        NAV_BUTTON_WALL,
+        "m3-morph-pill flex h-9 w-full items-center gap-2.5 rounded-full px-3.5 text-left transition-[background-color,color,border-radius] duration-150",
+        active
+          ? "bg-m3-secondary-container font-semibold text-m3-on-secondary-container"
+          : "text-foreground-subtle hover:bg-surface-hover hover:text-foreground",
+      )}
+    >
+      <span className="relative flex size-4 shrink-0 items-center justify-center text-current">
+        <Icon className="size-4 text-current" />
+        {indicator ? (
+          <span
+            data-slot="indicator"
+            aria-hidden="true"
+            className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-caution"
+          />
+        ) : null}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="truncate text-ui-base text-current">{label}</span>
+      </span>
+    </Button>
   );
 }
 

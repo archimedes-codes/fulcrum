@@ -58,21 +58,16 @@ describe("MailSessionSidecar", () => {
     render(<MailSessionSidecar />);
 
     const island = screen.getByTestId("mail-session-sidecar");
-    // OPAQUE SURFACE, NOT `bg-chat`. The island floats OVER a rendered email,
-    // and `--color-chat` is a `color-mix(… 60%/70%, transparent)` in the default
-    // light and dark themes — so with `bg-chat` the message text showed through
-    // the assistant's own body. `bg-popover` is opaque in both modes and is what
-    // every other floating surface here already uses (UndoSendToast,
-    // EmailLinkSafetyBar).
-    //
-    // BOTH halves are asserted: the presence of the right token, and the absence
-    // of the wrong one. A class list containing both would render whichever wins
-    // the cascade, and asserting only the first would pass over it.
+    // OPAQUE RESPONSIVE M3 SIDE SHEET (`bg-popover`, never translucent `bg-chat`).
+    // Below `xl:` (narrow windows like 800px) it overlays cleanly inside the
+    // viewport (`fixed inset-y-2 right-2`) so it never clips offscreen; at `xl:`
+    // (expanded desktop >= 1280px) it transitions to a co-planar Standard Side
+    // Sheet (`xl:static xl:max-w-[400px]`) beside `MailReadingPane`.
     expect(island.className).toContain("bg-popover");
     expect(island.className).not.toContain("bg-chat");
-    expect(island.className).toContain("fixed");
-    expect(island.className).toContain("bottom-4");
-    expect(island.className).toContain("right-4");
+    expect(island.className).toContain("xl:static");
+    expect(island.className).toContain("xl:max-w-[400px]");
+    expect(island.className).toContain("rounded-[20px]");
     expect(screen.getByText("Mail Assistant")).toBeTruthy();
     expect(loadMailSessions).toHaveBeenCalledTimes(1);
 

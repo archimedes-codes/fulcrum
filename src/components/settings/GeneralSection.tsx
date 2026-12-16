@@ -1,5 +1,7 @@
 import type { ReactElement } from "react";
+import { Check } from "lucide-react";
 import type { AppSettings, ModelDto } from "@/lib/tauri";
+import { cn } from "@/components/lib/utils";
 import ModelPicker from "@/components/ModelPicker";
 import { modelItemsFromCatalog } from "@/components/ModelPickerDialog";
 import {
@@ -66,7 +68,7 @@ export default function GeneralSection({
 }: GeneralSectionProps): ReactElement | null {
   if (settings === null) return null;
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
     <SettingsGroupCard>
       {/* Session naming (the port of pi's `/fulcrum` naming controls):
           the master switch, then the model the title request uses. The
@@ -188,8 +190,9 @@ export default function GeneralSection({
       <SettingsRow
         label="Alert sound"
         description="The sound the app plays when an alert arrives, for the times you are not looking at this window. The app plays it itself rather than the system notification, so the cue arrives even when notifications are silent. Play preview plays the same file an alert plays."
+        controlLayout="wide"
         control={
-          <div className="flex items-center gap-2">
+          <div className="flex w-full items-center justify-end gap-2">
             <Select
               value={settings.attentionAlertSound}
               onValueChange={(value) => {
@@ -200,7 +203,7 @@ export default function GeneralSection({
                 playAlertCue(value);
               }}
             >
-              <SelectTrigger aria-label="Alert sound" className="w-48">
+              <SelectTrigger aria-label="Alert sound" className="min-w-0 flex-1">
                 <SelectValue>
                   {/* The no-clamping rule, copied from the delay row above: a
                       hand-edited `settings.json` can hold an id this list never
@@ -225,7 +228,8 @@ export default function GeneralSection({
             </Select>
             <Button
               type="button"
-              variant="outline"
+              variant="tonal"
+              className="shrink-0"
               onClick={() => playAlertCue(settings.attentionAlertSound)}
               // The one rule this button reads is the SAME lookup the cue player
               // uses, so "there is nothing to preview" can never disagree with
@@ -299,32 +303,44 @@ export default function GeneralSection({
           so `first:` (`:first-child`) could never match and the missing reset was
           inert. The primitive's shell is therefore identical here. */}
       <SettingsDataRow>
-        <div className="text-ui-base font-medium text-foreground">
+        <div className="m3-title-small-emph text-foreground">
           Enabled tools
         </div>
-        <div className="mt-1 text-ui-base leading-6 text-foreground-subtle">
+        <div className="mt-1 text-ui-sm leading-5 text-foreground-subtle">
           The tools new sessions start with — empty = all tools
         </div>
         {tools.length === 0 ? (
-          <div className="mt-2 text-ui-sm text-foreground-subtlest">
+          <div className="mt-2.5 text-ui-sm text-foreground-subtlest">
             Loading…
           </div>
         ) : (
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
-            {tools.map((name) => (
-              <label
-                key={name}
-                className="flex items-center gap-2 text-ui-base text-foreground"
-              >
-                <input
-                  type="checkbox"
-                  checked={settings.enabledTools.includes(name)}
-                  aria-label={`Enable tool ${name}`}
-                  onChange={() => onToggleTool(name)}
-                />
-                {name}
-              </label>
-            ))}
+          /* M3 Expressive Filter Chips (8px corner, secondary-container selected
+             fill + leading check) wrapping real checkboxes for full a11y parity. */
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {tools.map((name) => {
+              const checked = settings.enabledTools.includes(name);
+              return (
+                <label
+                  key={name}
+                  className={cn(
+                    "m3-morph-toggle inline-flex h-7 cursor-pointer select-none items-center gap-1.5 rounded-[8px] border px-2.5 text-ui-sm transition-[background-color,color,border-color,border-radius] duration-150 focus-within:ring-2 focus-within:ring-ring/50",
+                    checked
+                      ? "border-transparent bg-m3-secondary-container font-medium text-m3-on-secondary-container"
+                      : "border-m3-outline-variant bg-m3-surface-low text-foreground hover:bg-hover",
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    aria-label={`Enable tool ${name}`}
+                    onChange={() => onToggleTool(name)}
+                    className="sr-only"
+                  />
+                  {checked ? <Check className="size-3.5 shrink-0" /> : null}
+                  <span>{name}</span>
+                </label>
+              );
+            })}
           </div>
         )}
       </SettingsDataRow>
@@ -340,7 +356,7 @@ export default function GeneralSection({
           control={
             <Button
               type="button"
-              variant="outline"
+              variant="tonal"
               onClick={onRunOnboarding}
             >
               Run onboarding

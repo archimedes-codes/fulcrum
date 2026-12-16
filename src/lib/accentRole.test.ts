@@ -499,7 +499,7 @@ describe("the accent role (--color-accent)", () => {
     // membership in `themeTokens.test.ts:311`, and the fact that a token with no
     // text consumer still has a fill role available to it. A future cleanup that
     // drops one fails here by name.
-    expect(READINGS.length, "the registry offers an unexpected number of readings").toBe(13);
+    expect(READINGS.length, "the registry offers an unexpected number of readings").toBe(15);
     const undeclared = READINGS.filter((block) => block.values["color-accent"] === undefined).map(
       (block) => block.name,
     );

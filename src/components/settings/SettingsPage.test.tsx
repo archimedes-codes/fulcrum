@@ -1897,6 +1897,7 @@ describe("Appearance: palette", () => {
       "Ayu",
       "Rosé Pine",
       "Kanagawa",
+      "Material Expressive",
     ]);
     // The row states the pin, per-Palette: whether a palette follows the Theme
     // setting is the palette's own property, and Dracula is the one that pins.
@@ -1927,6 +1928,7 @@ describe("Appearance: palette", () => {
       ["Ayu", "ayu"],
       ["Rosé Pine", "rose-pine"],
       ["Kanagawa", "kanagawa"],
+      ["Material Expressive", "material-expressive"],
     ] as const;
     for (const [label, expected] of cases) {
       vi.mocked(getSettings).mockResolvedValueOnce({
@@ -1961,6 +1963,7 @@ describe("Appearance: palette", () => {
       ["ayu", "Ayu"],
       ["rose-pine", "Rosé Pine"],
       ["kanagawa", "Kanagawa"],
+      ["material-expressive", "Material Expressive"],
       // An out-of-vocabulary value (a hand-edited file — the backend stores an
       // unvalidated string) reads as Default, because `closedSelectValue` refuses
       // to name a scheme the app is not actually wearing.
@@ -2579,9 +2582,9 @@ describe("SettingsPage (the two islands — ADR 0097)", () => {
     const panel = classTokens(menuPanel());
     const content = classTokens(screen.getByTestId("settings-content"));
     expect(panel).toContain("m-1");
-    expect(panel).toContain("rounded-xl");
+    expect(panel).toContain("rounded-[20px]");
     expect(content).toContain("m-1");
-    expect(content).toContain("rounded-xl");
+    expect(content).toContain("rounded-[20px]");
     // TWO islands means a GAP, not a divider: the frame plane shows between them.
     expect(pageRoot().className.split(/\s+/)).toContain("flex");
   });

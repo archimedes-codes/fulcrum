@@ -38,7 +38,8 @@ import { cn } from "../lib/utils";
 import { MenuPanel } from "../MenuPanel";
 import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
+import { Chip } from "../ui/chip";
+import { SenderAvatar } from "./SenderAvatar";
 
 function formatRelativeTime(timestampMs: number): string {
   const diffMs = Math.max(0, Date.now() - timestampMs);
@@ -221,11 +222,13 @@ export default function MailThreadList() {
       >
         <form
           onSubmit={handleSubmit}
-          className="flex shrink-0 flex-col gap-1.5 border-b border-border px-3 py-2.5"
+          className="flex shrink-0 flex-col gap-2.5 px-3 pb-2.5 pt-3"
         >
-          <div className="relative flex items-center gap-1.5">
-            <Search className="pointer-events-none absolute left-2 size-3.5 text-foreground-subtlest" />
-            <Input
+          {/* M3 Expressive Contained Search Bar: full pill fill that gently
+              expands its horizontal prominence on focus. */}
+          <div className="relative flex h-10 items-center rounded-full bg-m3-surface-high px-3.5 transition-[box-shadow,background-color] duration-150 focus-within:ring-2 focus-within:ring-primary/35">
+            <Search className="pointer-events-none mr-2.5 size-4 shrink-0 text-foreground-subtle" />
+            <input
               ref={searchInputRef}
               data-testid="mail-search-input"
               aria-label="Search mail"
@@ -238,22 +241,22 @@ export default function MailThreadList() {
                   void runSearch("", remoteSearch);
                 }
               }}
-              className="pl-7 pr-7"
+              className="w-full min-w-0 bg-transparent text-ui-base text-foreground outline-none placeholder:text-foreground-subtlest"
             />
             {inputValue ? (
               <button
                 type="button"
                 aria-label="Clear search"
                 onClick={handleClearSearch}
-                className="absolute right-1.5 flex size-5 items-center justify-center rounded text-foreground-subtle hover:text-foreground"
+                className="ml-1.5 flex size-6 shrink-0 items-center justify-center rounded-full text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
               >
-                <X className="size-3" />
+                <X className="size-3.5" />
               </button>
             ) : null}
           </div>
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 px-1">
             <div className="flex min-w-0 items-center gap-1.5">
-              <MutedCaption>
+              <MutedCaption className="m3-tabular m3-label-medium">
                 {searchResults !== null
                   ? `${searchResults.length} result${searchResults.length === 1 ? "" : "s"}`
                   : `${displayedThreads.length} thread${displayedThreads.length === 1 ? "" : "s"}`}
@@ -264,27 +267,26 @@ export default function MailThreadList() {
                   data-testid="mail-active-smart-filter"
                   onClick={() => void setSmartFilter("all")}
                   aria-label={`Clear ${SMART_FILTER_LABELS[smartFilter]} filter`}
-                  className="inline-flex items-center gap-1 rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+                  className="inline-flex h-6 items-center gap-1 rounded-[8px] bg-m3-secondary-container px-2 text-[11px] font-semibold text-m3-on-secondary-container transition-colors hover:brightness-105"
                 >
                   <span>{SMART_FILTER_LABELS[smartFilter]}</span>
-                  <X className="size-2.5" />
+                  <X className="size-3" />
                 </button>
               ) : null}
             </div>
-            <Button
-              type="button"
-              variant={remoteSearch ? "secondary" : "ghost"}
-              size="xs"
-              aria-pressed={remoteSearch}
+            <Chip
+              variant="filter"
+              selected={remoteSearch}
+              icon={<Cloud className="size-3.5" />}
               onClick={handleToggleRemote}
+              className="h-7 px-2.5 text-ui-xs"
             >
-              <Cloud className="size-3" />
               Search server
-            </Button>
+            </Chip>
           </div>
         </form>
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-3 pt-0.5">
           {accounts.length === 0 ? (
             <div className="flex flex-1 items-center justify-center p-6 text-center">
               <MutedCaption as="p">No mail account connected.</MutedCaption>
@@ -305,6 +307,7 @@ export default function MailThreadList() {
             displayedThreads.map((thread) => {
               const selected = thread.id === activeThreadId;
               const unread = thread.unreadCount > 0;
+              const primarySender = thread.participants[0];
               return (
                 <div
                   key={thread.id}
@@ -328,26 +331,38 @@ export default function MailThreadList() {
                     }
                   }}
                   className={cn(
-                    "group relative flex w-full cursor-pointer items-start gap-2 border-b border-border px-3 py-2.5 text-left transition-colors",
+                    "group relative flex w-full cursor-pointer items-start gap-2.5 rounded-[16px] px-3 py-2.5 text-left transition-[background-color,box-shadow] duration-150",
                     selected
-                      ? "bg-selected"
-                      : "hover:bg-surface-hover",
+                      ? "bg-m3-secondary-container text-m3-on-secondary-container shadow-xs"
+                      : unread
+                        ? "bg-m3-surface-high/45 hover:bg-m3-surface-high/80"
+                        : "hover:bg-surface-hover",
                   )}
                 >
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <SenderAvatar
+                    name={primarySender?.name}
+                    email={primarySender?.email}
+                    unread={unread}
+                    className="mt-0.5"
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <div className="flex items-center gap-1.5">
                       {unread ? (
                         <span
                           aria-label="Unread"
-                          className="size-2 shrink-0 rounded-full bg-brand"
-                        />
+                          className="sr-only"
+                        >
+                          Unread
+                        </span>
                       ) : null}
                       <span
                         className={cn(
                           "min-w-0 flex-1 truncate text-ui-sm",
                           unread
-                            ? "font-semibold text-foreground"
-                            : "font-medium text-foreground-subtle",
+                            ? "m3-title-small-emph text-foreground"
+                            : selected
+                              ? "font-medium text-m3-on-secondary-container"
+                              : "font-medium text-foreground-subtle",
                         )}
                       >
                         {formatParticipants(thread.participants)}
@@ -386,7 +401,7 @@ export default function MailThreadList() {
                           )}
                         />
                       </Button>
-                      <MutedCaption className="shrink-0">
+                      <MutedCaption className="m3-tabular shrink-0 text-[11px]">
                         {formatRelativeTime(thread.lastReceivedAt)}
                       </MutedCaption>
                     </div>
@@ -396,23 +411,24 @@ export default function MailThreadList() {
                         className={cn(
                           "min-w-0 flex-1 truncate text-ui-sm",
                           unread
-                            ? "font-medium text-foreground"
-                            : "text-foreground",
+                            ? "font-semibold text-foreground"
+                            : selected
+                              ? "text-m3-on-secondary-container"
+                              : "text-foreground",
                         )}
                       >
                         {thread.subject || "(no subject)"}
                       </span>
                       {thread.messageCount > 1 ? (
-                        <MutedCaption className="shrink-0">
+                        <span className="m3-tabular shrink-0 rounded-full bg-surface px-1.5 py-0.5 text-[10px] font-bold leading-none text-foreground-subtle">
                           {thread.messageCount}
-                        </MutedCaption>
+                        </span>
                       ) : null}
                     </div>
 
-                    <MutedCaption as="p" className="line-clamp-2">
+                    <MutedCaption as="p" className="line-clamp-2 text-[12px] leading-4">
                       {thread.snippet}
                     </MutedCaption>
-
                   </div>
 
                   {(() => {
@@ -423,7 +439,7 @@ export default function MailThreadList() {
                     return (
                       <div
                         data-testid={`mail-thread-actions-${thread.id}`}
-                        className="pointer-events-none absolute bottom-2 right-2.5 flex items-center gap-1 rounded-lg border border-border bg-card/95 p-1 opacity-0 shadow-md backdrop-blur-xs transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+                        className="pointer-events-none absolute bottom-2 right-2.5 flex items-center gap-1 rounded-full border border-m3-outline-variant bg-popover/95 px-1.5 py-1 opacity-0 shadow-md backdrop-blur-xs transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
                       >
                         {hoverActions.map((action) => {
                           if (action === "archive") {

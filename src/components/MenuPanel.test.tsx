@@ -36,7 +36,7 @@ function island(container: HTMLElement): HTMLElement {
  * otherwise touch.
  */
 describe("MenuPanel (the flanking island shell — ADR 0097)", () => {
-  it("wears the island recipe: m-1 + rounded-xl on the content plane", () => {
+  it("wears the island recipe: m-1 + M3 CornerLargeIncreased rounded-[20px] on the content plane", () => {
     const { container } = render(
       <MenuPanel width={268}>
         <span>nav-content</span>
@@ -45,11 +45,11 @@ describe("MenuPanel (the flanking island shell — ADR 0097)", () => {
     // Asserted as WHOLE TOKENS (a substring match would let `m-12` or
     // `rounded-x` through). `m-1` is the 4px frame gap between two islands — two
     // facing `m-1`s make the 8px gutter that used to be a `border-r` — and
-    // `rounded-xl` is what makes the surface read as an island rather than as a
-    // column.
+    // `rounded-[20px]` (`CornerLargeIncreased`, M3 Expressive) makes the surface
+    // read as an expressive island rather than a flat column.
     const tokens = classOf(island(container)).split(/\s+/);
     expect(tokens).toContain("m-1");
-    expect(tokens).toContain("rounded-xl");
+    expect(tokens).toContain("rounded-[20px]");
     expect(tokens).toContain("relative");
     expect(tokens).toContain("flex");
     expect(tokens).toContain("shrink-0");

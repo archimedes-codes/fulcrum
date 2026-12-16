@@ -41,12 +41,14 @@ import {
 import { cn } from "../lib/utils";
 import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
+import { Chip } from "../ui/chip";
 import {
   EmailLinkHoverPreview,
   EmailLinksInspector,
 } from "./EmailLinkSafetyBar";
 import MailAiBar from "./MailAiBar";
 import SafeEmailHtml from "./SafeEmailHtml";
+import { SenderAvatar } from "./SenderAvatar";
 
 function formatAddress(addr: EmailAddress): string {
   return addr.name?.trim() ? `${addr.name.trim()} <${addr.email}>` : addr.email;
@@ -145,7 +147,7 @@ function PlainTextBody({
       />
       <pre
         data-testid="mail-plain-text-body"
-        className="whitespace-pre-wrap break-words rounded-md bg-white p-3 font-sans text-ui-sm leading-relaxed text-[#1f2328]"
+        className="whitespace-pre-wrap break-words rounded-xl bg-white p-4 font-sans text-ui-sm leading-relaxed text-[#1f2328]"
       >
         {lines.map((line, index) => (
           <span
@@ -253,16 +255,21 @@ function MessageCard({
         type="button"
         data-testid={`mail-message-folded-${message.id}`}
         onClick={onToggleExpand}
-        className="flex w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-left transition-colors hover:bg-surface-hover"
+        className="flex w-full items-center gap-2.5 rounded-2xl bg-m3-surface-low px-4 py-2.5 text-left transition-colors duration-150 hover:bg-m3-surface-high"
       >
         <ChevronRight className="size-3.5 shrink-0 text-foreground-subtle" />
-        <span className="shrink-0 text-ui-sm font-medium text-foreground">
+        <SenderAvatar
+          name={message.from[0]?.name}
+          email={message.from[0]?.email}
+          size="sm"
+        />
+        <span className="shrink-0 m3-title-small-emph text-foreground">
           {senderLabel}
         </span>
         <MutedCaption className="min-w-0 flex-1 truncate">
           {message.preview}
         </MutedCaption>
-        <MutedCaption className="shrink-0">
+        <MutedCaption className="shrink-0 m3-tabular">
           {new Date(message.receivedAt).toLocaleString()}
         </MutedCaption>
       </button>
@@ -272,85 +279,93 @@ function MessageCard({
   return (
     <article
       data-testid={`mail-message-expanded-${message.id}`}
-      className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
+      className="flex flex-col gap-3.5 rounded-[20px] border border-card-border bg-card p-4 sm:p-5"
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onToggleExpand}
-              className="flex items-center gap-1 text-ui-sm font-semibold text-foreground hover:underline"
-            >
-              <ChevronDown className="size-3.5 shrink-0 text-foreground-subtle" />
-              <span>{senderLabel}</span>
-            </button>
-            {message.from[0]?.email ? (
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <SenderAvatar
+            name={message.from[0]?.name}
+            email={message.from[0]?.email}
+            size="md"
+            className="mt-0.5"
+          />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onToggleExpand}
+                className="flex items-center gap-1 m3-title-small-emph text-foreground hover:underline"
+              >
+                <ChevronDown className="size-3.5 shrink-0 text-foreground-subtle" />
+                <span>{senderLabel}</span>
+              </button>
+              {message.from[0]?.email ? (
+                <MutedCaption className="truncate">
+                  {message.from[0].email}
+                </MutedCaption>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
               <MutedCaption className="truncate">
-                {message.from[0].email}
+                To: {formatAddressList(message.to) || "Undisclosed"}
               </MutedCaption>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <MutedCaption className="truncate">
-              To: {formatAddressList(message.to) || "Undisclosed"}
-            </MutedCaption>
-            {authBadge ? (
-              <span
-                data-testid={`mail-auth-badge-${message.id}`}
-                title={authBadge.tooltip}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-ui-xs",
-                  authBadge.severity === "pass" &&
-                    "bg-emerald-500/10 text-emerald-400",
-                  authBadge.severity === "warn" &&
-                    "bg-warning/15 text-warning",
-                  authBadge.severity === "neutral" &&
-                    "bg-surface text-foreground-subtle",
-                )}
+              {authBadge ? (
+                <span
+                  data-testid={`mail-auth-badge-${message.id}`}
+                  title={authBadge.tooltip}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-ui-xs font-medium",
+                    authBadge.severity === "pass" &&
+                      "bg-emerald-500/12 text-emerald-400",
+                    authBadge.severity === "warn" &&
+                      "bg-warning/15 text-warning",
+                    authBadge.severity === "neutral" &&
+                      "bg-m3-surface-high text-foreground-subtle",
+                  )}
+                >
+                  {authBadge.severity === "pass" ? (
+                    <ShieldCheck className="size-3 shrink-0" />
+                  ) : authBadge.severity === "warn" ? (
+                    <ShieldAlert className="size-3 shrink-0" />
+                  ) : (
+                    <Shield className="size-3 shrink-0" />
+                  )}
+                  <span>{authBadge.summary}</span>
+                </span>
+              ) : null}
+              {mismatchSignals.map((sig) => (
+                <span
+                  key={sig.id}
+                  data-testid={`mail-header-signal-${sig.id}`}
+                  title={sig.detail}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-ui-xs font-medium",
+                    sig.severity === "warn" && "bg-warning/15 text-warning",
+                    sig.severity === "info" &&
+                      "bg-m3-surface-high text-foreground-subtle",
+                  )}
+                >
+                  {sig.severity === "warn" ? (
+                    <AlertTriangle className="size-3 shrink-0" />
+                  ) : (
+                    <Info className="size-3 shrink-0" />
+                  )}
+                  <span>{sig.label}</span>
+                </span>
+              ))}
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                aria-expanded={showDetails}
+                onClick={() => setShowDetails((prev) => !prev)}
               >
-                {authBadge.severity === "pass" ? (
-                  <ShieldCheck className="size-3 shrink-0" />
-                ) : authBadge.severity === "warn" ? (
-                  <ShieldAlert className="size-3 shrink-0" />
-                ) : (
-                  <Shield className="size-3 shrink-0" />
-                )}
-                <span>{authBadge.summary}</span>
-              </span>
-            ) : null}
-            {mismatchSignals.map((sig) => (
-              <span
-                key={sig.id}
-                data-testid={`mail-header-signal-${sig.id}`}
-                title={sig.detail}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-ui-xs",
-                  sig.severity === "warn" && "bg-warning/15 text-warning",
-                  sig.severity === "info" &&
-                    "bg-surface text-foreground-subtle",
-                )}
-              >
-                {sig.severity === "warn" ? (
-                  <AlertTriangle className="size-3 shrink-0" />
-                ) : (
-                  <Info className="size-3 shrink-0" />
-                )}
-                <span>{sig.label}</span>
-              </span>
-            ))}
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              aria-expanded={showDetails}
-              onClick={() => setShowDetails((prev) => !prev)}
-            >
-              Details
-            </Button>
+                Details
+              </Button>
+            </div>
           </div>
         </div>
-        <MutedCaption className="shrink-0">
+        <MutedCaption className="shrink-0 m3-tabular">
           {new Date(message.receivedAt).toLocaleString()}
         </MutedCaption>
       </div>
@@ -358,7 +373,7 @@ function MessageCard({
       {showDetails ? (
         <div
           data-testid={`mail-message-details-${message.id}`}
-          className="flex flex-col gap-1 rounded-md border border-border bg-surface px-3 py-2 text-ui-sm text-foreground-subtle"
+          className="flex flex-col gap-1 rounded-xl border border-m3-outline-variant/75 bg-m3-surface-low px-3.5 py-2.5 text-ui-sm text-foreground-subtle"
         >
           <div>
             <span className="font-medium text-foreground">From: </span>
@@ -391,18 +406,18 @@ function MessageCard({
       {message.attachments.length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
           {message.attachments.map((att) => (
-            <Button
+            <Chip
               key={att.blobId}
-              type="button"
-              variant="outline"
-              size="xs"
+              variant="assist"
               disabled={downloadingBlob === att.blobId}
               onClick={() => void handleDownload(att)}
             >
-              <Download className="size-3" />
+              <Download className="size-3 text-foreground-subtle" />
               <span>{att.name || att.blobId}</span>
-              <MutedCaption>({formatFileSize(att.size)})</MutedCaption>
-            </Button>
+              <MutedCaption className="m3-tabular">
+                ({formatFileSize(att.size)})
+              </MutedCaption>
+            </Chip>
           ))}
         </div>
       ) : null}
@@ -469,16 +484,23 @@ export default function MailReadingPane() {
     return (
       <section
         data-testid="mail-reading-pane"
-        className="m-1 flex min-w-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-xl bg-chat p-6 text-center"
+        className="m-1 flex min-w-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-[20px] bg-chat p-6 text-center"
       >
-        <Mail className="mb-2 size-8 text-foreground-subtlest" />
-        <MutedCaption as="p">
+        <div className="mb-3 flex size-14 items-center justify-center rounded-[20px] bg-m3-secondary-container text-m3-on-secondary-container">
+          <Mail className="size-6" />
+        </div>
+        <p className="m3-title-medium-emph text-foreground">
+          {accounts.length === 0 ? "No account connected" : "Ready to read"}
+        </p>
+        <MutedCaption as="p" className="mt-1 max-w-xs">
           {accounts.length === 0
             ? "Connect a Fastmail account in Settings to read email."
             : "Select a conversation to read."}
         </MutedCaption>
         {error ? (
-          <p className="mt-2 text-ui-sm text-destructive">{error}</p>
+          <p className="mt-3 rounded-xl bg-destructive/10 px-3 py-1.5 text-ui-sm text-destructive">
+            {error}
+          </p>
         ) : null}
       </section>
     );
@@ -535,125 +557,145 @@ export default function MailReadingPane() {
   return (
     <section
       data-testid="mail-reading-pane"
-      className="m-1 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-chat"
+      className="m-1 flex min-w-0 flex-1 flex-col overflow-hidden rounded-[20px] bg-chat"
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-3 py-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => void mutateSelected(allMessageIds, { kind: "archive" })}
-        >
-          <Archive className="size-3.5" />
-          Archive
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() =>
-            void mutateSelected(allMessageIds, {
-              kind: "setFlagged",
-              flagged: !summary.isFlagged,
-            })
-          }
-        >
-          <Star
-            className={cn(
-              "size-3.5",
-              summary.isFlagged ? "text-warning" : "text-foreground-subtle",
-            )}
-          />
-          {summary.isFlagged ? "Unstar" : "Star"}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() =>
-            void mutateSelected(allMessageIds, {
-              kind: "markSeen",
-              seen: !allSeen,
-            })
-          }
-        >
-          <MailOpen className="size-3.5" />
-          {allSeen ? "Mark unread" : "Mark read"}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => void mutateSelected(allMessageIds, { kind: "trash" })}
-        >
-          <Trash2 className="size-3.5" />
-          Trash
-        </Button>
-
-        <div className="mx-1 h-4 w-px bg-border" />
-
-        {isDraftThread ? (
-          // The draft is already on the server, so the affordance that matters is
-          // CONTINUING it. The Reply buttons below stay and delegate to the same
-          // action, so the shortcut a user reaches for by habit cannot duplicate.
+      {/* Single clean M3 action bar: borderless triage pills (left) + connected reply group (right) */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-m3-outline-variant/70 px-5 py-2.5">
+        <div className="flex flex-wrap items-center gap-0.5">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            data-testid="mail-edit-draft"
-            onClick={() => latest && void editDraft(draftSeedFromMessage(latest))}
+            onClick={() => void mutateSelected(allMessageIds, { kind: "archive" })}
+            className="text-foreground-subtle hover:text-foreground"
           >
-            <Pencil className="size-3.5" />
-            Edit draft
+            <Archive className="size-3.5" />
+            Archive
           </Button>
-        ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              void mutateSelected(allMessageIds, {
+                kind: "setFlagged",
+                flagged: !summary.isFlagged,
+              })
+            }
+            className="text-foreground-subtle hover:text-foreground"
+          >
+            <Star
+              className={cn(
+                "size-3.5",
+                summary.isFlagged
+                  ? "fill-current text-warning"
+                  : "text-foreground-subtle",
+              )}
+            />
+            {summary.isFlagged ? "Unstar" : "Star"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              void mutateSelected(allMessageIds, {
+                kind: "markSeen",
+                seen: !allSeen,
+              })
+            }
+            className="text-foreground-subtle hover:text-foreground"
+          >
+            <MailOpen className="size-3.5" />
+            {allSeen ? "Mark unread" : "Mark read"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => void mutateSelected(allMessageIds, { kind: "trash" })}
+            className="text-foreground-subtle hover:text-foreground"
+          >
+            <Trash2 className="size-3.5" />
+            Trash
+          </Button>
+        </div>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => handleReply(false)}
+        {/* M3 Connected Button Group: outer pill ends, 6px inner seams, primary tonal emphasis on lead verb; wraps cleanly when the reading pane is narrow */}
+        <div
+          data-testid="mail-reply-actions"
+          className="flex flex-wrap items-center gap-0.5"
         >
-          <Reply className="size-3.5" />
-          Reply
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => handleReply(true)}
-        >
-          <ReplyAll className="size-3.5" />
-          Reply All
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={handleForward}
-        >
-          <Forward className="size-3.5" />
-          Forward
-        </Button>
+          {isDraftThread ? (
+            // The draft is already on the server, so the affordance that matters is
+            // CONTINUING it. The Reply buttons below stay and delegate to the same
+            // action, so the shortcut a user reaches for by habit cannot duplicate.
+            <Button
+              type="button"
+              variant="tonal"
+              size="sm"
+              data-testid="mail-edit-draft"
+              onClick={() => latest && void editDraft(draftSeedFromMessage(latest))}
+              className="rounded-l-full rounded-r-[6px] bg-m3-primary-container font-semibold text-m3-on-primary-container hover:brightness-105"
+            >
+              <Pencil className="size-3.5" />
+              Edit draft
+            </Button>
+          ) : null}
 
-      </div>
-
-
-      {/* MailAiBar slot (Task 13) */}
-      <div data-testid="mail-ai-bar-slot">
-        <MailAiBar />
+          <Button
+            type="button"
+            variant={isDraftThread ? "secondary" : "tonal"}
+            size="sm"
+            onClick={() => handleReply(false)}
+            className={cn(
+              isDraftThread
+                ? "rounded-[6px] bg-m3-surface-high text-foreground hover:bg-hover"
+                : "rounded-l-full rounded-r-[6px] bg-m3-primary-container font-semibold text-m3-on-primary-container hover:brightness-105",
+            )}
+          >
+            <Reply className="size-3.5" />
+            Reply
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => handleReply(true)}
+            className="rounded-[6px] bg-m3-surface-high text-foreground hover:bg-hover"
+          >
+            <ReplyAll className="size-3.5" />
+            Reply All
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={handleForward}
+            className="rounded-l-[6px] rounded-r-full bg-m3-surface-high text-foreground hover:bg-hover"
+          >
+            <Forward className="size-3.5" />
+            Forward
+          </Button>
+        </div>
       </div>
 
       {error ? (
-        <div className="border-b border-border bg-destructive/10 px-4 py-1.5 text-ui-sm text-destructive">
+        <div className="border-b border-m3-outline-variant/60 bg-destructive/10 px-5 py-1.5 text-ui-sm text-destructive">
           {error}
         </div>
       ) : null}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
-        <h1 className="text-ui-lg font-semibold text-foreground">
-          {summary.subject || "(no subject)"}
-        </h1>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
+        <div className="flex flex-col gap-3">
+          <h1 className="m3-title-large-emph text-foreground">
+            {summary.subject || "(no subject)"}
+          </h1>
+          {/* MailAiBar slot tucked directly beneath the subject as inline M3 Assist Chips */}
+          <div data-testid="mail-ai-bar-slot">
+            <MailAiBar />
+          </div>
+        </div>
         {messages.map((msg) => (
           <MessageCard
             key={msg.id}

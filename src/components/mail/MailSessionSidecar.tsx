@@ -10,11 +10,13 @@ import { useMail } from "../../store/mail";
 import { mergeMailTranscript, useMailAi } from "../../store/mailAi";
 import { useSessions } from "../../store/sessions";
 import { groupConsecutiveFileWrites } from "../../lib/toolGroups";
-import { FLOATING_ASSISTANT_WINDOW_CLASS } from "../FloatingAssistantShell";
+import { COPLANAR_ASSISTANT_SHEET_CLASS } from "../FloatingAssistantShell";
+import { cn } from "../lib/utils";
 import { IpcErrorLine } from "../IpcErrorLine";
 import { TranscriptUnitList } from "../TranscriptUnitList";
 import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
+import { M3LoadingIndicator } from "../ui/M3LoadingIndicator";
 import {
   Select,
   SelectContent,
@@ -34,7 +36,16 @@ function sessionOptionLabel(sessionId: string, createdAtMs: number): string {
   return `${shortId} (${time})`;
 }
 
-export default function MailSessionSidecar() {
+export interface MailSessionSidecarProps {
+  /** Below `xl:`, brings the overlay sheet above a floating `MailComposer`. */
+  raised?: boolean;
+  onBringToFront?: () => void;
+}
+
+export default function MailSessionSidecar({
+  raised = false,
+  onBringToFront,
+}: MailSessionSidecarProps = {}) {
   const setMailSidecarOpen = useAppMode((s) => s.setMailSidecarOpen);
   const activeAccountId = useMail((s) => s.activeAccountId);
   const activeThreadId = useMail((s) => s.activeThreadId);
@@ -160,11 +171,15 @@ export default function MailSessionSidecar() {
     <aside
       data-testid="mail-session-sidecar"
       aria-label="Mail Assistant"
-      className={FLOATING_ASSISTANT_WINDOW_CLASS}
+      onPointerDown={onBringToFront}
+      onFocusCapture={onBringToFront}
+      className={cn(COPLANAR_ASSISTANT_SHEET_CLASS, raised && "z-40")}
     >
-      <header className="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-2">
-        <Bot className="size-4 shrink-0 text-brand" />
-        <span className="text-ui-sm font-semibold text-foreground">
+      <header className="flex shrink-0 items-center gap-2 border-b border-m3-outline-variant/70 px-3.5 py-2.5">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-m3-tertiary-container text-m3-on-tertiary-container">
+          <Bot className="size-4" />
+        </span>
+        <span className="m3-title-small-emph text-foreground">
           Mail Assistant
         </span>
         <Select
@@ -180,7 +195,7 @@ export default function MailSessionSidecar() {
             variant="ghost"
             size="sm"
             aria-label="Mail sessions"
-            className="ml-auto max-w-36 text-ui-xs"
+            className="ml-auto max-w-32 text-ui-xs"
           >
             <SelectValue
               placeholder={
@@ -200,7 +215,7 @@ export default function MailSessionSidecar() {
         </Select>
         <Button
           type="button"
-          variant="ghost"
+          variant="tonal"
           size="xs"
           onClick={() =>
             void startMailSession(activeAccountId, activeThreadId)
@@ -221,10 +236,15 @@ export default function MailSessionSidecar() {
         </Button>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-3">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 py-3.5">
         {messages.length === 0 ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
-            <Bot className="size-6 text-foreground-subtlest" />
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center">
+            <div className="flex size-12 items-center justify-center rounded-[16px] bg-m3-tertiary-container text-m3-on-tertiary-container">
+              <Bot className="size-6" />
+            </div>
+            <p className="m3-title-small-emph text-foreground">
+              How can I help with mail?
+            </p>
             <MutedCaption as="p">
               Ask about this thread, search mail, or draft a reply.
             </MutedCaption>
@@ -244,9 +264,10 @@ export default function MailSessionSidecar() {
         )}
       </div>
 
+      {/* Optically nested composer well: 20px sheet - 8px margin -> 16px inner radius */}
       <div
         data-testid="mail-sidecar-composer"
-        className="relative m-1 shrink-0 rounded-xl bg-composer p-3"
+        className="relative m-2 shrink-0 rounded-2xl border border-m3-outline-variant/80 bg-composer p-3"
       >
         {aiError || rewindError ? (
           <IpcErrorLine error={aiError ?? rewindError} className="mb-2" />
@@ -265,17 +286,22 @@ export default function MailSessionSidecar() {
           rows={2}
           className="block max-h-32 w-full resize-none overflow-y-auto bg-transparent whitespace-pre-wrap [overflow-wrap:anywhere] text-ui-base text-foreground caret-foreground outline-none selection:bg-primary/25 placeholder:text-foreground-subtlest"
         />
-        <div className="mt-1 flex items-center gap-2">
-          <MutedCaption className="min-w-0 flex-1 truncate">
-            {isInTurn ? "Working…" : "⌘J to toggle · Enter to send"}
-          </MutedCaption>
+        <div className="mt-1.5 flex items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            {isInTurn ? (
+              <M3LoadingIndicator size="sm" tone="tertiary" label="Working" />
+            ) : null}
+            <MutedCaption className="min-w-0 flex-1 truncate">
+              {isInTurn ? "Working…" : "⌘J to toggle · Enter to send"}
+            </MutedCaption>
+          </div>
           <Button
             type="button"
             size="icon-md"
             aria-label="Send message"
             disabled={isInTurn || rewinding || draft.trim() === ""}
             onClick={submit}
-            className="bg-primary text-primary-foreground"
+            className="bg-primary text-primary-foreground shadow-xs"
           >
             <ArrowUp className="size-4" />
           </Button>

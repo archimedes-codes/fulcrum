@@ -3,6 +3,7 @@ import { Pencil, RotateCcw, RotateCw, X } from "lucide-react";
 import { useMail, draftSeedFromOutboxEntry } from "../../store/mail";
 import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
+import { M3LoadingIndicator } from "../ui/M3LoadingIndicator";
 
 /**
  * The outbox's whole surface — every status the store keeps, not just the ones with
@@ -84,10 +85,10 @@ export default function UndoSendToast() {
         <div
           key={entry.id}
           data-testid={`outbox-failed-${entry.id}`}
-          className="flex items-center gap-3 rounded-lg border border-destructive/40 bg-popover px-3 py-2 text-popover-foreground shadow-md"
+          className="flex items-center gap-3 rounded-2xl border border-destructive/50 bg-popover px-4 py-3 text-popover-foreground shadow-xl"
         >
           <div className="flex min-w-0 flex-col">
-            <span className="truncate text-ui-sm font-medium text-destructive">
+            <span className="truncate m3-label-large-emph text-destructive">
               Not sent
             </span>
             <span className="truncate text-ui-sm font-medium text-foreground">
@@ -103,7 +104,7 @@ export default function UndoSendToast() {
           <div className="flex shrink-0 items-center gap-1.5">
             <Button
               type="button"
-              variant="outline"
+              variant="tonal"
               size="xs"
               onClick={() =>
                 void queueSend({
@@ -148,15 +149,16 @@ export default function UndoSendToast() {
         <div
           key={entry.id}
           data-testid={`outbox-sending-${entry.id}`}
-          className="flex items-center gap-3 rounded-lg border border-popover-border bg-popover px-3 py-2 text-popover-foreground shadow-md"
+          className="flex items-center gap-3 rounded-2xl bg-m3-inverse-surface px-4 py-2.5 text-m3-inverse-on-surface shadow-xl"
         >
+          <M3LoadingIndicator size="sm" label="Sending" />
           <div className="flex min-w-0 flex-col">
-            <span className="truncate text-ui-sm font-medium text-foreground">
+            <span className="truncate text-ui-sm font-medium">
               Sending…
             </span>
-            <MutedCaption className="truncate">
+            <span className="truncate text-ui-xs opacity-80">
               {entry.subject || "(no subject)"} · {entry.toSummary}
-            </MutedCaption>
+            </span>
           </div>
         </div>
       ))}
@@ -169,21 +171,22 @@ export default function UndoSendToast() {
         return (
           <div
             key={entry.id}
-            className="flex items-center gap-3 rounded-lg border border-popover-border bg-popover px-3 py-2 text-popover-foreground shadow-md"
+            className="flex items-center gap-3 rounded-2xl bg-m3-inverse-surface px-4 py-2.5 text-m3-inverse-on-surface shadow-xl"
           >
             <div className="flex min-w-0 flex-col">
-              <span className="truncate text-ui-sm font-medium text-foreground">
+              <span className="truncate text-ui-sm font-medium">
                 Sending to {entry.toSummary}
               </span>
-              <MutedCaption className="truncate">
+              <span className="truncate text-ui-xs opacity-80 m3-tabular">
                 {entry.subject || "(no subject)"} · {secsLeft}s
-              </MutedCaption>
+              </span>
             </div>
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="xs"
               onClick={() => void cancelSend(entry.id)}
+              className="font-semibold text-m3-inverse-primary hover:bg-m3-inverse-on-surface/10"
             >
               <RotateCcw className="size-3" />
               Undo

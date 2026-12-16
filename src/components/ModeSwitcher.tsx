@@ -55,8 +55,9 @@ export interface ModeSwitcherProps {
 }
 
 const SEGMENT_BASE =
-  "flex h-7 w-full items-center justify-center rounded-full transition-colors";
-const SEGMENT_ACTIVE = "bg-selected text-foreground";
+  "m3-morph-pill flex h-8 w-full items-center justify-center rounded-full transition-colors";
+const SEGMENT_ACTIVE =
+  "bg-selected text-foreground shadow-xs [&_svg]:stroke-[2.25]";
 const SEGMENT_INACTIVE =
   "text-foreground-subtle hover:bg-surface-hover hover:text-foreground";
 
@@ -160,7 +161,7 @@ export default function ModeSwitcher({
     >
       <div
         className={cn(
-          "grid w-full gap-1 rounded-full bg-surface p-1",
+          "grid w-full gap-0.5 rounded-full bg-surface p-1",
           // The column count follows the segments ACTUALLY RENDERED, for the
           // reason the original recorded: a fixed count leaves an empty cell (or
           // a wrapped row) the moment a segment is added or removed.

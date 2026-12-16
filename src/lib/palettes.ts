@@ -218,6 +218,19 @@ const PALETTE_REGISTRY = [
       dark: ["#7e9cd8", "#957fb8", "#d27e99"],
     },
   },
+  {
+    id: "material-expressive",
+    label: "Material Expressive",
+    // Two readings → the Theme mode is live under it (`system` included).
+    modes: ["light", "dark"],
+    shiki: { light: "material-theme-lighter", dark: "material-theme-palenight" },
+    plasma: {
+      // M3 light primary → secondary → tertiary (`material-expressive.css`).
+      light: ["#6750a4", "#625b71", "#7d5260"],
+      // M3 dark primary80 → secondary80 → tertiary80 (`material-expressive.css`).
+      dark: ["#d0bcff", "#ccc2dc", "#efb8c8"],
+    },
+  },
 ] as const satisfies readonly PaletteDefinition[];
 
 /** The registry, as the app reads it. Kept as a separate export from the literal

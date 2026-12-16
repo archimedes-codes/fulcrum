@@ -63,7 +63,9 @@ function DialogContent({
           // tailwind-merge 分组，两个类都会存活到 CSS，而 `sm:` 规则在生成的样式表里
           // 排在后面，于是 640px 以上是它获胜——未迁移的 `max-w-3xl` 会被静默压成
           // 28rem，且 jsdom 完全看不出来。
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl border border-popover-border bg-popover p-4 text-ui-base/relaxed text-foreground shadow-md duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag] sm:max-w-md",
+          // M3 Basic Dialog spec: 28dp (`CornerExtraLarge`) container radius and
+          // 24dp (`p-6`) padding, preserving `sm:max-w-md` and `shadow-md` contracts.
+          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[28px] border border-popover-border bg-popover p-6 text-ui-base/relaxed text-foreground shadow-md duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag] sm:max-w-md",
           className,
         )}
         {...props}
@@ -121,7 +123,7 @@ function DialogTitle({ className, ...props }: React.ComponentProps<typeof Dialog
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-ui-base font-medium text-foreground", className)}
+      className={cn("m3-title-large-emph text-foreground", className)}
       {...props}
     />
   );

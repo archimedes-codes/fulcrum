@@ -555,6 +555,7 @@ describe("the file-type descriptor palette", () => {
       ".theme-ayu-dark": 25,
       ".theme-rose-pine-dark": 25,
       ".theme-kanagawa-dark": 25,
+      ".theme-material-expressive-dark": 25,
     });
   });
 
@@ -669,6 +670,11 @@ describe("the file-type descriptor palette", () => {
       ".theme-kanagawa-dark chat = #1f1f28",
       ".theme-kanagawa-dark panel = #16161d",
       ".theme-kanagawa-dark card = #363646",
+      // Material Expressive dark: surface, surfaceContainer, surfaceContainerLowest, surfaceContainerHigh.
+      ".theme-material-expressive-dark background = #181620",
+      ".theme-material-expressive-dark chat = #211f2b",
+      ".theme-material-expressive-dark panel = #111017",
+      ".theme-material-expressive-dark card = #302d3e",
     ]);
   });
 
