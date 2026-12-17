@@ -115,9 +115,9 @@ jobs:
           # ship on one glibc baseline. The shipped AppImage's minimum glibc is
           # the BUILD runner's — there is no auto-compat magic, so building on a
           # newer image than CI tests on would ship something CI never proved.
-          - os: avrea-windows-latest-2-vcpu
+          - os: avrea-windows-latest-8-vcpu
             args: ""
-          - os: avrea-ubuntu-latest-2-vcpu
+          - os: avrea-ubuntu-latest-8-vcpu
             args: ""
 
           # ----------------------------------------------------------------

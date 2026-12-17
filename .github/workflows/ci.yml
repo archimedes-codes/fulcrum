@@ -107,13 +107,23 @@ jobs:
     # from Avrea's published tables, and an unknown label leaves a job QUEUED
     # forever rather than failing, so a missing docs row is evidence of nothing.
     #
-    # ⚠ MEASURED, NOT PREDICTED — the 2-vCPU Linux leg ran out of DISK on
-    # `cargo test` (run `49931014763`: `error: linking with `cc` failed`, then
-    # `##[error]No space left on device`). That is a runner-capacity failure, not a
-    # label failure, and `archimedes`'s ubuntu leg did not hit it on the same label
-    # — so it is not a property of the image alone. If it recurs, the fix is
-    # `avrea-ubuntu-latest-4-vcpu` (16 GB, more room) rather than a workflow change,
-    # and re-measure before assuming either.
+    # ⚠ 8 vCPU / 32 GB IS A MEASUREMENT, NOT A DEFAULT, AND IT IS NOT ABOUT THIS
+    # REPO ALONE. The 2-vCPU / 8 GB Linux leg ran out of disk AND memory:
+    # `error: linking with `cc` failed` then `##[error]No space left on device`
+    # (run `49931014763`), and a later run of this branch produced `archimedes`'s
+    # exact string `ld terminated with signal 7 [Bus error]`. Two repos, one label,
+    # two faces of one resource exhaustion. `archimedes`'s Metrics tab read
+    # **Disk max 100 %, Memory max 90 %** on its failing Windows leg, where six
+    # loopback MCP tests failed and LOOKED like a network problem — a test server
+    # that cannot write its response, reported by the client as a connection error.
+    #
+    # All three legs are now 8 vCPU / 32 GB. Both new labels were probed before
+    # being trusted (run `50007609765`, archimedes PR #311); the ubuntu runner
+    # reported 29 GB RAM and 233 GB free.
+    #
+    # Do NOT fix a capacity failure by cutting tests — a narrower run hides it
+    # until a release. If a leg goes red on capacity again, read the job's Metrics
+    # tab rather than inferring from a stack trace, and re-measure before resizing.
     runs-on: ${{ matrix.os }}
     strategy:
       # One platform's red must not cancel the other two: a Windows-only
@@ -121,7 +131,7 @@ jobs:
       # to discover, which is the slowest possible way to read the list.
       fail-fast: false
       matrix:
-        os: [avrea-ubuntu-latest-2-vcpu, avrea-windows-latest-2-vcpu, avrea-macos-latest-8-vcpu]
+        os: [avrea-ubuntu-latest-8-vcpu, avrea-windows-latest-8-vcpu, avrea-macos-latest-8-vcpu]
 
     env:
       # Inherited by every process the Rust suite spawns, so the stray-process

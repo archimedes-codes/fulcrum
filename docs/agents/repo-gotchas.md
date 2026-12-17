@@ -1145,8 +1145,14 @@ subject. Re-measure at the size you choose rather than assuming the number.
 **And it is bigger than one leg.** `archimedes`'s Windows leg fails six loopback
 MCP tests on the same label, and its Metrics tab reads **Disk max 100 %**, Memory
 max 90 % — so that is the same exhaustion wearing a network-failure costume, not
-a second problem. The remedy is one lever across both platforms: 8-vcpu / 32 GB
-(`avrea-ubuntu-latest-8-vcpu`, `avrea-windows-2025-8-vcpu`).
+a second problem.
+
+**Applied here at 8 vCPU / 32 GB on all three legs** (`avrea-ubuntu-latest-8-vcpu`,
+`avrea-windows-latest-8-vcpu`, `avrea-macos-latest-8-vcpu`). Both new labels were
+probed first (run `50007609765`, archimedes PR #311): the ubuntu runner reported
+29 GB RAM and 233 GB free. Note `avrea-windows-latest-8-vcpu` has **no row in
+Avrea's table** and still resolved, so trusting the table would have pinned a year
+(`avrea-windows-2025-*`) and inherited the `macos-14`-style brownout.
 
 **The instrument is the job's Metrics tab, not the log.** Open the job, read the
 graph, before theorising about a stack trace — an error string supports several
