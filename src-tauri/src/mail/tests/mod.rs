@@ -4,6 +4,7 @@
 //! Its own header states which of them meet the two-consumer admission rule and
 //! which do not; it is not a claim that all of them do.
 mod auth;
+mod new_mail_alert;
 mod resilience;
 mod service;
 mod sync;

@@ -463,6 +463,38 @@ audible rather than merely invisible.
   memory, and ADR 0039 already accepts the reload case; the cue sharpens it from "a second banner" to
   "a second sound".
 
+## 8a. The NEW-MAIL banner is deliberately soundless, so `system` makes no sound for mail
+
+The mail arrival banner (`mail/sync.rs`, `notify_new_inbox_messages`) hands the delivery seam
+`sound: ""`. That is a change, and it closes a defect: the id used to be hardcoded `"pop"`, and the
+delivery seam reads that id twice — `alert_hints` to decide whether to mute the notification server,
+`sound::play_native` to decide whether to play a clip — so every arrival played a clip the person
+never chose, **including when Settings said `none`**. `none` was unreachable for mail: the banner
+made its own noise no matter what the dropdown said. The pin is
+`src-tauri/src/mail/tests/new_mail_alert.rs`, and it asserts the ABSENCE of a playable id rather
+than the presence of a particular one, because "the banner is not the app's sound" is the property
+that must not regress.
+
+Two consequences a reader should not have to rediscover:
+
+- **`system` now makes NO sound at all for a mail arrival.** It asks for the notification server's
+  own cue, and the banner's `""` sends `suppress-sound: true`, so the server is told to be quiet
+  while the renderer — which only knows how to play one of the four shipped clips — has nothing to
+  play. This is the same gap §7 describes for the Attention alert on macOS/Windows, arriving by a
+  different route. `GeneralSection`'s row already says `system` previews nothing and why.
+- **The mail cue is now owned by exactly one place**, the renderer: `useMailNewMailAlert`. It is
+  gated on the mute switch AND on `document.hasFocus()` — ADR 0038's rule applied to mail, which the
+  banner never respected, so mail landing while the person was reading Fulcrum used to make a noise
+  in their face.
+
+⚠ **What was NOT verified.** The Rust half is pinned at the delivery seam and the renderer half is
+pinned in `useMailNewMailAlert.test.ts`, but **no run of the whole path was performed**: no real
+arrival was watched end to end, and `document.hasFocus()` was not exercised in a real webview — the
+frontend tests stub it, as every DOM-focused test in this repo does. §4's recipe is still the
+instrument for that, and §8's first bullet applies here too: focus is WINDOW-level, so mail arriving
+while the window holds focus but the person is looking at another Space is silent, which is the
+documented blind spot rather than a new one.
+
 ## 9. Licence, in one line
 
 All three clips are **CC0 1.0** — Kenney *Interface Sounds (1.0)* (`pop.mp3` ← `drop_001`,

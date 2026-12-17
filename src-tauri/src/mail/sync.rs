@@ -148,47 +148,69 @@ impl MailService {
         // next one. It also runs AFTER `set_and_emit_status`, so an alert cannot
         // claim mail arrived before the status says the sync finished.
         //
+        // ⚠ GATED ON `notify_new_mail`, AND THE GATE HAS TO BE HERE RATHER THAN
+        // DOWN AT THE COUNT. The watermark is STATE: `count_and_advance_…` moves it
+        // forward as a side effect, so a count taken while the switch is off and
+        // thrown away still CONSUMES the arrivals — and the next sync with the
+        // switch on would report nothing for mail that arrived meanwhile. Skipping
+        // the whole branch leaves the watermark where it was.
+        //
+        // WHY THE GATE BELONGS ON THE EVENT AND NOT IN THE RENDERER: the cue lives
+        // in `useMailNewMailAlert`, which reads only the APP's
+        // `attention_alerts_enabled` and holds no `MailSettings` handle — so the
+        // mail switch had no way to reach it. The result was one toggle with two
+        // owners and the audible half listening to neither: "New mail notifications"
+        // off silenced the BANNER and left the SOUND running. Gating the emit
+        // governs both, and it is the one place the two halves cannot drift apart.
+        //
         // `Ok(None)` is the silent case and is NOT an error: it means the watermark
         // was seeded (a fresh install, or a `mail.db` upgraded by
         // `ensure_new_mail_watermark_column`) or there is no sync_state row yet.
         // Alerting on either would announce a mailbox the user has not seen change.
-        //
-        // A failure here is logged and swallowed rather than propagated: the sync
-        // itself succeeded, and failing it over an alert would turn a cosmetic
-        // problem into a mailbox that will not sync.
-        match self.db().count_and_advance_new_mail_watermark(account_id) {
-            Ok(Some(count)) if count > 0 => {
-                self.sink().emit(
-                    EVENT_NEW_MAIL,
-                    json!({
-                        "accountId": account_id,
-                        "count": count,
-                        "syncedAt": synced_at,
-                    }),
-                );
-                // NO CUE IS EMITTED FROM HERE, AND THAT IS A DELIBERATE OMITSION.
-                //
-                // The preset and the mute switch both live in the APP's `Settings`
-                // (`attention_alert_sound`, `attention_alerts_enabled`), while this
-                // runs against `MailSettings` — a different struct over a different
-                // table. Threading a config handle into `MailService` for one string
-                // would couple the mail store to the settings file, and copying the
-                // id into `mail.db` would give the person two switches that can
-                // disagree about whether mail makes noise.
-                //
-                // So this event carries the ARRIVAL and nothing else, and the
-                // renderer decides what to play — where the app's settings, the
-                // focus state, and `lib/alertSound.ts`'s preset map already live.
-                // See `MailEventBridge` for the listener.
-            }
-            Ok(_) => {}
-            Err(err) => {
-                crate::agent::debuglog::log(&format!(
-                    "new-mail watermark could not be read for {account_id}: {err}"
-                ));
+        // A failure is logged and swallowed rather than propagated: the sync itself
+        // succeeded, and failing it over an alert would turn a cosmetic problem
+        // into a mailbox that will not sync.
+        if settings.notify_new_mail {
+            match self.db().count_and_advance_new_mail_watermark(account_id) {
+                Ok(Some(count)) if count > 0 => self.emit_new_mail(account_id, count, synced_at),
+                Ok(_) => {}
+                Err(err) => {
+                    crate::agent::debuglog::log(&format!(
+                        "new-mail watermark could not be read for {account_id}: {err}"
+                    ));
+                }
             }
         }
         Ok(())
+    }
+
+    /// Emit `mail:new-mail` — the one event that means an ARRIVAL rather than a
+    /// change (`service.rs` owns that distinction; this method only sends it).
+    fn emit_new_mail(&self, account_id: &str, count: i64, synced_at: i64) {
+        self.sink().emit(
+            EVENT_NEW_MAIL,
+            json!({
+                "accountId": account_id,
+                "count": count,
+                "syncedAt": synced_at,
+            }),
+        );
+        // NO CUE IS EMITTED FROM HERE, AND THAT IS A DELIBERATE OMITSION.
+        //
+        // The preset and the mute switch both live in the APP's `Settings`
+        // (`attention_alert_sound`, `attention_alerts_enabled`), while this runs
+        // against `MailSettings` — a different struct over a different table.
+        // Threading a config handle into `MailService` for one string would couple
+        // the mail store to the settings file, and copying the id into `mail.db`
+        // would give the person two switches that can disagree about whether mail
+        // makes noise.
+        //
+        // So this event carries the ARRIVAL and nothing else, and the renderer
+        // decides what to play — where the app's settings, the focus state, and
+        // `lib/alertSound.ts`'s preset map already live. See
+        // `useMailNewMailAlert` for the listener, and
+        // `src-tauri/src/mail/tests/new_mail_alert.rs` for the pin that keeps the
+        // banner itself from becoming a second owner of the sound.
     }
 
     fn apply_sync_delta(
@@ -596,7 +618,30 @@ impl MailService {
             title,
             body,
             click_token: format!("mail:{account_id}:{}", newest.thread_id),
-            sound: "pop".to_string(),
+            // ⚠ NO CLIP ID HERE, AND THE ABSENCE IS THE FIX — do not "restore" it.
+            //
+            // This field used to be hardcoded `"pop"`, which made the banner the
+            // app's SOUND rather than its banner: `delivery::production` reads the
+            // same id twice — `alert_hints` to decide whether to mute the
+            // notification server, and `sound::play_native` to decide whether to
+            // play a clip. A literal `"pop"` therefore made EVERY arrival audible
+            // with a clip the person never chose, including when Settings said
+            // `none` (an explicit silence), and it muted the server on their behalf
+            // while doing it.
+            //
+            // The chosen preset is played ONCE, by the renderer: `useMailNewMailAlert`
+            // reads `attention_alert_sound` at event time and gates it on the window
+            // being unfocused and the mute switch being on. That is the half that
+            // knows the person's choice — this struct is over a different table
+            // (`mail.db`'s `MailSettings`) and, per the note at the `EVENT_NEW_MAIL`
+            // emit, threading the app's config in here was explicitly refused.
+            //
+            // `""` is the id that means "the app makes no sound of its own for this
+            // alert", and `""` is NOT the same request as `"system"`: `alert_hints`
+            // sends `suppress-sound: true` for everything but `"system"`, so `""`
+            // keeps the desktop quiet and leaves the one audible cue to the renderer
+            // (which is what makes `none` silence, and a preset sound once).
+            sound: String::new(),
         };
         deliver(&alert);
     }
