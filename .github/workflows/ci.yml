@@ -84,6 +84,20 @@ jobs:
     # and the mingw check sets `unix = false`, so this leg is the only compile the macOS arm ever
     # gets. It is a required status check for exactly that reason.
     # `docs/features/macos-cfg-known-gaps.md` carries the measurements.
+    #
+    # ⚠ EVERY LEG IS GITHUB-HOSTED, AND THE MACOS LEG HAS AN OPEN DEFECT. GitHub's
+    # free MacCloud arm64 pool does not always hand out a runner: the job queues and
+    # GitHub gives up after ~15 minutes with `The job was not acquired by Runner of
+    # type hosted even after multiple attempts` — zero steps, `runner_id=0`,
+    # `cancelled`. Measured in `archimedes` (run `49844666543`): a 44-minute wait,
+    # then cancelled, and **three attempts all cancelled** (15m01s / 15m01s /
+    # 14m04s), so retrying does not fix it. Neither does another macOS version
+    # (`macos-latest` is already arm64 and the capacity notice names the arm64 pool
+    # as a whole), nor a larger label (pool availability, not machine size).
+    #
+    # Recorded rather than worked around: no third-party pool, no vendor label. If
+    # it starts blocking merges, the fix worth looking for is a SELF-HOSTED macOS
+    # runner under the owner's control.
     runs-on: ${{ matrix.os }}
     strategy:
       # One platform's red must not cancel the other two: a Windows-only
@@ -91,7 +105,7 @@ jobs:
       # to discover, which is the slowest possible way to read the list.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, warp-macos-26-arm64-6x]
+        os: [ubuntu-latest, windows-latest, macos-latest]
 
     steps:
       - name: Checkout

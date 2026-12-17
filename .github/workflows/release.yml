@@ -167,7 +167,7 @@ jobs:
           # (e) `--no-sign` in dispatch mode applies to this row too, so a
           #     rehearsal proves the universal COMPILE and not the signature; on
           #     the tag path nothing is appended and signing stays on.
-          - os: warp-macos-26-arm64-6x
+          - os: macos-latest
             args: "--target universal-apple-darwin"
           # ----------------------------------------------------------------
     env:
