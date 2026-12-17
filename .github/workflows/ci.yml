@@ -105,7 +105,7 @@ jobs:
       # to discover, which is the slowest possible way to read the list.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, blacksmith-6vcpu-macos-26]
 
     steps:
       - name: Checkout
