@@ -104,6 +104,21 @@ jobs:
     needs: create-release
     if: always() && (github.event_name == 'workflow_dispatch' || needs.create-release.result == 'success')
     runs-on: ${{ matrix.os }}
+    # MEASURED, on two green releases: 20.5 / 15.9 min on Windows (the long pole
+    # here), 14.3 / 15.7 on ubuntu, and only 0.6 / 1.6 on macOS — this repo has no
+    # universal cross-arch build, so its macOS leg is not `archimedes`'s 27-minute
+    # one. 45 is a ceiling the 20.5 case can slow down under without firing on a
+    # legitimate build.
+    #
+    # WHY A CEILING MATTERS MORE HERE THAN IN ci.yml: `create-release` has ALREADY
+    # published the draft object by the time `build` runs, and `publish` is gated on
+    # `needs.build.result == 'success'`. A build that never finishes therefore does
+    # not merely burn minutes — it STRANDS a draft no later run recognises as
+    # finished. `timeout-minutes` turns "stranded" into "red with a reason".
+    #
+    # NOT set on `create-release` or `publish`: `gh`/`git` shell steps measuring 7-15
+    # seconds, where a ceiling would be noise.
+    timeout-minutes: 45
     strategy:
       # A Windows-only bundling failure must not cancel the Linux run (and
       # vice versa): losing the second platform's result costs a full re-run to
