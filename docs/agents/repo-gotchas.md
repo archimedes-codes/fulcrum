@@ -1111,6 +1111,29 @@ linking with \`cc\` failed`, then `##[error]No space left on device`) — a
 runner-capacity failure, not a label one, and `archimedes` did not hit it on the
 same label.
 
+## The macOS acquisition failure is NOT Avrea's — observed on GitHub-hosted too
+
+**Run `50018155097`** (this repo, `macos-latest`, GitHub-hosted, no third-party
+pool anywhere in the file): the macOS leg came back `cancelled` with
+**`runner_id=0`, `steps=0`**, queued 09:13:35Z and cancelled 09:28:36Z — **15
+minutes**, the signature. Its ubuntu and Windows legs both succeeded on the same
+commit, so this is not a bad commit.
+
+WHY THAT MATTERS: the acquisition failure was first measured in `archimedes` and
+could be read as a property of some pool. It is not — **this repo hit it on
+GitHub's own `macos-latest`**, which is the second repo and the second independent
+observation. So the defect belongs to GitHub's MacCloud arm64 capacity, and no
+runner-vendor change touches it. Avrea did not cause it and does not fix it.
+
+The consequence is unchanged and still open: this leg is a required status check, so
+a cancelled leg is a **blocked merge**. Retry has been measured NOT to fix it
+(`archimedes` run `49844666543`: three attempts, 15m01s / 15m01s / 14m04s).
+
+**Do not conflate this with `docs/agents/flake-registry.md`'s macOS entry.** That
+one is a real test failing on a real runner (its instruction is re-run before
+investigating, and it works). This one is a job that never received a machine —
+`steps=0` is the discriminator, and re-running it is a coin toss, not a fix.
+
 ## Avrea is not a drop-in for the 2-vCPU Linux leg
 
 The label swap reads as a drop-in. One leg disagrees, **measured**: run
