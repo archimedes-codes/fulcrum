@@ -1141,3 +1141,13 @@ temp-dir leak. Avrea's table offers `avrea-ubuntu-latest-8-vcpu`
 **Do not fix it by cutting tests.** The failure is capacity, and a narrower test
 run would hide it until a release — the same shape as a guard that cannot see its
 subject. Re-measure at the size you choose rather than assuming the number.
+
+**And it is bigger than one leg.** `archimedes`'s Windows leg fails six loopback
+MCP tests on the same label, and its Metrics tab reads **Disk max 100 %**, Memory
+max 90 % — so that is the same exhaustion wearing a network-failure costume, not
+a second problem. The remedy is one lever across both platforms: 8-vcpu / 32 GB
+(`avrea-ubuntu-latest-8-vcpu`, `avrea-windows-2025-8-vcpu`).
+
+**The instrument is the job's Metrics tab, not the log.** Open the job, read the
+graph, before theorising about a stack trace — an error string supports several
+mechanisms and the metrics usually eliminate them in one look.
