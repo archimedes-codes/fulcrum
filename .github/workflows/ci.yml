@@ -732,7 +732,14 @@ jobs:
       # Placed BEFORE the toolchain step below, which is the only step in this job
       # that needs a compiler: a guard that reads text files must not be queued
       # behind a rustup download it does not depend on.
-      - name: Check production file sizes against the baseline
+      # Two classes, and the step's NAME used to say only one. `check-file-size.sh`
+      # walks BOTH — 452 production files against `scripts/file-size-baseline.txt`
+      # and 300 test files against `scripts/file-size-baseline-test.txt` (ADR 0112's
+      # test-class gate, which exists to close a RELOCATION dodge: a test region
+      # moved into `foo/tests/` is still governed, wherever it lives). Naming only
+      # the production half made a green step look narrower than it is, so a reader
+      # checking "is the test ratchet wired?" would conclude no.
+      - name: Check production and test file sizes against the baselines
         run: bash scripts/check-file-size.sh
 
       # Its premise proof, same as the census and command guards: a green run here
