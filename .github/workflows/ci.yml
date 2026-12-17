@@ -820,6 +820,28 @@ jobs:
       - name: Check Cargo.lock pins no yanked version
         run: bash scripts/check-lock-yanked.sh
 
+      # WAS THE MACOS LEG EVER GIVEN A RUNNER? This repo has now measured the
+      # acquisition failure three independent ways — `docs/agents/repo-gotchas.md`
+      # records run `50018155097` (`runner_id=0`, `steps=0`, queued 09:13:35Z,
+      # cancelled 09:28:36Z, 15 minutes) — and prose is not a tool: the next person
+      # to hit a red macOS leg re-derives the same measurement by hand, or worse,
+      # investigates the code for an hour. This guard answers the question from the
+      # raw API and exits differently for "the pool" and "the code".
+      #
+      # WHY THE RAW API AND NOT `gh run view`: its `--json jobs` projection has NO
+      # runner field at all (`completedAt, conclusion, databaseId, name, startedAt,
+      # status, steps, url`), so `.runner_name` is always undefined there and an
+      # `// "NONE"` fallback reads as "never acquired" for a job that WAS running.
+      # Measured in the sibling repo, which is where the guard came from.
+      #
+      # WHY `started_at` IS NOT THE DISCRIMINATOR: GitHub stamps it when a job
+      # ENTERS the queue, not when a runner takes it — set in all five cancelled
+      # macOS jobs measured across the two repos. The pair that decides is empty
+      # `runner_name` AND empty `steps`. The guard's first version got this wrong and
+      # returned UNKNOWN for every real cancellation; the harness pins it.
+      - name: Test the CI runner-acquisition guard
+        run: bash scripts/ci-macos-status.test.sh
+
       # ── THE STRAY-PROCESS CENSUS WAS HERE, AND WAS DELETED ────────────────────────────
       # Three steps ran `scripts/check-no-stray-processes.sh` (4,085 lines plus its
       # harness), looking for a worker or MCP fixture that outlived `cargo test`.
