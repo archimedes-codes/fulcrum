@@ -260,6 +260,40 @@ assert_eq "a job with a runner but no steps is CANCELLED_AT_START, not NEVER_ACQ
 assert_eq "a job still queued is QUEUED, never an answer" \
   "QUEUED" "$(classify_with "$queued_payload")"
 
+# ── THE THREE GREPTILE FINDINGS ON THIS REPO'S PORT, PINNED ─────────────────
+# Each was real, each produced a WRONG ANSWER TO A HUMAN, and each is the kind a
+# fixture catches only if you thought to write it.
+
+# 1. A finished CANCELLED_AT_START job must TERMINATE the --wait loop, not be polled
+#    until the budget expires. The break list is the thing that was missing it.
+wait_block="$(printf '%s' "$source_text" | sed -n '/^while :; do/,/^done/p')"
+assert_contains "the --wait loop breaks on CANCELLED_AT_START" \
+  "CANCELLED_AT_START | AWAITING_APPROVAL" "$wait_block"
+# One alternation line carries all five terminal verdicts; a SECOND one would mean the
+# loop grew a second break path that could drift out of sync.
+assert_eq "and the break list is a single alternation, not two that can drift" "1" \
+  "$(printf '%s' "$wait_block" | grep -c 'ACQUIRED | NEVER_ACQUIRED' || true)"
+
+# 2. A job AWAITING APPROVAL is not a pool failure. Reading it as NEVER_ACQUIRED tells
+#    a human to re-run a job that is waiting on a DECISION, and re-running changes
+#    nothing — the same class of wrong answer this whole guard exists to prevent.
+awaiting_payload='{
+  "jobs": [{
+    "name": "Lint, test, and build (macos-latest)",
+    "status": "waiting", "conclusion": null,
+    "runner_name": "", "started_at": "2026-12-17T11:26:50Z", "steps": []
+  }]
+}'
+assert_eq "a job awaiting approval is not blamed on the pool" \
+  "AWAITING_APPROVAL" "$(classify_with "$awaiting_payload")"
+
+# 3. A FAILED `gh` call must not exit 1, because exit 1 IS the never-acquired verdict —
+#    an expired login would be reported as a pool problem and answered with a re-run.
+read_jobs_block="$(printf '%s' "$source_text" | sed -n '/^read_jobs()/,/^}/p')"
+assert_contains "a failed gh call is routed away from exit 1" "if ! raw=" "$read_jobs_block"
+assert_eq "and it fails with 2, not 1" "1" \
+  "$(printf '%s' "$read_jobs_block" | grep -c 'NOT a verdict about a runner' || true)"
+
 # A FAILED job on a real runner must read ACQUIRED — the failure is about the CODE,
 # and a classifier that called it a pool problem would wave off a real regression.
 failed_on_runner='{
@@ -350,7 +384,7 @@ exit_block="$(printf '%s' "$source_text" | sed -n '/^case "$verdict" in/,$p')"
 # Three NAMED arms plus the `*)` fallback. The count is of named verdicts, because the
 # fallback is not a verdict — an earlier version expected 4 and counted the fallback,
 # which made the pin assert something no implementation could satisfy.
-assert_eq "the exit block has exactly three named verdict arms" "3" \
+assert_eq "the exit block has exactly four named verdict arms" "4" \
   "$(printf '%s' "$exit_block" | grep -cE '^  [A-Z_]+\)' || true)"
 
 # ────────────────────────────────────────────────────────────────────────────

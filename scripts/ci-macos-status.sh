@@ -194,8 +194,18 @@ read_jobs() {
   #
   # A run with FEWER jobs than one page is unaffected either way, which is why this
   # was invisible until a run grew past the page size.
-  gh api "repos/$repo_slug/actions/runs/$run_id/jobs" --paginate 2>/dev/null |
-    jq -s '{ jobs: (map(.jobs // []) | add // []) }'
+  #
+  # ⚠ A FAILED `gh` CALL IS NOT AN EMPTY JOB LIST, and conflating them is a silent
+  # misdiagnosis. Under `set -euo pipefail` a `gh` failure (expired token, network,
+  # bad run id) would abort the script with exit 1 — and **exit 1 is this tool's
+  # "never acquired a runner" verdict**, so an auth problem would be reported to a
+  # human as a pool problem and they would re-run the job forever. Capture the status
+  # explicitly and route every failure to exit 2 ("no answer yet"), never to 1.
+  local raw
+  if ! raw="$(gh api "repos/$repo_slug/actions/runs/$run_id/jobs" --paginate 2>/dev/null)"; then
+    fail "the Actions API call failed for run $run_id (bad id, expired login, or network) — this is NOT a verdict about a runner"
+  fi
+  printf '%s' "$raw" | jq -s '{ jobs: (map(.jobs // []) | add // []) }'
 }
 
 # The verdict, computed from the raw JSON. Every field is read defensively: a job
@@ -228,6 +238,20 @@ classify() {
         | (($j.steps // []) | map(select(.completed_at != null)) | length) as $done
         | if ($runner != "" and ($j.status == "in_progress" or $j.status == "waiting")) then
             "ACQUIRED"
+          elif $j.status == "waiting" then
+            # A job AWAITING APPROVAL (a first-run gate on a fork, a required
+            # reviewer, a protected-environment hold) has no runner yet and never
+            # will until a human acts. It must NOT be read as NEVER_ACQUIRED: that
+            # verdict tells a human the POOL failed and to re-run, and re-running
+            # changes nothing because the job is waiting on a decision, not a
+            # machine. (Greptile.)
+            #
+            # NO APOSTROPHES IN THIS BLOCK. The whole jq program is a single-quoted
+            # shell string, so a bare apostrophe in a comment here TERMINATES the
+            # string and bash parses the remainder as shell — measured as
+            # `syntax error near unexpected token 'elif'`. Write "a first-run gate",
+            # never "a fork" + apostrophe + "s".
+            "AWAITING_APPROVAL"
           elif $j.status == "queued" then
             "QUEUED"
           elif $runner != "" and $done > 0 then
@@ -278,7 +302,11 @@ while :; do
 
   verdict="$(classify "$payload")"
   case "$verdict" in
-    ACQUIRED | NEVER_ACQUIRED | UNKNOWN)
+    ACQUIRED | NEVER_ACQUIRED | CANCELLED_AT_START | AWAITING_APPROVAL | UNKNOWN)
+      # CANCELLED_AT_START MUST be here. It is a TERMINAL verdict — the job finished —
+      # and it was missing from this list, so `--wait` kept polling a completed job
+      # until the whole budget expired (Greptile). A finished job has nothing left to
+      # wait for; only QUEUED and NO_MATCH are worth polling.
       break
       ;;
   esac
@@ -330,6 +358,12 @@ case "$verdict" in
   NEVER_ACQUIRED)
     [[ "$want_json" == yes ]] || printf '\nThe leg was cancelled WITHOUT ever acquiring a runner — this is the\npool, not the code. Do not investigate the build; re-run the job.\n'
     exit 1
+    ;;
+  AWAITING_APPROVAL)
+    [[ "$want_json" == yes ]] || printf '\nA runner was never assigned because the job is WAITING ON A DECISION, not on a\n'
+    [[ "$want_json" == yes ]] || printf 'machine — approve the workflow run (or its environment), then it proceeds.\n'
+    [[ "$want_json" == yes ]] || printf 'Re-running does NOT help: nothing is queued for a runner yet.\n'
+    exit 2
     ;;
   CANCELLED_AT_START)
     [[ "$want_json" == yes ]] || printf '\nA runner WAS assigned but no step completed — cancelled at start-up.\nNeither the pool nor the code: read the annotations above.\n'
