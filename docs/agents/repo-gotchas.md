@@ -1108,3 +1108,24 @@ found on the default branch`), so a throwaway must ride `pull_request`; and **th
 linking with \`cc\` failed`, then `##[error]No space left on device`) — a
 runner-capacity failure, not a label one, and `archimedes` did not hit it on the
 same label.
+
+## Avrea is not a drop-in for the 2-vCPU Linux leg
+
+The label swap reads as a drop-in. One leg disagrees, **measured**: run
+`49931014763` (PR #68's converted branch) died on `cargo test` with
+
+```
+error: linking with `cc` failed: exit status: 1
+##[error]No space left on device : '/home/runner/_diag/pages/…'
+```
+
+A link-stage failure is the process being killed while mapping objects, which is
+what memory/disk pressure looks like at that stage — not a code defect. `archimedes`
+hit the same class on the same label (`ld terminated with signal 7 [Bus error]`),
+with a much larger `target/`, so 2 vCPU / 8 GB is the wrong size for a Rust
+workspace of either repo. Avrea's table offers `avrea-ubuntu-latest-8-vcpu`
+(8 vCPU / 32 GB) for exactly this.
+
+**Do not fix it by cutting tests.** The failure is capacity, and a narrower test
+run would hide it until a release — the same shape as a guard that cannot see its
+subject. Re-measure at the size you choose rather than assuming the number.
