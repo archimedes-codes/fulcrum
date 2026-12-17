@@ -36,11 +36,65 @@ on your machine.
 
 ## Install
 
+**One command on Linux** — it detects your package manager and installs the right
+asset:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/archimedes-codes/fulcrum/main/scripts/install.sh | bash
+```
+
+Read it before you run it — [`scripts/install.sh`](scripts/install.sh) is the whole
+script, and it is deliberately *not* `curl | sudo sh`: root is requested once, for
+a named command, after the download. To see the plan without touching the system,
+add `--dry-run` (pin a version with `FULCRUM_VERSION=vX.Y.Z` to stay fully
+offline; unpinned, it makes one request to resolve `latest`).
+
+Two things worth knowing before you run it:
+
+- **`.rpm` hosts** get the package's OpenPGP header signature *checked first*, and
+  the release key imported so the in-app updater works afterwards — one `sudo`,
+  for both. A release whose rpm is **unsigned** is refused with the `.AppImage` as
+  the next step, because an unsigned rpm installs perfectly and then fails every
+  in-app update. Force either way with `FULCRUM_FORCE=appimage` or
+  `FULCRUM_FORCE=rpm`.
+- **macOS refuses** — no `.dmg` has ever been published; the release's macOS leg is
+  gated on Apple signing secrets and skips when they are absent.
+
+Both are the script telling the truth about what is published, not limitations of
+the script.
+
+Prefer to install by hand? The assets are below.
+
 **Windows** `Fulcrum_<version>_x64-setup.exe`, or **Linux** as `.AppImage`, `.deb`
 or `.rpm` → **[Releases](https://github.com/archimedes-codes/fulcrum/releases/latest)**.
 
 *macOS builds are wired up but nothing is published yet — no `.dmg` today. Build it
 yourself from source below.*
+
+#### Installing the `.rpm` by hand: import the signing key once
+
+`install.sh` above does this for you, verifying the fingerprint as it goes. This
+section is for installing by hand.
+
+The `.rpm` carries a second signature — an **OpenPGP** signature over the package
+header, distinct from the minisign `.sig` that signs the *download*. Fedora 45 and
+later set `%_pkgverify_level all`, so `rpm -U` — the exact command the in-app
+updater runs — refuses a package whose key it does not already trust:
+
+```sh
+curl -fsSL -o /tmp/fulcrum-rpm-key.asc \
+  https://raw.githubusercontent.com/archimedes-codes/fulcrum/main/keys/fulcrum-rpm-key.asc
+sudo rpmkeys --import /tmp/fulcrum-rpm-key.asc
+```
+
+The `sudo` is not optional — rpm's keyring is root-owned, so an unprivileged import
+fails and the update still will not work.
+
+Verify what you imported before trusting it — `rpmkeys --list` prints the
+fingerprint, and it must be **`6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C`**
+(`Fulcrum Release Signing <rpm-signing@fulcrum.codes>`). A release whose rpm carries
+no header signature at all cannot be imported into; `install.sh` refuses those and
+points at the `.AppImage`, which needs no key.
 
 First launch walks you through two steps — connect a model provider, pick a theme —
 then you connect your mail account under **Settings → Email**. Fulcrum checks for

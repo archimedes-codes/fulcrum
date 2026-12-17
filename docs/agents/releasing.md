@@ -447,3 +447,139 @@ workflow can do — is writing notes a person would read.
     being a reasonable default. Adding `environment:` with required reviewers to
     the `publish` job is the correct response at that point, and it is a change to
     every platform's ceremony, so make it deliberately rather than mid-release.
+
+---
+
+# The rpm's OpenPGP header signature — the gate, the key, and the three sites
+
+An rpm carries TWO signatures and they answer different questions:
+
+| Signature | Signed by | Verified by | What it proves |
+|---|---|---|---|
+| `Fulcrum-<ver>-1.<arch>.rpm.sig` | minisign (`TAURI_SIGNING_PRIVATE_KEY`) | `tauri-plugin-updater`, before installing | the DOWNLOAD is ours |
+| the rpm header's OpenPGP signature | GnuPG (`TAURI_SIGNING_RPM_KEY`) | `rpm -U`, during the transaction | the PACKAGE is ours |
+
+The first has always been wired. The second was not, and it is the one that
+matters on Fedora 45+:
+
+```
+$ rpm --eval '%_pkgverify_level'
+all
+```
+
+`rpm -U` is exactly what the updater runs — `tauri-plugin-updater` 2.14,
+`src/updater.rs`, `install_rpm` → `try_tmp_locations(bytes, "rpm", "-U", "rpm")`,
+escalating through `pkexec` then `zenity`/`kdialog` — so it refuses a package with
+no OpenPGP signature. dnf skips that check for a local file (`localpkg_gpgcheck`
+defaults to 0, verified via `dnf5 --dump-main-config`), which is why the gap is
+**invisible at install time and fatal at update time**: v0.2.1 shipped unsigned
+(`rpm -Kv Fulcrum-0.2.1-1.x86_64.rpm` → `Header OpenPGP signature: NOTFOUND`) and
+every rpm host that updated in place got a failure with no reason attached. This
+repo has no `update_install.rs` ladder, so there is nowhere to attach one.
+
+## The key
+
+One keypair, RSA 3072, no expiry, **no passphrase** (`%no-protection` — a
+passphrase would have to be a secret too, and the bundler only reads
+`TAURI_SIGNING_RPM_KEY_PASSPHRASE` when it is set).
+
+* **Public**: [`keys/fulcrum-rpm-key.asc`](../../keys/fulcrum-rpm-key.asc),
+  committed. A public key is meant to be public, and a raw URL is stable where a
+  release asset's is not.
+* **Private**: held by the owner, exported as
+  `gpg --export-secret-keys --armor <fpr>`, and set as the `TAURI_SIGNING_RPM_KEY`
+  repository secret. It is the ARMORED KEY MATERIAL, never a path and never a
+  fingerprint.
+
+**Fingerprint: `6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C`**
+(`Fulcrum Release Signing <rpm-signing@fulcrum.codes>`).
+
+### The fingerprint lives in THREE places
+
+A rotation has to move all three, or every installer run refuses:
+
+1. `keys/fulcrum-rpm-key.asc` — the committed public key
+2. `EXPECTED_KEY_FP` in `scripts/install.sh` — hard-coded so the check is not
+   tautological: it compares the downloaded key against a value that did not come
+   from the same download
+3. this document and `README.md`, which print it for a human importing by hand
+
+Check the trio before tagging:
+
+```sh
+grep -n 'EXPECTED_KEY_FP=' scripts/install.sh
+gpg --show-keys --with-colons keys/fulcrum-rpm-key.asc | awk -F: '/^fpr/{print $10; exit}'
+grep -rn '6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C' README.md docs/agents/releasing.md
+```
+
+A rotation that moves only the file makes every installer run refuse with `the
+downloaded key is NOT the release key`. That is the correct behaviour and the wrong
+outcome — a refusal, not a silent trust, so nothing breaks quietly.
+
+## The gates, and what each one catches
+
+**Build time** — `release.yml` sets `TAURI_SIGNING_RPM_KEY` and
+`TAURI_SIGNING_RPM_KEY_PASSPHRASE` at job level. `tauri-bundler` reads the first
+in `src/bundle/linux/rpm.rs:285` (verified against the published 2.11.1, not
+inferred):
+
+```rust
+let pkg = if let Ok(raw_secret_key) = env::var("TAURI_SIGNING_RPM_KEY") {
+  let mut signer = pgp::Signer::from_asc(&raw_secret_key)?;
+  …
+  builder.build_and_sign(signer)?
+} else {
+  builder.build()?
+};
+```
+
+An **empty** secret takes the `else` arm and builds unsigned. That is deliberate:
+a missing secret is a red publish, not a silent unsigned release — because the
+publish gate below refuses one.
+
+**Publish time** — `compose-updater-manifest.sh --require-rpm-payload PATH` refuses
+a release whose rpm carries no header signature. It is a refusal by default:
+`--no-rpm-payload` has to be TYPED, because keying the gate off "was the flag
+passed" makes the skip reachable by an ERROR (the manual recipe downloads the rpm
+with `… || true`, and a transient `gh` failure leaves the payload empty).
+
+The discriminator is `rpm -Kv`'s **signature line**, and not `rpm -K`'s exit
+status and not a query format string:
+
+```
+signed:    Header OpenPGP V4 RSA/SHA256 signature, key ID <hex>: NOKEY
+unsigned:  Header OpenPGP signature: NOTFOUND
+```
+
+`NOKEY` is NOT a failure — it means "signed by a key this keyring has never
+seen", which is the normal state on a build machine. A gate testing for `OK` would
+reject every correctly-signed rpm. And `%{SIGPGP:pgpsig}` returns `(none)` for
+EVERY package on rpm 6.1.0 — archimedes measured it across 12 rpms and got zero
+signatures, killing its own manifest job on the release meant to ship one.
+
+**Install time** — `scripts/install.sh` reads the header before installing and
+refuses with the AppImage as the next step, so a user never lands in the
+"installs, then updates fail" state. `FULCRUM_FORCE=appimage` / `FULCRUM_FORCE=rpm`
+are the escape hatches; an unknown value is refused rather than ignored.
+
+## Verifying the whole chain without a release
+
+The gate's cases need real rpms, and building one needs no root:
+
+```sh
+dnf download --resolve --destdir=. rpm-build rpm-sign      # user-writable
+for f in *.rpm; do (cd root && rpm2cpio "../$f" | cpio -idm); done
+PATH="$PWD/root/usr/bin:$PWD/signroot/usr/bin:$PATH" \
+  rpmbuild --define "_topdir $PWD/top" --bb --target noarch one-file.spec
+GNUPGHOME=<keydir> rpmsign --addsign --define "_gpg_name <fpr>" top/RPMS/noarch/*.rpm
+rpm -Kv top/RPMS/noarch/*.rpm | grep -i openpgp   # a signature line = signed
+```
+
+Do NOT set `RPM_CONFIGDIR` to an extracted tree — it replaces the host's macro
+directory and `%{__rm}`-style macros stop expanding, which fails with
+`Bad file descriptor` rather than anything about signing.
+
+The macOS refusal, for completeness: `bundle.targets` includes `dmg`, so the build
+*would* produce one, but the release's macOS leg is gated on five Apple signing
+secrets and skips when they are absent. No `.dmg` has ever been published, so
+`install.sh` refuses rather than offering a download that 404s.
