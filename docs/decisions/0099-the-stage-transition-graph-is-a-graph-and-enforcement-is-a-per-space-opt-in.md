@@ -6,6 +6,14 @@ superseded-by:
 
 # The **Stage** transition graph is a graph, not an order — and `move_task` enforces it only under a per-Space opt-in
 
+> ## Superseded by the coding-workspace deletion
+>
+> No `stages` table and no `move_task` executor. `move_task` survives only as a RENDERED name in an old transcript row (`src/lib/toolOutput.ts`, `toolHeaderSummary.ts`, each carrying its reason in a comment) — not as a dispatched verb.
+>
+> Stamped rather than deleted: this ADR's slug is cited, and ADR 0140's rule is that the
+> archive is condensed in place with every slug preserved. Its `status:` stays `accepted` —
+> the decision was never reversed, the SYSTEM it decided about is gone.
+
 A **Task board** should be able to say which **Stage** a **Task** may go to next, and drive its
 buttons from that. We decided adjacency is stored as data on the **Stage** row —
 `stages.next_slugs TEXT` holding a JSON array of destination slugs, in button-render order — and

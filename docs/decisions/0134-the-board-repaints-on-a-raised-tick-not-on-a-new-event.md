@@ -6,6 +6,14 @@ superseded-by:
 
 # The Task board repaints on a **raised tick** from the live frame seam, not on a **new Tauri event**, and not by reading a tool's **result**
 
+> ## Superseded by the coding-workspace deletion
+>
+> The raised-tick seam is gone: `src/store/boardWriteSignal.ts` does not exist, and every mention of it is a comment in `src/store/interactive.ts` describing a board that is not rendered. The underlying lesson (repaint on a coalesced tick rather than per event) is still the right shape for any list that batches.
+>
+> Stamped rather than deleted: this ADR's slug is cited, and ADR 0140's rule is that the
+> archive is condensed in place with every slug preserved. Its `status:` stays `accepted` —
+> the decision was never reversed, the SYSTEM it decided about is gone.
+
 A model's board write (`create_task` / `edit_task` / `move_task` / `write_artifact` / `mark_done`) makes a mounted board **stale**, and the board now finds that out from a **name-only raise** at the one seam every live `session/update` already passes through: `App.tsx`'s batched `session-update` callback offers each frame to `store/boardWriteSignal`'s `noteBoardWriteFrame`, which recognises the board verbs and **raises a per-Space tick**; `hooks/useTaskBoardAutoRefresh` consumes that tick through `useSyncExternalStore` and fires the same silent `refresh` it already fired on a turn's settle. **No new event exists, and the board-write signal reads no tool-result payload.** Both refusals are the decision, not an oversight, and both are load-bearing for other files. The second is scoped to THIS signal and not to the app: `App.tsx`'s same callback also calls `store/taskLaunch`'s `consumeAdvanceAdvice`, and `store/advanceAdvice.ts`'s `readAdvanceAdvice` DOES read a tool result — `rawOutput.details.advanceAdvice`, the launch instruction a `mark_done` claim answers with — for a different purpose (it launches the next link of a chain, it never repaints a board) and it predates this branch. What this ADR declines is the one named in its own `## Rejected alternatives`: **reading `details` to paint the board**.
 
 ## Context

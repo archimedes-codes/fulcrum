@@ -6,6 +6,14 @@ superseded-by:
 
 # Closing a Space tab forgets the Space, and stops nothing the user did not agree to stop
 
+> ## Superseded by the coding-workspace deletion
+>
+> There is no Space tab strip and no `SpacesList.tsx`. The behaviour it rules on — closing a surface FORGETS it and stops nothing unagreed — still applies to the mail sidecar and to a Session's Stop control, and the underlying rule (a closed surface must not kill running work without saying so) is the part that outlived the tabs.
+>
+> Stamped rather than deleted: this ADR's slug is cited, and ADR 0140's rule is that the
+> archive is condensed in place with every slug preserved. Its `status:` stays `accepted` —
+> the decision was never reversed, the SYSTEM it decided about is gone.
+
 The tab bar (`src/components/SpaceTabs.tsx`) rendered one pill per **Space** with no way to
 close one: `removeSpace` existed in `src/store/sessions.ts`, was tested, and had no caller —
 the only route to a forgotten Space was the folder picker adding more. Adding the obvious ✕

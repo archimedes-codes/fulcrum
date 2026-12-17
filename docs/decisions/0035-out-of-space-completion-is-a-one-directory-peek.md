@@ -6,6 +6,14 @@ superseded-by:
 
 # Out-of-Space file completion is a one-directory peek, never a walk of the home directory
 
+> ## Superseded by the coding-workspace deletion
+>
+> The `?` path-completion picker is gone from the composer — `MailComposer` imports no completion machinery, and `useMentionPicker` is reachable only through modules deleted with the coding workspace. The rule it established (a one-directory peek, never a walk of the home directory) still governs `commands::files::space_walk` if a picker returns.
+>
+> Stamped rather than deleted: this ADR's slug is cited, and ADR 0140's rule is that the
+> archive is condensed in place with every slug preserved. Its `status:` stays `accepted` —
+> the decision was never reversed, the SYSTEM it decided about is gone.
+
 The `?` picker could only complete inside the active **Space**. `?README` reached `README.md`, and a token that began `/` was still a **Listing** query: `?/etc/passwd` listed nothing, and `?/` listed every multi-segment path in the Space, because the query was the whole remainder and a bare `/` is a subsequence of every **Space**-relative path with a directory in it. Users reference files that live nowhere near the Space (`~/.config/htop/config`, `~/scratch/design.md`, another repository's source), and reaching them meant typing an entire path from memory. We decided that a token whose first characters are `/`, `~/`, or a Windows drive root switches the picker to **Directory completion**: it lists exactly ONE directory, the one the token names, which is its parent while a last component is still being typed and itself the moment the trailing `/` is, and it never walks outward. This is a SCOPE change and not the repair of a dead key: the absolute token already formed, and already answered, with the Space's files. `~` is expanded in the first position only, by the `skills::home_dir()` helper that already exists for skill and agent discovery.
 
 The shape was forced by one measurement and one principle. The measurement: a **Listing** is walked once per **Space** and cached so filtering stays synchronous, and a dev machine's home directory is two to three orders of magnitude larger than a repository — `~/.cache`, `~/.local/share`, `~/Library/Caches`, `~/.cargo/registry`, every project's `node_modules`. The principle: there is no `.gitignore` above a repository, so a home-wide walk has nothing for ADR 0034's visibility rule to read, and the ONLY way to make such a listing usable is a hardcoded skip-list — reinstating on a larger scale the exact defect ADR 0034 deleted. One directory at a time costs one directory read when the token's directory changes, needs no cap policy beyond the existing one, and needs no new visibility philosophy. It is a reasonable trade because the user knows roughly which folder a file is in; it is not a search, and it does not pretend to be.

@@ -6,6 +6,14 @@ superseded-by:
 
 # Agent mail host tools are strictly draft-only — sending email is exclusively a human-triggered IPC command
 
+> ⚠ **This number is shared with another ADR.** A second ADR carries the same number, and
+> a bare "ADR 0131" citation cannot tell them apart — **cite the slug, not the number**.
+> The files were NOT renumbered: 30 bare citations point at 0131 across the repo, and
+> moving one would leave every one of them resolving to the WRONG decision, which is a
+> silent mis-direction and worse than an ambiguous one.
+>
+> The other one is the accent is not a text colour (`0131-the-accent-is-not-a-text-colour.md`).
+
 The Agent's mail **Host tool** surface (`list_mailboxes`, `search_mail`, `get_conversation`, `get_message_attachment`, `save_mail_draft`, `organize_mail`, `list_spaces_context`, `link_mail_to_space`) deliberately provides **no `send_mail` or `submit_draft` tool**. The Agent may inspect mail, run reversible inbox triage (`organize_mail`: archive, flag, move, mark seen), link threads to **Space**s, and create or update a server draft via `save_mail_draft` (emitting `mail:draft-ready` so the **Client** surfaces the draft in the Composer). Actually submitting an email (`submit_mail_draft`) exists **exclusively** as a human-triggered Tauri IPC command backed by the crash-safe SQLite Outbox (`mail_outbox`) with a configurable Undo Send window.
 
 ## Why draft-only by construction

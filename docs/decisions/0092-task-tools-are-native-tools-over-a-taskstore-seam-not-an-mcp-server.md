@@ -6,6 +6,14 @@ superseded-by: 0102-the-tool-registry-is-the-engines-sole-dispatch-authority-and
 
 # Task tools are native tools over a `TaskStore` seam, not an MCP server, and they are `execute_tool` arms so codemode can reach them
 
+> ## Superseded by the coding-workspace deletion
+>
+> `TaskStore` is gone — the trait declaration and `impl TaskStore for Db` are deleted, and the remaining mentions are comments recording their removal. Its architectural ruling (a native tool over a seam, not an MCP server) is the reason the eight host tools are host tools today.
+>
+> Stamped rather than deleted: this ADR's slug is cited, and ADR 0140's rule is that the
+> archive is condensed in place with every slug preserved. Its `status:` stays `accepted` —
+> the decision was never reversed, the SYSTEM it decided about is gone.
+
 Giving the harness access to the **Task board** has two obvious routes: five native tools,
 or an MCP server. We chose native tools over a fifth seam (`trait TaskStore` in the crate's
 seams module, `fulcrum:src/seams.rs`), following ADR 0091's rule — *a thing the crate needs but

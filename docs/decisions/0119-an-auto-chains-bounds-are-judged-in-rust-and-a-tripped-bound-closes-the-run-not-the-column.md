@@ -6,6 +6,23 @@ superseded-by: 0120-the-workflows-canvas-is-an-editor-and-node-settings-panel-is
 
 # An auto-chain's bounds are judged in **Rust**, and a tripped bound closes the **run** and never reconfigures the **column**
 
+> ## Superseded by the coding-workspace deletion
+>
+> The DECIDER is gone: `mark_done` no longer answers with a `details.advanceAdvice` payload, and
+> `agent/host_tools/exec/session.rs` says so in as many words — "The board subject is gone, so
+> nothing advances anything and there is no decider to ask." No `stages` table exists for a bound
+> to be judged against, and the auto-advance flag has no reader.
+>
+> What SURVIVES is narrower and still load-bearing: `mark_done` writes ONE row — `sessions.ready`
+> and `sessions.advance_outcome`, in one statement because they are one fact — and says what it
+> wrote. The claim itself is unchanged: the flag is the fact a restart cannot reconstruct. The
+> RULE here that outlives the board is the one about a tripped bound CLOSING the run rather than
+> the column, which is the shape any future auto-advance should take.
+>
+> Stamped rather than deleted: the slug is cited, and ADR 0140's rule is that the archive
+> is condensed in place with every slug preserved. `status:` stays `accepted` — the decision was
+> never reversed, the system it decided about is gone.
+
 A **Stage** column can now be flagged `auto`, which means *when the **Session** launched on entering
 this column settles, move the card to the column this one points at and launch that column's
 **Skill*** — Skill A → Skill B → Skill C, each link carrying the entered column's Skill and its own

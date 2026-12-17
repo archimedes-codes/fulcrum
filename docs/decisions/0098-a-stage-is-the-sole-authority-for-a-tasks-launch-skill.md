@@ -6,6 +6,14 @@ superseded-by: 0107-a-deleted-skill-is-a-breaking-change-against-every-stage-tha
 
 # A **Stage** is the sole authority for a **Task**'s launch skill, and `on_enter_skill` is a second column beside `on_enter`
 
+> ## Superseded by the coding-workspace deletion
+>
+> No `stages` table exists, so no row can carry an `on_enter_skill`. The remaining mentions are `src/lib/taskPrompt.ts`, a compatibility shim for rendering an OLD transcript's `<task>` block. The rule that a deleted Skill is a breaking change against every Stage naming it is recorded in 0107.
+>
+> Stamped rather than deleted: this ADR's slug is cited, and ADR 0140's rule is that the
+> archive is condensed in place with every slug preserved. Its `status:` stays `accepted` —
+> the decision was never reversed, the SYSTEM it decided about is gone.
+
 A **Task board** column should be able to name the **Skill** a **Session** starts with, so a
 person's workflow — not a TypeScript switch — decides that dragging a card into Research loads
 `research`. We decided the **Stage** row is the ONE source of that fact: `stages` gains a nullable
