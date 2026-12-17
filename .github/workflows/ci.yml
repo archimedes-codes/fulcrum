@@ -84,6 +84,20 @@ jobs:
     # and the mingw check sets `unix = false`, so this leg is the only compile the macOS arm ever
     # gets. It is a required status check for exactly that reason.
     # `docs/features/macos-cfg-known-gaps.md` carries the measurements.
+    #
+    # ⚠ EVERY LEG IS GITHUB-HOSTED, AND THE MACOS LEG HAS AN OPEN DEFECT. GitHub's
+    # free MacCloud arm64 pool does not always hand out a runner: the job queues and
+    # GitHub gives up after ~15 minutes with `The job was not acquired by Runner of
+    # type hosted even after multiple attempts` — zero steps, `runner_id=0`,
+    # `cancelled`. Measured in `archimedes` (run `49844666543`): a 44-minute wait,
+    # then cancelled, and **three attempts all cancelled** (15m01s / 15m01s /
+    # 14m04s), so retrying does not fix it. Neither does another macOS version
+    # (`macos-latest` is already arm64 and the capacity notice names the arm64 pool
+    # as a whole), nor a larger label (pool availability, not machine size).
+    #
+    # Recorded rather than worked around: no third-party pool, no vendor label. If
+    # it starts blocking merges, the fix worth looking for is a SELF-HOSTED macOS
+    # runner under the owner's control.
     runs-on: ${{ matrix.os }}
     strategy:
       # One platform's red must not cancel the other two: a Windows-only
@@ -91,14 +105,8 @@ jobs:
       # to discover, which is the slowest possible way to read the list.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, warp-macos-26-arm64-6x]
+        os: [ubuntu-latest, windows-latest, macos-latest]
 
-    env:
-      # Inherited by every process the Rust suite spawns, so the stray-process
-      # census can attribute a live pid to THIS run by value. Must be exported
-      # BEFORE `cargo test`: a child that starts without it is
-      # indistinguishable from somebody else's process and is left alone forever.
-      FULCRUM_CI_RUN_MARKER: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -306,8 +314,14 @@ jobs:
       # already chose lowercase, so a second spelling would be a false
       # distinction). The three `cargo test` steps are mutually exclusive and
       # exhaustive — every OS in the matrix still runs the full Rust suite.
+      # `timeout-minutes` IS THE HANG GUARD, replacing the stray-process census
+      # deleted below. MEASURED: `cargo test` took 3.0 min on ubuntu here, so 15 is
+      # a 5x ceiling that cannot fire on a slow runner but does fire on a worker
+      # blocked forever. A leaked process is not the problem — the runner is
+      # ephemeral and this repo has no self-hosted runner — a HANG is.
       - name: cargo test
         if: runner.os == 'linux'
+        timeout-minutes: 15
         env:
           XDG_DATA_HOME: ${{ runner.temp }}/fulcrum-test-data
           FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/fulcrum-test-data
@@ -321,6 +335,7 @@ jobs:
       # this step ever turns slow, that is the first thing to look at.
       - name: cargo test (data dir redirected via HOME)
         if: runner.os == 'macos'
+        timeout-minutes: 15
         env:
           HOME: ${{ runner.temp }}/fulcrum-test-data
           FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/fulcrum-test-data
@@ -335,6 +350,7 @@ jobs:
       # `docs/agents/repo-gotchas.md`.)
       - name: cargo test (no data-dir redirect exists on Windows)
         if: runner.os == 'windows'
+        timeout-minutes: 30
         run: cargo test
 
       # The guard's second half. Re-exports the same path on THIS step, because
@@ -458,22 +474,6 @@ jobs:
   scripts:
     name: Shell scripts
     runs-on: ubuntu-latest
-    env:
-      # The same value `lint-test-build` exports, and the same reason it is a
-      # JOB-level `env` rather than a step-level one: `check-no-stray-processes.sh`
-      # reads the marker out of a CANDIDATE PROCESS'S OWN environment, so a marker
-      # set on the step that runs the guard would be invisible to every process the
-      # earlier steps spawned. This job's own `cargo fetch`/guard runs are what put
-      # candidates on the table, so the marker has to predate all of them.
-      #
-      # WHY THIS WAS MISSING AND ONLY NOW SHOWS UP: the job's final step has always
-      # run this guard, and the guard has always exited 2 with no marker — refusal is
-      # not a pass, and that is the guard working. It was simply never REACHED: every
-      # run died at "Test the file-size ratchet check" (the stale size ledgers), which
-      # skipped the rest of the job. Fixing the ledgers is what let execution get this
-      # far, so the missing marker is a pre-existing gap the ledger fix uncovered
-      # rather than one the ledger fix caused.
-      FULCRUM_CI_RUN_MARKER: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -732,7 +732,14 @@ jobs:
       # Placed BEFORE the toolchain step below, which is the only step in this job
       # that needs a compiler: a guard that reads text files must not be queued
       # behind a rustup download it does not depend on.
-      - name: Check production file sizes against the baseline
+      # Two classes, and the step's NAME used to say only one. `check-file-size.sh`
+      # walks BOTH — 452 production files against `scripts/file-size-baseline.txt`
+      # and 300 test files against `scripts/file-size-baseline-test.txt` (ADR 0112's
+      # test-class gate, which exists to close a RELOCATION dodge: a test region
+      # moved into `foo/tests/` is still governed, wherever it lives). Naming only
+      # the production half made a green step look narrower than it is, so a reader
+      # checking "is the test ratchet wired?" would conclude no.
+      - name: Check production and test file sizes against the baselines
         run: bash scripts/check-file-size.sh
 
       # Its premise proof, same as the census and command guards: a green run here
@@ -813,21 +820,16 @@ jobs:
       - name: Check Cargo.lock pins no yanked version
         run: bash scripts/check-lock-yanked.sh
 
-      # The engine's child-process census: no leaked worker or fixture process
-      # outlives the run. ENFORCED ON UNIX ONLY, and the Windows leg is
-      # ADVISORY on purpose — it reports every live match and kills nothing,
-      # because no bash-accessible mechanism there reads another process's
-      # environment to attribute it to this run. The self-test therefore takes
-      # `--allow-skips` on the non-unix legs (setsid is absent there, so two
-      # self-test cases cannot plant a process), while the ubuntu leg runs the
-      # same self-test WITHOUT the flag and proves those paths.
-      - name: Prove the stray-process census can fail (ubuntu, no skip tolerated)
-        if: runner.os == 'linux'
-        run: bash scripts/check-no-stray-processes.sh --self-test
-
-      - name: Prove the stray-process census can fail (macOS and Windows, expected skips tolerated loudly)
-        if: runner.os != 'linux'
-        run: bash scripts/check-no-stray-processes.sh --self-test --allow-skips "setsid absent on macOS and on Git-for-Windows bash, so the self-test cases that plant a process cannot run here; the ubuntu leg runs this same self-test WITHOUT the flag and proves those paths"
-
-      - name: Check for stray worker/fixture processes from this run
-        run: bash scripts/check-no-stray-processes.sh
+      # ── THE STRAY-PROCESS CENSUS WAS HERE, AND WAS DELETED ────────────────────────────
+      # Three steps ran `scripts/check-no-stray-processes.sh` (4,085 lines plus its
+      # harness), looking for a worker or MCP fixture that outlived `cargo test`.
+      # Deleted because the thing it polices cannot happen here: the runner is
+      # EPHEMERAL (a leaked process dies with the VM), this repo has NO self-hosted
+      # runner (the script's own header names one as the precondition), and on
+      # Windows it was already advisory — reports, kills nothing — while the
+      # macOS/Windows self-test ran with `--allow-skips`, skipping every case that
+      # actually plants a process.
+      #
+      # WHAT A LEAKED WORKER ACTUALLY COSTS IS A HANG, now covered by
+      # `timeout-minutes` on the three `cargo test` steps above. If this ever comes
+      # back, the precondition is a self-hosted runner, not a slow CI leg.

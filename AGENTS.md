@@ -19,7 +19,7 @@ not enough, not before.**
 | `docs/agents/test-counts-and-splits.md` | you are proving "no test was lost", or splitting a test region |
 | `docs/agents/census.md` | you are about to quote a `grep -c` count of code |
 | `docs/agents/file-size.md` | you are splitting a file, or about to change a size threshold |
-| `docs/agents/repo-gotchas.md` | you are trusting `gh api`, `git check-ignore`, a cross-package move |
+| `docs/agents/repo-gotchas.md` | you are trusting `gh api`, `git check-ignore`, a cross-package move, or a runner label |
 | `docs/agents/releasing.md` | you are cutting a release |
 
 ---
@@ -294,7 +294,6 @@ ability to fail reddens the run instead of printing a green nobody earned.
 |---|---|
 | `check-versions.sh` | the app version living in three files with nothing tying them, plus the **engine family**, which is now read out of `Cargo.lock` rather than enumerated from the root manifest's `members`: a floor of 6 resolved `archimedes-codes-harness*` packages, each one carrying a `source` line (a `source`-less block is a PATH dep and is refused), the whole family agreeing on ONE version, and `src-tauri/Cargo.toml`'s pins agreeing with what the lock resolved — which is judged on the FORM of the requirement, so every `archimedes-codes-harness*` pin must be exactly pinned (`=X.Y.Z`, or `==X.Y.Z`) and a caret, a tilde or any other range is refused outright: a range admits several versions, so there is no single one for the lock to agree with. Anything that resolves to the umbrella is refused; a lock missing while the manifest asks for the family is a refusal, never a pass |
 | `check-lock-yanked.sh` | a `Cargo.lock` pinning a **yanked** version — `--locked` trusts a lock it already has and never re-validates a third-party entry, so this reads cargo's own sparse index cache instead |
-| `check-no-stray-processes.sh` | a worker or fixture process outliving the run; enforced on unix, **advisory** on Windows |
 | `check-rquickjs-allocator.sh` | feature unification turning on rquickjs's `rust-alloc`/`allocator`, which makes the memory cap a documented no-op while every behavioural test still sees a cap |
 | `check-temp-dir-census.sh` | the suite leaking temp directories |
 | `check-file-size.sh` | a production file growing past its ratchet |
@@ -305,11 +304,13 @@ Three rules for working with them:
   guard with a mutation that still compiles — hoist a value into a local, don't
   delete it — and report if you cannot.
 - **A cache miss or an empty set is a refusal (exit 2), never a pass.**
-- **`check-no-stray-processes.sh` needs `FULCRUM_CI_RUN_MARKER` in the
-  environment BEFORE `cargo test`.** A child that spawns without it is
-  indistinguishable from somebody else's process and is left alone forever; the
-  script exits 2 with no marker at all. It is a job-level `env` in CI for that
-  reason, not a step-level one.
+- **A leaked process is a HANG to catch, not a leftover to scan for.** The
+  stray-process census (`check-no-stray-processes.sh`, 4,085 lines) was deleted:
+  the runner is ephemeral so a leaked worker dies with the VM, there is no
+  self-hosted runner here for one to outlive, and on Windows it was advisory
+  already. `timeout-minutes` on the `cargo test` steps is the guard that matters,
+  sized from measurement. Do not reintroduce a census without a self-hosted
+  runner to justify it.
 
 ### The `childproc` census covers `src-tauri/src` — and nothing else
 
