@@ -1,11 +1,20 @@
 ---
-status: live
+status: retired
 last-verified: 2026-12-06
 verified-by: >-
   Written on the branch that shipped the feature (`feature/chat`, from the `file_policy` seam and the `chatEnabled` setting through the three `App.tsx` arms, then amended by the PR review round — cite the branch and the PR, never those commits' hashes, which the squash orphans per ADR 0125), from the code as it stands at that tip rather than copied from the plan. READ, NOT EXECUTED for the Rust side: the counts below were re-measured at this tree by the doc commit itself — `agent/host_tools/tests/surface.rs` (`const HOST_TOOL_NAMES: [&str; 17]`, the composed census asserted at 36, the engine leg asserted at 19), `agent/session/chat_session.rs` (`CHAT_SESSION_TOOLS` at 24 names plus `every_chat_session_tool_exists_and_excludes_forbidden_verbs`, which asserts 36 and 24 and the seven forbidden verbs), `agent/session/mail_session.rs` (`MAIL_SESSION_TOOLS` at 17, no `ask`), `agent/session/task_assistant.rs` (`TASK_ASSISTANT_TOOLS` at 14), the pinned engine crate's `boundary.rs` (`read_roots`, `write_roots`), `policy.rs` (`decision_for`, `AccessPolicy`, `PolicedTool`, `Decision`, `RuleDecision`) and `roots.rs` + `skills.rs` + `agents.rs` (the four space-level root spellings), `storage/db/mod.rs` (the `chat_sessions` DDL), `storage/db/tenant_filter.rs`, `agent/session/isolation.rs`, `agent/session/router.rs` (`push_config_update`), `agent/retention.rs` (the `is_subagent = 1` sweep), `src/store/appMode.ts`, `src/store/chat.ts` (`attachedSessionIds`, `startInFlight`, `cancelTurn`), `src/store/sessions.ts` (`markStalled` / `clearStalled`, and `releaseUnseenTranscripts`' keep-set), `src/components/ModeSwitcher.tsx`, `src/components/chat/ChatComposer.tsx`, `src/components/chat/ChatWorkspace.tsx` (the nested `SpaceCwdProvider`), `src/components/settings/GeneralSection.tsx`, `src/App.tsx` (the content ternary's arm order, the three mode callbacks, and the outer `SpaceCwdProvider`), `src-tauri/src/open.rs` (`join_relative`, and its "NOT canonicalised" note). No test in this repo reads `docs/`, so those greps and symbol names ARE the instrument. Durable decisions live in [ADR 0135](../decisions/0135-chat-as-a-third-narrowed-session-tenant.md); this page is the shipped-state description, and the counts here are the same counts ADR 0135 re-measured the same day.
 ---
 
 # Chat mode — the third Client Mode and the third narrowed session tenant
+
+> ## What changed since this reading
+>
+> This file is a **dated reading of a tenant that no longer exists**, kept as dated evidence — the text below is untouched.
+>
+> The Chat tenant is gone: there is no `ChatWorkspace.tsx`, no `ChatComposer.tsx`, no `ChatStream`, and no `chat_sessions.rs` — the two remaining mentions of `chat_sessions` in the tree are a comment in `src/lib/tauri/types.ts` citing a file that does not exist, and a test-module header. `AppMode` is `"mail"` alone (`src/store/appMode.ts`), and `Settings::chat` / `chatEnabled` are gone with the tenant.
+>
+> It is stamped `status: retired` rather than deleted because it is the shipped-state description ADR 0135 rests on, and ADR 0140's rule is that the archive is condensed in place with its slugs preserved. Read it as a record of what the third tenant was, not as a description of the app.
+
 
 **Chat** is a top-level **Client Mode** beside **Spaces** and **Mail**, and a **Chat Session** is the third **narrowed session tenant** beside the Mail sidecar (ADR 0132) and the per-Space Task Assistant sidecar. It is a conversational surface: it is not a coding agent, it belongs to no **Space**, and it has no shell, no file write, and no script execution. The design ruling — including the two owner-accepted caveats and the exact strength of the read confinement — is [ADR 0135](../decisions/0135-chat-as-a-third-narrowed-session-tenant.md). This page is what shipped.
 

@@ -1,11 +1,20 @@
 ---
-status: live
+status: retired
 last-verified: 2026-10-25
 verified-by: >-
   every claim below re-read against this tree at `e923a7f`, not lifted from the plan or the loop status file — both read queries' `ORDER BY` and their tie-breakers, the bottom-join expression on all three `INSERT`s, `mergeSessionOrder`'s single non-test call site, `useDragReorder`'s `axis` argument and both call sites' indicator classes, `archivedInSpace`'s explicit sort, and the store's data-field census re-counted from the `SessionsState` interface. Where the roadmap and the tree disagreed the tree won, and the sentence that replaced it says so. Gates re-measured at the same commit: `pnpm test` 3144 passed / 151 files · `pnpm build` green · `cargo test` 1468 passed / 0 failed · `cargo clippy --all-targets` 0 warnings · `cargo fmt --check` clean.
 ---
 
 # Manual list order — the Space tabs and a Space's Session rows
+
+> ## What changed since this reading
+>
+> the **Space tab strip and the Space sidebar are gone**, and with them the two lists this file was about.
+>
+> No `SpacesList.tsx` exists, the `spaces` table is not created, and `db.upsert_space` has zero production call sites. The MECHANISM it describes does survive, narrowed: `mergeSessionOrder` (`src/lib/sessionRecency.ts`), `useDragReorder` (`src/hooks/useDragReorder.ts`) and `archivedInSpace` (`src/lib/storedSessionRows.ts`) are all live, and `sessions.sort_order` is a real column — so the "a new message never moves a row" rule still holds for the one list that remains. What no longer exists is the strip, the per-Space row list it ordered, and the `sort_order` column on `spaces`.
+>
+> Kept rather than deleted because `docs/decisions/0075` cites it. Read it as the ordering rule for two lists, one of which is gone.
+
 
 Two lists in the left of the window used to rearrange themselves: a sidebar row
 jumped to the top when its transcript gained a message, and the tab strip came
