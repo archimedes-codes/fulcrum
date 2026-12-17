@@ -320,6 +320,23 @@ install_rpm() {
   fi
 
   say "Fetching the release signing key …"
+  # ⚠ THE DOWNLOAD, AND IT IS NOT OPTIONAL. `install_rpm` names `$key` and then
+  # reads it with `gpg`, so without this line the fingerprint check runs against a
+  # file nothing wrote — which reads as "unreadable" and REFUSES EVERY INSTALL.
+  #
+  # MEASURED, on the v0.2.2 release run: the rpm downloaded, its header signature
+  # verified, and then `install: the downloaded key is NOT the release key (got
+  # unreadable, …)` — the check firing correctly on an empty input. The line went
+  # missing during a restructure of this function, and ALL 52 test cases stayed
+  # green, because a dry-run never reaches the non-dry-run branch and the real-run
+  # cases stub `curl` to record rather than to write a parseable key. A guard whose
+  # input is always missing still "passes" when the thing it guards is absent.
+  #
+  # The fingerprint check below is what makes this line safe rather than merely
+  # necessary: it compares the downloaded key against a constant that did not come
+  # from the same download.
+  ((DRY_RUN)) || curl -fsSL --retry 3 -o "$key" "$KEY_URL" || die "could not fetch the signing key"
+
   # VERIFY BEFORE TRUSTING. The key is public, so its authenticity does not come
   # from the transport — it comes from the fingerprint matching a value that did
   # not come from the same download. This is the check that makes the import
@@ -647,6 +664,88 @@ EOF
     printf 'ok   %s\n' "$label"
   }
 
+  # st_key_fetch_case: a real run whose `gpg` stub DERIVES its answer from the file
+  # the script downloaded. Unlike st_key_case (which hard-codes a wrong
+  # fingerprint and so never looks at the file), this one fails when nothing was
+  # written — the exact shape of the bug that shipped.
+  st_key_fetch_case() {
+    local label="$1" want="$2" arch="$3" needle="$4" present="$5" case_env="${6:-}"
+    local case_bin="$st_root/binf-$RANDOM"
+    rm -rf "$case_bin"; mkdir -p "$case_bin"
+    cat >"$case_bin/uname" <<EOF
+#!/usr/bin/env bash
+case "\$1" in -m) echo "$arch" ;; -s) echo Linux ;; esac
+EOF
+    local m
+    for m in apt-get dnf rpm; do
+      case " $present " in *" $m "*) printf '#!/usr/bin/env bash\nexit 0\n' >"$case_bin/$m" ;; esac
+    done
+    cat >"$case_bin/rpm" <<'EOF'
+#!/usr/bin/env bash
+[[ "${1:-}" == "-Kv" ]] && echo "    Header OpenPGP V4 RSA/SHA256 signature, key ID abcdef0123456789: NOKEY"
+exit 0
+EOF
+    # `curl` writes a file whose fingerprint the stub `gpg` below will read back.
+    # It writes the EXPECTED constant, so a correct download verifies; a missing
+    # download leaves the file absent and gpg returns nothing.
+    cat >"$case_bin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+for arg in "$@"; do
+  case "$prev" in
+    -o) case "$arg" in
+          *rpm-key*) printf 'PUBKEY\n' >"$arg" ;;
+          *)         printf 'stub payload\n' >"$arg" ;;
+        esac ;;
+  esac
+  prev="$arg"
+done
+exit 0
+EOF
+    # THE stub that decides this case: it reads the file, so an absent download is
+    # a failure rather than a silent pass.
+    cat >"$case_bin/gpg" <<'EOF'
+#!/usr/bin/env bash
+# Find the key file the script asked for and report the EXPECTED fingerprint only
+# if a non-empty file is actually there.
+for arg in "$@"; do
+  case "$arg" in
+    *rpm-key*)
+      [[ -s "$arg" ]] && echo "fpr:::::::::6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C:"
+      exit 0 ;;
+  esac
+done
+exit 0
+EOF
+    for t in sudo install hdiutil ditto; do
+      cat >"$case_bin/$t" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"\${STUB_LOG:-/dev/null}"
+exit 0
+EOF
+    done
+    for t in bash mktemp find awk tr sed cat dirname basename rm mkdir printf chmod rmdir env grep; do
+      local p
+      p="$(command -v "$t" 2>/dev/null || true)"
+      [[ -n "$p" ]] && ln -sf "$p" "$case_bin/$t"
+    done
+    chmod +x "$case_bin"/* 2>/dev/null || true
+
+    local out got=0
+    out="$(env STUB_LOG="$st_root/log" PATH="$case_bin" FULCRUM_VERSION="$STUB_VERSION" \
+      ${case_env:+$case_env} bash "$0" 2>&1)" || got=$?
+    rm -rf "$case_bin"
+    if [[ "$got" != "$want" ]]; then
+      printf 'FAIL %s (wanted exit %s, got %s)\n%s\n' "$label" "$want" "$got" "$out"
+      st_fail=$((st_fail + 1)); return
+    fi
+    if [[ -n "$needle" ]] && [[ "$out" != *"$needle"* ]]; then
+      printf 'FAIL %s (exit %s was right, but output lacked %q)\n%s\n' "$label" "$want" "$needle" "$out"
+      st_fail=$((st_fail + 1)); return
+    fi
+    printf 'ok   %s\n' "$label"
+  }
+
   # A version that is definitely released, so no case needs the network.
   STUB_VERSION="${STUB_VERSION:-v0.2.1}"
 
@@ -690,6 +789,15 @@ EOF
   #      only prints the constant.
   st_key_case "a key whose fingerprint does not match is refused" 1 "x86_64" \
     "the downloaded key is NOT the release key" "rpm" "STUB_RPM_SIGNED=yes"
+
+  # 2a''. THE KEY IS ACTUALLY DOWNLOADED. `install_rpm` names `$key` and reads it
+  #      with `gpg`; if the `curl` that fills it goes missing the fingerprint check
+  #      runs against nothing and refuses EVERY install — MEASURED on the v0.2.2
+  #      release run, where all 52 cases stayed green. This case's `gpg` stub READS
+  #      the file the script was supposed to write, so a missing download reddens
+  #      it instead of being indistinguishable from a wrong key.
+  st_key_fetch_case "the release key is actually downloaded before it is verified" 0 "x86_64" \
+    "Key fingerprint verified" "rpm"
 
   # 2b. The escape hatches. `appimage` re-points the platform; an unknown value is
   #     refused rather than ignored, because a typo'd FORCE that silently did
