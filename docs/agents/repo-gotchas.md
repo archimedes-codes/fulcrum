@@ -958,15 +958,17 @@ than facts anyone would guess:
   archimedes is empty. A future reader looking for an OFF build to pin will not find
   one, and that is the state, not an oversight.
 
-**A stale-artifact footnote for `scripts/check-no-stray-processes.sh`.** Its
-`MATCH_IMAGES` still names four images, two of which — `fake_worker_core` and
-`fake_mcp_stdio_core` — were bins of the engine crates and are declared by NO manifest
-in this repo any more. The guard's vacuity floor is an OR over the list, so it passes
-on `src-tauri`'s two, and its self-test now asserts BOTH directions: the names this
-repo builds must be found in `src-tauri/Cargo.toml`, and the names nothing here builds
-must be reported as undeclared rather than silently accepted. If you ever want the
-watch list to say only what exists, deleting those two is a deliberate change to that
-list — not a cleanup the floor will force.
+**`scripts/check-no-stray-processes.sh` is GONE, and the footnote above it went
+with it.** It was a stale artifact even before that: `MATCH_IMAGES` named four
+images, two of which (`fake_worker_core`, `fake_mcp_stdio_core`) were engine-crate
+bins declared by no manifest here. It has now been deleted outright — 4,085 lines,
+three CI steps, and the `FULCRUM_CI_RUN_MARKER` plumbing that existed only to feed
+it. The runner is ephemeral (a leaked worker dies with the VM), there is no
+self-hosted runner for one to outlive, and on Windows it was advisory already:
+reports, kills nothing. A HANG is what a leaked worker actually costs, and
+`timeout-minutes` on the `cargo test` steps now covers that, sized from
+measurement (3.0 min on ubuntu here → 15). The precondition for bringing a census
+back is a self-hosted runner, not a slow CI leg.
 
 ## The six engine crates came from `archimedes`, and the tarball says so
 

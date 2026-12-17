@@ -75,55 +75,15 @@ jobs:
     # A platform whose compiler has never been run is an untested platform:
     # `src-tauri` carries deliberate `#[cfg(unix)]`/`#[cfg(target_os = "linux")]`
     # hygiene that only a Windows/macOS compile proves, and finding it on the
-    # first release tag would mean the tag is the test.
+    # first release tag would mean the tag is the test. `macos-latest` is the
+    # standard (free for a public repo) runner — never an `-xlarge`-class
+    # label (charged even here) and never a pinned `macos-14` (deprecated
+    # upstream, so the label dies under us).
     #
     # `#[cfg(target_os = "macos")]` hygiene is the case NO local check proves: the host strips it
     # and the mingw check sets `unix = false`, so this leg is the only compile the macOS arm ever
-    # gets.
-    #
-    # ── RUNNER LABELS: `matrix.os` IS THE LABEL HERE, AND THAT IS A CHOICE ────────────────
-    # Every leg runs on Avrea, and unlike `archimedes` this repo puts the vendor label
-    # DIRECTLY in `matrix.os`, so the job names read
-    # `Lint, test, and build (avrea-ubuntu-latest-2-vcpu)`.
-    #
-    # That is safe HERE and would NOT be in `archimedes`, and the difference is one
-    # line of live configuration rather than a style preference: **this repo has no
-    # ruleset and no branch protection** (`gh api repos/archimedes-codes/fulcrum/rulesets`
-    # → `0`; `…/branches/main/protection` → 404), so no required status check names
-    # any of these strings and a rename cannot block a merge. `archimedes` requires
-    # the exact context `Lint, test, and build (macos-latest)`, which interpolates
-    # its matrix value — there, putting an `avrea-…` value in the matrix renames the
-    # check and blocks every PR forever. If a required check is ever added here, the
-    # matrix value must be decoupled from the label first.
-    #
-    # The cost of the direct form, stated rather than hidden: the job display names
-    # now carry a vendor SKU, so switching runner vendors later renames every check.
-    # That is the trade this repo takes in exchange for the label being visible in
-    # the run list without reading `runs-on`.
-    #
-    # All four Avrea labels were PROBED before being trusted, in `archimedes` (run
-    # `49998156060`, PR #309): each picked up a runner and completed, read from
-    # each job's `labels` field. The Windows and macOS `-latest` forms are absent
-    # from Avrea's published tables, and an unknown label leaves a job QUEUED
-    # forever rather than failing, so a missing docs row is evidence of nothing.
-    #
-    # ⚠ 8 vCPU / 32 GB IS A MEASUREMENT, NOT A DEFAULT, AND IT IS NOT ABOUT THIS
-    # REPO ALONE. The 2-vCPU / 8 GB Linux leg ran out of disk AND memory:
-    # `error: linking with `cc` failed` then `##[error]No space left on device`
-    # (run `49931014763`), and a later run of this branch produced `archimedes`'s
-    # exact string `ld terminated with signal 7 [Bus error]`. Two repos, one label,
-    # two faces of one resource exhaustion. `archimedes`'s Metrics tab read
-    # **Disk max 100 %, Memory max 90 %** on its failing Windows leg, where six
-    # loopback MCP tests failed and LOOKED like a network problem — a test server
-    # that cannot write its response, reported by the client as a connection error.
-    #
-    # All three legs are now 8 vCPU / 32 GB. Both new labels were probed before
-    # being trusted (run `50007609765`, archimedes PR #311); the ubuntu runner
-    # reported 29 GB RAM and 233 GB free.
-    #
-    # Do NOT fix a capacity failure by cutting tests — a narrower run hides it
-    # until a release. If a leg goes red on capacity again, read the job's Metrics
-    # tab rather than inferring from a stack trace, and re-measure before resizing.
+    # gets. It is a required status check for exactly that reason.
+    # `docs/features/macos-cfg-known-gaps.md` carries the measurements.
     runs-on: ${{ matrix.os }}
     strategy:
       # One platform's red must not cancel the other two: a Windows-only
@@ -131,14 +91,8 @@ jobs:
       # to discover, which is the slowest possible way to read the list.
       fail-fast: false
       matrix:
-        os: [avrea-ubuntu-latest-8-vcpu, avrea-windows-latest-8-vcpu, avrea-macos-latest-8-vcpu]
+        os: [ubuntu-latest, windows-latest, warp-macos-26-arm64-6x]
 
-    env:
-      # Inherited by every process the Rust suite spawns, so the stray-process
-      # census can attribute a live pid to THIS run by value. Must be exported
-      # BEFORE `cargo test`: a child that starts without it is
-      # indistinguishable from somebody else's process and is left alone forever.
-      FULCRUM_CI_RUN_MARKER: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -346,8 +300,14 @@ jobs:
       # already chose lowercase, so a second spelling would be a false
       # distinction). The three `cargo test` steps are mutually exclusive and
       # exhaustive — every OS in the matrix still runs the full Rust suite.
+      # `timeout-minutes` IS THE HANG GUARD, replacing the stray-process census
+      # deleted below. MEASURED: `cargo test` took 3.0 min on ubuntu here, so 15 is
+      # a 5x ceiling that cannot fire on a slow runner but does fire on a worker
+      # blocked forever. A leaked process is not the problem — the runner is
+      # ephemeral and this repo has no self-hosted runner — a HANG is.
       - name: cargo test
         if: runner.os == 'linux'
+        timeout-minutes: 15
         env:
           XDG_DATA_HOME: ${{ runner.temp }}/fulcrum-test-data
           FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/fulcrum-test-data
@@ -361,6 +321,7 @@ jobs:
       # this step ever turns slow, that is the first thing to look at.
       - name: cargo test (data dir redirected via HOME)
         if: runner.os == 'macos'
+        timeout-minutes: 15
         env:
           HOME: ${{ runner.temp }}/fulcrum-test-data
           FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/fulcrum-test-data
@@ -375,6 +336,7 @@ jobs:
       # `docs/agents/repo-gotchas.md`.)
       - name: cargo test (no data-dir redirect exists on Windows)
         if: runner.os == 'windows'
+        timeout-minutes: 30
         run: cargo test
 
       # The guard's second half. Re-exports the same path on THIS step, because
@@ -497,23 +459,7 @@ jobs:
   # one answer.
   scripts:
     name: Shell scripts
-    runs-on: avrea-ubuntu-latest-2-vcpu
-    env:
-      # The same value `lint-test-build` exports, and the same reason it is a
-      # JOB-level `env` rather than a step-level one: `check-no-stray-processes.sh`
-      # reads the marker out of a CANDIDATE PROCESS'S OWN environment, so a marker
-      # set on the step that runs the guard would be invisible to every process the
-      # earlier steps spawned. This job's own `cargo fetch`/guard runs are what put
-      # candidates on the table, so the marker has to predate all of them.
-      #
-      # WHY THIS WAS MISSING AND ONLY NOW SHOWS UP: the job's final step has always
-      # run this guard, and the guard has always exited 2 with no marker — refusal is
-      # not a pass, and that is the guard working. It was simply never REACHED: every
-      # run died at "Test the file-size ratchet check" (the stale size ledgers), which
-      # skipped the rest of the job. Fixing the ledgers is what let execution get this
-      # far, so the missing marker is a pre-existing gap the ledger fix uncovered
-      # rather than one the ledger fix caused.
-      FULCRUM_CI_RUN_MARKER: ${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -853,21 +799,16 @@ jobs:
       - name: Check Cargo.lock pins no yanked version
         run: bash scripts/check-lock-yanked.sh
 
-      # The engine's child-process census: no leaked worker or fixture process
-      # outlives the run. ENFORCED ON UNIX ONLY, and the Windows leg is
-      # ADVISORY on purpose — it reports every live match and kills nothing,
-      # because no bash-accessible mechanism there reads another process's
-      # environment to attribute it to this run. The self-test therefore takes
-      # `--allow-skips` on the non-unix legs (setsid is absent there, so two
-      # self-test cases cannot plant a process), while the ubuntu leg runs the
-      # same self-test WITHOUT the flag and proves those paths.
-      - name: Prove the stray-process census can fail (ubuntu, no skip tolerated)
-        if: runner.os == 'linux'
-        run: bash scripts/check-no-stray-processes.sh --self-test
-
-      - name: Prove the stray-process census can fail (macOS and Windows, expected skips tolerated loudly)
-        if: runner.os != 'linux'
-        run: bash scripts/check-no-stray-processes.sh --self-test --allow-skips "setsid absent on macOS and on Git-for-Windows bash, so the self-test cases that plant a process cannot run here; the ubuntu leg runs this same self-test WITHOUT the flag and proves those paths"
-
-      - name: Check for stray worker/fixture processes from this run
-        run: bash scripts/check-no-stray-processes.sh
+      # ── THE STRAY-PROCESS CENSUS WAS HERE, AND WAS DELETED ────────────────────────────
+      # Three steps ran `scripts/check-no-stray-processes.sh` (4,085 lines plus its
+      # harness), looking for a worker or MCP fixture that outlived `cargo test`.
+      # Deleted because the thing it polices cannot happen here: the runner is
+      # EPHEMERAL (a leaked process dies with the VM), this repo has NO self-hosted
+      # runner (the script's own header names one as the precondition), and on
+      # Windows it was already advisory — reports, kills nothing — while the
+      # macOS/Windows self-test ran with `--allow-skips`, skipping every case that
+      # actually plants a process.
+      #
+      # WHAT A LEAKED WORKER ACTUALLY COSTS IS A HANG, now covered by
+      # `timeout-minutes` on the three `cargo test` steps above. If this ever comes
+      # back, the precondition is a self-hosted runner, not a slow CI leg.
