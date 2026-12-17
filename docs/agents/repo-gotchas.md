@@ -1134,6 +1134,36 @@ one is a real test failing on a real runner (its instruction is re-run before
 investigating, and it works). This one is a job that never received a machine —
 `steps=0` is the discriminator, and re-running it is a coin toss, not a fix.
 
+**The measurement is now a tool, not a paragraph: `scripts/ci-macos-status.sh`.**
+
+```sh
+bash scripts/ci-macos-status.sh --repo archimedes-codes/fulcrum --run 50018155097
+#   verdict: NEVER_ACQUIRED   runner: (none)   steps done: 0 of 0
+#   → exit 1: the POOL, not the code
+```
+
+Three verdicts and three exit codes, because the question decides where an hour goes:
+`ACQUIRED` (0 — a runner ran it, so the verdict is the CODE), `NEVER_ACQUIRED` (1 —
+the pool, re-run it), `CANCELLED_AT_START` (1 — a runner was assigned but no step
+completed; neither, so read the annotations). A still-queued job exits **2**, never
+0, so "still waiting" can never be read as "the code is fine".
+
+**TWO TRAPS IT EXISTS TO PROTECT YOU FROM, BOTH MEASURED:**
+
+1. **`gh run view --json jobs` has no runner field.** Its projection is exactly
+   `completedAt, conclusion, databaseId, name, startedAt, status, steps, url` — no
+   `runnerName`. So `.runner_name` in a jq expression against it is ALWAYS undefined,
+   and an `// "NONE"` fallback prints `NONE` for a job that WAS running. That
+   produced three consecutive wrong "never acquired" statements in the sibling repo
+   while the job was executing; the raw `/actions/runs/<id>/jobs` endpoint is the
+   only one that answers.
+2. **`started_at` is a DECOY.** It is set on every cancelled job — GitHub stamps it
+   when a job ENTERS the queue, not when a runner takes it — measured across five
+   cancellations in the two repos. A discriminator that requires `started_at` to be
+   null returns UNKNOWN for every real cancellation; the pair that decides is empty
+   `runner_name` AND empty `steps`. The guard's first version made exactly that
+   mistake, and `scripts/ci-macos-status.test.sh` pins it as a regression.
+
 ## Avrea is not a drop-in for the 2-vCPU Linux leg
 
 The label swap reads as a drop-in. One leg disagrees, **measured**: run
