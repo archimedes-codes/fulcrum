@@ -1,5 +1,5 @@
 ---
-status: current
+status: retired
 last-verified: 2026-11-12
 verified-by: local code research — 3 researcher angles (root-cause trace, two-derivations audit, blast-radius sweep) re-verified by hand at HEAD 55567ac6, plus `npx vitest run src/hooks/useActiveSpaceCwd.test.ts` → 7 passed; Rust read, not executed
 task: tsk_b0b11b7b-c30c-43d8-8caa-179ed7e0a25f
@@ -7,6 +7,11 @@ issue: https://github.com/archimedes-codes/archimedes/issues/185
 ---
 
 # The Task board goes blank when no Session is active — because its Space is derived from a Session, not from the tab
+
+> ## What changed since this reading
+>
+> The Task board does not exist: no `TasksBoard.tsx`, no `tasks` table, and no per-Space surface left to go blank. Read as the defect report it was.
+
 
 **Settled question:** when a **Space** tab is selected but NO **Session** is active (every
 Session archived, or the last one deleted), what should the **Task board** show — and what else

@@ -1,5 +1,5 @@
 ---
-status: current
+status: retired
 last-verified: 2026-11-13
 verified-by: >-
   code research — 3 researcher angles (desktop blast radius, external PATCH-semantics practice, cross-repo cost of an engine change) run read-only at `17000d0d` on `feature/task-board-selected-space`, plus inline re-verification of every load-bearing claim. Rust: `cargo tree -i fulcrum-harness` and `cargo test -p fulcrum-harness --no-run` were run; **no mutation was compiled**, so every "this would fail to compile / this assertion would not move" claim is a reading of the source, not a measurement — this repo's own mutation standard is unmet here. The external-practice angle returned TRANSMISSION-GARBLED; its two sharpest claims (RFC 7386, GraphQL §2.9.5) were re-fetched and are quoted from the primary source below, and its bug-report citations (Stripe, MCP SDKs) were NOT independently verified and are marked lower-confidence. No test counts are claimed anywhere in this report — tests are named, not counted.
@@ -7,6 +7,11 @@ task: tsk_b203ca5b-7496-4018-89d1-3f760237b6e7
 ---
 
 # `edit_task` cannot clear a field — but the seam it lives in is scheduled for deletion, so the fix belongs on the other side of #183
+
+> ## What changed since this reading
+>
+> `edit_task` is not a dispatched verb. It survives only as a RENDERED name in an old transcript row (`src/lib/toolOutput.ts`, `toolHeaderSummary.ts`), each carrying its reason in a comment.
+
 
 **Dated point-in-time record:** the rev this file's front-matter stamp names — the branch HEAD the three researcher angles were read at, and a merge commit, which squash-merge erases by construction — is a dated coordinate, not an anchor, and it is not reachable from `main` (this repo's squash-merge orphans per-issue commits; **PR #186** is the reachable anchor for that branch's work), so re-derive every claim below from the paths, symbols and test names the prose carries rather than from a commit a fresh clone does not hold.
 

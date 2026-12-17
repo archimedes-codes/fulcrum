@@ -46,6 +46,15 @@ issue: https://github.com/archimedes-codes/archimedes/issues/155
 
 # Whole-window jank is renderer saturation, sustained while idle, and it is not WebView2-specific
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
 **Dated point-in-time record:** the revs this file cites — the session-start commit named in the front-matter stamp above (the stamp itself deliberately names the reachable one), and the four fixes named in *Corrections since publication* — are dated coordinates, not anchors, and none is reachable from `main` (this repo's squash-merge orphans per-issue commits); that section already records that the four will resolve nowhere once this branch lands. Re-derive every figure from the `/proc` and SQLite instruments the prose prints rather than from a commit a fresh clone does not hold.
 
 Research question: *issue #155 reports whole-window UI jank with a long conversation open while typing stays

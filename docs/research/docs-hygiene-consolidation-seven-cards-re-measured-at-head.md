@@ -18,6 +18,15 @@ verified-by: >-
 
 # Docs-hygiene consolidation: seven backlog cards, re-measured at HEAD
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
 **The settled question.** Card `tsk_8f47d34f` consolidates seven docs/comments defects into one
 branch and states *"This is a container, not a discovery. Every defect here is already specified in
 its own card… Do not re-derive them."* This report re-derives them anyway, because items 2, 3 and 7

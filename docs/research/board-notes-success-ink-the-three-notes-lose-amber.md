@@ -1,5 +1,5 @@
 ---
-status: current
+status: retired
 last-verified: 2026-12-01
 verified-by: three parallel `researcher` subagents over local source at `bfc34f98` (no web research);
   every load-bearing refutation re-verified by the author's own `sed`/`grep` read at the same HEAD.
@@ -10,6 +10,11 @@ task: tsk_12063d9b-37a3-47e4-a057-058c16189661
 ---
 
 # The three board notes lose their amber: what a narrow fix actually touches, and the one claim on the card that is false
+
+> ## What changed since this reading
+>
+> All three notes it measures lived in deleted components (`TasksBoard`, `TaskDetailDialog`, `tasks/TaskDetailProperties`). The contrast figures are still cited by `src/lib/palettes/*.ts` as the reason those tokens read what they read, so the PALETTE consequence survives even though the components do not.
+
 
 **Dated point-in-time record:** the three revs this file cites — the branch HEAD its front-matter stamp names above (a merge commit, which squash-merge erases by construction, and which sits above the H1 so no prose marker can precede it), the commit that authored the durable rule this card cites as its authority, and the sibling commit whose own message is quoted below as primary evidence — are dated coordinates, not anchors, and none is reachable from `main` (this repo's squash-merge orphans per-issue commits; the rule itself reached `main` afterwards, under the squash of PR #233), so re-derive every claim below from the paths, symbols, line reads and contrast ratios the prose carries rather than from a commit a fresh clone does not hold.
 

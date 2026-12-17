@@ -1,5 +1,5 @@
 ---
-status: current
+status: retired
 last-verified: 2026-12-08
 verified-by: >-
   local research — 5 researcher angles (plumbing seam + test fallout, todos subscription cost, task-prompt
@@ -27,6 +27,11 @@ task: tsk_3be7c01c-e214-4d96-9905-6a93de10f79f
 ---
 
 # The collapsed `Delegating` header: the summary slot should carry an aggregate, not task prose
+
+> ## What changed since this reading
+>
+> The header summary it studied is reached through the board read; `TasksBoard` does not exist. `SubagentDelegatingCard` itself is live and unchanged.
+
 
 **Dated point-in-time record:** the rev this file's front-matter names is a dated coordinate, not an
 anchor, and this repo's squash-merge orphans per-issue commits — so re-derive every local figure from

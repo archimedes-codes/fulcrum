@@ -10,6 +10,15 @@ task: tsk_5b255e4d-aef7-461b-a1e5-25f785054381
 
 # The `docs/` hash-citation sweep, classified: 324 sites, not 444 — and 84 of them cannot take a PR number
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
 **The settled question.** PR #231 swept `src/` and shipped ADR 0125 while explicitly leaving `docs/`
 alone; this card is that deferred half. The question was not "how do we sweep 444 citations" but **what
 the unit of work is**, since the predecessor refused to sweep unclassified sites. This file supplies the

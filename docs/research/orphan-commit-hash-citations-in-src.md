@@ -18,6 +18,15 @@ issue: https://github.com/archimedes-codes/archimedes/issues/229
 
 # Orphan commit-hash citations in `src/`: which are load-bearing, and what policy each class needs
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
 ## Executive Summary
 
 The card's counts are right. Its **mechanism is wrong**, and the mechanism is what decides the fix.

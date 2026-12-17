@@ -1,11 +1,16 @@
 ---
-status: current
+status: retired
 last-verified: 2026-11-25
 verified-by: 3 parallel researcher subagents (read path / write path+executor / retirement+back-compat) read against `feature/tool-separation` at `3c0bca1d`, plus first-person re-verification of every load-bearing claim and one read-only SQLite census of the live production database (`~/.local/share/archimedes/fulcrum.db`, 2,989 sessions) — no test was executed, so every "would redden" below is derived from what an assertion compares, not from a run
 task: tsk_6ff47c39-9d12-4d10-a820-b102fa705569
 ---
 
 # A `mark_ready` host verb — the read path moves, the verb's name is illegal, and `update_session` should not ride along
+
+> ## What changed since this reading
+>
+> No `TasksBoard`, and the second tenant this proposed is not in the tree. `mark_done` is live and is the ONE write verb for `sessions.ready`; `TasksBoard` and the board read it would have fed do not exist.
+
 
 **Dated point-in-time record:** the rev this file's front-matter stamp names — the `feature/tool-separation` HEAD the three angles were read against — is a dated coordinate, not an anchor, and it is not reachable from `main` (this repo's squash-merge orphans per-issue commits), so re-derive every claim below from the paths, symbols and test names the prose carries rather than from a commit a fresh clone does not hold.
 

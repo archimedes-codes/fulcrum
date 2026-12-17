@@ -17,6 +17,15 @@ task: tsk_92d3b9fb-2e2b-4a99-846d-88f14259c831
 
 # A tool call's DURATION is never recorded — but the END already is, and it is the START that is lost
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
 > **Baseline stamp (added 2026-12-09 at desktop HEAD `b5b8d21d`; the body below is the record as
 > written at `977162f6`, kept verbatim).** Every measurement in this report was taken at desktop
 > `977162f6` — main's tip then, and still main's tip when this stamp was added — with the engine

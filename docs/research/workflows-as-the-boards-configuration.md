@@ -1,11 +1,16 @@
 ---
-status: current
+status: retired
 last-verified: 2026-11-23
 verified-by: web research — 7 angles, 6 sources read as primary code/spec/licence text plus 3 local grounding passes, 2026-11-23; every local claim re-measured at HEAD f1102039 in the primary checkout
 task: tsk_0ad5c061-9feb-4924-a2cb-2ff16a95c1c8
 ---
 
 # Workflows as the board's configuration
+
+> ## What changed since this reading
+>
+> Neither the Workflows canvas nor the board it configured exists. `NodeSettingsPanel` is absent from the tree.
+
 
 **Dated point-in-time record:** the rev this file's front-matter stamp names — the HEAD every local claim was re-measured at — is a dated coordinate, not an anchor, and it is not reachable from `main` (this repo's squash-merge orphans per-issue commits), so re-derive every local figure from the greps and paths the prose prints rather than from a commit a fresh clone does not hold; the web sources are unaffected and re-runnable.
 

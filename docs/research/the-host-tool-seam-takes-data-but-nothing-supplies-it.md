@@ -7,6 +7,20 @@ task: tsk_0e965353-d408-4fde-ac08-dcca18bab313
 
 # No way to add a tool without a desktop release — the host-tool seam takes data but nothing supplies it
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
+> ## What changed since this reading
+>
+> The seam it describes is live and is how the eight host tools are advertised, but `PermissionReport.tsx` and `SpacesList` are deleted. Its central finding — that nothing supplies host tools from config — still holds.
+
+
 ## The settled question
 
 > Given that ADR 0102 made a **Host tool**'s spec travel to the engine as data, what would it take for a **person** to add a tool without a desktop release — and of the three candidate registration kinds (a declarative spec, a user script, an external MCP server), which should this product adopt for an **end user extending their own desktop**, holding the third-party-extension case as a future constraint rather than a present requirement?

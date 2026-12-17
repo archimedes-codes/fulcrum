@@ -1,11 +1,16 @@
 ---
-status: current
+status: retired
 last-verified: 2026-11-16
 verified-by: local code research at HEAD 74e38fa1 — 4 parallel researcher passes over src-tauri/src, src/, docs/decisions, docs/features, plus the published fulcrum-harness 0.3.2 sources read from the cargo registry cache; every load-bearing claim re-measured by the synthesising agent, and clean_title's behaviour measured by EXECUTING a verbatim Rust port (rustc -O) rather than by reading it; no test was executed and no mutation was compiled, so the "breaks 0 tests" table is high-confidence static inference
 task: tsk_18e8a988-1993-4e90-97dc-5582f8fa4fa0
 ---
 
 # The title rule is enforced on one door only — and the card's own fix list is measurably unworkable
+
+> ## What changed since this reading
+>
+> The door it examined (`TaskDetailDialog`) does not exist, and neither does the rule's subject — a Task card.
+
 
 ## Executive Summary
 

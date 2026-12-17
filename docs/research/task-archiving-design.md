@@ -1,5 +1,5 @@
 ---
-status: current
+status: retired
 last-verified: 2026-12-01
 verified-by: design dialogue with the owner + local code grounding at this HEAD (no web research); every
   claim below cites a file path or a measurement run in this sitting. Amended 2026-12-01 after
@@ -9,6 +9,11 @@ task: tsk_22bf5762-192e-47e9-879f-99b5174ef00c
 ---
 
 # Task Archiving — approved design
+
+> ## What changed since this reading
+>
+> No `stages` table and no `tasks` table exist — `Db::open` creates `sessions`, `messages`, `native_messages`, `search_provider_keys` and `scratchpad_sessions`, and nothing else. The design was approved; the system it designed for is gone.
+
 
 **Dated point-in-time record:** the six revs this design cites below — each named as the commit that closed, corrected or pinned something — are dated coordinates, not anchors, and none is reachable from `main` (this repo's squash-merge orphans per-issue commits); four of the six are held by no ref at all in this clone. The durable record is the behaviour: re-derive each claim from the paths, symbols and test names the prose carries rather than from a commit a fresh clone does not hold.
 

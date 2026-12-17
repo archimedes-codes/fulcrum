@@ -26,6 +26,15 @@ issue: https://github.com/archimedes-codes/archimedes/issues/190
 
 # The turn settles as success having dispatched nothing
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
 **Dated point-in-time record:** the rev this file cites below — the desktop working tree the transcripts were read from — is a dated coordinate, not an anchor, and it is not reachable from `main` (this repo's squash-merge orphans per-issue commits), so re-derive every figure from the `snap.db` queries the Appendix prints rather than from a commit a fresh clone does not hold.
 
 **The settled question (from Phase 0):** root-cause the "the model says *I'm going to write it now*,
