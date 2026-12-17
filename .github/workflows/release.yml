@@ -38,7 +38,7 @@ jobs:
   create-release:
     name: Create the draft release
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: avrea-ubuntu-latest-2-vcpu
     # Explicit, not the runner's implicit default: `gh` inside a `run:` step only
     # finds a token when one is in its environment, and the implicit
     # `GITHUB_TOKEN` that `actions/checkout` and the toolkit injects for us is a
@@ -115,9 +115,9 @@ jobs:
           # ship on one glibc baseline. The shipped AppImage's minimum glibc is
           # the BUILD runner's — there is no auto-compat magic, so building on a
           # newer image than CI tests on would ship something CI never proved.
-          - os: windows-latest
+          - os: avrea-windows-latest-2-vcpu
             args: ""
-          - os: ubuntu-latest
+          - os: avrea-ubuntu-latest-2-vcpu
             args: ""
 
           # ----------------------------------------------------------------
@@ -142,9 +142,10 @@ jobs:
           # fat binary asks for `aarch64` or `x86_64`, so a `darwin-universal` key
           # would be unreachable dead weight in the manifest.
           #
-          # `macos-latest` is an ARM64 (M1/M2) image today — every current macOS
-          # label is (`macos-15` and `macos-26` are both arm64; the retired
-          # `macos-14` was too). That is what makes a *cross*-arch link
+          # `avrea-macos-latest-8-vcpu` is an ARM64 (Apple Silicon) image today —
+          # every current Apple Silicon macOS runner label is (GitHub's `macos-15`
+          # and `macos-26` are both arm64; the retired `macos-14` was too), and
+          # Avrea's macOS runners are Apple Silicon. That is what makes a *cross*-arch link
           # unavoidable here, so item (b) below is load-bearing rather than
           # cosmetic: `lipo` needs both stdlibs, and linking the x86_64 half is
           # the first time this repo cross-compiles. Do NOT pin `macos-14` — it
@@ -167,7 +168,7 @@ jobs:
           # (e) `--no-sign` in dispatch mode applies to this row too, so a
           #     rehearsal proves the universal COMPILE and not the signature; on
           #     the tag path nothing is appended and signing stays on.
-          - os: warp-macos-26-arm64-6x
+          - os: avrea-macos-latest-8-vcpu
             args: "--target universal-apple-darwin"
           # ----------------------------------------------------------------
     env:
@@ -602,7 +603,7 @@ jobs:
     # `== 'success'` for BOTH jobs: nothing may go public unless the release
     # object exists and every platform's bundles were uploaded.
     if: always() && needs.create-release.result == 'success' && needs.build.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: avrea-ubuntu-latest-2-vcpu
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ needs.create-release.outputs.tag }}

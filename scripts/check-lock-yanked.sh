@@ -175,12 +175,45 @@ fi
 # carries a hash of the index URL (`index.crates.io-1949cf8c6b5b557f`), which is
 # cargo-internal and changes with the registry config — a hardcoded suffix would
 # be a blind root the day that changes.
+#
+# ⚠ THE TRAILING `return 0` IS LOAD-BEARING, AND IT IS NOT COSMETIC. The loop's
+# last command is `[[ -d "$d" ]] && printf …`, so when NOTHING matches the last
+# command is a false `[[`, the function returns 1, and a function's status is
+# its last command's. That status reaches the caller through
+# `roots_text="$(index_cache_roots)"` — a TOP-LEVEL assignment, and `set -e`
+# kills the shell on a failing top-level assignment BEFORE the
+# `[[ -z "$roots_text" ]]` refusal below can run. Measured on this script: with a
+# cold `CARGO_HOME` the whole program exited **1** with an **empty** stderr,
+# printing neither its message nor reaching any code after the discovery.
+#
+# Two consequences, and the second is the one that reddened a CI run:
+#
+#   1. The documented exit 2 ("could not be run honestly") was unreachable on
+#      exactly the input it exists for. Exit 1 means "a yanked version IS
+#      locked", so a runner with no index cache was reported as having FOUND a
+#      yanked pin — a false accusation, not merely a wrong code.
+#   2. The self-test could not see it. Every other case passes `--index-dir`,
+#      which sets `index_override` and bypasses this discovery entirely, so the
+#      refusal path had ZERO coverage.
+#
+# WHY THIS BITES ON CI AND NOT HERE: a runner may ship a cargo config that
+# REPLACES `crates-io` (Avrea does — `[source.crates-io] replace-with = "cache"`
+# pointing at its own sparse registry), so cargo's index records no longer land
+# under `index.crates.io-<hash>` and this glob finds nothing. The log says so on
+# every download line — `Downloaded X (registry \`cache\`)`, not `crates-io`. A
+# guard whose witness is a PATH inherits every assumption about how that path got
+# there, and a runner swap is exactly the change that moves it while the diff
+# stays clean.
+#
+# A `for` loop whose body is a compound command is also exempt from `set -e` on
+# its own, which is why this died at the ASSIGNMENT rather than inside the loop.
 index_cache_roots() {
   local home="${CARGO_HOME:-$HOME/.cargo}"
   local d
   for d in "$home"/registry/index/index.crates.io-*/.cache; do
     [[ -d "$d" ]] && printf '%s\n' "$d"
   done
+  return 0
 }
 
 cache_file_for() {
@@ -322,6 +355,34 @@ expect_exit() {
     printf '       output: %s\n' "${output:-<empty>}"
     self_test_failures=$((self_test_failures + 1))
   fi
+}
+
+# As `expect_exit`, but ALSO asserting the output carries `needle`. The exit code
+# alone can be satisfied by the wrong reason, so a case that exists to prove a
+# refusal RAN has to prove the refusal's own words came back too.
+#
+# `env -u CARGO_HOME` rather than a bare `CARGO_HOME= bash`, and the reason is
+# that an EMPTY variable and an UNSET one are different here: the guard's
+# discovery reads `${CARGO_HOME:-$HOME/.cargo}`, so `-u` makes the fixture honest
+# about the shape it is pinning (a developer box and a CI runner both leave
+# `CARGO_HOME` unset) rather than testing a third shape neither produces.
+expect_output() {
+  local what="$1" want="$2" needle="$3"
+  shift 3
+  local got=0 output
+  # Same `|| got=$?` reasoning as `expect_exit` above: under `if !` the `!`
+  # inverts the status and `$?` inside the branch is 0.
+  output="$("$@" 2>&1)" || got=$?
+  if [[ "$got" == "$want" && "$output" == *"$needle"* ]]; then
+    printf 'ok   %s (exit %s, said %q)\n' "$what" "$got" "$needle"
+    return 0
+  fi
+  printf 'FAIL %s\n' "$what"
+  printf '       expected exit %s AND output containing %q\n' "$want" "$needle"
+  printf '       got exit %s\n' "$got"
+  printf '       output: %s\n' "${output:-<empty>}"
+  self_test_failures=$((self_test_failures + 1))
+  return 1
 }
 
 # Writes one sparse-index-cache blob for `name`, one JSON record per version.
@@ -514,6 +575,29 @@ FIXTURE
   # having a yanked version in the same blob.
   expect_exit "a crate with a yanked version in its history is not condemned for the clean pin" 0 \
     bash "$script" "$clean_lock" --index-dir "$index"
+
+  # THE COLD-REGISTRY CASE, stated as a case, and it is the one that reddened `main`.
+  #
+  # Every case above passes `--index-dir`, so `index_override` is set and the
+  # `[[ -z "$roots_text" ]]` refusal below is never reached by ANY of them. This
+  # case reaches it: no `--index-dir`, and a `CARGO_HOME` with no sparse index
+  # cache in it.
+  #
+  # It pins the DOCUMENTED contract — exit 2 AND a message saying why — not just
+  # the code. A bare exit is the defect this caught: `index_cache_roots`'s last
+  # command is `[[ -d "$d" ]] && printf …`, which returns 1 when nothing matches,
+  # and `roots_text="$(index_cache_roots)"` is a TOP-LEVEL assignment under
+  # `set -e`, so the shell killed the script at that line and the refusal's own
+  # message never printed. Exit 1 (meaning "a yanked version IS locked") with an
+  # EMPTY stderr is the worst available answer to "why did this fail", and it is
+  # what CI reported for six consecutive cases.
+  #
+  # `expect_output` rather than `expect_exit` because the exit code alone is
+  # satisfiable by the bug: 1 != 2 would catch the code, but only the message
+  # proves the refusal path RAN rather than something else happening to exit 2.
+  expect_output "a cold CARGO_HOME is REFUSED with exit 2 and a reason, not a silent exit 1" 2 \
+    "sparse index cache" \
+    env -u CARGO_HOME HOME="$self_test_root/cold-home" bash "$script" "$clean_lock"
 
   # THE COLLISION CASE, stated as a case. A member named after a registry crate it
   # also depends on must NOT stop the registry entry from being checked. Before the

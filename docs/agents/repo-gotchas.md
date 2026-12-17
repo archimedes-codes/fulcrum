@@ -1019,3 +1019,69 @@ for d in ~/.cargo/registry/src/*/archimedes-codes-harness-*-0.12.12; do
 done
 git cat-file -t fdbfae962a9d74a4a84f31aa98a30941d67191d4   # fails HERE, on purpose
 ```
+
+## A runner swap changes what a GUARD can see, and `set -e` hides the refusal
+
+The move to Avrea runners reddened CI without the conversion's diff touching a
+guard. Two independent mechanisms; the second is the one worth keeping.
+
+**1. A runner's pre-installed `~/.cargo/config.toml` moves cargo's index cache.**
+Avrea ships
+
+```toml
+[registries.cache]
+index = "sparse+https://cache.avrea.com:8443/cargo/"
+[source.crates-io]
+replace-with = "cache"
+```
+
+so `crates-io` is *replaced* and every index record lands under a directory that
+is **not** `index.crates.io-<hash>`. `check-lock-yanked.sh` globs exactly that
+name, so on an Avrea runner it finds nothing. The log says so on every line —
+`Downloaded X (registry \`cache\`)`, not `crates-io` — and that string is the tell
+for "this runner's cargo is not talking to crates.io under the name we look
+for". A guard whose witness is a *path* inherits every assumption about how that
+path got there, and a runner swap is exactly the change that moves it while the
+diff stays clean.
+
+**2. `set -e` made the refusal unreachable, so the guard could not say why it failed.**
+`index_cache_roots()`'s last command is `[[ -d "$d" ]] && printf …`, which returns
+**1** when the glob matches nothing — a function's status is its last command's.
+The caller is `roots_text="$(index_cache_roots)"`, a **top-level** assignment, and
+`set -e` kills the shell on a failing top-level assignment *before* the
+`[[ -z "$roots_text" ]]` refusal below it can run. So on a cold cache the program
+exited **1** with an **empty stderr**: no message, and worse, exit 1 is this
+script's documented code for "a yanked version IS locked" — a runner with no index
+cache was reporting that it had *found* a yanked pin. The fix is `return 0` at the
+end of the function.
+
+**The self-test could not see any of this, and that is the part to learn from.**
+Every pre-existing case passes `--index-dir`, which sets `index_override` and
+bypasses the discovery entirely — the one broken path had **zero** coverage. The
+new case (`a cold CARGO_HOME is REFUSED with exit 2 and a reason`) asserts the
+**message** as well as the code, and the fix was mutation-verified: deleting the
+`return 0` reproduces the CI symptom exactly (`exit 1`, `output: <empty>`).
+**An exit code alone cannot distinguish "the refusal ran" from "something else
+happened to exit that code".**
+
+**Re-run, do not carry:**
+
+```
+ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/index/index.crates.io-*/.cache
+bash scripts/check-lock-yanked.sh --self-test
+```
+
+**A vendor label is not evidence a label exists, in either direction.** Avrea's
+published tables list Windows as a pinned `avrea-windows-2025-*-vcpu` and macOS as
+`avrea-macos-26-*`/`27-*`; the `-latest` forms are described only in prose. An
+**unknown label leaves a job QUEUED forever rather than failing**, so a missing
+docs row neither confirms nor denies. Probed in `archimedes` instead (run
+`49998156060`, PR #309, throwaway): all five Avrea labels picked up a runner and
+completed, read from each job's `labels` field via `gh api …/actions/jobs/<id>`.
+Two notes for the next probe: **`workflow_dispatch` cannot run a workflow that
+exists only on a feature branch** (`gh workflow run` → `HTTP 404: workflow … not
+found on the default branch`), so a throwaway must ride `pull_request`; and **the
+2-vCPU Linux leg ran out of DISK on `cargo test`** (run `49931014763`: `error:
+linking with \`cc\` failed`, then `##[error]No space left on device`) — a
+runner-capacity failure, not a label one, and `archimedes` did not hit it on the
+same label.

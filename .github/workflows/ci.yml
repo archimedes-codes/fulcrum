@@ -75,15 +75,45 @@ jobs:
     # A platform whose compiler has never been run is an untested platform:
     # `src-tauri` carries deliberate `#[cfg(unix)]`/`#[cfg(target_os = "linux")]`
     # hygiene that only a Windows/macOS compile proves, and finding it on the
-    # first release tag would mean the tag is the test. `macos-latest` is the
-    # standard (free for a public repo) runner — never an `-xlarge`-class
-    # label (charged even here) and never a pinned `macos-14` (deprecated
-    # upstream, so the label dies under us).
+    # first release tag would mean the tag is the test.
     #
     # `#[cfg(target_os = "macos")]` hygiene is the case NO local check proves: the host strips it
     # and the mingw check sets `unix = false`, so this leg is the only compile the macOS arm ever
-    # gets. It is a required status check for exactly that reason.
-    # `docs/features/macos-cfg-known-gaps.md` carries the measurements.
+    # gets.
+    #
+    # ── RUNNER LABELS: `matrix.os` IS THE LABEL HERE, AND THAT IS A CHOICE ────────────────
+    # Every leg runs on Avrea, and unlike `archimedes` this repo puts the vendor label
+    # DIRECTLY in `matrix.os`, so the job names read
+    # `Lint, test, and build (avrea-ubuntu-latest-2-vcpu)`.
+    #
+    # That is safe HERE and would NOT be in `archimedes`, and the difference is one
+    # line of live configuration rather than a style preference: **this repo has no
+    # ruleset and no branch protection** (`gh api repos/archimedes-codes/fulcrum/rulesets`
+    # → `0`; `…/branches/main/protection` → 404), so no required status check names
+    # any of these strings and a rename cannot block a merge. `archimedes` requires
+    # the exact context `Lint, test, and build (macos-latest)`, which interpolates
+    # its matrix value — there, putting an `avrea-…` value in the matrix renames the
+    # check and blocks every PR forever. If a required check is ever added here, the
+    # matrix value must be decoupled from the label first.
+    #
+    # The cost of the direct form, stated rather than hidden: the job display names
+    # now carry a vendor SKU, so switching runner vendors later renames every check.
+    # That is the trade this repo takes in exchange for the label being visible in
+    # the run list without reading `runs-on`.
+    #
+    # All four Avrea labels were PROBED before being trusted, in `archimedes` (run
+    # `49998156060`, PR #309): each picked up a runner and completed, read from
+    # each job's `labels` field. The Windows and macOS `-latest` forms are absent
+    # from Avrea's published tables, and an unknown label leaves a job QUEUED
+    # forever rather than failing, so a missing docs row is evidence of nothing.
+    #
+    # ⚠ MEASURED, NOT PREDICTED — the 2-vCPU Linux leg ran out of DISK on
+    # `cargo test` (run `49931014763`: `error: linking with `cc` failed`, then
+    # `##[error]No space left on device`). That is a runner-capacity failure, not a
+    # label failure, and `archimedes`'s ubuntu leg did not hit it on the same label
+    # — so it is not a property of the image alone. If it recurs, the fix is
+    # `avrea-ubuntu-latest-4-vcpu` (16 GB, more room) rather than a workflow change,
+    # and re-measure before assuming either.
     runs-on: ${{ matrix.os }}
     strategy:
       # One platform's red must not cancel the other two: a Windows-only
@@ -91,7 +121,7 @@ jobs:
       # to discover, which is the slowest possible way to read the list.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, warp-macos-26-arm64-6x]
+        os: [avrea-ubuntu-latest-2-vcpu, avrea-windows-latest-2-vcpu, avrea-macos-latest-8-vcpu]
 
     env:
       # Inherited by every process the Rust suite spawns, so the stray-process
@@ -457,7 +487,7 @@ jobs:
   # one answer.
   scripts:
     name: Shell scripts
-    runs-on: ubuntu-latest
+    runs-on: avrea-ubuntu-latest-2-vcpu
     env:
       # The same value `lint-test-build` exports, and the same reason it is a
       # JOB-level `env` rather than a step-level one: `check-no-stray-processes.sh`

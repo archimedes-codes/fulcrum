@@ -19,7 +19,7 @@ not enough, not before.**
 | `docs/agents/test-counts-and-splits.md` | you are proving "no test was lost", or splitting a test region |
 | `docs/agents/census.md` | you are about to quote a `grep -c` count of code |
 | `docs/agents/file-size.md` | you are splitting a file, or about to change a size threshold |
-| `docs/agents/repo-gotchas.md` | you are trusting `gh api`, `git check-ignore`, a cross-package move |
+| `docs/agents/repo-gotchas.md` | you are trusting `gh api`, `git check-ignore`, a cross-package move, or a runner label |
 | `docs/agents/releasing.md` | you are cutting a release |
 
 ---
