@@ -1055,6 +1055,21 @@ script's documented code for "a yanked version IS locked" — a runner with no i
 cache was reporting that it had *found* a yanked pin. The fix is `return 0` at the
 end of the function.
 
+**1b. And the witness glob had to widen, or the guard cannot run on Avrea at all.**
+The `return 0` fix only makes the guard *honest* — it still refuses, because
+`registry/index/index.crates.io-*/.cache` never matches a replaced registry.
+Observed after that fix landed: the "Fetch the registry index" step **green**
+(`cargo fetch` exits 0, populating `registry/index/<some-other-hash>/.cache`), then
+"Check Cargo.lock pins no yanked version" **red** — the two steps looking at
+different directories. The glob is now `registry/index/*/.cache`, still specific
+enough that only a SPARSE index matches (a git index has `.git`, not `.cache`).
+
+The assumption that buys, stated rather than hidden: a pull-through mirror of
+crates.io carries the same `yanked` flags, because it proxies the same index. The
+alternative — pin the glob to crates.io and accept the guard cannot run on a
+replaced registry — trades a real check for a vacuous green, the failure mode this
+repo refuses everywhere else.
+
 **The self-test could not see any of this, and that is the part to learn from.**
 Every pre-existing case passes `--index-dir`, which sets `index_override` and
 bypasses the discovery entirely — the one broken path had **zero** coverage. The
@@ -1067,9 +1082,17 @@ happened to exit that code".**
 **Re-run, do not carry:**
 
 ```
-ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/index/index.crates.io-*/.cache
+ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/index/*/.cache
 bash scripts/check-lock-yanked.sh --self-test
 ```
+
+Two fixture traps cost a run each on the case that pins the replaced-registry
+discovery (`a replaced registry's cache directory is DISCOVERED, not missed`), and
+both read exactly like a discovery bug: the sparse layout is
+`<n[:2]>/<n[2:4]>/<FULL NAME>` (`somecrate` → `so/me/somecrate` — the directories
+truncate, the FILENAME does not), and the `.cargo` level is part of the path
+(`index_cache_roots` resolves `${CARGO_HOME:-$HOME/.cargo}`), so planting at
+`$HOME/registry/…` reports "no cache found".
 
 **A vendor label is not evidence a label exists, in either direction.** Avrea's
 published tables list Windows as a pinned `avrea-windows-2025-*-vcpu` and macOS as
