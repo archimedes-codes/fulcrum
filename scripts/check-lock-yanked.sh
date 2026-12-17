@@ -210,7 +210,19 @@ fi
 index_cache_roots() {
   local home="${CARGO_HOME:-$HOME/.cargo}"
   local d
-  for d in "$home"/registry/index/index.crates.io-*/.cache; do
+  # `*` and NOT `index.crates.io-*`: a registry that REPLACES crates.io writes its
+  # cache under its OWN url hash, so the crates.io-named glob misses it while
+  # `cargo fetch` happily succeeds — a runner ends up with a populated cache the
+  # guard cannot see, and the fetch step and the guard disagree. Only a SPARSE
+  # index has a `.cache` directory (a git index has `.git`), so this stays
+  # specific to "whatever sparse registry cargo actually used".
+  #
+  # WHAT THAT ASSUMES: a pull-through mirror of crates.io carries the same
+  # `yanked` flags, because it proxies the same index. The alternative — pin the
+  # glob to crates.io and accept the guard cannot run on a replaced registry —
+  # trades a real check for a vacuous green, the failure mode this repo refuses
+  # everywhere else.
+  for d in "$home"/registry/index/*/.cache; do
     [[ -d "$d" ]] && printf '%s\n' "$d"
   done
   return 0
@@ -575,6 +587,42 @@ FIXTURE
   # having a yanked version in the same blob.
   expect_exit "a crate with a yanked version in its history is not condemned for the clean pin" 0 \
     bash "$script" "$clean_lock" --index-dir "$index"
+
+  # THE REPLACED-REGISTRY CASE. A CI runner may point cargo at a pull-through
+  # mirror that REPLACES crates.io, and cargo then writes that index's cache under
+  # its OWN url hash — not `index.crates.io-<hash>`. The guard's discovery used to
+  # glob the crates.io name only, so `cargo fetch` exited 0 and populated a
+  # directory the guard could not see, and the live check then refused a lock that
+  # was perfectly answerable. Observed on both repos before this case existed.
+  #
+  # It plants a `CARGO_HOME` in the shape a replaced registry produces — a
+  # directory whose name is NOT the crates.io one — and asserts the guard FINDS it.
+  # `--index-dir` cannot express this: that flag replaces the discovery, which is
+  # exactly the path under test.
+  local mirror_home="$self_test_root/mirror-home"
+  # Two things this fixture gets wrong easily, both of which cost a run to find:
+  #
+  #   1. The sparse layout is `<n[:2]>/<n[2:4]>/<FULL NAME>` — `somecrate` lands at
+  #      `so/me/somecrate`, NOT `so/me/crate`. The first two path segments are a
+  #      truncation; the FILENAME is the whole name. Verified against the helper's
+  #      own output and against this box's real cache (`…/.cache/se/rd/serde`).
+  #   2. The `.cargo` level. `index_cache_roots` resolves `${CARGO_HOME:-$HOME/.cargo}`,
+  #      so planting at `$HOME/registry/…` is one level short and the guard reports
+  #      "no cache found" — a failure that looks like a discovery bug and is a
+  #      fixture bug.
+  #
+  # Written out rather than computed here because the fixture must not share code
+  # with the parser it exercises.
+  local mirror_blob="$mirror_home/.cargo/registry/index/cache.avrea.com-deadbeefdeadbeef/.cache/so/me/somecrate"
+  mkdir -p "$(dirname "$mirror_blob")"
+  printf '\0\0etag: "fixture"\0' >"$mirror_blob"
+  printf '{"name":"somecrate","vers":"1.0.0","deps":[],"cksum":"0000000000000000000000000000000000000000000000000000000000000000","features":{},"yanked":false,"pubtime":"2020-01-01T00:00:00Z"}\0' \
+    >>"$mirror_blob"
+  # `somecrate 1.0.0` is clean in the fixture index, so a guard that DISCOVERS this
+  # root exits 0; one that cannot see it exits 2 (unanswered). The two are
+  # distinguishable, which is what makes this a real case rather than a smoke test.
+  expect_exit "a replaced registry's cache directory is DISCOVERED, not missed" 0 \
+    env -u CARGO_HOME HOME="$mirror_home" bash "$script" "$clean_lock"
 
   # THE COLD-REGISTRY CASE, stated as a case, and it is the one that reddened `main`.
   #
