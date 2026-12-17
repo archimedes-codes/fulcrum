@@ -6,6 +6,14 @@ superseded-by:
 
 # Chat is a THIRD narrowed session tenant, not a new architecture: a `chat-workspace/` cwd, a 23-name allowlist, and `reads: Sandboxed`
 
+> ## Superseded by the coding-workspace deletion
+>
+> The Chat tenant is gone: no `chat-workspace/`, no `ChatWorkspace.tsx`, no `chat_sessions` table, and `AppMode` is `"mail"` alone. What survives is the PATTERN — a narrowed session tenant over the shared manager, which is exactly what a Mail Session is (ADR 0132) — and the two resume guards' shape (`assert_not_*` / `assert_is_*`), which `isolation.rs` still uses for Mail and Scratchpad.
+>
+> Stamped rather than deleted: this ADR's slug is cited, and ADR 0140's rule is that the
+> archive is condensed in place with every slug preserved. Its `status:` stays `accepted` —
+> the decision was never reversed, the SYSTEM it decided about is gone.
+
 A **Chat Session** — an Agent **Session** started from **Chat mode**, the third **Client Mode** segment — runs inside the desktop's existing `fulcrum-harness` **Worker process** with four isolation rules, each one the sibling of a rule [ADR 0132](0132-mail-session-cwd-and-detached-isolation.md) already ruled for **Mail**:
 
 1. **Dedicated canonical `cwd`:** `<app_data_dir>/archimedes/chat-workspace/` (created lazily if absent), never a coding **Space** folder. Folder-less in the UX, folder-backed in fact.

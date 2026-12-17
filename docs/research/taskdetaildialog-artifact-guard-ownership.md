@@ -1,5 +1,5 @@
 ---
-status: current
+status: retired
 last-verified: 2026-11-20
 verified-by: >-
   one web researcher subagent (5 sources, cited) + primary first-hand measurement of every local
@@ -26,6 +26,11 @@ re-verified: >-
 ---
 
 # TaskDetailDialog's artifact guard: where it must live if the file is split
+
+> ## What changed since this reading
+>
+> `TaskDetailDialog` does not exist and neither does `task_artifacts`. The only remaining mention is a TypeScript mirror comment in `src/lib/tauri/types.ts` describing a type nothing sends.
+
 
 **Dated point-in-time record:** the rev this file cites below — the census's own base — is a dated coordinate, not an anchor, and it is not reachable from `main` (this repo's squash-merge orphans per-issue commits), so re-derive every figure from the matcher greps and test-name instruments the prose prints rather than from a commit a fresh clone does not hold.
 

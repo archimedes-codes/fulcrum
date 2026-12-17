@@ -1,11 +1,20 @@
 ---
-status: live
+status: retired
 last-verified: 2026-11-25
 verified-by: >-
   every claim below re-read against the tree on `feature/task-card-redesign` after the Greptile review fixes, not lifted from the plan that designed it. Runner counts from `npx vitest run` (62 in `TaskDetailDialog.test.tsx`, 30 in `TaskDetailDialog.edit.test.tsx`, 14 + 23 + 6 + 36 in the four `components/tasks/*` children, 171 across the modal-owned set). Code-line counts from `grep -vcE '^[[:space:]]*(//|\*|/\*|$)'`, the ratchet's classifier, never `wc -l`: `TaskDetailDialog.tsx` 440, `TaskDetailDialog.test.tsx` 871 (test gate 1,000), `TaskDetailDialog.edit.test.tsx` 467, and the children `TaskDetailHeader.tsx` 116, `TaskDescription.tsx` 124, `TaskDetailProperties.tsx` 282. `npx tsc --noEmit` clean. `bash scripts/check-file-size.sh` passes with the baseline unchanged. The `tauriBarrel` mocker census is unchanged (70 → 71 from the one edit-file mocker, already recorded).
 ---
 
 # The Task detail modal — a wide, Document-First two-column surface
+
+> ## What changed since this reading
+>
+> the **Task detail modal is gone**, and so is the surface it described.
+>
+> No `TaskDetailDialog.tsx` and no `TaskDetailProperties` exist in the tree. The only remaining mentions are prose in `src/lib/palettes/*.ts` and `src/lib/workflowGraph.ts`, recording a contrast measurement taken while the component existed — those are palette-rationale citations and not evidence of a live surface.
+>
+> Kept rather than deleted because `docs/decisions/0114` and `docs/research/board-notes-success-ink-the-three-notes-lose-amber.md` cite it, and both are dated readings whose own prose forbids rewriting a figure that was true at the tree it names.
+
 
 `src/components/TaskDetailDialog.tsx` is the surface that exists to **unclip** what a **Task** card
 truncates. That purpose is the design brief, and it is the test any change here should be judged

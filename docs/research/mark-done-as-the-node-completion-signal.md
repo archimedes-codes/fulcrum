@@ -1,5 +1,5 @@
 ---
-status: current
+status: retired
 last-verified: 2026-11-26
 verified-by: "5 researcher angles (3 local code reads, 2 web) + direct reads of this tree at `feature/mark-done-host-verb` HEAD `3f40f7a1` + one read-only query pass over the live database at `~/.local/share/archimedes/fulcrum.db` (514 MB, newest Session row `1795689660601`). Web: n8n official docs (docs.n8n.io), LangChain/LangGraph, OpenAI Agents SDK, Temporal, AWS Step Functions, GitHub Actions, CrewAI, Slack; 2 arXiv papers. Local claims are `repo:path:line`; DB claims name their SQL. Rust and TypeScript were READ, not executed — no test was run for this report."
 task: tsk_d9ef65b5-0df4-4e65-b048-46ed101aa582
@@ -7,6 +7,11 @@ decisions: D1-D6 recorded from the owner in the research session of 2026-11-26; 
 ---
 
 # `mark_done` as the node-completion signal
+
+> ## What changed since this reading
+>
+> The board this reading was about is gone. `mark_done` SURVIVES as one of the eight host tools and still writes `sessions.ready` + `sessions.advance_outcome`, but it no longer answers a `details.advanceAdvice` payload — `agent/host_tools/exec/session.rs` says outright: "The board subject is gone, so nothing advances anything and there is no decider to ask." Read the ADVISORY half as history and the CLAIM half as current.
+
 
 **Dated point-in-time record:** the revs this file cites — its front-matter measurement stamp, and the HEAD a cross-file card count was true at — are dated coordinates, not anchors, and neither is reachable from `main` (this repo's squash-merge orphans per-issue commits), so re-derive any figure from the paths, symbols and test names the prose already carries rather than from a commit a fresh clone does not hold.
 

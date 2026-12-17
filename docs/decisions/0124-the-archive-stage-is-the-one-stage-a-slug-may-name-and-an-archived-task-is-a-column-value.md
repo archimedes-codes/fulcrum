@@ -6,6 +6,14 @@ superseded-by:
 
 # The **Archive stage** is the one **Stage** a slug may name, and an **archived Task** is a column value rather than a flag
 
+> ## Superseded by the coding-workspace deletion
+>
+> No `stages` table, so there is no Archive stage and no archived Task. The convention it changed — condensing the ADR archive in place with slugs preserved — is 0140's, and that one is live.
+>
+> Stamped rather than deleted: this ADR's slug is cited, and ADR 0140's rule is that the
+> archive is condensed in place with every slug preserved. Its `status:` stays `accepted` —
+> the decision was never reversed, the SYSTEM it decided about is gone.
+
 **Task Archiving** was asked for as "a new kind of thing on the workflow, that you can join to that acts as
 an archive". It is not a new kind of thing. It is a **Stage** — one more row of `stages`, seeded, connected
 by an ordinary **Stage transition**, and rendered condensed — and an **Archived Task** is a **Task** whose

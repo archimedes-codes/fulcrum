@@ -6,6 +6,14 @@ superseded-by:
 
 # Two-stage asynchronous session titling with wire isolation
 
+> ⚠ **This number is shared with another ADR.** A second ADR carries the same number, and
+> a bare "ADR 0086" citation cannot tell them apart — **cite the slug, not the number**.
+> The files were NOT renumbered: 47 bare citations point at 0086 across the repo, and
+> moving one would leave every one of them resolving to the WRONG decision, which is a
+> silent mis-direction and worse than an ambiguous one.
+>
+> The other one is glossary-names-govern-new-code (`0086-glossary-names-govern-new-code-and-are-repaired-on-touch-not-by-sweep.md`).
+
 ADR 0037 introduced single-stage Supervisor-side session titling, executing on the first turn's `agent_end` hook and writing with `WHERE title IS NULL`. In practice, the initial exchange often represents preliminary greetings or setup, resulting in premature or poorly descriptive titles. Additionally, sending the raw session id on title generation requests polluted LiteLLM and proxy session tracking with auxiliary title calls.
 
 We decide:

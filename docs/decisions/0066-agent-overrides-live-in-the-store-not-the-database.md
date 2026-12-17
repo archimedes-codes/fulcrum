@@ -6,6 +6,14 @@ superseded-by:
 
 # Agent overrides live in the **store file** (`settings.json`), never on the `spaces` row — because closing a Space tab DELETES that row, and an override is exactly the configuration a tab close must not eat
 
+> ## Superseded by the coding-workspace deletion
+>
+> The `spaces` row it argued against is gone, so the ADR's negative claim no longer binds. Its POSITIVE ruling stands and is load-bearing: Agent overrides live in the store file, never in the database, and the resolver layers them in Rust (`Inherits parent` / `override` / `file`). `AgentCard.tsx` and `Settings → Agents` are live.
+>
+> Stamped rather than deleted: this ADR's slug is cited, and ADR 0140's rule is that the
+> archive is condensed in place with every slug preserved. Its `status:` stays `accepted` —
+> the decision was never reversed, the SYSTEM it decided about is gone.
+
 An **Agent definition**'s model / thinking / tools can already be overridden app-globally, by ADR 0023's `subagentModels` map. This decision replaces that map with a real override layer carrying the whole trio, and settles WHERE the layer lives: **`settings.json`**, as `agentOverrides: { "<agentName>": { model?, thinking?, tools? } }` — a flat map keyed by agent name, serialized in camelCase like every other key in the file. What it is NOT: a column on the `spaces` table, which was the obvious home because **Trusted Space** already lives there.
 
 The deciding fact is that `spaces` is not a durable per-Space store. `removeSpace` (`src/store/sessions.ts:643`) → `delete_space` → `DELETE FROM spaces WHERE path = ?1` (`src-tauri/src/storage/db.rs:721-725`) runs on **every tab close**, and ADR 0043 promises the re-opened folder returns WITH its history. Trust survives that because a security posture is expected to be re-granted; an override the user pinned for an agent surviving a tab close is the opposite expectation, so that row is the wrong table for overrides regardless of how well a column would fit. The argument is about **placement**, and it holds for the global map exactly as it held for the per-Space map this round does not ship: an override that a UI gesture can delete is not a preference, it is an accident waiting to happen.

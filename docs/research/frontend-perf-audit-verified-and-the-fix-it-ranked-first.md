@@ -36,6 +36,15 @@ task: tsk_f1d85379-afc7-4f2c-93a2-0a3117a893da
 
 # Frontend performance — what an audit got right, and the fix it should not have ranked first
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
 An external performance audit of `src/` and `dist/assets/` was checked claim by claim. Its
 **numbers** are almost all correct and its **bundle** findings survive; its **render model** does not, and
 the part that does not is the part its priority order rests on. This report records the measured position

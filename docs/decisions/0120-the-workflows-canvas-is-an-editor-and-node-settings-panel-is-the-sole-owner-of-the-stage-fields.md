@@ -6,6 +6,14 @@ superseded-by:
 
 # The **Workflows canvas** is an **editor**, `NodeSettingsPanel` is the **sole owner** of the **Stage** fields, and a hand-arranged **position** persists
 
+> ## Superseded by the coding-workspace deletion
+>
+> `NodeSettingsPanel` does not exist and neither does the canvas. This is the cleanest retirement of the set: the subject file is simply absent from the tree.
+>
+> Stamped rather than deleted: this ADR's slug is cited, and ADR 0140's rule is that the
+> archive is condensed in place with every slug preserved. Its `status:` stays `accepted` —
+> the decision was never reversed, the SYSTEM it decided about is gone.
+
 ADR 0119 §7 ruled the opposite: *"The canvas is **read-only**, the **Stage editor** dialog is the
 sole owner of the Stage fields, and the two next-step functions stay **two**."* That ruling is
 **reversed here** on its first two clauses and **kept** on its third. This file supersedes 0119 §7

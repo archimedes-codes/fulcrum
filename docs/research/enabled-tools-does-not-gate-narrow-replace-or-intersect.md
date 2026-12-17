@@ -7,6 +7,20 @@ task: tsk_34e7d5a1-d614-489d-b8ec-c139903ccc29
 
 # Should `enabled_tools` gate `narrow`? The REPLACE-vs-INTERSECT decision
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
+> ## What changed since this reading
+>
+> Its RESEARCH QUESTION is still live — `enabled_tools` still narrows, and `MAIL_SESSION_TOOLS` is intersected with it per ADR 0127 — but the `AgentRow.tsx` line citation names a file deleted in the mail-app documentation pass. Re-check any line-numbered citation before trusting it.
+
+
 **The settled question:** when an Agent definition's `tools:` frontmatter (or an
 `agentOverrides[].tools` entry) survives `narrow`, should the parent Session's
 `enabled_tools` filter that list — or does the definition's list legitimately

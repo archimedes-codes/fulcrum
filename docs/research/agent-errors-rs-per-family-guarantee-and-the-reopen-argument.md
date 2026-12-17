@@ -26,6 +26,15 @@ task: tsk_018fbd23-1334-477d-b84a-0e8f5ac5922d
 
 # `agent/errors.rs`: the per-family guarantee holds — and that is not the argument the decision rests on
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
 **Dated point-in-time record:** the two revs this file cites below — the prior census's measurement base, and the landed test-move credit — are dated coordinates, not anchors, and neither is reachable from `main` (this repo's squash-merge orphans per-issue commits), so re-derive any figure from the paths, symbols and test names the prose already carries rather than from a commit a fresh clone does not hold.
 
 Research question: *Is ADR 0063's "one place owns the user-facing English" guarantee still true **per family**

@@ -16,6 +16,15 @@ task: tsk_1551871b-15a9-454f-a32d-0d60fdc11225
 
 # Siblings of the `ready` mark: three places ink is chosen from the token, not the state
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
 ## Executive Summary
 
 The card's own half of this finding is **closed on `main`** and needs no work. `391d322a`

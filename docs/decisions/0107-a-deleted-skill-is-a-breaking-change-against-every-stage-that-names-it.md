@@ -6,6 +6,14 @@ superseded-by:
 
 # A deleted **Skill** is a breaking change against every **Stage** that names it, and the fix is a board change rather than a migration
 
+> ## Superseded by the coding-workspace deletion
+>
+> No `stages` table, so no Stage can name a Skill. The general rule survives independent of the board: a deleted Skill is a breaking change against every definition that names it, and the fix is a migration rather than a silent drop.
+>
+> Stamped rather than deleted: this ADR's slug is cited, and ADR 0140's rule is that the
+> archive is condensed in place with every slug preserved. Its `status:` stays `accepted` —
+> the decision was never reversed, the SYSTEM it decided about is gone.
+
 The **Skill** catalog is not ours. Rust discovers it from roots a person owns — the Space's
 `.agents/skills` + `.pi/skills` walked up to the repo root, plus `~/.agents/skills` +
 `~/.pi/agent/skills` (ADR 0013) — so the set is **external and it can shrink**: a Skill deleted on

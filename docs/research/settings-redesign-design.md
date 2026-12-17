@@ -7,6 +7,15 @@ task: tsk_e7af0d34-b35c-4efa-b939-f119ca740fa5
 
 # Settings Redesign — Approved Design
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
 **Topic slug:** `settings-redesign`
 
 ## Settled Terminology

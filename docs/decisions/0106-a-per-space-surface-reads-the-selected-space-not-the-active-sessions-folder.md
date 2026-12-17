@@ -6,6 +6,14 @@ superseded-by:
 
 # A per-Space surface reads the **Selected Space**, not the active **Session**'s folder
 
+> ## Superseded by the coding-workspace deletion
+>
+> There is no Selected Space: no tab strip, and no per-Space surface left to read one. The distinction it drew — a SELECTION with a lifecycle versus a Session's `cwd` PROJECTION — still describes `useActiveSpaceCwd()` and `SpaceCwdProvider`, which are live and feed the External-open path.
+>
+> Stamped rather than deleted: this ADR's slug is cited, and ADR 0140's rule is that the
+> archive is condensed in place with every slug preserved. Its `status:` stays `accepted` —
+> the decision was never reversed, the SYSTEM it decided about is gone.
+
 The **Task board** rendered an empty state for a Space that had a tab, a name in the tab strip, and
 a **Session** list full of rows — because the value it keyed on was not that Space. It was the
 active **Session**'s `cwd`, and with every Session archived (or the last one deleted) there is no

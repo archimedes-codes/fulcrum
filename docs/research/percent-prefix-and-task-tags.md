@@ -1,11 +1,16 @@
 ---
-status: current
+status: retired
 last-verified: 2026-12-06
 verified-by: 5 parallel research angles — 4 local-code (read-only, repo at 66d9ad2c) + 1 web precedent survey (GitHub, Linear, Slack, Discord, Jira, GitLab, Trello, Obsidian, X, Mastodon, Azure DevOps, Gitea, Notion, Asana); 3 decisive findings re-verified by direct read of the primary source at the author
 task: tsk_50359344-9ad6-46fc-afd3-7b6870ca3a58
 ---
 
 # Move MCP mentions from `#` to `%`, and give `#` to task tags + card search
+
+> ## What changed since this reading
+>
+> Neither half shipped and neither can: there is no Task card for `#` to name, and the MCP mention is retired. `src/lib/inlineMentions.ts` still carries `TASK_RE` for `#`, reached only through the composer machinery the mail app does not mount.
+
 
 ## Executive summary
 

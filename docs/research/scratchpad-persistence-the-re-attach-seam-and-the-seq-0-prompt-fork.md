@@ -7,6 +7,20 @@ task: tsk_c07a4810-4be4-40bc-88a2-63bf66c6fe10
 
 # The Scratchpad becomes a session: the re-attach seam, the seq-0 prompt fork, and what the card got wrong
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
+> ## What changed since this reading
+>
+> The Scratchpad's RUST half is live (three registered commands, a real `scratchpad_sessions` table, `isolation.rs` guards, `TenantFilter` reads) and its UI door is gone — nothing in `src/` calls those commands. `ChatWorkspace` and `SpacesList` are deleted. Read the persistence findings as current and the entry path as history.
+
+
 ## Executive Summary
 
 The card's DIRECTION is right and its substrate is better than the card thought — but **three of its load-bearing claims are wrong, and the trap it did not name is bigger than the one it did.**

@@ -1,11 +1,16 @@
 ---
-status: current
+status: retired
 last-verified: 2026-11-11
 verified-by: code research — 3 researcher angles (Rust seed + gate, TS launch surfaces + tests, docs/ADRs/glossary + alternatives) run read-only at `ee45e6a6` on `feature/attention-alert-click-to-navigate`, plus inline verification of every claim the three disagreed on or that contradicted the card. Rust test counts are **grep-derived, not compiler-derived** — `target/` is 152G with 13G free on `/home`, so no `cargo` run was possible and nothing Rust here is run-verified. TS test NAMES are `npx vitest list`-derived (the required instrument); the FAIL/pass verdicts are read from source and were **not executed**.
 task: tsk_14419c6c-7e83-4955-a4c4-5c5282e23626
 ---
 
 # Drop the seeded `discuss` Stage — the skill merge is a board migration, not a docs edit
+
+> ## What changed since this reading
+>
+> No `stages` table exists, so no seeded Stage — `discuss` or otherwise — can be dropped. The Skill-launch coupling it reasoned about is gone with the rows.
+
 
 **Dated point-in-time record:** the rev this file's front-matter stamp names — the branch HEAD the three researcher angles were read at — is a dated coordinate, not an anchor, and it is not reachable from `main` (this repo's squash-merge orphans per-issue commits), so re-derive every claim below from the paths, symbols and test names the prose carries rather than from a commit a fresh clone does not hold.
 

@@ -147,11 +147,17 @@ export function summarizeToolCall(title: string, rawInput: unknown): string | un
     }
     case "list_skills":
     case "list_agents":
+    // `list_board` is a RETIRED verb (the Task board is gone), kept because a
+    // persisted `messages` row still carries the name and a bare catalog call
+    // must never fall through to a raw JSON dump of its input. See the same
+    // reasoning on `AppMode` in `src/lib/appView.ts`.
     case "list_board":
     case "codemode":
       // Bare catalog calls and codemode (whose header renders nested-call chips)
       // should never fall through to a raw JSON dump of their input.
       return undefined;
+    // The four `create_task` … `write_artifact` arms below are RETIRED verbs, kept
+    // for the same reason as `list_board` above: old transcript rows replay them.
     case "create_task":
     case "edit_task": {
       const taskTitle = str("title");
@@ -619,6 +625,11 @@ const VERBS: Record<string, { completed: string; running: string }> = {
   list_skills: { completed: "Skills", running: "Listing skills" },
   list_agents: { completed: "Listed Agents", running: "Listing Agents" },
   read_skill: { completed: "Skill", running: "Loading skill" },
+  // The seven `*task*` / `*board*` / `*artifact*` entries below are RETIRED verbs —
+  // the Task board is gone from this app. They stay because a tool-call row is
+  // PERSISTED in `messages`, so a transcript stored while the board existed still
+  // replays these names, and dropping an entry would leave its header with no verb
+  // at all. Same reasoning as `AppMode` in `src/lib/appView.ts`.
   create_task: { completed: "Created Task", running: "Creating Task" },
   edit_task: { completed: "Updated Task", running: "Updating Task" },
   get_task: { completed: "Read Task", running: "Reading Task" },

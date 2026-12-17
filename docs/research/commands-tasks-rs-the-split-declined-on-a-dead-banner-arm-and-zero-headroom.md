@@ -1,5 +1,5 @@
 ---
-status: current
+status: retired
 last-verified: 2026-12-01
 verified-by: >-
   local code research — 3 parallel researcher angles re-measuring the tree at HEAD `4fa1a9f3`,
@@ -30,6 +30,11 @@ re-verified: >-
 ---
 
 # `commands/tasks.rs` — is it worth splitting, and where is the boundary?
+
+> ## What changed since this reading
+>
+> `commands/tasks.rs` does not exist and neither does the board it served. The split was declined on measured headroom, and the measurement is the part worth keeping.
+
 
 **Dated point-in-time record:** the revs this file cites below — the census's own measurement base, and the commit body quoted as primary evidence for the two silently-lost guards — are dated coordinates, not anchors, and none is reachable from `main` (this repo's squash-merge orphans per-issue commits). That quoted body is not lost: it survives verbatim inside `main`'s squash of **PR #215**, which is the anchor to cite for it. For everything else, re-derive from the paths, symbols and test names the prose already carries rather than from a commit a fresh clone does not hold.
 

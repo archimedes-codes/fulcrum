@@ -128,6 +128,15 @@ export function summarizeToolCallHeader(
   summaryOverride?: string,
 ): string | undefined {
   switch (title) {
+    // RETIRED VERBS, KEPT ON PURPOSE. `create_task` / `edit_task` / `get_task` /
+    // `move_task` answered the Task board, which is gone from this app — but a
+    // tool-call row is PERSISTED (`messages` in `fulcrum.db`), so a transcript
+    // stored while the board existed still replays these names, and a Worker
+    // built before the deletion can still emit them. Removing the arms would not
+    // delete the board; it would make an old row's header fall through to a raw
+    // JSON dump of its input. Same reasoning as `AppMode` in `src/lib/appView.ts`,
+    // which keeps a one-member union for the same reason. Delete only when no
+    // stored row can carry the name.
     case "create_task":
     case "edit_task":
     case "get_task":

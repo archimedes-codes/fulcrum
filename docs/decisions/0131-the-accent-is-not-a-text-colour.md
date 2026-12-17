@@ -6,6 +6,14 @@ superseded-by:
 
 # The **accent** is not a **text colour** in this app: the role is **retired**, not re-tuned, and the two deciding surfaces are `--color-composer` and `--color-chat`
 
+> ⚠ **This number is shared with another ADR.** A second ADR carries the same number, and
+> a bare "ADR 0131" citation cannot tell them apart — **cite the slug, not the number**.
+> The files were NOT renumbered: 30 bare citations point at 0131 across the repo, and
+> moving one would leave every one of them resolving to the WRONG decision, which is a
+> silent mis-direction and worse than an ambiguous one.
+>
+> The other one is draft-only agent mail host tools (`0131-draft-only-agent-mail-host-tools.md`).
+
 `--color-accent` had drifted into a role no palette in this set documents — an emphasis hue painted as
 **text** on two de-emphasised metadata labels, the subagent **thinking level**. Six light readings put
 that label under the text floor on the plane it actually sits on, and Rosé Pine Dawn's put it at

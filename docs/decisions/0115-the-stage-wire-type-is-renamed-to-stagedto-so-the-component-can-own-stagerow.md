@@ -6,6 +6,14 @@ superseded-by:
 
 # The Stage wire type is renamed to `StageDto` on the TypeScript side only, so the component can own `StageRow`
 
+> ## Superseded by the coding-workspace deletion
+>
+> `StageDto` exists only inside `src/lib/taskPrompt.ts`, the compatibility shim for an old transcript's `<task>` block. No Rust command emits it and no component renders it.
+>
+> Stamped rather than deleted: this ADR's slug is cited, and ADR 0140's rule is that the
+> archive is condensed in place with every slug preserved. Its `status:` stays `accepted` —
+> the decision was never reversed, the SYSTEM it decided about is gone.
+
 `src/components/StageEditor.tsx` (504 production code lines) was declined in PR #206 as *"needs a
 3-deep split to be honest — a redesign, deferred"*, and the census's honest shape named the row child
 **`StageRow`** (`docs/research/production-godfile-census-and-the-size-metric.md`, §F4 — the paragraph

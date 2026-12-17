@@ -6,6 +6,14 @@ superseded-by:
 
 # A **Task artifact** is a row in its own `task_artifacts` table — not a file in the Space, and not a JSON column on `tasks`
 
+> ## Superseded by the coding-workspace deletion
+>
+> No `task_artifacts` table exists and `Db::open` creates no such table. The two remaining mentions are a TypeScript mirror comment in `src/lib/tauri/types.ts` describing a type nothing sends.
+>
+> Stamped rather than deleted: this ADR's slug is cited, and ADR 0140's rule is that the
+> archive is condensed in place with every slug preserved. Its `status:` stays `accepted` —
+> the decision was never reversed, the SYSTEM it decided about is gone.
+
 A **Task** needs to hold long-form markdown a **Session** can write and a later **Session** can
 read — a spec, a research report — and it needs to hold more than one. We decided a
 **Task artifact** is a row in a new `task_artifacts(task_id, key, markdown, created_at,

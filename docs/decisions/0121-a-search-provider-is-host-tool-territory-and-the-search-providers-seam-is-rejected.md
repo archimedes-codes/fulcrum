@@ -6,6 +6,14 @@ superseded-by:
 
 # A Search provider is Host-tool territory; the `ToolCtx.search_providers` seam is rejected, and `all_providers()` stays the only failover ladder
 
+> ⚠ **This number is shared with another ADR.** A second ADR carries the same number, and
+> a bare "ADR 0121" citation cannot tell them apart — **cite the slug, not the number**.
+> The files were NOT renumbered: 90 bare citations point at 0121 across the repo, and
+> moving one would leave every one of them resolving to the WRONG decision, which is a
+> silent mis-direction and worse than an ambiguous one.
+>
+> The other one is periodic update checks and GitHub release notes (`0121-periodic-update-checks-and-github-release-notes.md`).
+
 Adding Search provider #6 (Keenable) cost **two repos, two commits, ten crate files, one irreversible
 `cargo publish`, and a pin bump** (`140a342a` + crate `477d3d4`, which had to be a MINOR because
 `WebSettings` is a plain `pub struct` whose new field breaks every full struct literal). A desktop **Host

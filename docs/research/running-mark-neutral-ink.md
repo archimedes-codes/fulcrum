@@ -1,5 +1,5 @@
 ---
-status: current
+status: retired
 last-verified: 2026-12-01
 verified-by: local code + computed WCAG ratios at `main` = `435aca14` (branch
   `feature/running-mark-neutral`) — 4 parallel researcher passes over `src/` and `docs/`,
@@ -10,6 +10,11 @@ task: tsk_529f6689-981b-49ff-9fda-da5d5c37a1f9
 ---
 
 # The running mark's ink: which neutral, and what the card got wrong
+
+> ## What changed since this reading
+>
+> The mark it reasoned about rendered on board cards, and the board is gone. The ink decision is still cited by the palette files.
+
 
 **Settled question.** Card #59 records an owner decision — *a RUNNING mark is neutral, not
 amber* — and instructs the implementer to copy the precedent at

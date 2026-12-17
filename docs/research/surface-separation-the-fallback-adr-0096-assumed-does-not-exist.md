@@ -20,6 +20,15 @@ issue: https://github.com/archimedes-codes/archimedes/issues/246
 
 # Surface separation: the fallback ADR 0096 assumed does not exist
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
 > **Scope note.** This card opened as "`--color-accent` is illegible in every light reading."
 > Mid-session the owner widened it: the real complaint is that **elements in the chat have nowhere
 > near enough contrast on their background colours**. The accent was re-scoped to a line item inside

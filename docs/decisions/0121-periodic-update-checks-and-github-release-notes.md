@@ -6,6 +6,14 @@ superseded-by:
 
 # Periodic 12-hour background update checks and Rust-side GitHub Release notes fetch (amends ADR 0053)
 
+> ⚠ **This number is shared with another ADR.** A second ADR carries the same number, and
+> a bare "ADR 0121" citation cannot tell them apart — **cite the slug, not the number**.
+> The files were NOT renumbered: 90 bare citations point at 0121 across the repo, and
+> moving one would leave every one of them resolving to the WRONG decision, which is a
+> silent mis-direction and worse than an ambiguous one.
+>
+> The other one is the Search provider as host-tool territory (`0121-a-search-provider-is-host-tool-territory-and-the-search-providers-seam-is-rejected.md`).
+
 **ADR 0053** established two things: (1) the auto-updater is driven from Rust behind our own commands with no `@tauri-apps/plugin-updater` / ACL exposure in the webview, and (2) nothing checks for updates on launch — Settings → Updates' manual button is the only trigger.
 
 This ADR **keeps** ADR 0053's Rust-owned seam, capability boundary, three-way check result, progress coalescing, and **manual-only download/install**, and **amends** only its final consequence: the Client now performs an automatic background update check every **12 hours** (default ON, user-disableable), surfaces a subtle indicator dot when an update is available, and enriches available updates with the full markdown **GitHub Release body** fetched in Rust.

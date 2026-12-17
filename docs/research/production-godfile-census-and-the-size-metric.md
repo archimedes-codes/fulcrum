@@ -33,6 +33,15 @@ re-verified: >-
 
 # Production godfiles: the census, the seams, and whether size is a legitimate split trigger
 
+> ## A note on the citations below
+>
+> This reading cites files the mail-app documentation pass deleted — `ChatStream`, `SpacesList`,
+> `TasksBoard`, `TaskDetailDialog`, `PermissionReport.tsx`, `AgentRow.tsx` — so any LINE-NUMBERED
+> citation into them is stale, and a reader following one lands on nothing. Its `status:` stays
+> `current` because the FINDING outlives the file: the mechanism it measured is elsewhere or is
+> still live. Re-check a path before trusting one here.
+
+
 **Dated point-in-time record:** the revs this file cites — its own measurement base, named in the front-matter stamp above, and the two component-split precedents it argues from — are dated coordinates, not anchors, and none is reachable from `main` (this repo's squash-merge orphans per-issue commits), so re-derive every figure below from the paths, symbols and the census's own classifier rather than from a commit a fresh clone does not hold.
 
 ## Executive Summary

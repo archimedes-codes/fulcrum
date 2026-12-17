@@ -6,6 +6,14 @@ superseded-by:
 
 # Identifier and wire names follow the CONTEXT.md term — conformance is enforced on NEW code and repaired ON TOUCH, never by sweep, and this ADR does not resurrect the five deferred D5 renames
 
+> ⚠ **This number is shared with another ADR.** A second ADR carries the same number, and
+> a bare "ADR 0086" citation cannot tell them apart — **cite the slug, not the number**.
+> The files were NOT renumbered: 47 bare citations point at 0086 across the repo, and
+> moving one would leave every one of them resolving to the WRONG decision, which is a
+> silent mis-direction and worse than an ambiguous one.
+>
+> The other one is Two-stage async session titling (`0086-two-stage-async-session-titling-with-wire-isolation.md`).
+
 A name (an identifier, a wire string, or user-visible copy) **follows the `CONTEXT.md` term for the thing it names**, wherever a term exists — and conformance is judged by that term's `_Avoid_` list, which the glossary already treats as a binding naming rule rather than advice. It is **enforced on NEW code** — a new identifier, wire string, or copy that matches a term's `_Avoid_` list is a conformance defect in review — and **repaired ON TOUCH**: a file being changed for another reason may repair the banned names inside that file in the same commit. A **sweep is not** — no wholesale, single-purpose rename pass across the tree is authorised by this ADR, and the five renames the previous batch proposed stay exactly where `docs/roadmap/frontend-component-extraction-follow-ups.md` §6 left them.
 
 **Why this ADR exists at all:** the glossary has carried `_Avoid_` lists with nothing behind them (`docs/reviews/2026-10-30-codebase-improvement.md` names this process gap, and its sibling finding about the un-termed `definition_permission` layer is the same vacuum seen from the other side). That is not a cosmetic gap — §6 records a whole rename batch that **died of the missing authority**, not of its cost, and the same vacuum is why new code keeps entering drift. This ADR supplies the authority for the *rule* while explicitly withholding it from the *sweep*.
