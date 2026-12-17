@@ -184,12 +184,37 @@ fi
 # the header: `gh run view --json jobs` has no runner field, so a summary-based
 # reading cannot answer this question at all.
 read_jobs() {
-  gh api "repos/$repo_slug/actions/runs/$run_id/jobs" --paginate 2>/dev/null
+  # ONE document, however many pages. `--paginate` emits one JSON ARRAY per page, so
+  # the naive form produces several documents and everything downstream breaks in a
+  # different way each time: `classify` emits one verdict PER PAGE (so a large run
+  # yields e.g. `NO_MATCH\nACQUIRED`, which matches no exit branch and exits 2
+  # despite having found the job), and `--json` prints several objects carrying that
+  # combined verdict. Merging the pages' `jobs` arrays into one document is the fix —
+  # `jq -s` slurps the stream and `add` concatenates the arrays.
+  #
+  # A run with FEWER jobs than one page is unaffected either way, which is why this
+  # was invisible until a run grew past the page size.
+  gh api "repos/$repo_slug/actions/runs/$run_id/jobs" --paginate 2>/dev/null |
+    jq -s '{ jobs: (map(.jobs // []) | add // []) }'
 }
 
 # The verdict, computed from the raw JSON. Every field is read defensively: a job
 # still queued has `started_at: null` and no `runner_name`, and a script that
 # assumed otherwise would report the transient state as the final one.
+# WHY THE FIRST ARM TESTS THE JOB'S STATUS AND NOT ITS STEP COUNT: a job GitHub still
+# considers RUNNING or QUEUED is never a CANCELLATION, whatever `$done` says — `$done`
+# counts COMPLETED steps, and a live job's first step is by definition not complete.
+# The earlier shape tested `$done > 0` first, so an `in_progress` job holding a runner
+# fell through to the CANCELLED_AT_START arm and exited 1 for a job that was RUNNING
+# (Greptile, P1).
+#
+# Two shapes worth knowing, both measured:
+#
+#   * The arms are FLAT, not nested. jq accepts a nested `if`, but nesting made bash's
+#     parser and this harness's own filter extraction both fail on the enclosing quote.
+#   * A comment cannot sit INSIDE the jq pipe chain — a `#` line between two `|`
+#     continuations is not whitespace to jq and breaks the pipeline. That is why this
+#     prose is above the function rather than beside the arm it explains.
 classify() {
   local payload="$1"
   printf '%s' "$payload" | jq -r --arg re "$job_regex" '
@@ -201,12 +226,14 @@ classify() {
         | ($j.runner_name // "") as $runner
         | ($j.started_at // "") as $started
         | (($j.steps // []) | map(select(.completed_at != null)) | length) as $done
-        | if $runner != "" and $done > 0 then
+        | if ($runner != "" and ($j.status == "in_progress" or $j.status == "waiting")) then
+            "ACQUIRED"
+          elif $j.status == "queued" then
+            "QUEUED"
+          elif $runner != "" and $done > 0 then
             # A runner was assigned AND work happened: whatever its conclusion, the
             # verdict is about the CODE.
             "ACQUIRED"
-          elif $j.status == "queued" or $j.status == "waiting" then
-            "QUEUED"
           elif $runner == "" and $done == 0 then
             # THE SIGNATURE: no runner ever assigned, and nothing ran. `started_at`
             # is deliberately NOT consulted — see the header, which records the

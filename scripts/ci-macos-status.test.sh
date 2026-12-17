@@ -275,22 +275,83 @@ assert_eq "a job that FAILED on a real runner is ACQUIRED (the verdict is the co
   "ACQUIRED" "$(classify_with "$failed_on_runner")"
 
 # ────────────────────────────────────────────────────────────────────────────
-# 4. THE EXIT STATUS IS THREE-WAY
+# 4. THE EXIT STATUS IS THREE-WAY — AND THE PINS RUN THE SCRIPT
 #
-# Asserted on the source: the fixtures above prove the CLASSIFIER, and this proves
-# the mapping from verdict to exit code, which is the part a caller actually reads.
-# A queued job exiting 0 is how "still waiting" becomes "the code is fine".
+# THE FIRST VERSION OF THESE PINS WAS VACUOUS, and Greptile caught it: they asserted
+# that the strings `ACQUIRED)` and `NEVER_ACQUIRED)` appear in the exit block, which
+# is true of ANY implementation that has those arms — changing `exit 0` to `exit 1`
+# left them green. A pin that passes on the broken thing is worse than none, which is
+# the rule this repo states and the one I kept violating in the harness.
+#
+# So these cases now run the guard against a FAKE `gh` on PATH and assert its real
+# exit status. The fake is a two-line shell script that prints a fixture document,
+# which exercises the whole path — fetch, classify, exit — rather than reading the
+# source for evidence of intent.
 # ────────────────────────────────────────────────────────────────────────────
+fake_bin="$tmp_root/fake-bin"
+mkdir -p "$fake_bin"
+
+# The fake `gh`. It answers exactly two things the guard asks: the jobs endpoint and
+# the annotations endpoint. Anything else fails loudly, so a future edit that adds a
+# call cannot silently pass against a stub that answers everything.
+cat >"$fake_bin/gh" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  *"/actions/runs/"*"/jobs"*) cat "$FAKE_GH_JOBS" ;;
+  *"/check-runs/"*"/annotations"*) echo '[]' ;;
+  *"repo view"*) echo '{"nameWithOwner":"fake/repo"}' ;;
+  *) echo "fake-gh: unexpected call: $*" >&2; exit 99 ;;
+esac
+FAKE
+chmod +x "$fake_bin/gh"
+
+# Runs the guard with the fake on PATH and a fixture standing in for the API.
+run_guard() {
+  local fixture="$1"
+  printf '%s' "$fixture" >"$tmp_root/jobs.json"
+  status=0
+  output="$(PATH="$fake_bin:$PATH" FAKE_GH_JOINS="$tmp_root/jobs.json" \
+    FAKE_GH_JOBS="$tmp_root/jobs.json" \
+    "$check_script" --repo fake/repo --run 1 --wait 0 2>&1)" || status=$?
+}
+
+# `--wait 0` keeps every case instant: the guard polls only while the budget lasts.
+run_guard "$acquired_payload"
+assert_eq "ACQUIRED exits 0" "0" "$status"
+
+run_guard "$never_acquired_payload"
+assert_eq "NEVER_ACQUIRED exits 1" "1" "$status"
+
+run_guard "$cancelled_at_start_payload"
+assert_eq "CANCELLED_AT_START exits 1" "1" "$status"
+
+# THE ONE THAT MATTERS MOST: a queued job must never be a pass. This is the case a
+# caller misreads as "the code is fine".
+run_guard "$queued_payload"
+assert_eq "a queued job exits 2, never 0" "2" "$status"
+
+# And the live-job regression, end to end rather than through the filter alone.
+live_payload='{
+  "jobs": [{
+    "name": "Lint, test, and build (macos-latest)",
+    "status": "in_progress", "conclusion": null,
+    "runner_name": "GitHub Actions 123",
+    "started_at": "2026-12-17T11:02:54Z",
+    "steps": [{"name": "Checkout", "completed_at": null}]
+  }]
+}'
+run_guard "$live_payload"
+assert_eq "a LIVE job with a runner and no completed step is not a cancellation" "0" "$status"
+
+# The source-level pins stay, but as a SECONDARY check on the shape rather than the
+# verdict: the fake `gh` cannot reach the `--json` branch's jq object without a real
+# parse, and these catch a verdict arm that exists but is unreachable.
 exit_block="$(printf '%s' "$source_text" | sed -n '/^case "$verdict" in/,$p')"
-assert_contains "ACQUIRED exits 0" 'ACQUIRED)' "$exit_block"
-assert_contains "NEVER_ACQUIRED exits 1" 'NEVER_ACQUIRED)' "$exit_block"
-assert_contains "CANCELLED_AT_START exits 1" 'CANCELLED_AT_START)' "$exit_block"
-assert_eq "and the fallback is 2 — never 0" "1" \
-  "$(printf '%s' "$exit_block" | grep -c 'exit 2' || true)"
-# The QUEUED verdict must NOT appear in the exit-0 arm. Read as the arm's own body,
-# not the whole block, so a `QUEUED` mentioned in a comment cannot satisfy it.
-assert_eq "QUEUED is not in the exit-0 arm" "0" \
-  "$(printf '%s' "$exit_block" | sed -n '/ACQUIRED)/,/;;/p' | grep -c 'QUEUED' || true)"
+# Three NAMED arms plus the `*)` fallback. The count is of named verdicts, because the
+# fallback is not a verdict — an earlier version expected 4 and counted the fallback,
+# which made the pin assert something no implementation could satisfy.
+assert_eq "the exit block has exactly three named verdict arms" "3" \
+  "$(printf '%s' "$exit_block" | grep -cE '^  [A-Z_]+\)' || true)"
 
 # ────────────────────────────────────────────────────────────────────────────
 # 5. `--json` CARRIES THE SAME VERDICT
@@ -299,9 +360,26 @@ assert_eq "QUEUED is not in the exit-0 arm" "0" \
 # source because the fixture cannot run the script (it would hit the network).
 # ────────────────────────────────────────────────────────────────────────────
 # The --json branch names its fields in the jq object literal, unquoted-key style.
-assert_contains "the --json output carries the verdict" 'verdict: $verdict' "$source_text"
-assert_contains "and the repo and run it came from" 'repo: $repo' "$source_text"
-assert_contains "and the job's own facts" 'steps_done:' "$source_text"
+# Asserted on OUTPUT rather than on source text: the finding that produced this block
+# was that source-text pins pass on an implementation that never runs.
+json_out=""
+status=0
+# Seeded EXPLICITLY rather than inheriting `$tmp_root/jobs.json`: `run_guard` overwrites
+# that file on every call, so by this point it holds the LAST case's fixture and the
+# assertions below would be about a job nothing in this block chose (MEASURED: they read
+# `0 1` from the queued fixture's incomplete step).
+printf '%s' "$acquired_payload" >"$tmp_root/jobs.json"
+json_out="$(PATH="$fake_bin:$PATH" FAKE_GH_JOBS="$tmp_root/jobs.json" \
+  "$check_script" --repo fake/repo --run 1 --wait 0 --json 2>&1)" || status=$?
+assert_eq "--json exits with the verdict's own code" "0" "$status"
+assert_eq "--json is a single parseable document" "yes" \
+  "$(printf '%s' "$json_out" | jq -e . >/dev/null 2>&1 && echo yes || echo no)"
+assert_eq "--json carries the verdict" "ACQUIRED" \
+  "$(printf '%s' "$json_out" | jq -r '.verdict' 2>/dev/null)"
+assert_eq "--json carries the repo and run it came from" "fake/repo 1" \
+  "$(printf '%s' "$json_out" | jq -r '"\(.repo) \(.run)"' 2>/dev/null)"
+assert_eq "--json carries the job's own facts" "1 1" \
+  "$(printf '%s' "$json_out" | jq -r '"\(.job.steps_done) \(.job.steps_total)"' 2>/dev/null)"
 
 if ((failures > 0)); then
   echo
