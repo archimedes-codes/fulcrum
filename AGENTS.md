@@ -298,11 +298,23 @@ ability to fail reddens the run instead of printing a green nobody earned.
 | `check-temp-dir-census.sh` | the suite leaking temp directories |
 | `check-file-size.sh` | a production file growing past its ratchet |
 
-Three rules for working with them:
+Four rules for working with them:
 
 - **A pin that passes on the broken thing is worse than no pin.** Prove a changed
   guard with a mutation that still compiles — hoist a value into a local, don't
   delete it — and report if you cannot.
+- **…and the mirror of that: a guard whose INPUT is always missing passes too.**
+  The rule above is about a check that cannot fail. This one is about a check that
+  can, and has nothing to check. `scripts/install.sh` verified the release key's
+  fingerprint and refused every install for a release, because the `curl` that was
+  supposed to download the key had gone missing in a restructure — the comparison
+  ran against an absent file, read "unreadable", and correctly refused. **All 52
+  test cases stayed green**: a real-run case stubbed `gpg` to return a FIXED wrong
+  fingerprint, so it never looked at the file, and a wrong-key assertion is
+  satisfied by an absent key exactly as well as by a genuine mismatch. Found by
+  running the installer against the live v0.2.2 release, not by a test (#76). The
+  cure is a stub that DERIVES its answer from the input rather than returning a
+  constant: no file, no fingerprint, refusal.
 - **A cache miss or an empty set is a refusal (exit 2), never a pass.**
 - **A leaked process is a HANG to catch, not a leftover to scan for.** The
   stray-process census (`check-no-stray-processes.sh`, 4,085 lines) was deleted:
