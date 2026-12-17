@@ -1120,10 +1120,22 @@ error: linking with `cc` failed: exit status: 1
 ```
 
 A link-stage failure is the process being killed while mapping objects, which is
-what memory/disk pressure looks like at that stage — not a code defect. `archimedes`
-hit the same class on the same label (`ld terminated with signal 7 [Bus error]`),
-with a much larger `target/`, so 2 vCPU / 8 GB is the wrong size for a Rust
-workspace of either repo. Avrea's table offers `avrea-ubuntu-latest-8-vcpu`
+what memory/disk pressure looks like at that stage — not a code defect.
+
+**It reproduces, and the second observation is the sharper one.** A later run of
+this same branch failed `cargo test` with the *same* string `archimedes` had:
+`collect2: fatal error: ld terminated with signal 7 [Bus error], core dumped`. So
+this is not one repo's disk quota wearing a linker's costume — **two repos on the
+same 2-vCPU label die the same way**, one with `No space left on device` and one
+with a `Bus error` from `ld`, which is the two faces of the same resource
+exhaustion. `archimedes`'s `target/` is far larger, so it was the earlier
+observation that looked repo-specific; it is not.
+
+Note the second failure that rides along: `Check the test suite left no temp
+directories` also reddens, because a suite killed mid-run leaks its temp dirs.
+That step is a symptom here, not a second defect — and it is the shape to
+recognise, because the same step going red on a *completed* suite would be a real
+temp-dir leak. Avrea's table offers `avrea-ubuntu-latest-8-vcpu`
 (8 vCPU / 32 GB) for exactly this.
 
 **Do not fix it by cutting tests.** The failure is capacity, and a narrower test
