@@ -338,9 +338,16 @@ describe("EmailSection", () => {
       accounts: [],
       settings: { ...DEFAULT_MAIL_SETTINGS },
     });
+    // The mock must mirror the real saveSettings' write-back (mail.ts: set({
+    // settings }) only after the IPC save succeeds). Without it the store's
+    // `settings` never changes, `effectiveSettings` stays stale, and the second
+    // click would toggle from the same pre-click state — making the round-trip
+    // below impossible. Do NOT delete the mock's body.
     const saveSettings = vi
       .spyOn(useMail.getState(), "saveSettings")
-      .mockResolvedValue(undefined);
+      .mockImplementation(async (settings: MailSettings) => {
+        useMail.setState({ settings });
+      });
 
     render(<EmailSection />);
 
@@ -353,11 +360,20 @@ describe("EmailSection", () => {
       previewActions: ["archive", "star", "markRead"],
     });
 
+    // Enable Trash too, so the round-trip below can prove junk returns to its
+    // catalog slot rather than the end: with junk OFF, re-enabling it must land
+    // BEFORE trash, whereas a naive `.push()` would save [..., "trash", "junk"].
+    fireEvent.click(screen.getByRole("button", { name: "Trash" }));
+    expect(saveSettings).toHaveBeenLastCalledWith({
+      ...DEFAULT_MAIL_SETTINGS,
+      previewActions: ["archive", "star", "markRead", "trash"],
+    });
+
     // Toggled back on, Junk returns to its catalog slot and not to the end.
     fireEvent.click(screen.getByRole("button", { name: "Junk" }));
     expect(saveSettings).toHaveBeenLastCalledWith({
       ...DEFAULT_MAIL_SETTINGS,
-      previewActions: ["archive", "star", "markRead", "junk"],
+      previewActions: ["archive", "star", "markRead", "junk", "trash"],
     });
   });
 });
