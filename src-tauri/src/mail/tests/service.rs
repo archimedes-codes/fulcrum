@@ -273,7 +273,10 @@ fn fixture_raw_msg(id: &str, thread_id: &str, from_email: &str, subject: &str) -
     RawMailMessage {
         id: id.into(),
         thread_id: thread_id.into(),
-        mailbox_ids: vec!["mb_inbox".into()],
+        // BOTH mailboxes on purpose: the junk mirror must be a SET DIFFERENCE
+        // (leave INBOX, keep everything else), and a wholesale-replacement
+        // mirror passes an inbox-only fixture while corrupting this one.
+        mailbox_ids: vec!["mb_inbox".into(), "mb_archive".into()],
         from: vec![EmailAddress {
             name: Some("Sender".into()),
             email: from_email.into(),
@@ -294,6 +297,7 @@ fn fixture_raw_msg(id: &str, thread_id: &str, from_email: &str, subject: &str) -
         is_seen: false,
         is_flagged: false,
         is_draft: false,
+        is_junk: false,
         auth_results_header: None,
         list_unsubscribe: None,
         list_id: None,
@@ -792,8 +796,41 @@ async fn mutate_messages_updates_provider_db_and_emits_sync_updated() {
     let thread = service.get_thread("acc1", "t1").unwrap().unwrap();
     assert_eq!(thread.summary.unread_count, 0);
     assert_eq!(thread.summary.mailbox_ids, vec!["mb_archive".to_string()]);
-    assert_eq!(provider.state.lock().unwrap().mutations.len(), 2);
-    assert_eq!(sink.events_named(EVENT_SYNC_UPDATED).len(), 2);
+
+    // THE JUNK MIRROR, on a message that is in MORE THAN ONE mailbox (the
+    // fixture's m1 starts in [inbox, archive]): junking must leave INBOX and
+    // keep Archive — [archive, junk] sorted — not replace the set with [junk];
+    // un-junking must then drop Junk and re-join INBOX, [archive, inbox].
+    service
+        .db()
+        .upsert_mailboxes(
+            "acc1",
+            &[fixture_mailbox("acc1", "mb_junk", "Junk", Some("junk"))],
+        )
+        .unwrap();
+    service
+        .mutate_messages("acc1", &["m1".into()], MailMutation::Junk { junk: true })
+        .await
+        .unwrap();
+    let thread = service.get_thread("acc1", "t1").unwrap().unwrap();
+    assert_eq!(
+        thread.summary.mailbox_ids,
+        vec!["mb_archive".to_string(), "mb_junk".to_string()],
+        "junking a multi-mailbox message must be a set difference, not a replacement"
+    );
+    service
+        .mutate_messages("acc1", &["m1".into()], MailMutation::Junk { junk: false })
+        .await
+        .unwrap();
+    let thread = service.get_thread("acc1", "t1").unwrap().unwrap();
+    assert_eq!(
+        thread.summary.mailbox_ids,
+        vec!["mb_archive".to_string(), "mb_inbox".to_string()],
+        "un-junking must leave Junk and re-join INBOX"
+    );
+
+    assert_eq!(provider.state.lock().unwrap().mutations.len(), 4);
+    assert_eq!(sink.events_named(EVENT_SYNC_UPDATED).len(), 4);
 }
 
 #[tokio::test]

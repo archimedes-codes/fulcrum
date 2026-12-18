@@ -332,6 +332,7 @@ pub(super) fn sample_message(
         is_seen: seen,
         is_flagged: false,
         is_draft: false,
+        is_junk: false,
         smart_category: SmartCategory::People,
         auth_results: Some(AuthHeaderResult {
             spf: Some("pass".into()),

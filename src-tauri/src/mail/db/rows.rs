@@ -110,6 +110,11 @@ pub(super) fn read_message_row(row: &Row<'_>) -> rusqlite::Result<Result<MailMes
     let message_id: Option<String> = row.get(22)?;
     let in_reply_to_json: String = row.get(23)?;
     let references_json: String = row.get(24)?;
+    // APPENDED AT THE END of every select list, NOT beside `is_draft`: the
+    // readers address columns BY POSITION, so inserting mid-list would renumber
+    // nine indices in three select lists at once — a silent mis-read, not a
+    // compile error, if any of the three is missed.
+    let is_junk: i64 = row.get(25)?;
 
     Ok((|| {
         let auth_results: Option<AuthHeaderResult> = auth_results_json
@@ -137,6 +142,7 @@ pub(super) fn read_message_row(row: &Row<'_>) -> rusqlite::Result<Result<MailMes
             is_seen: is_seen != 0,
             is_flagged: is_flagged != 0,
             is_draft: is_draft != 0,
+            is_junk: is_junk != 0,
             smart_category: smart_category_from_str(&smart_category_s)?,
             auth_results,
             list_unsubscribe,

@@ -66,7 +66,7 @@ impl JmapClient {
             // send exactly that, so the message stayed in INBOX on the server —
             // and because the next sync re-reads the server's membership, the
             // thread snapped back into the Inbox list. The local `mail.db`
-            // write beside it (`service.rs`'s `apply_local_mutation`) REPLACED
+            // write beside it (`service.rs`'s `apply_mutation_locally`) REPLACED
             // `mailbox_ids` with `[archive]`, so the two disagreed and the
             // server's copy won on the next delta.
             //
@@ -121,6 +121,58 @@ impl JmapClient {
                 // a message the user believes is gone.
                 if let Some(inbox) = roles.get("inbox") {
                     patch.insert(format!("mailboxIds/{inbox}"), Value::Null);
+                }
+                json!(patch)
+            }
+            MailMutation::Junk { junk } => {
+                let roles = self.roles().await?;
+                let junk_id = Self::role_id(&roles, "junk")?;
+                let (set_kw, clear_kw) = if *junk {
+                    ("$junk", "$notjunk")
+                } else {
+                    ("$notjunk", "$junk")
+                };
+                let mut patch = serde_json::Map::new();
+                // THE MAILBOX HALF IS SYMMETRIC WITH THE KEYWORD HALF, AND BOTH
+                // DIRECTIONS HAVE TO LEAVE SOMETHING. An earlier draft of this arm
+                // inserted the junk membership unconditionally and only ever LEFT
+                // it on the junk side, so un-junking joined INBOX while keeping
+                // Junk — the message sat in both mailboxes forever and still
+                // rendered in the Junk folder, while the local mirror at
+                // `service.rs` dropped Junk. That is exactly the wire/mirror
+                // disagreement the Archive comment above records, reintroduced on
+                // the one action whose whole point is leaving a mailbox.
+                patch.insert(
+                    format!("mailboxIds/{junk_id}"),
+                    if *junk {
+                        Value::Bool(true)
+                    } else {
+                        Value::Null
+                    },
+                );
+                patch.insert(format!("keywords/{set_kw}"), Value::Bool(true));
+                patch.insert(format!("keywords/{clear_kw}"), Value::Null);
+                if *junk {
+                    // Leaving INBOX is what stops the thread from reappearing there.
+                    if let Some(inbox) = roles.get("inbox") {
+                        patch.insert(format!("mailboxIds/{inbox}"), Value::Null);
+                    }
+                } else if let Some(inbox) = roles.get("inbox") {
+                    // UN-JUNK'S DESTINATION IS A GUESS, AND SAYING SO IS THE POINT.
+                    // No server mechanism records the mailbox the message was in
+                    // before, and `apply_mutation_locally` replaced `mailbox_ids`
+                    // outright on the way in, so the prior set is unrecoverable
+                    // locally. INBOX is what every JMAP client in the ecosystem
+                    // guesses and what Fastmail's own documented "Not spam" does.
+                    // Persisting the pre-junk mailbox is a separate feature.
+                    patch.insert(format!("mailboxIds/{inbox}"), Value::Bool(true));
+                }
+                // With no `inbox` role this patch WOULD null the junk member and
+                // join nothing, leaving the message in ZERO mailboxes — a state RFC
+                // 8621 forbids. That is a refusal case, not a degraded one, so bail
+                // before anything is sent.
+                if !*junk && !roles.contains_key("inbox") {
+                    return Err(MailError::NotFound("inbox mailbox".into()));
                 }
                 json!(patch)
             }

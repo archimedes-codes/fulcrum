@@ -435,6 +435,7 @@ mod tests {
                     is_seen: false,
                     is_flagged: false,
                     is_draft: false,
+                    is_junk: false,
                     smart_category: SmartCategory::People,
                     auth_results: None,
                     list_unsubscribe: None,

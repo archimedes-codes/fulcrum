@@ -177,6 +177,7 @@ fn fixture_raw(id: &str, thread_id: &str, subject: &str) -> RawMailMessage {
         is_seen: false,
         is_flagged: false,
         is_draft: false,
+        is_junk: false,
         auth_results_header: None,
         list_unsubscribe: None,
         list_id: None,

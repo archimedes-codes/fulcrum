@@ -210,6 +210,7 @@ pub fn parse_email(v: &Value) -> Result<RawMailMessage, MailError> {
         is_seen: keyword(v, "$seen"),
         is_flagged: keyword(v, "$flagged"),
         is_draft: keyword(v, "$draft"),
+        is_junk: keyword(v, "$junk"),
         auth_results_header: s(&v[HDR_AUTH]),
         list_unsubscribe: url_list(&v[HDR_UNSUB]),
         list_id: s(&v[HDR_LIST_ID]),

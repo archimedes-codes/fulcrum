@@ -81,6 +81,7 @@ async fn search_mail_local_unseen_only_and_remote_wrap_untrusted_content() {
             is_seen: false,
             is_flagged: false,
             is_draft: false,
+            is_junk: false,
             auth_results_header: None,
             list_unsubscribe: None,
             list_id: None,

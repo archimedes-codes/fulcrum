@@ -20,8 +20,11 @@ fn roles_response() -> Value {
         // indistinguishable from one that also removes Inbox — and the first was
         // what shipped: `Email/set` with `{"mb-a":true}` leaves the message in
         // Inbox on the server, the next delta re-reads that membership, and the
-        // thread snaps back into the Inbox list.
-        {"id": "mb-i", "role": "inbox"}]}, "c0"]])
+        // thread snaps back into the Inbox list. JUNK IS HERE FOR THE SAME
+        // REASON in both directions: junking must leave INBOX, and un-junking
+        // must join it — a fixture without the role cannot tell those patches
+        // from ones that only touch the keywords.
+        {"id": "mb-i", "role": "inbox"}, {"id": "mb-j", "role": "junk"}]}, "c0"]])
 }
 
 async fn roles_mock(server: &MockServer) {
@@ -709,12 +712,12 @@ async fn archive_and_trash_null_out_the_inbox_member_rather_than_only_adding_the
         //
         // Two earlier versions of this pin tried to assert through the MOCK
         // instead — an over-specific `body_string_contains` plus `.expect(1)` —
-        // and both PASSED against the buggy code. The reason is worth recording:
-        // `.expect()` is never verified anywhere in this tree (there is no
-        // `verify()` call), so an unmatched mock is not a red test, it is simply
-        // no assertion at all; and an unmatched request does not surface as an
-        // `Err` the caller notices either. A pin that cannot fail is worse than
-        // no pin, which is the rule this repo keeps breaking into.
+        // and both PASSED against the buggy code. (An earlier note here blamed
+        // the absence of a `verify()` call; that cause is FALSE — wiremock 0.6.5
+        // does verify at `MockServer` drop. The conclusion survives for a
+        // different reason: `.expect(N)` only proves a request matched SOME
+        // pattern, and cannot distinguish "joined junk" from "joined junk and
+        // left Inbox alone", so the payload itself must be read.)
         //
         // So the payload is inspected directly, which is the only way to observe
         // the difference between "added Archive" and "added Archive and left
@@ -784,4 +787,158 @@ async fn archive_without_an_inbox_role_still_joins_the_archive_mailbox() {
     c.apply_mutations(&["a".to_string()], &MailMutation::Archive)
         .await
         .unwrap();
+}
+
+/// THE JUNK PATCH IS A MIRROR OF ITSELF, IN BOTH DIRECTIONS, AND BOTH HALVES
+/// (MAILBOX + KEYWORD) MOVE TOGETHER.
+///
+/// Junking joins Junk, sets `$junk`, nulls `$notjunk`, and leaves INBOX;
+/// un-junking swaps all four. The IANA `imap-jmap-keywords` registry makes the
+/// two keywords mutually exclusive ("If more than one of them is set … the
+/// mail client MUST treat this as if neither of them is set"), so each
+/// direction MUST clear the other's keyword — that is what the
+/// `keywords/<other>: null` entry below asserts, and it is the entry a
+/// "just set the one keyword" patch omits.
+///
+/// Same shape as the archive/trash pin: a permissive `Email/set` mock, then
+/// the REQUEST BODY, because a mock that answers `updated: {}` is happy with
+/// any patch — the difference only exists in what was sent.
+#[tokio::test]
+async fn junk_and_unjunk_set_the_keyword_and_clear_its_twin_in_one_flat_patch() {
+    for (junk, set_kw, clear_kw) in [(true, "$junk", "$notjunk"), (false, "$notjunk", "$junk")] {
+        let server = MockServer::start().await;
+        let c = client(&server, FakeTokens::new()).await;
+        roles_mock(&server).await;
+        // A PERMISSIVE mock: it answers any `Email/set`, so the call always
+        // succeeds and the assertion is about what was SENT.
+        Mock::given(http_method("POST"))
+            .and(path("/api"))
+            .and(body_string_contains("Email/set"))
+            .respond_with(api_ok(json!([["Email/set", {"updated": {}}, "c0"]])))
+            .mount(&server)
+            .await;
+        c.apply_mutations(&["a".to_string()], &MailMutation::Junk { junk })
+            .await
+            .unwrap();
+
+        let requests = server.received_requests().await.expect("recorded");
+        let bodies: Vec<String> = requests
+            .iter()
+            .map(|r| String::from_utf8_lossy(&r.body).to_string())
+            .collect();
+        let set_body = bodies
+            .iter()
+            .find(|b| b.contains("Email/set"))
+            .unwrap_or_else(|| {
+                panic!("junk={junk}: no Email/set request was sent; sent {bodies:?}")
+            });
+
+        // THE KEYWORD HALF: set this direction's keyword, NULL the other's.
+        assert!(
+            set_body.contains(&format!("\"keywords/{set_kw}\":true")),
+            "junk={junk}: the patch does not set `{set_kw}`. Sent: {set_body}"
+        );
+        assert!(
+            set_body.contains(&format!("\"keywords/{clear_kw}\":null")),
+            "junk={junk}: the patch does not null `{clear_kw}`, so both keywords \
+             can end up set — the IANA registry says a client must then treat \
+             BOTH as unset. Sent: {set_body}"
+        );
+        // THE MAILBOX HALF: join the junk side, and the LEAVE is symmetric too.
+        // On the un-junk side the leave of `mb-j` is THE assertion that matters:
+        // a patch that joins INBOX while KEEPING the Junk membership renders the
+        // message in the Junk folder forever, and none of the keyword/inbox
+        // entries above redden on it.
+        assert!(
+            set_body.contains(&format!(
+                "\"mailboxIds/mb-j\":{}",
+                if junk { "true" } else { "null" }
+            )),
+            "junk={junk}: the patch does not {} the junk mailbox. Sent: {set_body}",
+            if junk { "join" } else { "LEAVE" }
+        );
+        assert!(
+            set_body.contains(&format!(
+                "\"mailboxIds/mb-i\":{}",
+                if junk { "null" } else { "true" }
+            )),
+            "junk={junk}: the patch does not {} INBOX. Sent: {set_body}",
+            if junk { "leave" } else { "join" }
+        );
+        // AND THE SHAPE: flat patch entries, never the nested whole-property
+        // form, which forbids `null` members and is refused with
+        // `invalidProperties` (the archive pin's comment records the refusal).
+        assert!(
+            !set_body.contains("\"mailboxIds\":{"),
+            "junk={junk}: nested `mailboxIds` object mixes syntaxes JMAP forbids. \
+             Sent: {set_body}"
+        );
+    }
+}
+
+/// A provider with NO junk mailbox is a refusal, not a keyword-only write —
+/// matching archive: `role_id` refuses with `NotFound("junk mailbox")` and
+/// nothing is sent. The keyword half alone is not a sufficient fallback: the
+/// move is the half with documented provider effect, and un-junk needs a
+/// destination mailbox to satisfy RFC 8621's ≥1-mailbox floor.
+#[tokio::test]
+async fn junk_without_a_junk_role_mailbox_is_a_refusal() {
+    let server = MockServer::start().await;
+    let c = client(&server, FakeTokens::new()).await;
+    Mock::given(http_method("POST"))
+        .and(path("/api"))
+        .and(body_string_contains("Mailbox/get"))
+        .respond_with(api_ok(json!([["Mailbox/get", {"list": [
+            {"id": "mb-i", "role": "inbox"}]}, "c0"]])))
+        .mount(&server)
+        .await;
+    // No Email/set mock: if a patch IS sent it matches nothing and the drop-time
+    // verification fails — but the assertion below is the error itself, which is
+    // the observable contract.
+    let err = c
+        .apply_mutations(&["a".to_string()], &MailMutation::Junk { junk: true })
+        .await
+        .expect_err("no junk mailbox must refuse, not degrade");
+    match err {
+        MailError::NotFound(msg) => assert!(
+            msg.contains("junk mailbox"),
+            "expected a `junk mailbox` refusal, got {msg:?}"
+        ),
+        other => panic!("expected NotFound, got {other:?}"),
+    }
+}
+
+/// UN-JUNK WITHOUT A DESTINATION IS A REFUSAL, NOT A ZERO-MAILBOX MESSAGE.
+///
+/// The patch would null the junk member and join nothing, leaving the message
+/// in ZERO mailboxes — a state RFC 8621 forbids. That is a refusal case, so
+/// `apply_mutations` must bail before anything is sent; the `Email/set` body
+/// never exists, so the assertion is on the error.
+#[tokio::test]
+async fn un_junk_without_an_inbox_role_is_a_refusal() {
+    let server = MockServer::start().await;
+    let c = client(&server, FakeTokens::new()).await;
+    Mock::given(http_method("POST"))
+        .and(path("/api"))
+        .and(body_string_contains("Mailbox/get"))
+        .respond_with(api_ok(json!([["Mailbox/get", {"list": [
+            {"id": "mb-j", "role": "junk"}]}, "c0"]])))
+        .mount(&server)
+        .await;
+    let err = c
+        .apply_mutations(&["a".to_string()], &MailMutation::Junk { junk: false })
+        .await
+        .expect_err("un-junk with no inbox destination must refuse");
+    assert!(
+        matches!(err, MailError::NotFound(ref m) if m == "inbox mailbox"),
+        "expected NotFound(\"inbox mailbox\"), got {err:?}"
+    );
+    // And nothing was sent: the refusal happens before the patch.
+    let requests = server.received_requests().await.expect("recorded");
+    assert!(
+        !requests
+            .iter()
+            .any(|r| { String::from_utf8_lossy(&r.body).contains("Email/set") }),
+        "no Email/set may be sent when the un-junk has no destination"
+    );
 }

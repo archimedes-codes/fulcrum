@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS mail_messages (
     is_seen INTEGER NOT NULL,
     is_flagged INTEGER NOT NULL,
     is_draft INTEGER NOT NULL,
+    is_junk INTEGER NOT NULL DEFAULT 0,
     smart_category TEXT NOT NULL,
     auth_results_json TEXT,
     list_unsubscribe TEXT,
@@ -255,6 +256,7 @@ fn init_schema(conn: &Connection) -> Result<(), MailError> {
     ensure_session_url_column(conn)?;
     ensure_message_threading_columns(conn)?;
     ensure_new_mail_watermark_column(conn)?;
+    ensure_message_is_junk_column(conn)?;
     Ok(())
 }
 
@@ -354,6 +356,39 @@ fn ensure_message_threading_columns(conn: &Connection) -> Result<(), MailError> 
     }
     if !ddl.is_empty() {
         conn.execute_batch(&ddl).map_err(db_err)?;
+    }
+    Ok(())
+}
+
+/// Adds `mail_messages.is_junk` to a database written before it existed,
+/// following the `PRAGMA table_info`-then-`ALTER TABLE` pattern of
+/// [`ensure_message_threading_columns`]. It is a SEPARATE helper because that
+/// function's contract names three RFC 5322 threading columns, and a junk flag
+/// is not one of them.
+///
+/// `CREATE TABLE IF NOT EXISTS` cannot do this job: it is a no-op against the
+/// existing table, so the ALTER is the only path a pre-existing `mail.db` has
+/// to the column. `NOT NULL DEFAULT 0` is legal here — unlike the watermark
+/// column in [`ensure_new_mail_watermark_column`], where the same default was
+/// REJECTED — because 0 means "not junk", which is the correct answer for every
+/// row the old writer produced; there is no count-from-zero hazard.
+fn ensure_message_is_junk_column(conn: &Connection) -> Result<(), MailError> {
+    let cols = {
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(mail_messages)")
+            .map_err(db_err)?;
+        let names = stmt
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(db_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_err)?;
+        names
+    };
+    if !cols.iter().any(|c| c == "is_junk") {
+        conn.execute_batch(
+            "ALTER TABLE mail_messages ADD COLUMN is_junk INTEGER NOT NULL DEFAULT 0;",
+        )
+        .map_err(db_err)?;
     }
     Ok(())
 }
