@@ -35,8 +35,8 @@
       "deb",
       "rpm"
     ],
-    "shortDescription": "Fulcrum Coding Agent",
-    "category": "DeveloperTool",
+    "longDescription": "An agent that reads, searches, drafts and triages your mail — and cannot send. Every message that leaves your account is one you composed and clicked Send on. Your mail stays on your machine.",
+    "category": "Productivity",
     "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",

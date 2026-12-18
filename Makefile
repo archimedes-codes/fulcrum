@@ -149,6 +149,20 @@ PREVIEW_ARGS ?=
 # Left to drift, the app's description and grid category would depend on which
 # of the two writers last owned the entry.
 #
+# `shortDescription` is NOT SET in tauri.conf.json, on purpose: the bundler
+# falls back to `package.description` from `src-tauri/Cargo.toml`
+# (`settings.rs`'s `short_description()` is `.unwrap_or(&self.package.description)`),
+# and the override that used to sit there had drifted to "Fulcrum Coding Agent"
+# while Cargo.toml said "an agentic email client" — one product, two identities,
+# and the shipped rpm/deb/desktop all carried the stale one. One source is the
+# fix; a second copy is the bug. This `Comment=` still mirrors the RESULT, so if
+# Cargo.toml's description changes, this line must move with it.
+#
+# ⚠ NO GUARD PINS THAT MIRROR. It drifted silently for exactly that reason, and
+# nothing here would have reddened. Recorded rather than fixed, because a guard
+# that reads a Makefile printf format string is a brittle instrument; the
+# ownership note above is the cheap alternative.
+#
 # `Exec=` has one meaning here: the AppImage when one is installed at
 # $(APPIMAGE), otherwise the `fulcrum` on PATH. `install-appimage` therefore
 # writes no entry of its own — it re-runs this recipe, so there is a single
@@ -240,7 +254,7 @@ install-desktop: ## Install icons and desktop entry to ~/.local/share if absent 
 			icon="$$HOME/$(HICOLOR_ICON_REL)"; \
 			echo "  desktop Exec= $$exec"; \
 			echo "  desktop Icon= $$icon"; \
-			printf '[Desktop Entry]\nName=Fulcrum\nComment=Fulcrum — an agentic email client\nExec=%s\nTerminal=false\nType=Application\nIcon=%s\nCategories=Development;\nStartupWMClass=fulcrum\n' "$$exec" "$$icon" > "$$desktop"; \
+			printf '[Desktop Entry]\nName=Fulcrum\nComment=Fulcrum — an agentic email client\nExec=%s\nTerminal=false\nType=Application\nIcon=%s\nCategories=Office;\nStartupWMClass=fulcrum\n' "$$exec" "$$icon" > "$$desktop"; \
 			update-desktop-database "$$HOME/.local/share/applications" 2>/dev/null || true; \
 		fi; \
 	fi
