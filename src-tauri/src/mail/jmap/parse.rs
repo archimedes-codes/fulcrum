@@ -342,4 +342,32 @@ mod tests {
             "an empty URL list must not read as an unsubscribe header"
         );
     }
+
+    /// The `$junk` keyword is read off the wire by exact key, so the CASING is
+    /// load-bearing. The IANA `imap-jmap-keywords` registry capitalises it
+    /// `$Junk`, but RFC 8621 §4.1.1 requires servers to return keywords
+    /// lowercase, and JSON object keys are case sensitive — so "correcting"
+    /// this spelling to the registry's would silently make every message parse
+    /// as not-junk, forever. Do not fix the casing.
+    #[test]
+    fn parse_email_reads_the_junk_keyword_lowercase_as_the_wire_sends_it() {
+        let mut mail = json!({
+            "id": "e1", "threadId": "t1", "mailboxIds": {"inbox": true},
+            "keywords": {"$junk": true}, "receivedAt": "2024-01-02T03:04:05Z",
+        });
+        assert!(
+            parse_email(&mail).expect("parses").is_junk,
+            "`$junk` in `keywords` must read as junk: RFC 8621 §4.1.1 has the \
+             server return keywords lowercase, and JSON keys are case sensitive"
+        );
+
+        // The negative half: a message carrying some OTHER keyword is not junk.
+        // Without it, a hardcoded `true` — or a key that matches nothing —
+        // would pass and this pin would prove nothing.
+        mail["keywords"] = json!({"$seen": true});
+        assert!(
+            !parse_email(&mail).expect("parses").is_junk,
+            "a `$seen`-only message must not read as junk"
+        );
+    }
 }
