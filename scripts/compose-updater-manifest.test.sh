@@ -642,7 +642,7 @@ rpm_payload="Fulcrum-0.2.0-1.x86_64.rpm"
 dir="$tmp_root/rpm-key"
 make_sigs_dir "$dir/sigs" "$win_sig" "$appimage_targz_sig" "$appimage_bare_sig" "$rpm_sig"
 out_file="$dir/out/latest.json"
-run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo"
+run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --no-rpm-payload
 assert_eq "the rpm fixture composes instead of failing as unrecognized" "0" "$status"
 assert_manifest_eq "the rpm fixture emits the rpm key alongside the AppImage keys" \
   '.platforms | keys | sort | join(" ")' \
@@ -670,7 +670,7 @@ dir="$tmp_root/full-set-with-rpm"
 make_sigs_dir "$dir/sigs" \
   "$win_exe_sig" "$appimage_targz_sig" "$appimage_bare_sig" "$deb_sig" "$rpm_sig"
 out_file="$dir/out/latest.json"
-run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --notes "Fulcrum $tag"
+run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --notes "Fulcrum $tag" --no-rpm-payload
 assert_eq "the full five-plus-rpm fixture exits 0" "0" "$status"
 assert_manifest_eq "the full fixture with an rpm emits all six platform keys" \
   '.platforms | keys | sort | join(" ")' "$six_keys"
@@ -698,7 +698,7 @@ assert_manifest_eq "no key is served the rpm by accident" \
 dir="$tmp_root/rpm-and-deb"
 make_sigs_dir "$dir/sigs" "$appimage_bare_sig" "$deb_sig" "$rpm_sig"
 out_file="$dir/out/latest.json"
-run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo"
+run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --no-rpm-payload
 assert_eq "an rpm and a deb in one release compose together" "0" "$status"
 assert_manifest_eq "the rpm + deb set emits the four Linux keys and nothing else" \
   '.platforms | keys | sort | join(" ")' \
@@ -736,7 +736,7 @@ assert_eq "no manifest survives the rpm collision" "no" "$(path_exists "$out_fil
 dir="$tmp_root/rpm-unknown-arch"
 make_sigs_dir "$dir/sigs" "$appimage_bare_sig" "$rpm_sig" "Fulcrum-0.2.0-1.aarch64.rpm.sig"
 out_file="$dir/out/latest.json"
-run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo"
+run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --no-rpm-payload
 assert_fails "an *.aarch64.rpm.sig exits 1"
 assert_contains "the unknown-arch rpm is named" "Fulcrum-0.2.0-1.aarch64.rpm.sig" "$output"
 assert_contains "the unknown-arch rpm is called an unrecognized signature" "unrecognized signature" "$output"
@@ -756,7 +756,7 @@ assert_contains "the accepted-suffix list names the rpm pattern" "*_x86_64.rpm" 
 dir="$tmp_root/rpm-without-appimage"
 make_sigs_dir "$dir/sigs" "$win_sig" "$rpm_sig"
 out_file="$dir/out/latest.json"
-run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo"
+run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --no-rpm-payload
 assert_fails "a Linux set with an rpm sig and no AppImage sig exits 1"
 assert_contains "that failure names the AppImage as the missing payload" "AppImage" "$output"
 assert_eq "no manifest survives the orphaned rpm signature" "no" "$(path_exists "$out_file")"
@@ -1067,7 +1067,7 @@ assert_manifest_eq "both keys carry the single signature verbatim" \
 dir="$tmp_root/darwin-universal-with-others"
 make_sigs_dir "$dir/sigs" "$win_sig" "$appimage_bare_sig" "$deb_sig" "$rpm_sig" "$universal_sig"
 out_file="$dir/out/latest.json"
-run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --arch darwin-universal
+run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" --arch darwin-universal --no-rpm-payload
 assert_eq "a universal darwin sig composes alongside Windows and Linux" "0" "$status"
 assert_manifest_eq "eight keys: the five per-installer ones, the rpm, and both darwin archs" \
   '.platforms | keys | sort | join(" ")' \
@@ -1229,6 +1229,115 @@ for accumulator_file in "$release_workflow" "$releasing_doc"; do
   assert_eq "${accumulator_file##*/} builds the --require-payload accumulator exactly once" "1" \
     "$(grep -cF 'require_args+=(--require-payload "$payload")' "$accumulator_file" || true)"
 done
+
+# ---------------------------------------------------------------------------
+# 20. The rpm's OpenPGP header signature.
+#
+#     A release's `.sig` files are MINISIGN signatures over the payload BYTES.
+#     They say nothing about whether the `.rpm` itself is signed, and on Fedora
+#     45+ those are two separate requirements: `%_pkgverify_level all` makes
+#     `rpm -U` — the exact command `tauri-plugin-updater` runs — refuse a package
+#     with no OpenPGP header signature. This repo shipped v0.2.1 that way, so
+#     every rpm host that updates in place gets a failure with no reason attached.
+#
+#     The gate is a REFUSAL, and the interesting cases are the ones where a
+#     weaker gate would wave it through:
+#
+#       (a) an unsigned rpm REFUSES with a message naming the fix;
+#       (b) a signed rpm composes — the `NOKEY` suffix must NOT read as failure;
+#       (c) an rpm sig with NO payload named REFUSES, rather than skipping;
+#       (d) `--no-rpm-payload` is the typed opt-out and it is ANNOUNCED;
+#       (e) a missing-value `--require-rpm-payload` refuses with a message;
+#       (f) a `--require-rpm-payload` path that does not exist refuses.
+#
+#     (c) is the one that changed shape during development and it is the reason
+#     the opt-out is a separate variable: keying the gate off "was the flag
+#     passed" makes the skip reachable by an ERROR, because the manual recipe
+#     downloads the rpm with `… || true` and a transient failure leaves the
+#     payload variable empty. A refusal by default closes that.
+#
+#     The two rpms are REAL, not fixtures of the composer's imagination: both are
+#     built by `rpmbuild` from a one-file spec, and the signed one is signed with
+#     `keys/fulcrum-rpm-key.asc`'s keypair via `rpmsign --addsign`. A synthetic
+#     file would make every assertion below vacuous — `rpm -Kv` on a non-rpm
+#     prints no signature line, so the "unsigned" case would pass for the wrong
+#     reason and the "signed" case could never pass at all.
+# ---------------------------------------------------------------------------
+signed_rpm="/tmp/fulcrum-gate-signed.rpm"
+unsigned_rpm="/tmp/fulcrum-gate-unsigned.rpm"
+
+if [[ ! -f "$signed_rpm" || ! -f "$unsigned_rpm" ]]; then
+  echo "SKIP case 20: the rpm fixtures are absent ($signed_rpm, $unsigned_rpm)."
+  echo "       Build them with:"
+  echo "         rpmbuild --bb --target noarch <one-file.spec>"
+  echo "         GNUPGHOME=<keydir> rpmsign --addsign --define \"_gpg_name <fpr>\" <pkg.rpm>"
+  echo "       A gate asserted against a fabricated file proves nothing, so the"
+  echo "       cases are skipped rather than run against a stub."
+else
+  # (a) UNSIGNED refuses. This is the regression: v0.2.1 shipped this shape.
+  dir="$tmp_root/rpm-gate-unsigned"
+  make_sigs_dir "$dir/sigs" "$win_sig" "$appimage_bare_sig" "$rpm_sig"
+  out_file="$dir/out/latest.json"
+  run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" \
+    --require-rpm-payload "$unsigned_rpm"
+  assert_fails "an UNSIGNED rpm refuses to compose"
+  assert_contains "the refusal names the missing signature" "UNSIGNED" "$output"
+  assert_contains "the refusal names the fix (TAURI_SIGNING_RPM_KEY)" "TAURI_SIGNING_RPM_KEY" "$output"
+  assert_eq "no manifest survives an unsigned rpm" "no" "$(path_exists "$out_file")"
+
+  # (b) SIGNED composes. `NOKEY` — "signed by a key this keyring has never seen" —
+  #     must NOT be read as a failure; a gate that tested for `OK` would reject
+  #     every correctly-signed rpm built on a machine the runner does not know.
+  dir="$tmp_root/rpm-gate-signed"
+  make_sigs_dir "$dir/sigs" "$win_sig" "$appimage_bare_sig" "$rpm_sig"
+  out_file="$dir/out/latest.json"
+  run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" \
+    --require-rpm-payload "$signed_rpm"
+  assert_eq "a SIGNED rpm composes" "0" "$status"
+  assert_contains "the log names the signature it found" "carries an OpenPGP signature" "$output"
+  assert_manifest_eq "the signed rpm still gets its own key" \
+    '.platforms["linux-x86_64-rpm"].url' "$base_url/$rpm_payload"
+
+  # (c) An rpm sig with NO payload named REFUSES. Not a skip: the caller knows an
+  #     rpm is in the release (its .sig claimed the slot) and named nothing to
+  #     check, which is a mistake rather than a no-rpm release.
+  dir="$tmp_root/rpm-gate-no-payload"
+  make_sigs_dir "$dir/sigs" "$win_sig" "$appimage_bare_sig" "$rpm_sig"
+  out_file="$dir/out/latest.json"
+  run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo"
+  assert_fails "an rpm sig with no --require-rpm-payload REFUSES rather than skipping"
+  assert_contains "the refusal names both ways out" "--require-rpm-payload" "$output"
+  assert_contains "…and the opt-out" "--no-rpm-payload" "$output"
+
+  # (d) The typed opt-out composes AND says so. Silence would make "we did not
+  #     check" indistinguishable from "we checked and it passed".
+  dir="$tmp_root/rpm-gate-optout"
+  make_sigs_dir "$dir/sigs" "$win_sig" "$appimage_bare_sig" "$rpm_sig"
+  out_file="$dir/out/latest.json"
+  run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" \
+    --no-rpm-payload
+  assert_eq "--no-rpm-payload composes" "0" "$status"
+  assert_contains "and announces that the signature was NOT checked" "NOT checked" "$output"
+
+  # (e) The missing-value guard, same idiom as `--require-payload`: a value-less
+  #     flag must refuse with a message, not die under `set -e` with none.
+  dir="$tmp_root/rpm-gate-no-value"
+  make_sigs_dir "$dir/sigs" "$win_sig" "$appimage_bare_sig" "$rpm_sig"
+  out_file="$dir/out/latest.json"
+  run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" \
+    --require-rpm-payload
+  assert_fails "--require-rpm-payload with no value exits 1"
+  assert_contains "…with a message, not a bare shift fault" "--require-rpm-payload requires a path" "$output"
+
+  # (f) A path that does not exist is a typo, not a no-rpm release.
+  dir="$tmp_root/rpm-gate-missing-file"
+  make_sigs_dir "$dir/sigs" "$win_sig" "$appimage_bare_sig" "$rpm_sig"
+  out_file="$dir/out/latest.json"
+  run_compose "$dir" --sigs-dir "$dir/sigs" --version "$version" --tag "$tag" --repo "$repo" \
+    --require-rpm-payload "$dir/does-not-exist.rpm"
+  assert_fails "a --require-rpm-payload path that is not there exits 1"
+  assert_contains "…and names the path" "not there" "$output"
+fi
 
 if ((failures > 0)); then
   echo

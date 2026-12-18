@@ -133,6 +133,19 @@ arch=""
 # same name is the normal call shape — release.yml passes one line per installer
 # the completeness gate accepted).
 required_payloads=()
+# The rpm payload whose OpenPGP header the signature gate reads. Declared HERE,
+# before the parse loop, because the loop assigns it: a declaration after the loop
+# would reset whatever the flag set to empty, which is exactly the silent
+# "the gate never fired" this gate exists to prevent.
+require_rpm_payload=""
+# The explicit opt-out for a release that legitimately ships no rpm. Separate from
+# "the flag was not passed" on purpose: those two are the same state under a single
+# variable, and keying the gate off the flag ALONE makes the skip reachable by an
+# ERROR — the manual recipe downloads the rpm with `… || true`, so a transient
+# `gh` failure leaves the payload variable empty, the flag is never passed, and an
+# unsigned rpm composes with a warning. A refusal by default closes that; the
+# opt-out has to be typed.
+no_rpm_payload=no
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -170,6 +183,23 @@ while [[ $# -gt 0 ]]; do
         fail "--require-payload got a signature name ($2) — pass the payload name instead (pass ${2%.sig}): a `.sig` is never itself an updater payload, so requiring one would be a check for X.sig.sig that can never be satisfied"
       fi
       required_payloads+=("$2")
+      shift 2
+      ;;
+    # The explicit "this release ships no rpm" opt-out for the OpenPGP gate below.
+    # It must be TYPED: the gate refuses by default, and a release with no rpm is
+    # announced rather than implied by an absent flag.
+    --no-rpm-payload)
+      no_rpm_payload=yes
+      shift
+      ;;
+    # The rpm payload whose OpenPGP header the gate below reads. The same
+    # value-guarding idiom as `--require-payload` above, for the same reason: a
+    # value-less flag must refuse with a message, not die under `set -e`.
+    --require-rpm-payload)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        fail "--require-rpm-payload requires a path to the .rpm itself"
+      fi
+      require_rpm_payload="$2"
       shift 2
       ;;
     *)
@@ -625,6 +655,89 @@ done
 
 if [[ ${#keys[@]} -eq 0 ]]; then
   fail "no platform keys could be derived from the signatures in $sigs_dir"
+fi
+
+# --- the rpm must carry an OpenPGP signature, not just a minisign one ----------
+#
+# WHY THIS GATE EXISTS. A release's `.sig` files are MINISIGN signatures over the
+# payload bytes: they are what `latest.json` carries and what
+# `tauri-plugin-updater` verifies. They say NOTHING about whether the `.rpm`
+# itself is signed, and on Fedora 45+ those are two different requirements —
+# `%_pkgverify_level all` makes `rpm -U`, the exact command the updater runs,
+# refuse a package with no OpenPGP signature, with
+# `does not verify: no signature`.
+#
+# This repo has SHIPPED that shape: v0.2.1's rpm carries no header signature
+# (measured — `rpm -Kv Fulcrum-0.2.1-1.x86_64.rpm` prints
+# `Header OpenPGP signature: NOTFOUND` where archimedes' prints an RSA/SHA256
+# line), so every rpm host that updates in place gets a failure it cannot act on.
+#
+# It is a REFUSAL rather than a warning because the failure it prevents is
+# invisible everywhere else: the build is green, the manifest is valid, the
+# minisign signature verifies, and the only symptom is a user's update failing.
+# A gate that warns is a gate that gets waved off.
+#
+# WHAT IT NEEDS, AND WHAT IT REFUSES. Reading the header needs `rpm` on the
+# machine AND the payload on disk. The pipeline hands this script a signatures-only
+# directory, so the payload arrives through `--require-rpm-payload PATH`.
+#
+# FOUR outcomes, and only one of them is quiet:
+#
+#   * payload named + `rpm` present  → checked; no signature line REFUSES.
+#   * payload named, `rpm` absent    → a LOUD warning naming the command to run by
+#     hand. "We did not check" and "we checked and it passed" must never look alike.
+#   * payload named, file missing    → REFUSES (a typo'd path is not a no-rpm release).
+#   * payload NOT named              → REFUSES, unless `--no-rpm-payload` was typed.
+#
+# The last is the one that matters: keying the gate off "was the flag passed" makes
+# the skip reachable by an ERROR, and the manual recipe's `gh release download … ||
+# true` reaches it through a transient failure.
+if [[ -n "$rpm_sig" ]]; then
+  if [[ "$no_rpm_payload" == yes ]]; then
+    # Typed, and announced: the operator has said this release ships no rpm, so
+    # there is nothing to check and the log says so rather than staying silent.
+    printf 'note: --no-rpm-payload was given — %s claims the rpm slot but its OpenPGP signature is NOT checked, on the operator explicit say-so.\n' \
+      "$rpm_sig" >&2
+  elif [[ -z "$require_rpm_payload" ]]; then
+    fail "%s claims the rpm slot but no --require-rpm-payload PATH was given — pass the .rpm you downloaded, or pass --no-rpm-payload to say this release ships no rpm; composing without the check is how an unsigned rpm reaches a release" \
+      "$rpm_sig"
+  elif ! command -v rpm >/dev/null 2>&1; then
+    printf 'warning: --require-rpm-payload %s was given but `rpm` is not on PATH, so its OpenPGP signature could NOT be checked. Run `rpm -Kv %s` on a machine that has rpm.\n' \
+      "$require_rpm_payload" >&2
+  elif [[ ! -f "$require_rpm_payload" ]]; then
+    fail "--require-rpm-payload names a file that is not there: $require_rpm_payload"
+  else
+    # ── WHY THIS IS `rpm -Kv` AND NOT `%{SIGPGP:pgpsig}` ─────────────────────────────
+    # A query format string is the obvious instrument and it does not work: on
+    # rpm 6.1.0 (Fedora 45) `%{SIGPGP:pgpsig}` returns `(none)` for EVERY
+    # package — archimedes measured it across 12 rpms on a Fedora host and got
+    # ZERO signatures, including ones `rpm -Kv` reports as signed, so a gate
+    # keyed on it rejected every correctly-signed rpm and killed the manifest job
+    # on the very release meant to ship one.
+    #
+    # `rpm -Kv` DOES discriminate:
+    #
+    #   signed:    Header OpenPGP V4 RSA/SHA256 signature, key ID <hex>: NOKEY
+    #              Header OpenPGP signature: NOTFOUND
+    #   unsigned:  Header OpenPGP signature: NOTFOUND
+    #
+    # `NOKEY` is NOT a failure here — it means "signed by a key this keyring does
+    # not have", which is exactly right for a build machine signing with a key the
+    # runner has never seen. Do NOT test for `OK` and do NOT use bare `rpm -K`'s
+    # exit status: both read NOKEY as failure and would reject a correct rpm.
+    # The discriminator is the PRESENCE OF THE SIGNATURE LINE, nothing else.
+    #
+    # (MEASURED end-to-end for this repo: an rpm built and signed with
+    # `keys/fulcrum-rpm-key.asc`'s keypair prints
+    # `Header OpenPGP V4 RSA/SHA512 signature, key ID c0201b3adbc3bf4c: NOKEY`
+    # and passes the grep below; the same rpm unsigned prints no line and fails.)
+    rpm_kv_output="$(rpm -Kv "$require_rpm_payload" 2>/dev/null || true)"
+    if ! printf '%s\n' "$rpm_kv_output" | grep -qE 'Header (OpenPGP )?[A-Za-z0-9/ ]*signature, key (ID|fingerprint)'; then
+      fail "$require_rpm_payload is UNSIGNED (rpm -Kv reports no signature line) — Fedora 45+ sets %_pkgverify_level all, so \`rpm -U\`, which is what the in-app updater runs, refuses it with \"does not verify: no signature\" and every in-place rpm update of this release fails. Sign it at build time by setting TAURI_SIGNING_RPM_KEY (the ASCII-armored OpenPGP PRIVATE key) in the build environment; see docs/agents/releasing.md."
+    fi
+    printf 'rpm: %s carries an OpenPGP signature (%s)\n' "$require_rpm_payload" \
+      "$(printf '%s\n' "$rpm_kv_output" | grep -oE 'Header [A-Za-z0-9/ ]*signature, key (ID|fingerprint): [A-Za-z0-9]+' | head -1)" >&2
+  fi
 fi
 
 # --- emit -------------------------------------------------------------------
