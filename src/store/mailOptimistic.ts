@@ -110,9 +110,11 @@ function removesFromCurrentView(
     case "moveToMailbox":
       return activeMailboxId !== null && mutation.mailboxId !== activeMailboxId;
     case "junk":
-      // Mirrors `archive`: junking from the Inbox removes the row; junking while
-      // already viewing Junk does not remove it (the row simply changes flag).
-      return activeRole !== "junk";
+      // The DESTINATION depends on the polarity, so unlike archive/trash this is
+      // not `activeRole !== <one constant>`: junk lands in the Junk mailbox,
+      // un-junk lands in INBOX (the stated guess in `mutate.rs`). The row leaves
+      // the current view unless the view IS the destination.
+      return activeRole !== (mutation.junk ? "junk" : "inbox");
     case "markSeen":
     case "setFlagged":
       return false;

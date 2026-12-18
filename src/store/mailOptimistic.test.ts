@@ -211,23 +211,97 @@ describe("mailOptimistic", () => {
     // button label never flips and nothing reddens.
     expect(junked.activeThread!.messages[0]!.isJunk).toBe(true);
 
-    const unjunked = applyOptimisticMutation(
+    // Un-junking while the active role is Junk is now the REMOVAL direction
+    // (the destination is INBOX, not this view) — asserted in the polarity
+    // case below; only the "stays" half remains here.
+  });
+
+  it("removes junk rows only when the current view is not the mutation's destination", () => {
+    // Four-way polarity table for `removesFromCurrentView`'s junk arm: junk
+    // lands in the Junk mailbox, un-junk lands in INBOX, so the row leaves the
+    // view unless the view IS the destination.
+    const junkedFromInbox = applyOptimisticMutation(
       {
-        threads: [t1],
+        threads: [thread("t1", { unreadCount: 1 })],
         searchResults: null,
-        mailboxes: [JUNK],
+        mailboxes: [INBOX, JUNK],
+        activeMailboxId: "mb_inbox",
+        activeThreadId: "t1",
+        activeThread: detail("t1"),
+      },
+      "t1",
+      { kind: "junk", junk: true },
+    );
+    expect(junkedFromInbox.threads).toEqual([]);
+    expect(junkedFromInbox.activeThread).toBeNull();
+    expect(junkedFromInbox.removedActive).toBe(true);
+    expect(junkedFromInbox.noticeMessage).toBe("Reported as junk");
+
+    const junkedInJunk = applyOptimisticMutation(
+      {
+        threads: [thread("t1", { mailboxIds: ["mb_junk"], unreadCount: 0 })],
+        searchResults: null,
+        mailboxes: [INBOX, JUNK],
         activeMailboxId: "mb_junk",
         activeThreadId: "t1",
         activeThread: {
-          summary: t1,
+          summary: thread("t1", { mailboxIds: ["mb_junk"], unreadCount: 0 }),
+          messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: false })],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: true },
+    );
+    expect(junkedInJunk.threads).toHaveLength(1);
+    expect(junkedInJunk.activeThread!.messages[0]!.isJunk).toBe(true);
+
+    const unjunkedFromJunk = applyOptimisticMutation(
+      {
+        threads: [
+          thread("t1", { mailboxIds: ["mb_junk"], unreadCount: 1 }),
+          thread("t2", { mailboxIds: ["mb_junk"], unreadCount: 0 }),
+        ],
+        searchResults: null,
+        // Non-zero unread counts so the badge-decrement assertion cannot pass
+        // vacuously at 0.
+        mailboxes: [INBOX, { ...JUNK, totalThreads: 2, unreadThreads: 2 }],
+        activeMailboxId: "mb_junk",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: thread("t1", { mailboxIds: ["mb_junk"], unreadCount: 1 }),
           messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: true })],
         },
       },
       "t1",
       { kind: "junk", junk: false },
     );
-    expect(unjunked.noticeMessage).toBe("Reported as not junk");
-    expect(unjunked.activeThread!.messages[0]!.isJunk).toBe(false);
+    expect(unjunkedFromJunk.threads.map((t) => t.id)).toEqual(["t2"]);
+    expect(unjunkedFromJunk.activeThreadId).toBe("t2");
+    expect(unjunkedFromJunk.activeThread).toBeNull();
+    expect(unjunkedFromJunk.removedActive).toBe(true);
+    // The Junk badge drops: unread decrement fires on the removal path.
+    expect(
+      unjunkedFromJunk.mailboxes.find((mb) => mb.id === "mb_junk")!.unreadThreads,
+    ).toBe(1);
+    expect(unjunkedFromJunk.noticeMessage).toBe("Reported as not junk");
+
+    const unjunkedInInbox = applyOptimisticMutation(
+      {
+        threads: [thread("t1", { unreadCount: 0 })],
+        searchResults: null,
+        mailboxes: [INBOX, JUNK],
+        activeMailboxId: "mb_inbox",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: thread("t1", { unreadCount: 0 }),
+          messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: true })],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: false },
+    );
+    expect(unjunkedInInbox.threads).toHaveLength(1);
+    expect(unjunkedInInbox.activeThread!.messages[0]!.isJunk).toBe(false);
   });
 });
 

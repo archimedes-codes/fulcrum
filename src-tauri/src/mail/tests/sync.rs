@@ -23,9 +23,11 @@ use crate::mail::db::MailDb;
 use crate::mail::error::MailError;
 use crate::mail::provider::{ChangeSignal, MailProvider, SyncChangesOutcome, SyncDelta};
 use crate::mail::service::{MailService, EVENT_OUTBOX_UPDATED};
+use crate::mail::sync::ingest_raw_message;
 use crate::mail::types::{
-    AccountSyncStatus, AuthKind, DiscoveredAccount, DraftInput, MailAccount, MailMutation, Mailbox,
-    OutboxStatus, ProviderCapabilities, ProviderKind, RawMailMessage, SavedDraft, SearchHit,
+    AccountSyncStatus, AuthKind, DiscoveredAccount, DraftInput, EmailAddress, MailAccount,
+    MailMessage, MailMutation, Mailbox, OutboxStatus, ProviderCapabilities, ProviderKind,
+    RawMailMessage, SavedDraft, SearchHit,
 };
 
 struct NoopSink;
@@ -445,5 +447,85 @@ impl EventSink for RecordingSink {
             .lock()
             .unwrap()
             .push((event.to_string(), payload));
+    }
+}
+
+/// THE FLAG COPY THROUGH INGEST. The `RawMailMessage → MailMessage` conversion in
+/// `ingest_raw_message` copies `is_junk` alongside `is_seen`/`is_flagged`/
+/// `is_draft` — a copy that nothing asserted: the db round-trip test builds a
+/// `MailMessage` with `is_junk = true` directly, bypassing ingest, so dropping
+/// the field from the copy left the suite green while every synced `$junk`
+/// message silently read as NOT junk forever (Junk badge stays full, the
+/// banner-count exclusion never fires).
+///
+/// ⚠ Why not the `$junk` keyword parse itself: the JMAP keyword extraction
+/// (`jmap/parse.rs`'s `parse_email`, private to a module the test children are
+/// siblings of, and reached over the wire only by `wiremock`, which no mail
+/// test stands up) is the one seam this file cannot legitimately drive. What
+/// IS assertable here is that the parsed flag SURVIVES the conversion that
+/// every provider's messages flow through before storage.
+#[test]
+fn ingest_copies_the_provider_junk_flag_onto_the_stored_message() {
+    let junked = raw_fixture("e_junk");
+    assert!(
+        junked.is_junk,
+        "fixture sanity: the raw message must arrive flagged"
+    );
+    let stored: MailMessage = ingest_raw_message("acc_1", junked);
+    assert!(
+        stored.is_junk,
+        "ingest_raw_message dropped the provider's junk flag: a $junk message \
+         would persist as NOT junk and reappear in every junk-aware filter"
+    );
+
+    // The negative half, so the assertion above cannot pass on an unconditional
+    // `true`: an ordinary message must keep `false` through the same conversion.
+    let mut ordinary = raw_fixture("e_ordinary");
+    ordinary.is_junk = false;
+    let stored_ordinary = ingest_raw_message("acc_1", ordinary);
+    assert!(
+        !stored_ordinary.is_junk,
+        "an ordinary message must not come out of ingest flagged as junk"
+    );
+}
+
+/// A minimal `RawMailMessage` in the shape a provider delta delivers: one
+/// unread, non-draft message in an Inbox membership.
+fn raw_fixture(id: &str) -> RawMailMessage {
+    RawMailMessage {
+        id: id.into(),
+        thread_id: format!("t_{id}"),
+        mailbox_ids: vec!["mb_inbox".into()],
+        from: vec![EmailAddress {
+            name: None,
+            email: "sender@example.com".into(),
+        }],
+        to: vec![EmailAddress {
+            name: None,
+            email: "alice@fastmail.com".into(),
+        }],
+        cc: Vec::new(),
+        bcc: Vec::new(),
+        reply_to: Vec::new(),
+        subject: "Subject".into(),
+        received_at: 1_700_000_000_000,
+        sent_at: Some(1_700_000_000_000),
+        preview: "preview".into(),
+        text_body: Some("body".into()),
+        html_body_raw: None,
+        is_seen: false,
+        is_flagged: false,
+        is_draft: false,
+        is_junk: true,
+        auth_results_header: None,
+        list_unsubscribe: None,
+        list_id: None,
+        precedence: None,
+        auto_submitted: None,
+        message_id: None,
+        in_reply_to: Vec::new(),
+        references: Vec::new(),
+        has_calendar_part: false,
+        attachments: Vec::new(),
     }
 }
