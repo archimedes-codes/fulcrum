@@ -296,7 +296,22 @@ install_rpm() {
       say "  [dry-run] checked 'rpm -Kv $name' for an OpenPGP header signature (nothing downloaded, so a real run reads the header and refuses an unsigned package here)"
     elif printf '%s\n' "$kv" | grep -qE 'Header (OpenPGP )?[A-Za-z0-9/ ]*signature, key (ID|fingerprint)'; then
       signed=yes
-      say "Package signature verified: $(printf '%s\n' "$kv" | grep -oE 'Header [A-Za-z0-9/ ]*signature, key (ID|fingerprint): [A-Za-z0-9]+' | head -1)"
+      # THE WHOLE SIGNATURE LINE, not a regex-scraped fragment of it. The previous
+      # version required a colon after `key ID` and real `rpm -Kv` prints none:
+      # MEASURED on the published v0.2.2 rpm, the line is
+      # `Header OpenPGP V4 RSA/SHA256 signature, key ID c0201b3adbc3bf4c: NOKEY`
+      # — the colon comes AFTER the key id, so the pattern matched nothing and the
+      # script said "Package signature verified: " with an EMPTY value while
+      # claiming a verification it had just performed. The detection grep above
+      # passed, which is why the branch was still reached.
+      # ⚠ ONE `awk`, and no `head`/`sed`. The stub PATH this mode runs under
+      # whitelists `awk` and NOT `head`, which is what the previous `| head -1`
+      # hit: MEASURED in --self-test, `line 299: head: command not found` on
+      # stderr while the case still went green, because the needle was matched on
+      # stdout. A message built from a command the case's PATH does not have is a
+      # message that silently loses its value — the same class of bug as the
+      # empty value the regex change above is fixing.
+      say "Package signature verified: $(printf '%s\n' "$kv" | awk '/Header [A-Za-z0-9\/ ]*signature, key (ID|fingerprint)/ {sub(/^[[:space:]]*/, ""); print; exit}')"
     fi
   fi
 
@@ -328,6 +343,21 @@ install_rpm() {
     say "  [dry-run] would verify the key fingerprint is $EXPECTED_KEY_FP"
   else
     local fp
+    # THE DOWNLOAD, and it is the whole point of this block. `KEY_URL` was
+    # declared at the top and then never used: the fingerprint check ran `gpg`
+    # against `$TMP/fulcrum-rpm-key.asc` for a file nothing had fetched, so it
+    # read an ABSENT path, got no output, and refused every rpm host with
+    # "got unreadable" — a correct refusal fired on a bug, which is the loudest
+    # possible way to be wrong. MEASURED end-to-end on 0.2.2: the package
+    # verified, then the key check refused before the download it was checking.
+    #
+    # ⚠ A fetch failure is NOT the fingerprint refusal. `die` here says the key
+    # could not be downloaded; only a key that WAS downloaded and hashes to
+    # something else is refused below. Collapsing the two would print "not the
+    # release key" for a network blip and teach a user to distrust a check that
+    # had not run.
+    curl -fsSL --retry 3 -o "$key" "$KEY_URL" ||
+      die "could not download the release signing key from $KEY_URL"
     # ONE source for the fingerprint, and it is the downloaded file's.
     fp="$(gpg --show-keys --with-colons "$key" 2>/dev/null | awk -F: '/^fpr/{print $10; exit}')" || true
     [[ "$fp" == "$EXPECTED_KEY_FP" ]] ||
@@ -584,7 +614,7 @@ EOF
   # fingerprint that is NOT the expected one. The key fetch has to succeed for the
   # comparison to be reached, so this stubs `curl` as a success that writes a file.
   st_key_case() {
-    local label="$1" want="$2" arch="$3" needle="$4" present="$5" case_env="${6:-}"
+    local label="$1" want="$2" arch="$3" needle="$4" present="$5" case_env="${6:-}" forbid="${7:-}"
     local case_bin="$st_root/bink-$RANDOM"
     rm -rf "$case_bin"; mkdir -p "$case_bin"
     cat >"$case_bin/uname" <<EOF
@@ -606,6 +636,17 @@ EOF
     cat >"$case_bin/curl" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+# `STUB_KEY_CURL_FAIL=1` refuses the KEY download and nothing else.
+for arg in "$@"; do
+  case "$arg" in
+    *fulcrum-rpm-key.asc)
+      if [[ "${STUB_KEY_CURL_FAIL:-0}" == 1 ]]; then
+        printf 'curl: (6) could not resolve host (stubbed)\n' >&2
+        exit 6
+      fi
+      ;;
+  esac
+done
 for arg in "$@"; do
   case "$prev" in -o) printf 'not the release key\n' >"$arg" ;; esac
   prev="$arg"
@@ -613,6 +654,15 @@ done
 exit 0
 EOF
     # THE stub that decides this case: a fingerprint that is not the real one.
+    #
+    # ⚠ IT ANSWERS FOR A FILE THAT IS NOT THERE, so on its own it cannot tell
+    # "read the downloaded key and got a wrong fingerprint" from "read a path
+    # nobody fetched". MEASURED: the download was absent for the whole life of
+    # this case and it was GREEN, because the refusal it expects is the one the
+    # bug produced too (the absent file makes `gpg` print nothing, and the
+    # `${fp:-unreadable}` fallback says the same sentence). The case's own
+    # forbidden needle — `unreadable` — is what closes that hole: a refusal that
+    # blames an absent file is not the refusal this case is named for.
     cat >"$case_bin/gpg" <<'EOF'
 #!/usr/bin/env bash
 echo "fpr:::::::::0000000000000000000000000000000000000000:"
@@ -642,6 +692,14 @@ EOF
     fi
     if [[ -n "$needle" ]] && [[ "$out" != *"$needle"* ]]; then
       printf 'FAIL %s (exit %s was right, but output lacked %q)\n%s\n' "$label" "$want" "$needle" "$out"
+      st_fail=$((st_fail + 1)); return
+    fi
+    # A SECOND needle that must be ABSENT. A case whose only assertion is a
+    # positive substring can pass on a message that prints both the right thing
+    # and the wrong one; the download-failure refusal has to NOT blame the
+    # fingerprint, or the two refusals are one refusal with two spellings.
+    if [[ -n "$forbid" ]] && [[ "$out" == *"$forbid"* ]]; then
+      printf 'FAIL %s (output should not have contained %q)\n%s\n' "$label" "$forbid" "$out"
       st_fail=$((st_fail + 1)); return
     fi
     printf 'ok   %s\n' "$label"
@@ -689,7 +747,31 @@ EOF
   #      both harnesses green, because every case ran --dry-run, and a dry-run
   #      only prints the constant.
   st_key_case "a key whose fingerprint does not match is refused" 1 "x86_64" \
-    "the downloaded key is NOT the release key" "rpm" "STUB_RPM_SIGNED=yes"
+    "the downloaded key is NOT the release key" "rpm" "STUB_RPM_SIGNED=yes" "unreadable"
+
+  # 2a'''. THE VERIFIED LINE HAS A VALUE IN IT. `Package signature verified: ` with
+  #        nothing after the colon is what a regex-scraped fragment produces when
+  #        the pattern misses — MEASURED on the published v0.2.2 rpm, exactly
+  #        that. The needle is the signature line itself, so an empty value fails.
+  st_key_case "the verified-package line names the signature it read" 1 "x86_64" \
+    "Package signature verified: Header OpenPGP V4 RSA/SHA256 signature, key ID abcdef0123456789" "rpm" "STUB_RPM_SIGNED=yes"
+
+  # 2a''. THE DOWNLOAD, which is the bug this case exists for. Every case above
+  #       was green while `install.sh` downloaded NOTHING: it declared `KEY_URL`,
+  #       never fetched it, and refused every rpm host with "not the release key
+  #       (got unreadable)" — a correct refusal fired on a bug. MEASURED on
+  #       v0.2.2's own release, by a user running the published one-liner.
+  #
+  #       The needle is the DIFFERENT message. A failed fetch has to say so; only
+  #       a key that was downloaded and hashes to something else is a fingerprint
+  #       refusal. Collapsing the two prints "not the release key" for a network
+  #       blip and teaches a user to distrust a check that never ran.
+  st_key_case "a key that cannot be DOWNLOADED is refused for that, not as a wrong key" 1 "x86_64" \
+    "could not download the release signing key" "rpm" "STUB_RPM_SIGNED=yes STUB_KEY_CURL_FAIL=1" \
+    "refusing to import it"
+  # …and the fingerprint refusal must STILL fire when the key downloads fine and
+  # is the wrong key. That is the case above; these two together are what make
+  # "one refusal, two spellings" impossible to reintroduce.
 
   # 2b. The escape hatches. `appimage` re-points the platform; an unknown value is
   #     refused rather than ignored, because a typo'd FORCE that silently did
