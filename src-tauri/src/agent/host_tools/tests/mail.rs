@@ -376,6 +376,8 @@ async fn organize_mail_supports_only_reversible_actions() {
                 mailbox_id: "mb_archive".into(),
             },
         ),
+        ("junk", json!({}), MailMutation::Junk { junk: true }),
+        ("unjunk", json!({}), MailMutation::Junk { junk: false }),
     ] {
         let mut params = json!({
             "account_id": "acc_1",
@@ -436,6 +438,8 @@ async fn organize_mail_supports_only_reversible_actions() {
         .await
         .expect_err("destructive action must fail");
         assert!(err.contains(forbidden), "unexpected err: {err}");
+        assert!(err.contains("junk"), "refusal must list `junk`: {err}");
+        assert!(err.contains("unjunk"), "refusal must list `unjunk`: {err}");
     }
 }
 
