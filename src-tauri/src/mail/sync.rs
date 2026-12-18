@@ -578,6 +578,13 @@ impl MailService {
                 !existing_ids.contains(&msg.id)
                     && !msg.is_seen
                     && !msg.is_draft
+                    // ⚠ Junk must be excluded from the BANNER too, not just from
+                    // the watermark count: inbox membership is the only reason a
+                    // junked message is currently excluded here, and a spam
+                    // message that lands in Inbox with `$junk` set would pass.
+                    // Without this the banner would still fire on mail the count
+                    // already silenced.
+                    && !msg.is_junk
                     && msg.mailbox_ids.iter().any(|mb| inbox_ids.contains(mb))
             })
             .collect();
