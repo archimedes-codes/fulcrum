@@ -25,7 +25,7 @@ const DEFAULT_MAIL_SETTINGS: MailSettings = {
   notifyNewMail: true,
   markReadOnView: true,
   remoteImageAllowedDomains: [],
-  previewActions: ["archive", "star", "markRead"],
+  previewActions: ["archive", "star", "markRead", "junk"],
 };
 
 function makeAccount(overrides: Partial<MailAccount> = {}): MailAccount {
@@ -320,7 +320,7 @@ describe("EmailSection", () => {
     expect(saveSettings).toHaveBeenCalledWith({
       ...DEFAULT_MAIL_SETTINGS,
       remoteImageAllowedDomains: ["github.com"],
-      previewActions: ["archive", "star", "markRead", "trash"],
+      previewActions: ["archive", "star", "markRead", "junk", "trash"],
     });
 
     fireEvent.click(
@@ -329,6 +329,35 @@ describe("EmailSection", () => {
     expect(saveSettings).toHaveBeenCalledWith({
       ...DEFAULT_MAIL_SETTINGS,
       remoteImageAllowedDomains: [],
+    });
+  });
+
+  it("toggles the Junk quick action off and back on", () => {
+    useMail.setState({
+      loadedOnce: true,
+      accounts: [],
+      settings: { ...DEFAULT_MAIL_SETTINGS },
+    });
+    const saveSettings = vi
+      .spyOn(useMail.getState(), "saveSettings")
+      .mockResolvedValue(undefined);
+
+    render(<EmailSection />);
+
+    // Junk sits between Mark read and Trash in PREVIEW_ACTION_OPTIONS, so it is
+    // saved in that order — `handleTogglePreviewAction` re-orders to the
+    // catalog rather than to click order.
+    fireEvent.click(screen.getByRole("button", { name: "Junk" }));
+    expect(saveSettings).toHaveBeenCalledWith({
+      ...DEFAULT_MAIL_SETTINGS,
+      previewActions: ["archive", "star", "markRead"],
+    });
+
+    // Toggled back on, Junk returns to its catalog slot and not to the end.
+    fireEvent.click(screen.getByRole("button", { name: "Junk" }));
+    expect(saveSettings).toHaveBeenLastCalledWith({
+      ...DEFAULT_MAIL_SETTINGS,
+      previewActions: ["archive", "star", "markRead", "junk"],
     });
   });
 });
