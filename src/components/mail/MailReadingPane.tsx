@@ -509,6 +509,7 @@ export default function MailReadingPane() {
   const { summary, messages } = activeThread;
   const allMessageIds = messages.map((m) => m.id);
   const allSeen = messages.every((m) => m.isSeen);
+  const allJunk = messages.every((m) => m.isJunk);
   const latest = messages[messages.length - 1];
   // A thread whose newest message is a draft IS a draft the user wrote, not a
   // message they received. `MailMessage.isDraft` has been on the wire since the
@@ -608,6 +609,21 @@ export default function MailReadingPane() {
           >
             <MailOpen className="size-3.5" />
             {allSeen ? "Mark unread" : "Mark read"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              void mutateSelected(allMessageIds, {
+                kind: "junk",
+                junk: !allJunk,
+              })
+            }
+            className="text-foreground-subtle hover:text-foreground"
+          >
+            <ShieldAlert className="size-3.5" />
+            {allJunk ? "Not junk" : "Junk"}
           </Button>
           <Button
             type="button"

@@ -81,6 +81,19 @@ function thread(
   };
 }
 
+const JUNK: Mailbox = {
+  id: "mb_junk",
+  accountId: "acc_1",
+  name: "Junk",
+  parentId: null,
+  role: "junk",
+  sortOrder: 2,
+  totalEmails: 0,
+  unreadEmails: 0,
+  totalThreads: 0,
+  unreadThreads: 0,
+};
+
 describe("mailOptimistic", () => {
   it("extracts and normalizes sender domains", () => {
     expect(senderDomainOf("NoReply@GitHub.COM")).toBe("github.com");
@@ -166,6 +179,56 @@ describe("mailOptimistic", () => {
     expect(read.mailboxes[0]!.unreadThreads).toBe(0);
     expect(read.noticeMessage).toBe("Marked as read");
   });
+
+  it("reports junk optimistically: the notice names the action and the active thread's messages flip in place", () => {
+    const t1 = thread("t1", { unreadCount: 0, mailboxIds: ["mb_junk"] });
+
+    // Active role is Junk, so junking does NOT remove the row (mirrors how
+    // archiving from the Archive keeps it); the row stays and the message
+    // mapper is what flips the flag.
+    const junked = applyOptimisticMutation(
+      {
+        threads: [t1],
+        searchResults: null,
+        mailboxes: [JUNK],
+        activeMailboxId: "mb_junk",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: t1,
+          messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: false })],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: true },
+    );
+
+    // `describeMutationAction` has no test that calls it by name; every notice
+    // case asserts it indirectly, and this one continues that pattern.
+    expect(junked.noticeMessage).toBe("Reported as junk");
+    // The SILENT hole: the message mapper is not an exhaustive switch, so a new
+    // union member compiles cleanly against it. This assertion is the only thing
+    // that catches a missing `junk` branch — without it the reading pane's
+    // button label never flips and nothing reddens.
+    expect(junked.activeThread!.messages[0]!.isJunk).toBe(true);
+
+    const unjunked = applyOptimisticMutation(
+      {
+        threads: [t1],
+        searchResults: null,
+        mailboxes: [JUNK],
+        activeMailboxId: "mb_junk",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: t1,
+          messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: true })],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: false },
+    );
+    expect(unjunked.noticeMessage).toBe("Reported as not junk");
+    expect(unjunked.activeThread!.messages[0]!.isJunk).toBe(false);
+  });
 });
 
 /**
@@ -210,6 +273,7 @@ function makeMessage(over: Partial<MailMessage> = {}): MailMessage {
     isSeen: false,
     isFlagged: false,
     isDraft: false,
+    isJunk: false,
     smartCategory: "people",
     authResults: null,
     listUnsubscribe: null,

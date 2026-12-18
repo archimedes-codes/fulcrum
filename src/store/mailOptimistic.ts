@@ -58,6 +58,8 @@ export function describeMutationAction(mutation: MailMutation): string {
       return mutation.seen ? "Marked as read" : "Marked as unread";
     case "setFlagged":
       return mutation.flagged ? "Starred" : "Removed star";
+    case "junk":
+      return mutation.junk ? "Reported as junk" : "Reported as not junk";
   }
 }
 
@@ -72,7 +74,7 @@ export function defaultMailSettings(): MailSettings {
     notifyNewMail: true,
     markReadOnView: true,
     remoteImageAllowedDomains: [],
-    previewActions: ["archive", "star", "markRead"],
+    previewActions: ["archive", "star", "markRead", "junk"],
   };
 }
 
@@ -107,6 +109,10 @@ function removesFromCurrentView(
       return activeRole !== "trash";
     case "moveToMailbox":
       return activeMailboxId !== null && mutation.mailboxId !== activeMailboxId;
+    case "junk":
+      // Mirrors `archive`: junking from the Inbox removes the row; junking while
+      // already viewing Junk does not remove it (the row simply changes flag).
+      return activeRole !== "junk";
     case "markSeen":
     case "setFlagged":
       return false;
@@ -126,6 +132,9 @@ function updateSummary(
     case "setFlagged":
       return { ...summary, isFlagged: mutation.flagged };
     default:
+      // Deliberate no-op, not an oversight: `junk` (and the others here) carry no
+      // thread-summary state — `MailThreadSummary` has no `isJunk` field — and the
+      // message-level flag lives on the active thread's messages instead.
       return summary;
   }
 }
@@ -240,6 +249,7 @@ export function applyOptimisticMutation(
         if (mutation.kind === "setFlagged") {
           return { ...m, isFlagged: mutation.flagged };
         }
+        if (mutation.kind === "junk") return { ...m, isJunk: mutation.junk };
         return m;
       }),
     };

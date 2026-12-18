@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type {
   MailAccount,
   MailMessage,
+  MailSettings,
   MailThreadDetail,
   MailThreadSummary,
 } from "../../lib/tauri";
@@ -166,6 +167,7 @@ describe("MailThreadList r shortcut on a draft", () => {
       isSeen: true,
       isFlagged: false,
       isDraft: true,
+      isJunk: false,
       smartCategory: "people",
       authResults: null,
       listUnsubscribe: null,
@@ -356,5 +358,131 @@ describe("MailThreadList r shortcut on a draft", () => {
 
     fireEvent.click(pill);
     expect(setSmartFilter).toHaveBeenCalledWith("all");
+  });
+});
+
+/**
+ * THE JUNK SURFACES IN THIS COMPONENT: the hover-bar button and the `n`/`u`
+ * keyboard shortcuts. `j` is TAKEN (next-thread navigation), so the junk keys
+ * are `n` (report junk) and `u` (report not junk) — both measured free against
+ * every other listener in the app (`f` needs Cmd/Ctrl, `/`, `j`, `k`, `c`, `e`,
+ * `s`, `r` are `MailThreadList`'s own; `useAppShortcuts` claims Cmd/Ctrl+J only,
+ * which the handler's modifier guard already excludes).
+ */
+describe("MailThreadList junk actions", () => {
+  function makeMessage(over: Partial<MailMessage> = {}): MailMessage {
+    return {
+      id: "M_JUNK",
+      accountId: "acc_1",
+      threadId: "t1",
+      mailboxIds: ["mb_inbox"],
+      from: [{ name: "Carol", email: "carol@example.com" }],
+      to: [{ name: "Alice", email: "alice@fastmail.com" }],
+      cc: [],
+      bcc: [],
+      replyTo: [],
+      subject: "Win a prize now",
+      receivedAt: 1_700_000_000_000,
+      sentAt: 1_700_000_000_000,
+      preview: "preview",
+      textBody: "the body",
+      htmlBodySanitized: null,
+      hasRemoteImages: false,
+      isSeen: true,
+      isFlagged: false,
+      isDraft: false,
+      isJunk: false,
+      smartCategory: "people",
+      authResults: null,
+      listUnsubscribe: null,
+      messageId: null,
+      inReplyTo: [],
+      references: [],
+      attachments: [],
+      ...over,
+    };
+  }
+
+  const JUNK_SETTINGS: MailSettings = {
+    undoSendSecs: 8,
+    translationModel: null,
+    syncDays: 90,
+    maxBootstrapThreads: 500,
+    blobCacheMb: 256,
+    autoSuggestSpaces: false,
+    notifyNewMail: true,
+    markReadOnView: true,
+    remoteImageAllowedDomains: [],
+    previewActions: ["archive", "trash", "star", "markRead", "junk"],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetStores();
+    useMail.setState({
+      accounts: [ACCOUNT_1],
+      activeAccountId: "acc_1",
+      activeMailboxId: "mb_inbox",
+      threads: [makeThread("t1")],
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("renders a Report as junk hover button that mutates without selecting the thread", () => {
+    const mutateThread = vi.fn().mockResolvedValue(undefined);
+    const selectThread = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mutateThread,
+      selectThread,
+      settings: JUNK_SETTINGS,
+    });
+    render(<MailThreadList />);
+
+    const junk = screen.getByRole("button", { name: "Report as junk" });
+    expect(junk).toBeTruthy();
+
+    fireEvent.click(junk);
+    expect(mutateThread).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "t1" }),
+      { kind: "junk", junk: true },
+    );
+    expect(selectThread).not.toHaveBeenCalled();
+  });
+
+  it("n dispatches { kind: junk, junk: true } for the active thread's messages", () => {
+    const mutateSelected = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mutateSelected,
+      activeThreadId: "t1",
+      activeThread: { summary: makeThread("t1"), messages: [makeMessage()] },
+    });
+    render(<MailThreadList />);
+
+    fireEvent.keyDown(window, { key: "n" });
+
+    expect(mutateSelected).toHaveBeenCalledWith(["M_JUNK"], {
+      kind: "junk",
+      junk: true,
+    });
+  });
+
+  it("u dispatches { kind: junk, junk: false } for the active thread's messages", () => {
+    const mutateSelected = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mutateSelected,
+      activeThreadId: "t1",
+      activeThread: { summary: makeThread("t1"), messages: [makeMessage()] },
+    });
+    render(<MailThreadList />);
+
+    fireEvent.keyDown(window, { key: "u" });
+
+    expect(mutateSelected).toHaveBeenCalledWith(["M_JUNK"], {
+      kind: "junk",
+      junk: false,
+    });
   });
 });

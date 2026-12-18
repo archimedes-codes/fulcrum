@@ -104,6 +104,7 @@ export interface MailMessage {
   isSeen: boolean;
   isFlagged: boolean;
   isDraft: boolean;
+  isJunk: boolean;
   smartCategory: SmartCategory;
   authResults: AuthHeaderResult | null;
   listUnsubscribe: string | null;
@@ -231,7 +232,8 @@ export type MailMutation =
   | { kind: "setFlagged"; flagged: boolean }
   | { kind: "archive" }
   | { kind: "moveToMailbox"; mailboxId: string }
-  | { kind: "trash" };
+  | { kind: "trash" }
+  | { kind: "junk"; junk: boolean };
 
 export type MailPreviewAction =
   | "archive"
