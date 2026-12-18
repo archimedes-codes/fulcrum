@@ -233,7 +233,12 @@ export type MailMutation =
   | { kind: "moveToMailbox"; mailboxId: string }
   | { kind: "trash" };
 
-export type MailPreviewAction = "archive" | "trash" | "star" | "markRead";
+export type MailPreviewAction =
+  | "archive"
+  | "trash"
+  | "star"
+  | "markRead"
+  | "junk";
 
 export interface MailSettings {
   undoSendSecs: number;
