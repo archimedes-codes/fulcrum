@@ -368,18 +368,32 @@ impl MailDb {
             return Ok(None);
         };
 
+        // ⚠ THE COUNT AND THE ADVANCE BELOW ARE DELIBERATELY ASYMMETRIC: the count
+        // EXCLUDES junk, the advance does NOT. Junk must not chime (`mail:new-mail`
+        // drives the renderer's arrival sound), but filtering the advance too would
+        // leave the watermark behind on a junk-only arrival, and the next real
+        // arrival would then be counted against a stale window — double-counting
+        // the junk message alongside the real one.
+        //
+        // What this does NOT do: it does not exclude a junk message that is ALSO in
+        // Inbox with `is_junk = 0` — a state the wire can produce. `is_junk` is the
+        // local mirror of `$junk`, written by `apply_mutation_locally` and by every
+        // sync's parse, so a server-side junk flag arrives with it on the next sync.
+        // That is the honest boundary; no more is claimed here.
         let count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM mail_messages
-                 WHERE account_id = ?1 AND received_at IS NOT NULL AND received_at > ?2",
+                 WHERE account_id = ?1 AND received_at IS NOT NULL AND received_at > ?2
+                   AND is_junk = 0",
                 params![account_id, watermark],
                 |row| row.get(0),
             )
             .map_err(db_err)?;
 
-        // Advance to the newest seen, which is >= watermark by construction. Done
-        // in the same locked connection as the count, so a second caller cannot
-        // read the same window and report the same arrivals twice.
+        // Advance to the newest seen — junk OR NOT — which is >= watermark by
+        // construction. Done in the same locked connection as the count, so a
+        // second caller cannot read the same window and report the same arrivals
+        // twice.
         let advanced = newest.unwrap_or(watermark).max(watermark);
         conn.execute(
             "UPDATE mail_sync_state SET new_mail_watermark_ms = ?2

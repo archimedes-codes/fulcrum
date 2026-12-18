@@ -831,6 +831,40 @@ fn two_arrivals_after_a_seed_are_counted_once_and_then_never_again() {
 }
 
 #[test]
+fn a_junk_arrival_does_not_count_as_new_mail_but_still_moves_the_watermark() {
+    // THE ASYMMETRY CASE. Junk must not chime, but the watermark must still move
+    // past it: if the predicate were also applied to the ADVANCE, a junk-only
+    // arrival would leave the watermark behind and the next real arrival would be
+    // counted against a stale window — double-counting the junk message. So this
+    // asserts BOTH halves; (a) alone passes against the over-filtered
+    // implementation, which is the failure the accounts.rs comment warns about.
+    let db = MailDb::open_in_memory().expect("in-memory db");
+    seed_account(&db, "acc_1");
+    seed_watermark(&db, "acc_1", Some(2_000));
+
+    // (a) A junk message newer than the watermark is not an arrival.
+    let mut spam = sample_msg("m_spam", "th_spam", 3_000, "you have won", "body");
+    spam.is_junk = true;
+    db.upsert_messages_and_rebuild_threads("acc_1", &[spam])
+        .expect("seed junk arrival");
+
+    assert_eq!(
+        db.count_and_advance_new_mail_watermark("acc_1")
+            .expect("watermark call"),
+        Some(0),
+        "a junk arrival must not be counted as new mail"
+    );
+
+    // (b) …but the watermark STILL advanced past the junk message's received_at.
+    // If the ADVANCE were filtered too, this would still be Some(2_000).
+    assert_eq!(
+        read_watermark(&db, "acc_1"),
+        Some(Some(3_000)),
+        "the watermark must advance past a junk arrival, or the next real arrival is double-counted"
+    );
+}
+
+#[test]
 fn the_migration_adds_the_column_to_a_database_made_before_it_existed() {
     // THE UPGRADE PATH. A `mail.db` written by the previous build has a
     // `mail_sync_state` with five columns; `CREATE TABLE IF NOT EXISTS` is a no-op
