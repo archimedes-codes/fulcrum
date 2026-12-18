@@ -415,22 +415,27 @@ async fn the_new_mail_banner_hands_the_delivery_seam_no_playable_clip_id() {
 /// harness that might deliver nothing at all proves nothing.
 #[tokio::test]
 async fn a_junk_flagged_arrival_does_not_fire_the_new_mail_banner() {
-    // THE SCHEDULE, and the harness quirk it works around: the inbox-repair
-    // bootstrap and the empty-queue fallback draw from the SAME delta queue, so
-    // a fixture must not place a banner-worthy message in the slot a repair
-    // consumes. Syncs 1 and 2 run inside the harness; the rest are below.
-    //   sync 1 — slot 1, junk in Inbox: SEEDS the watermark, no banner (seeding
-    //            case), and the message is now stored;
-    //   sync 1 repair bootstrap — slot 2, the SAME junk message again: a FULL
-    //            resync re-upserts it (idempotent) and skips the banner path;
-    //   sync 2 — slot 3, the junk message once more, same timestamp: the
-    //            watermark counts nothing, and `!is_junk` is the only thing
-    //            between this re-arrival and a banner — Inbox membership does
-    //            NOT exclude it here, so the FLAG clause alone is under test;
-    //   sync 3 — slots 4 AND 5, an ordinary unread Inbox message, NEWER (the
-    //            same delta twice: the db upsert is idempotent and the count
-    //            path fires once — the queue has slack, because a repair
-    //            bootstrap may consume a slot before the control lands): counts
+    // THE SCHEDULE. The harness runs two syncs before this body; the body runs
+    // two more. No repair bootstrap fires anywhere in the run: after slot 1 is
+    // stored, `inbox_needs_repair` compares expected (the Inbox mailbox's
+    // `total_threads`, capped by `MAX_INBOX_BOOTSTRAP_THREADS`) against the
+    // locally counted threads and gets 1 < 1 = false, so the queue is drawn
+    // ONLY by the delta path — one slot per sync, in order. The two harness
+    // syncs consume slots 1-2; the two body syncs consume 3-4; slot 5 below is
+    // slack so the control cannot miss if the schedule ever shifts.
+    //   sync 1 — slot 1, junk in Inbox: SEEDS the watermark, and this is the
+    //            REDDENING half: `existing_ids` is computed BEFORE the upsert,
+    //            so `e_junk` is not yet stored and passes the existence check —
+    //            `!msg.is_junk` is the only thing between this arrival and a
+    //            banner (the timestamp is the watermark's seed, not a counter);
+    //   sync 2 — slot 2, the junk message again: now suppressed by the
+    //            EXISTENCE check (`existing_ids` contains `e_junk`), same
+    //            timestamp counts nothing — no banner either way;
+    //   body sync 3 — slot 3, the junk message once more, same timestamp: the
+    //            watermark counts nothing, and `!is_junk` is again the only
+    //            thing between this re-arrival and a banner — Inbox membership
+    //            does NOT exclude it, so the FLAG clause alone is under test;
+    //   body sync 4 — slot 4, an ordinary unread Inbox message, NEWER: counts
     //            and must banner — the positive control.
     let (_dir, service, recorded) = harness_with_delivery_for(VecDeque::from([
         delta_with_one_new_inbox_junk_message("e_junk", 1_700_000_000_000),
@@ -450,9 +455,10 @@ async fn a_junk_flagged_arrival_does_not_fire_the_new_mail_banner() {
 
     // THE CONTROL: one ordinary, newer arrival must banner, or the absence
     // above could pass on a harness that never delivers at all.
-    // TWO control syncs: the queue's slack means the first may still be
-    // consuming the junk re-delivery (its own debug history proved the
-    // repair bootstrap eats slots), and the second delivers the control.
+    // TWO control syncs: per the schedule above the first delivers the control
+    // (slot 4); the second is the queue's slack — an empty queue answers
+    // NeedsFullResync, whose bootstrap draws an EMPTY delta that banners
+    // nothing, so the extra sync costs nothing if the schedule ever shifts.
     service.sync_account_now("acc_1").await.unwrap();
     service.sync_account_now("acc_1").await.unwrap();
     assert!(

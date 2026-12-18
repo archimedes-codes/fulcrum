@@ -1018,9 +1018,11 @@ fn the_is_junk_migration_adds_the_column_to_a_database_made_before_it_existed() 
 
         // WRITE A ROW THE OLD WRITER PRODUCED — columns exactly as the legacy
         // DDL lists them, no `is_junk` — so the ALTER below has existing data
-        // to default. The hand-written legacy table carries no FOREIGN KEY
-        // clause (the pre-junk DDL did not declare one), so no account row is
-        // needed for the insert to land.
+        // to default. The hand-written legacy table OMITS the FOREIGN KEY
+        // clause the real DDL carried, so no account row is needed for the
+        // insert to land (and the raw `Connection` this test opens never
+        // enables `PRAGMA foreign_keys` — SQLite's default is OFF — so even a
+        // declared FK would not be enforced on this connection).
         conn.execute(
             "INSERT INTO mail_messages
                 (id, account_id, thread_id, mailbox_ids_json,

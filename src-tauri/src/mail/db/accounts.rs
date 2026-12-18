@@ -380,13 +380,17 @@ impl MailDb {
         // filed in the Junk mailbox with `is_junk = 0` still counts and still chimes
         // — while the banner is silent, because `notify_new_inbox_messages` silences
         // on inbox membership. The two halves then DISAGREE in the user's face.
-        // That class is reachable: a provider that models spam purely as mailbox
-        // membership and writes no `$junk` keyword (see
-        // `docs/research/junk-and-un-junk.md`: thunderbird-android writes none and
-        // only some servers set it), or a row written before the migration
-        // (`DEFAULT 0`). ACCEPTED: `$junk` is the filter-training signal and the
-        // migration's default answer, and a mailbox-role predicate on this hot path
-        // would need a role lookup for a case the banner already handles.
+        // Reachability, stated honestly: a row written before the migration reads
+        // `DEFAULT 0` (that is solid — the migration's own default), and a server
+        // that models spam by mailbox membership alone, setting no `$junk`
+        // keyword, would produce the same shape — but that server behaviour is
+        // INFERENCE, not something this repo has sourced;
+        // `docs/research/junk-and-un-junk.md` surveys junk-writing CLIENTS only
+        // (e.g. thunderbird-android's JMAP backend writes no junk keyword — an
+        // analogy for how easy the keyword is to omit, not evidence about any
+        // server). ACCEPTED: `$junk` is the filter-training signal and the
+        // migration's default answer, and a mailbox-role predicate on this hot
+        // path would need a role lookup for a case the banner already handles.
         let count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM mail_messages

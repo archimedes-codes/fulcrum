@@ -458,12 +458,16 @@ impl EventSink for RecordingSink {
 /// message silently read as NOT junk forever (Junk badge stays full, the
 /// banner-count exclusion never fires).
 ///
-/// ⚠ Why not the `$junk` keyword parse itself: the JMAP keyword extraction
-/// (`jmap/parse.rs`'s `parse_email`, private to a module the test children are
-/// siblings of, and reached over the wire only by `wiremock`, which no mail
-/// test stands up) is the one seam this file cannot legitimately drive. What
-/// IS assertable here is that the parsed flag SURVIVES the conversion that
-/// every provider's messages flow through before storage.
+/// ⚠ Why not the `$junk` keyword parse itself: `parse_email` lives in the
+/// private `jmap::parse` module (`mod parse;`, not `pub`), so this file cannot
+/// call it. The parse line is pinned instead in `jmap/parse.rs`'s own
+/// `#[cfg(test)] mod tests`, for proximity: the keyword-extraction contract and
+/// its regression pin stay in one file. A `jmap/sync/tests`-style
+/// `bootstrap_sync` fixture could also cover the keyword at wire level (it does
+/// drive `parse_email` over `wiremock` and asserts a parsed flag), but the
+/// inline pin was preferred. What IS assertable here is that the parsed flag
+/// SURVIVES the conversion that every provider's messages flow through before
+/// storage.
 #[test]
 fn ingest_copies_the_provider_junk_flag_onto_the_stored_message() {
     let junked = raw_fixture("e_junk");
