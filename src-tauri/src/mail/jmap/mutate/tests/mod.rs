@@ -892,9 +892,16 @@ async fn junk_without_a_junk_role_mailbox_is_a_refusal() {
             {"id": "mb-i", "role": "inbox"}]}, "c0"]])))
         .mount(&server)
         .await;
-    // No Email/set mock: if a patch IS sent it matches nothing and the drop-time
-    // verification fails — but the assertion below is the error itself, which is
-    // the observable contract.
+    // No Email/set mock is mounted. Do NOT reason about drop-time verification:
+    // wiremock 0.6.5's `verify()` only reports mocks whose expectation range is
+    // unsatisfied, and `respond_with` sets the range to `Unbounded`, so a mock with
+    // no `.expect()` is ALWAYS satisfied and nothing fails at drop (the archive pin
+    // above records the same correction). What this test actually pins: a patch, if
+    // one were sent, would match no mock and come back 404 — a DIFFERENT error kind
+    // than the `MailError::NotFound` matched below, so that match is what proves the
+    // refusal happened locally, before any send. And the sibling test
+    // `un_junk_without_an_inbox_role_is_a_refusal`'s `received_requests` check is
+    // what proves nothing was sent.
     let err = c
         .apply_mutations(&["a".to_string()], &MailMutation::Junk { junk: true })
         .await

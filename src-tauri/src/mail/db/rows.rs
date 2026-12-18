@@ -111,9 +111,12 @@ pub(super) fn read_message_row(row: &Row<'_>) -> rusqlite::Result<Result<MailMes
     let in_reply_to_json: String = row.get(23)?;
     let references_json: String = row.get(24)?;
     // APPENDED AT THE END of every select list, NOT beside `is_draft`: the
-    // readers address columns BY POSITION, so inserting mid-list would renumber
-    // nine indices in three select lists at once — a silent mis-read, not a
-    // compile error, if any of the three is missed.
+    // readers address columns BY POSITION, so inserting `is_junk` beside
+    // `is_draft` would renumber the six trailing indices (19-24) in BOTH select
+    // lists — `db/messages.rs`'s `get_messages_by_ids` and `db/threads.rs`'s
+    // message SELECT — while `INSERT`'s column/VALUES list here merely stops
+    // matching, and a select list missed is a silent mis-read, not a compile
+    // error.
     let is_junk: i64 = row.get(25)?;
 
     Ok((|| {

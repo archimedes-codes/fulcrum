@@ -127,6 +127,14 @@ impl JmapClient {
             MailMutation::Junk { junk } => {
                 let roles = self.roles().await?;
                 let junk_id = Self::role_id(&roles, "junk")?;
+                // LOWERCASE, ON PURPOSE — DO NOT "CORRECT" TO THE REGISTRY'S
+                // CASING. The IANA `imap-jmap-keywords` registry capitalises
+                // `$Junk`/`$NotJunk`, but RFC 8621 §4.1.1 requires servers to
+                // return keywords lowercase, and JSON object keys are case
+                // sensitive — so the wire spelling is the lowercase one. The pin
+                // `parse_email_reads_the_junk_keyword_lowercase_as_the_wire_sends_it`
+                // (in `jmap/parse.rs` tests) guards the read side; this is the
+                // write side's half of the same casing rule.
                 let (set_kw, clear_kw) = if *junk {
                     ("$junk", "$notjunk")
                 } else {
@@ -163,8 +171,10 @@ impl JmapClient {
                     // before, and `apply_mutation_locally` replaced `mailbox_ids`
                     // outright on the way in, so the prior set is unrecoverable
                     // locally. INBOX is what every JMAP client in the ecosystem
-                    // guesses and what Fastmail's own documented "Not spam" does.
-                    // Persisting the pre-junk mailbox is a separate feature.
+                    // guesses, and Fastmail's web UI moves to Inbox by default
+                    // when no user rule matches (evidence about its UI, not its
+                    // JMAP keyword surface). Persisting the pre-junk mailbox is
+                    // a separate feature.
                     patch.insert(format!("mailboxIds/{inbox}"), Value::Bool(true));
                 }
                 // With no `inbox` role this patch WOULD null the junk member and

@@ -348,7 +348,9 @@ mod tests {
     /// `$Junk`, but RFC 8621 §4.1.1 requires servers to return keywords
     /// lowercase, and JSON object keys are case sensitive — so "correcting"
     /// this spelling to the registry's would silently make every message parse
-    /// as not-junk, forever. Do not fix the casing.
+    /// as not-junk, forever. Do not fix the casing. The WRITE side carries the
+    /// matching note at `MailMutation::Junk`'s `let (set_kw, clear_kw)` binding
+    /// in `jmap/mutate.rs` — the two comments point at each other.
     #[test]
     fn parse_email_reads_the_junk_keyword_lowercase_as_the_wire_sends_it() {
         let mut mail = json!({

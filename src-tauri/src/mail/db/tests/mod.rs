@@ -1015,10 +1015,32 @@ fn the_is_junk_migration_adds_the_column_to_a_database_made_before_it_existed() 
             );",
         )
         .unwrap();
+
+        // WRITE A ROW THE OLD WRITER PRODUCED — columns exactly as the legacy
+        // DDL lists them, no `is_junk` — so the ALTER below has existing data
+        // to default. The hand-written legacy table carries no FOREIGN KEY
+        // clause (the pre-junk DDL did not declare one), so no account row is
+        // needed for the insert to land.
+        conn.execute(
+            "INSERT INTO mail_messages
+                (id, account_id, thread_id, mailbox_ids_json,
+                 from_json, to_json, cc_json, bcc_json, reply_to_json,
+                 subject, received_at, sent_at, preview, text_body,
+                 html_body_sanitized, has_remote_images, is_seen, is_flagged,
+                 is_draft, smart_category, auth_results_json, list_unsubscribe,
+                 headers_json)
+             VALUES ('m_legacy', 'acc_1', 't_legacy', '[\"mb-inbox\"]',
+                     '[]', '[]', '[]', '[]', '[]',
+                     'Pre-migration', 4000, 4000, 'old body', 'old body',
+                     '<p>old body</p>', 0, 0, 0, 0, 'people', NULL, NULL, '{}')",
+            [],
+        )
+        .unwrap();
     }
 
     // Opening through MailDb runs the migrations.
     let db = MailDb::open(&path).expect("open legacy db");
+    seed_account(&db, "acc_1");
     let cols: Vec<String> = {
         let conn = db.lock_conn();
         let mut stmt = conn
@@ -1032,6 +1054,23 @@ fn the_is_junk_migration_adds_the_column_to_a_database_made_before_it_existed() 
     assert!(
         cols.iter().any(|c| c == "is_junk"),
         "the ALTER must add is_junk, found {cols:?}"
+    );
+
+    // THE DEFAULT'S WHOLE POINT: the row written ABOVE the migration reads back
+    // through `get_messages_by_ids` — the positional reader — as `is_junk ==
+    // false`. An ALTER producing `DEFAULT 1`, or a nullable column, reddens
+    // here rather than at the column-existence check.
+    let migrated = db
+        .get_messages_by_ids("acc_1", &["m_legacy".into()])
+        .unwrap();
+    assert_eq!(
+        migrated.len(),
+        1,
+        "the pre-migration row must survive the upgrade"
+    );
+    assert!(
+        !migrated[0].is_junk,
+        "a row written before `is_junk` existed must default to false, not true"
     );
 
     // And it is idempotent: a second open must not fail on the existing column.

@@ -375,11 +375,18 @@ impl MailDb {
         // arrival would then be counted against a stale window — double-counting
         // the junk message alongside the real one.
         //
-        // What this does NOT do: it does not exclude a junk message that is ALSO in
-        // Inbox with `is_junk = 0` — a state the wire can produce. `is_junk` is the
-        // local mirror of `$junk`, written by `apply_mutation_locally` and by every
-        // sync's parse, so a server-side junk flag arrives with it on the next sync.
-        // That is the honest boundary; no more is claimed here.
+        // What this does NOT do: the count keys on the `$junk` KEYWORD (mirrored
+        // into `is_junk`) and NEVER on junk-mailbox membership, so a spam message
+        // filed in the Junk mailbox with `is_junk = 0` still counts and still chimes
+        // — while the banner is silent, because `notify_new_inbox_messages` silences
+        // on inbox membership. The two halves then DISAGREE in the user's face.
+        // That class is reachable: a provider that models spam purely as mailbox
+        // membership and writes no `$junk` keyword (see
+        // `docs/research/junk-and-un-junk.md`: thunderbird-android writes none and
+        // only some servers set it), or a row written before the migration
+        // (`DEFAULT 0`). ACCEPTED: `$junk` is the filter-training signal and the
+        // migration's default answer, and a mailbox-role predicate on this hot path
+        // would need a role lookup for a case the banner already handles.
         let count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM mail_messages

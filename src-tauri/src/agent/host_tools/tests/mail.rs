@@ -438,8 +438,16 @@ async fn organize_mail_supports_only_reversible_actions() {
         .await
         .expect_err("destructive action must fail");
         assert!(err.contains(forbidden), "unexpected err: {err}");
-        assert!(err.contains("junk"), "refusal must list `junk`: {err}");
-        assert!(err.contains("unjunk"), "refusal must list `unjunk`: {err}");
+        // One BOUNDARY assertion, not two loose substring checks: "junk" is a
+        // substring of "unjunk", so separate `contains("junk")` /
+        // `contains("unjunk")` checks would each pass while the other token was
+        // gone — the "junk" one could not fail independently of the "unjunk"
+        // one. This pins both tokens AND their order, which is the enum's own
+        // order; it reddens when EITHER token disappears from the refusal.
+        assert!(
+            err.contains(" move, junk, unjunk"),
+            "refusal must list the reversible actions in order (… move, junk, unjunk): {err}"
+        );
     }
 }
 
