@@ -1,6 +1,17 @@
 name: CI
 
 on:
+  # The advisory PR workflow calls this file with `advisory: true`. Keeping the
+  # platform checks in a separate workflow is important: `continue-on-error`
+  # does not rescue a job cancelled before a runner is acquired, and a cancelled
+  # reusable-workflow call would otherwise fail the caller's PR checks too.
+  workflow_call:
+    inputs:
+      advisory:
+        description: Run only the advisory GitHub-hosted platform checks.
+        required: false
+        type: boolean
+        default: false
   push:
     # `main` ALONE, and the glob this replaced is a deliberate narrowing, not a
     # regression. A push to a `feature/*` branch that also has an open PR matches
@@ -65,39 +76,27 @@ on:
 # Different problems, different answers — and the shape is the only thing the two
 # blocks have in common.
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Normal PR runs cancel superseded commits. Advisory calls deliberately use
+  # a different group and do not cancel in progress: a reusable call inherits
+  # the caller's ref/event, so sharing this group can queue the advisory run
+  # behind the normal PR run (and cancellation must never cross workflows).
+  group: ${{ inputs.advisory && 'ci-advisory-' || 'ci-' }}${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ !inputs.advisory && github.event_name == 'pull_request' }}
 
 jobs:
   lint-test-build:
     name: Lint, test, and build (${{ matrix.os }})
-    # Every OS this app ships on runs the FULL AGENTS.md bar, not just Linux.
-    # A platform whose compiler has never been run is an untested platform:
-    # `src-tauri` carries deliberate `#[cfg(unix)]`/`#[cfg(target_os = "linux")]`
-    # hygiene that only a Windows/macOS compile proves, and finding it on the
-    # first release tag would mean the tag is the test. `macos-latest` is the
-    # standard (free for a public repo) runner — never an `-xlarge`-class
-    # label (charged even here) and never a pinned `macos-14` (deprecated
-    # upstream, so the label dies under us).
+    # The normal PR run is the blocking Ubuntu leg. Windows and GitHub-hosted
+    # macOS still run on every PR, but through `pr-platforms.yml` as an advisory
+    # workflow so a runner-acquisition cancellation cannot cancel this run.
+    # Main pushes run all three platforms, including the paid Blacksmith macOS
+    # leg; release.yml independently builds all shipping platforms.
     #
-    # `#[cfg(target_os = "macos")]` hygiene is the case NO local check proves: the host strips it
-    # and the mingw check sets `unix = false`, so this leg is the only compile the macOS arm ever
-    # gets. It is a required status check for exactly that reason.
-    # `docs/features/macos-cfg-known-gaps.md` carries the measurements.
-    #
-    # ⚠ EVERY LEG IS GITHUB-HOSTED, AND THE MACOS LEG HAS AN OPEN DEFECT. GitHub's
-    # free MacCloud arm64 pool does not always hand out a runner: the job queues and
-    # GitHub gives up after ~15 minutes with `The job was not acquired by Runner of
-    # type hosted even after multiple attempts` — zero steps, `runner_id=0`,
-    # `cancelled`. Measured in `archimedes` (run `49844666543`): a 44-minute wait,
-    # then cancelled, and **three attempts all cancelled** (15m01s / 15m01s /
-    # 14m04s), so retrying does not fix it. Neither does another macOS version
-    # (`macos-latest` is already arm64 and the capacity notice names the arm64 pool
-    # as a whole), nor a larger label (pool availability, not machine size).
-    #
-    # Recorded rather than worked around: no third-party pool, no vendor label. If
-    # it starts blocking merges, the fix worth looking for is a SELF-HOSTED macOS
-    # runner under the owner's control.
+    # `#[cfg(target_os = "macos")]` hygiene is the case NO local check proves:
+    # the host strips it and the mingw check sets `unix = false`. A PR's advisory
+    # macOS leg is informational, while the main push and release are the
+    # authoritative macOS compile/package checks. `continue-on-error` is not
+    # used here: it does not rescue a job cancelled before a runner is acquired.
     runs-on: ${{ matrix.os }}
     strategy:
       # One platform's red must not cancel the other two: a Windows-only
@@ -105,7 +104,12 @@ jobs:
       # to discover, which is the slowest possible way to read the list.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, blacksmith-6vcpu-macos-26]
+        # Normal PRs get the free, blocking Ubuntu leg. The advisory workflow
+        # calls this file with `advisory: true` to run Windows and GitHub-hosted
+        # macOS separately. Main pushes retain all three platforms; release.yml
+        # retains all shipping platforms. Blacksmith macOS is deliberately
+        # main/release-only: it is the paid leg.
+        os: ${{ inputs.advisory && fromJSON('["windows-latest","macos-latest"]') || (github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","windows-latest","blacksmith-6vcpu-macos-26"]')) }}
 
     steps:
       - name: Checkout
@@ -473,6 +477,8 @@ jobs:
   # one answer.
   scripts:
     name: Shell scripts
+    # The advisory call runs only the platform matrix above.
+    if: ${{ !inputs.advisory }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
