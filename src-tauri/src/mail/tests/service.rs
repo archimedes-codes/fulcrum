@@ -273,7 +273,12 @@ fn fixture_raw_msg(id: &str, thread_id: &str, from_email: &str, subject: &str) -
     RawMailMessage {
         id: id.into(),
         thread_id: thread_id.into(),
-        mailbox_ids: vec!["mb_inbox".into()],
+        // BOTH mailboxes on purpose: the junk mirror must be a SET DIFFERENCE
+        // (leave INBOX, keep everything else), and a wholesale-replacement
+        // mirror passes an inbox-only fixture while corrupting this one. m1's
+        // Archive call strips INBOX first, so it is m2 that actually exercises
+        // the arm's INBOX `retain`.
+        mailbox_ids: vec!["mb_inbox".into(), "mb_archive".into()],
         from: vec![EmailAddress {
             name: Some("Sender".into()),
             email: from_email.into(),
@@ -294,6 +299,7 @@ fn fixture_raw_msg(id: &str, thread_id: &str, from_email: &str, subject: &str) -
         is_seen: false,
         is_flagged: false,
         is_draft: false,
+        is_junk: false,
         auth_results_header: None,
         list_unsubscribe: None,
         list_id: None,
@@ -761,9 +767,21 @@ async fn mutate_messages_updates_provider_db_and_emits_sync_updated() {
         upserted_mailboxes: vec![
             fixture_mailbox("acc1", "mb_inbox", "Inbox", Some("inbox")),
             fixture_mailbox("acc1", "mb_archive", "Archive", Some("archive")),
+            // Seeded with the bootstrap, NOT registered just before the junk
+            // calls: the mirror arm is gated on `if let Some(junk_id)`, so an
+            // absent junk role turns the whole arm into a no-op and every junk
+            // assertion below would pass against an implementation that never ran.
+            fixture_mailbox("acc1", "mb_junk", "Junk", Some("junk")),
         ],
         destroyed_mailbox_ids: Vec::new(),
-        upserted_messages: vec![fixture_raw_msg("m1", "t1", "bob@example.com", "Hello")],
+        upserted_messages: vec![
+            fixture_raw_msg("m1", "t1", "bob@example.com", "Hello"),
+            // t1's summary `mailbox_ids` is the UNION over the thread's messages,
+            // so a second message in t1 would widen that union and mask a
+            // per-message disagreement. m2 therefore lives in its own thread, and
+            // is never archived — see the junk assertions below.
+            fixture_raw_msg("m2", "t2", "carol@example.com", "Second"),
+        ],
         destroyed_email_ids: Vec::new(),
         thread_email_map: Vec::new(),
     };
@@ -792,8 +810,82 @@ async fn mutate_messages_updates_provider_db_and_emits_sync_updated() {
     let thread = service.get_thread("acc1", "t1").unwrap().unwrap();
     assert_eq!(thread.summary.unread_count, 0);
     assert_eq!(thread.summary.mailbox_ids, vec!["mb_archive".to_string()]);
-    assert_eq!(provider.state.lock().unwrap().mutations.len(), 2);
-    assert_eq!(sink.events_named(EVENT_SYNC_UPDATED).len(), 2);
+
+    // THE JUNK MIRROR, on a message that is in MORE THAN ONE mailbox (the
+    // fixture's m1 starts in [inbox, archive]): junking must leave INBOX and
+    // keep Archive — [archive, junk] sorted — not replace the set with [junk];
+    // un-junking must then drop Junk and re-join INBOX, [archive, inbox].
+    service
+        .db()
+        .upsert_mailboxes(
+            "acc1",
+            &[fixture_mailbox("acc1", "mb_junk", "Junk", Some("junk"))],
+        )
+        .unwrap();
+    service
+        .mutate_messages("acc1", &["m1".into()], MailMutation::Junk { junk: true })
+        .await
+        .unwrap();
+    let thread = service.get_thread("acc1", "t1").unwrap().unwrap();
+    assert_eq!(
+        thread.summary.mailbox_ids,
+        vec!["mb_archive".to_string(), "mb_junk".to_string()],
+        "junking a multi-mailbox message must be a set difference, not a replacement"
+    );
+    // The mirror moves `is_junk` as well as the membership, or the local row
+    // disagrees with the `$junk` keyword the wire wrote and the next delta snaps
+    // the flag back. Asserted on the MESSAGE: the summary's `mailbox_ids` is a
+    // union over the thread, so it cannot show a per-message disagreement.
+    assert!(
+        thread
+            .messages
+            .iter()
+            .find(|m| m.id == "m1")
+            .expect("m1 must be in the thread detail")
+            .is_junk,
+        "junking must set is_junk on the message, not only on the wire"
+    );
+    // m2 is in [inbox, archive] and is never archived, so junking it is the only
+    // thing that exercises the arm's `retain(|id| id != inbox_id)`. m1 was
+    // stripped of INBOX by Archive, so its own junk call cannot exercise it.
+    service
+        .mutate_messages("acc1", &["m2".into()], MailMutation::Junk { junk: true })
+        .await
+        .unwrap();
+    let t2 = service.get_thread("acc1", "t2").unwrap().unwrap();
+    assert_eq!(
+        t2.messages
+            .iter()
+            .find(|m| m.id == "m2")
+            .expect("m2 must be in the thread detail")
+            .mailbox_ids,
+        vec!["mb_archive".to_string(), "mb_junk".to_string()],
+        "junking a message that still holds INBOX must drop INBOX and keep the rest"
+    );
+    service
+        .mutate_messages("acc1", &["m1".into()], MailMutation::Junk { junk: false })
+        .await
+        .unwrap();
+    let thread = service.get_thread("acc1", "t1").unwrap().unwrap();
+    assert_eq!(
+        thread.summary.mailbox_ids,
+        vec!["mb_archive".to_string(), "mb_inbox".to_string()],
+        "un-junking must leave Junk and re-join INBOX"
+    );
+    assert!(
+        !thread
+            .messages
+            .iter()
+            .find(|m| m.id == "m1")
+            .expect("m1 must be in the thread detail")
+            .is_junk,
+        "un-junking must clear is_junk on the message"
+    );
+
+    // Five mutate_messages calls (MarkSeen, Archive, junk m1, junk m2, un-junk
+    // m1) and five sync-updated emissions.
+    assert_eq!(provider.state.lock().unwrap().mutations.len(), 5);
+    assert_eq!(sink.events_named(EVENT_SYNC_UPDATED).len(), 5);
 }
 
 #[tokio::test]

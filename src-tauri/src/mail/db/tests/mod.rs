@@ -72,6 +72,7 @@ fn sample_msg(
         is_seen: false,
         is_flagged: false,
         is_draft: false,
+        is_junk: false,
         smart_category: SmartCategory::People,
         auth_results: Some(AuthHeaderResult {
             spf: Some("pass".into()),
@@ -830,6 +831,40 @@ fn two_arrivals_after_a_seed_are_counted_once_and_then_never_again() {
 }
 
 #[test]
+fn a_junk_arrival_does_not_count_as_new_mail_but_still_moves_the_watermark() {
+    // THE ASYMMETRY CASE. Junk must not chime, but the watermark must still move
+    // past it: if the predicate were also applied to the ADVANCE, a junk-only
+    // arrival would leave the watermark behind and the next real arrival would be
+    // counted against a stale window — double-counting the junk message. So this
+    // asserts BOTH halves; (a) alone passes against the over-filtered
+    // implementation, which is the failure the accounts.rs comment warns about.
+    let db = MailDb::open_in_memory().expect("in-memory db");
+    seed_account(&db, "acc_1");
+    seed_watermark(&db, "acc_1", Some(2_000));
+
+    // (a) A junk message newer than the watermark is not an arrival.
+    let mut spam = sample_msg("m_spam", "th_spam", 3_000, "you have won", "body");
+    spam.is_junk = true;
+    db.upsert_messages_and_rebuild_threads("acc_1", &[spam])
+        .expect("seed junk arrival");
+
+    assert_eq!(
+        db.count_and_advance_new_mail_watermark("acc_1")
+            .expect("watermark call"),
+        Some(0),
+        "a junk arrival must not be counted as new mail"
+    );
+
+    // (b) …but the watermark STILL advanced past the junk message's received_at.
+    // If the ADVANCE were filtered too, this would still be Some(2_000).
+    assert_eq!(
+        read_watermark(&db, "acc_1"),
+        Some(Some(3_000)),
+        "the watermark must advance past a junk arrival, or the next real arrival is double-counted"
+    );
+}
+
+#[test]
 fn the_migration_adds_the_column_to_a_database_made_before_it_existed() {
     // THE UPGRADE PATH. A `mail.db` written by the previous build has a
     // `mail_sync_state` with five columns; `CREATE TABLE IF NOT EXISTS` is a no-op
@@ -869,6 +904,175 @@ fn the_migration_adds_the_column_to_a_database_made_before_it_existed() {
     assert!(
         cols.iter().any(|c| c == "new_mail_watermark_ms"),
         "the ALTER must add the column, found {cols:?}"
+    );
+
+    // And it is idempotent: a second open must not fail on the existing column.
+    drop(db);
+    let _again = MailDb::open(&path).expect("reopen after migration");
+}
+
+/// `is_junk` must survive BOTH readers, not one. `get_messages_by_ids` and
+/// `get_thread` take different SELECT lists and `read_message_row` reads
+/// columns BY POSITION, so a single-reader pass says nothing about the other.
+#[test]
+fn is_junk_round_trips_through_both_message_readers() {
+    let db = MailDb::open_in_memory().unwrap();
+    seed_account(&db, "acc_1");
+
+    let mut junked = sample_msg(
+        "m_junk",
+        "t_junk",
+        1_700_000_000_000,
+        "Win a prize",
+        "buy now",
+    );
+    junked.is_junk = true;
+    let plain = sample_msg(
+        "m_plain",
+        "t_junk",
+        1_700_000_001_000,
+        "lunch?",
+        "tomorrow?",
+    );
+
+    db.upsert_messages_and_rebuild_threads("acc_1", &[junked.clone(), plain])
+        .unwrap();
+
+    // Reader 1: the id-list SELECT (appended `is_junk` last, index 25).
+    let by_ids = db
+        .get_messages_by_ids("acc_1", &["m_junk".into(), "m_plain".into()])
+        .unwrap();
+    assert_eq!(by_ids.len(), 2);
+    let junk_row = by_ids.iter().find(|m| m.id == "m_junk").unwrap();
+    assert!(junk_row.is_junk, "is_junk must survive get_messages_by_ids");
+    let plain_row = by_ids.iter().find(|m| m.id == "m_plain").unwrap();
+    assert!(!plain_row.is_junk, "the plain row must read back false");
+
+    // Reader 2: the thread SELECT (its own copy of the column list).
+    let detail = db
+        .get_thread("acc_1", "t_junk")
+        .unwrap()
+        .expect("thread t_junk");
+    let junk_msg = detail.messages.iter().find(|m| m.id == "m_junk").unwrap();
+    assert!(junk_msg.is_junk, "is_junk must survive get_thread");
+    let plain_msg = detail.messages.iter().find(|m| m.id == "m_plain").unwrap();
+    assert!(
+        !plain_msg.is_junk,
+        "the plain row must read back false here too"
+    );
+
+    // And an upsert of the SAME id with the flag flipped must overwrite it —
+    // the `ON CONFLICT … DO UPDATE SET is_junk = excluded.is_junk` half.
+    let mut unjunked = junked.clone();
+    unjunked.is_junk = false;
+    db.upsert_messages_and_rebuild_threads("acc_1", &[unjunked])
+        .unwrap();
+    let after = db.get_messages_by_ids("acc_1", &["m_junk".into()]).unwrap();
+    assert!(!after[0].is_junk, "the upsert must overwrite is_junk");
+}
+
+/// The UPGRADE PATH for `mail_messages.is_junk`: a `mail.db` written by the
+/// previous build has no such column, `CREATE TABLE IF NOT EXISTS` is a no-op
+/// against the existing table, so the column only ever arrives through the
+/// `ALTER` in `ensure_message_is_junk_column`.
+#[test]
+fn the_is_junk_migration_adds_the_column_to_a_database_made_before_it_existed() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("legacy-junk.db");
+
+    {
+        // The LEGACY shape: `mail_messages` as written before `is_junk` existed
+        // (the pre-threading, pre-junk DDL — the same hand-written legacy table
+        // the header-threading migration test uses, which `MailDb::open` must
+        // then bring up to the CURRENT schema, threading columns included).
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE mail_messages (
+                id TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                mailbox_ids_json TEXT NOT NULL,
+                from_json TEXT NOT NULL,
+                to_json TEXT NOT NULL,
+                cc_json TEXT NOT NULL,
+                bcc_json TEXT NOT NULL,
+                reply_to_json TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                received_at INTEGER NOT NULL,
+                sent_at INTEGER,
+                preview TEXT NOT NULL,
+                text_body TEXT,
+                html_body_sanitized TEXT,
+                has_remote_images INTEGER NOT NULL,
+                is_seen INTEGER NOT NULL,
+                is_flagged INTEGER NOT NULL,
+                is_draft INTEGER NOT NULL,
+                smart_category TEXT NOT NULL,
+                auth_results_json TEXT,
+                list_unsubscribe TEXT,
+                headers_json TEXT NOT NULL,
+                PRIMARY KEY (account_id, id)
+            );",
+        )
+        .unwrap();
+
+        // WRITE A ROW THE OLD WRITER PRODUCED — columns exactly as the legacy
+        // DDL lists them, no `is_junk` — so the ALTER below has existing data
+        // to default. The hand-written legacy table OMITS the FOREIGN KEY
+        // clause the real DDL carried, so no account row is needed for the
+        // insert to land (and the raw `Connection` this test opens never
+        // enables `PRAGMA foreign_keys` — SQLite's default is OFF — so even a
+        // declared FK would not be enforced on this connection).
+        conn.execute(
+            "INSERT INTO mail_messages
+                (id, account_id, thread_id, mailbox_ids_json,
+                 from_json, to_json, cc_json, bcc_json, reply_to_json,
+                 subject, received_at, sent_at, preview, text_body,
+                 html_body_sanitized, has_remote_images, is_seen, is_flagged,
+                 is_draft, smart_category, auth_results_json, list_unsubscribe,
+                 headers_json)
+             VALUES ('m_legacy', 'acc_1', 't_legacy', '[\"mb-inbox\"]',
+                     '[]', '[]', '[]', '[]', '[]',
+                     'Pre-migration', 4000, 4000, 'old body', 'old body',
+                     '<p>old body</p>', 0, 0, 0, 0, 'people', NULL, NULL, '{}')",
+            [],
+        )
+        .unwrap();
+    }
+
+    // Opening through MailDb runs the migrations.
+    let db = MailDb::open(&path).expect("open legacy db");
+    seed_account(&db, "acc_1");
+    let cols: Vec<String> = {
+        let conn = db.lock_conn();
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(mail_messages)")
+            .expect("pragma");
+        stmt.query_map([], |row| row.get::<_, String>(1))
+            .expect("map")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect")
+    };
+    assert!(
+        cols.iter().any(|c| c == "is_junk"),
+        "the ALTER must add is_junk, found {cols:?}"
+    );
+
+    // THE DEFAULT'S WHOLE POINT: the row written ABOVE the migration reads back
+    // through `get_messages_by_ids` — the positional reader — as `is_junk ==
+    // false`. An ALTER producing `DEFAULT 1`, or a nullable column, reddens
+    // here rather than at the column-existence check.
+    let migrated = db
+        .get_messages_by_ids("acc_1", &["m_legacy".into()])
+        .unwrap();
+    assert_eq!(
+        migrated.len(),
+        1,
+        "the pre-migration row must survive the upgrade"
+    );
+    assert!(
+        !migrated[0].is_junk,
+        "a row written before `is_junk` existed must default to false, not true"
     );
 
     // And it is idempotent: a second open must not fail on the existing column.

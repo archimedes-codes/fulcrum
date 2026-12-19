@@ -6,6 +6,7 @@ import {
   MailOpen,
   Paperclip,
   Search,
+  ShieldAlert,
   Star,
   Trash2,
   X,
@@ -26,6 +27,7 @@ const DEFAULT_PREVIEW_ACTIONS: readonly MailPreviewAction[] = [
   "archive",
   "star",
   "markRead",
+  "junk",
 ];
 
 const SMART_FILTER_LABELS: Record<Exclude<MailSmartFilter, "all">, string> = {
@@ -166,6 +168,18 @@ export default function MailThreadList() {
           kind: "setFlagged",
           flagged: !active.summary.isFlagged,
         });
+        return;
+      }
+
+      if (key === "n") {
+        event.preventDefault();
+        void state.mutateSelected(emailIds, { kind: "junk", junk: true });
+        return;
+      }
+
+      if (key === "u") {
+        event.preventDefault();
+        void state.mutateSelected(emailIds, { kind: "junk", junk: false });
         return;
       }
 
@@ -487,23 +501,57 @@ export default function MailThreadList() {
                               </Button>
                             );
                           }
-                          return (
-                            <Button
-                              key={action}
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              aria-label="Trash"
-                              title="Move to Trash"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void mutateThread(thread, { kind: "trash" });
-                              }}
-                              className="size-7 text-destructive/85 hover:bg-destructive/15 hover:text-destructive"
-                            >
-                              <Trash2 className="size-4" />
-                            </Button>
-                          );
+                          if (action === "junk") {
+                            // Row-level junk state is unknowable here:
+                            // `MailThreadSummary` carries no `isJunk`, so the row
+                            // can only ever offer the junk polarity. The un-junk
+                            // polarity is reachable from the reading pane and the
+                            // keyboard, where the messages ARE loaded.
+                            return (
+                              <Button
+                                key={action}
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label="Report as junk"
+                                title="Report as junk"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void mutateThread(thread, {
+                                    kind: "junk",
+                                    junk: true,
+                                  });
+                                }}
+                                className="size-7 text-warning hover:bg-warning/15 hover:text-warning"
+                              >
+                                <ShieldAlert className="size-4" />
+                              </Button>
+                            );
+                          }
+                          if (action === "trash") {
+                            return (
+                              <Button
+                                key={action}
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label="Trash"
+                                title="Move to Trash"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void mutateThread(thread, { kind: "trash" });
+                                }}
+                                className="size-7 text-destructive/85 hover:bg-destructive/15 hover:text-destructive"
+                              >
+                                <Trash2 className="size-4" />
+                              </Button>
+                            );
+                          }
+                          // Explicit `null` for anything else: with a fifth action
+                          // id in the union, an unrecognised action must render
+                          // NOTHING — a destructive Trash fallback would silently
+                          // mis-render every future action id as "delete".
+                          return null;
                         })}
                       </div>
                     );

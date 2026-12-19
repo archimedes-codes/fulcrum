@@ -195,7 +195,7 @@ impl MailDb {
                         subject, received_at, sent_at, preview, text_body,
                         html_body_sanitized, has_remote_images, is_seen, is_flagged,
                         is_draft, smart_category, auth_results_json, list_unsubscribe,
-                        message_id, in_reply_to_json, references_json
+                        message_id, in_reply_to_json, references_json, is_junk
                  FROM mail_messages
                  WHERE account_id = ?1 AND id = ?2",
             )
@@ -460,10 +460,10 @@ fn upsert_message_tx(
             subject, received_at, sent_at, preview, text_body, html_body_sanitized,
             has_remote_images, is_seen, is_flagged, is_draft, smart_category,
             auth_results_json, list_unsubscribe, headers_json,
-            message_id, in_reply_to_json, references_json
+            message_id, in_reply_to_json, references_json, is_junk
          ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-            ?16, ?17, ?18, ?19, ?20, ?21, ?22, '{}', ?23, ?24, ?25
+            ?16, ?17, ?18, ?19, ?20, ?21, ?22, '{}', ?23, ?24, ?25, ?26
          )
          ON CONFLICT(account_id, id) DO UPDATE SET
             thread_id = excluded.thread_id,
@@ -488,7 +488,8 @@ fn upsert_message_tx(
             list_unsubscribe = excluded.list_unsubscribe,
             message_id = excluded.message_id,
             in_reply_to_json = excluded.in_reply_to_json,
-            references_json = excluded.references_json",
+            references_json = excluded.references_json,
+            is_junk = excluded.is_junk",
         params![
             msg.id,
             account_id,
@@ -515,6 +516,7 @@ fn upsert_message_tx(
             msg.message_id,
             in_reply_to_json,
             references_json,
+            i64::from(msg.is_junk),
         ],
     )
     .map_err(db_err)?;

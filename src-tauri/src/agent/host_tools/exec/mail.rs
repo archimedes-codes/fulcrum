@@ -730,10 +730,12 @@ pub(super) async fn organize_mail(
                 .ok_or_else(|| missing("mailbox_id"))?;
             MailMutation::MoveToMailbox { mailbox_id: target }
         }
+        "junk" => MailMutation::Junk { junk: true },
+        "unjunk" => MailMutation::Junk { junk: false },
         other => {
             return Err(HostToolError::Invalid {
                 message: format!(
-                    "unsupported `action` `{other}` — allowed reversible actions: archive, flag, unflag, mark_seen, mark_unseen, move"
+                    "unsupported `action` `{other}` — allowed reversible actions: archive, flag, unflag, mark_seen, mark_unseen, move, junk, unjunk"
                 ),
             });
         }

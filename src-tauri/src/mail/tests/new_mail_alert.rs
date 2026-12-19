@@ -101,6 +101,18 @@ fn delta_with_one_new_inbox_message(id: &str, received_at: i64) -> SyncDelta {
     }
 }
 
+/// The same single new unread INBOX message, but flagged `$junk` — the exact
+/// state the wire can produce (a `$junk` message sitting in Inbox) and the
+/// exact state the suppression clause exists for. Everything about it is
+/// banner-worthy EXCEPT that flag.
+fn delta_with_one_new_inbox_junk_message(id: &str, received_at: i64) -> SyncDelta {
+    let mut delta = delta_with_one_new_inbox_message(id, received_at);
+    if let Some(msg) = delta.upserted_messages.first_mut() {
+        msg.is_junk = true;
+    }
+    delta
+}
+
 fn fixture_raw_msg(
     id: &str,
     thread_id: &str,
@@ -132,6 +144,7 @@ fn fixture_raw_msg(
         is_seen: false,
         is_flagged: false,
         is_draft: false,
+        is_junk: false,
         auth_results_header: None,
         list_unsubscribe: None,
         list_id: None,
@@ -249,6 +262,14 @@ impl MailProvider for NewMailProvider {
 /// A service wired to a delta provider, an Inbox mailbox, a sync state (so the
 /// delta path is taken rather than a bootstrap) and a RECORDING delivery seam.
 async fn harness_with_delivery() -> (TempDir, Arc<MailService>, Arc<RecordedAlerts>) {
+    harness_with_delivery_for(seeding_then_arriving()).await
+}
+
+/// The same harness over an explicit delta queue, so a case can vary exactly
+/// one field of the arrival (junk or not) without cloning the fixture stack.
+async fn harness_with_delivery_for(
+    deltas: VecDeque<SyncDelta>,
+) -> (TempDir, Arc<MailService>, Arc<RecordedAlerts>) {
     let dir = TempDir::new().unwrap();
     let db = Arc::new(MailDb::open(&dir.path().join("mail.db")).unwrap());
     let service = Arc::new(MailService::with_components(
@@ -288,7 +309,7 @@ async fn harness_with_delivery() -> (TempDir, Arc<MailService>, Arc<RecordedAler
         .unwrap();
 
     let provider = Arc::new(NewMailProvider {
-        deltas: Mutex::new(seeding_then_arriving()),
+        deltas: Mutex::new(deltas),
     });
     service.register_provider("acc_1", provider).await;
 
@@ -379,6 +400,71 @@ async fn the_new_mail_banner_hands_the_delivery_seam_no_playable_clip_id() {
         last.click_token.starts_with("mail:acc_1:"),
         "the click token must stay routable, got {:?}",
         last.click_token
+    );
+}
+
+/// THE BANNER SUPPRESSIONS JUNK. A `$junk` message sitting in Inbox — the wire
+/// can produce exactly that — is news the new-mail COUNT deliberately silences,
+/// and `notify_new_inbox_messages`' `!msg.is_junk` clause is what stops the
+/// banner from shouting the same news out loud. That clause had no test: every
+/// delta in this file arrived with `is_junk: false`, so deleting the clause left
+/// the suite green while the banner would announce junk mail.
+///
+/// The test carries its OWN positive control (an otherwise identical arrival
+/// WITHOUT the flag, which must fire), because an assertion of absence over a
+/// harness that might deliver nothing at all proves nothing.
+#[tokio::test]
+async fn a_junk_flagged_arrival_does_not_fire_the_new_mail_banner() {
+    // THE SCHEDULE. The harness runs two syncs before this body; the body runs
+    // two more. No repair bootstrap fires anywhere in the run: after slot 1 is
+    // stored, `inbox_needs_repair` compares expected (the Inbox mailbox's
+    // `total_threads`, capped by `MAX_INBOX_BOOTSTRAP_THREADS`) against the
+    // locally counted threads and gets 1 < 1 = false, so the queue is drawn
+    // ONLY by the delta path — one slot per sync, in order. The two harness
+    // syncs consume slots 1-2; the two body syncs consume 3-4; slot 5 below is
+    // slack so the control cannot miss if the schedule ever shifts.
+    //   sync 1 — slot 1, junk in Inbox: SEEDS the watermark, and this is the
+    //            REDDENING half: `existing_ids` is computed BEFORE the upsert,
+    //            so `e_junk` is not yet stored and passes the existence check —
+    //            `!msg.is_junk` is the only thing between this arrival and a
+    //            banner (the timestamp is the watermark's seed, not a counter);
+    //   sync 2 — slot 2, the junk message again: now suppressed by the
+    //            EXISTENCE check (`existing_ids` contains `e_junk`), same
+    //            timestamp counts nothing — no banner either way;
+    //   body sync 3 — slot 3, the junk message once more, same timestamp: the
+    //            watermark counts nothing, and `!is_junk` is again the only
+    //            thing between this re-arrival and a banner — Inbox membership
+    //            does NOT exclude it, so the FLAG clause alone is under test;
+    //   body sync 4 — slot 4, an ordinary unread Inbox message, NEWER: counts
+    //            and must banner — the positive control.
+    let (_dir, service, recorded) = harness_with_delivery_for(VecDeque::from([
+        delta_with_one_new_inbox_junk_message("e_junk", 1_700_000_000_000),
+        delta_with_one_new_inbox_junk_message("e_junk", 1_700_000_000_000),
+        delta_with_one_new_inbox_junk_message("e_junk", 1_700_000_000_000),
+        delta_with_one_new_inbox_message("e_ordinary", 1_700_000_100_000),
+        delta_with_one_new_inbox_message("e_ordinary", 1_700_000_100_000),
+    ]))
+    .await;
+
+    let after_junk_syncs = recorded.recorded();
+    assert!(
+        after_junk_syncs.is_empty(),
+        "a $junk arrival must NOT fire the new-mail banner — the alert count \
+         already silences it, and the banner is the same news out loud"
+    );
+
+    // THE CONTROL: one ordinary, newer arrival must banner, or the absence
+    // above could pass on a harness that never delivers at all.
+    // TWO control syncs: per the schedule above the first delivers the control
+    // (slot 4); the second is the queue's slack — an empty queue answers
+    // NeedsFullResync, whose bootstrap draws an EMPTY delta that banners
+    // nothing, so the extra sync costs nothing if the schedule ever shifts.
+    service.sync_account_now("acc_1").await.unwrap();
+    service.sync_account_now("acc_1").await.unwrap();
+    assert!(
+        !recorded.recorded().is_empty(),
+        "the control fixture must deliver: if it does not, the junk-suppression \
+         assertion above is vacuous"
     );
 }
 

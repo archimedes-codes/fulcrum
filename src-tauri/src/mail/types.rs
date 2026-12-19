@@ -140,6 +140,12 @@ pub struct MailMessage {
     pub is_seen: bool,
     pub is_flagged: bool,
     pub is_draft: bool,
+    /// Whether the provider's `$junk` keyword is set on this message
+    /// (RFC 8621 §4.1.1). Read from `keywords["$junk"]` only — `$notjunk` is a
+    /// WRITE-side training signal and is never local state. A row synced before
+    /// `mail_messages.is_junk` existed reads `false`, which is correct for every
+    /// message that was not junk.
+    pub is_junk: bool,
     pub smart_category: SmartCategory,
     pub auth_results: Option<AuthHeaderResult>,
     pub list_unsubscribe: Option<String>,
@@ -261,6 +267,16 @@ pub enum MailMutation {
         mailbox_id: String,
     },
     Trash,
+    /// Report spam (`junk: true`) or report not-spam (`junk: false`).
+    ///
+    /// ONE variant with a bool rather than `Junk`/`NotJunk`, because the wire patch is a
+    /// MIRROR of itself: junking sets `$junk` and clears `$notjunk`; un-junking clears
+    /// `$junk` and sets `$notjunk`. That symmetry is the IANA registry's mutual-exclusivity
+    /// rule ("If more than one of them is set … the mail client MUST treat this as if
+    /// neither of them is set"), and one arm keeps it in one place.
+    Junk {
+        junk: bool,
+    },
 }
 
 /// Quick action icons shown on thread preview rows in Mail Mode.
@@ -271,6 +287,7 @@ pub enum MailPreviewAction {
     Trash,
     Star,
     MarkRead,
+    Junk,
 }
 
 const DEFAULT_UNDO_SEND_SECS: u32 = 8;
@@ -307,6 +324,7 @@ fn default_preview_actions() -> Vec<MailPreviewAction> {
         MailPreviewAction::Archive,
         MailPreviewAction::Star,
         MailPreviewAction::MarkRead,
+        MailPreviewAction::Junk,
     ]
 }
 
@@ -406,6 +424,7 @@ pub struct RawMailMessage {
     pub is_seen: bool,
     pub is_flagged: bool,
     pub is_draft: bool,
+    pub is_junk: bool,
     pub auth_results_header: Option<String>,
     pub list_unsubscribe: Option<String>,
     pub list_id: Option<String>,
@@ -529,5 +548,19 @@ mod tests {
         let roundtrip: MailMutation =
             serde_json::from_value(value).expect("deserialize MailMutation");
         assert_eq!(roundtrip, mv);
+    }
+
+    #[test]
+    fn junk_mutation_serializes_as_camel_case_tag_with_bool_field() {
+        for junk in [true, false] {
+            let mv = MailMutation::Junk { junk };
+            let value = serde_json::to_value(&mv).expect("serialize MailMutation::Junk");
+            assert_eq!(value["kind"], "junk", "the tag must be the variant name");
+            assert_eq!(value["junk"], junk, "the bool rides under its own name");
+
+            let roundtrip: MailMutation =
+                serde_json::from_value(value).expect("deserialize MailMutation::Junk");
+            assert_eq!(roundtrip, mv);
+        }
     }
 }

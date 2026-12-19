@@ -284,7 +284,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "organize_mail".into(),
             description: "Apply a reversible organization action (archive, flag, unflag, \
-                          mark_seen, mark_unseen, or move) to one or more emails. Permanent \
+                          mark_seen, mark_unseen, move, junk, unjunk) to one or more emails. \
+                          `junk` reports spam and `unjunk` reports legitimate mail. Permanent \
                           deletion is not supported."
                 .into(),
             parameters: json!({
@@ -298,7 +299,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     },
                     "action": {
                         "type": "string",
-                        "enum": ["archive", "flag", "unflag", "mark_seen", "mark_unseen", "move"],
+                        "enum": ["archive", "flag", "unflag", "mark_seen", "mark_unseen", "move", "junk", "unjunk"],
                         "description": "The reversible organization action to apply"
                     },
                     "mailbox_id": { "type": "string", "description": "Destination mailbox id (required when action is move)" }

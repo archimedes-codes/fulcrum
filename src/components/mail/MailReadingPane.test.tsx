@@ -68,6 +68,7 @@ function makeMessage(over: Partial<MailMessage> = {}): MailMessage {
     isSeen: true,
     isFlagged: false,
     isDraft: false,
+    isJunk: false,
     smartCategory: "people",
     authResults: null,
     listUnsubscribe: null,
@@ -526,6 +527,132 @@ describe("MailReadingPane remote-image auto-load is gated on authentication", ()
     });
     expect(srcDoc).not.toContain("img-src data: https:");
     expect(screen.getByText(/Remote images blocked/i)).toBeTruthy();
+  });
+});
+
+/**
+ * THE TRIAGE BAR. There was previously no test of it at all — the only
+ * action-bar case covered the reply group — so the new Junk/Not junk button
+ * (and its `isJunk`-driven label flip) needed a `describe` of its own. The
+ * label is read from the loaded messages, not the server: after the optimistic
+ * flip the button must already read the other way.
+ */
+describe("MailReadingPane triage action bar", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetStores();
+    useMail.setState({
+      accounts: [
+        {
+          id: "acc_1",
+          provider: "fastmailJmap",
+          authKind: "oauth",
+          email: "alice@fastmail.com",
+          displayName: "Alice",
+          jmapAccountId: "u1",
+          status: "idle",
+          lastError: null,
+          lastSyncedAt: 1_700_000_000_000,
+          credentialBackend: "keyring",
+        },
+      ],
+      activeAccountId: "acc_1",
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("offers Junk for a thread whose messages are not junk", () => {
+    useMail.setState({
+      activeThread: makeThread([makeMessage({ isJunk: false })]),
+    });
+
+    render(<MailReadingPane />);
+
+    expect(screen.getByRole("button", { name: "Junk" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Not junk" })).toBeNull();
+  });
+
+  it("offers Not junk when every message in the thread is junk", () => {
+    useMail.setState({
+      activeThread: makeThread([makeMessage({ isJunk: true })]),
+    });
+
+    render(<MailReadingPane />);
+
+    expect(screen.getByRole("button", { name: "Not junk" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Junk" })).toBeNull();
+  });
+
+  it("clicking Junk dispatches { kind: junk, junk: true } over every message id", () => {
+    const mutateSelected = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mutateSelected,
+      activeThread: makeThread([makeMessage({ isJunk: false })]),
+    });
+
+    render(<MailReadingPane />);
+    fireEvent.click(screen.getByRole("button", { name: "Junk" }));
+
+    expect(mutateSelected).toHaveBeenCalledWith(["M500"], {
+      kind: "junk",
+      junk: true,
+    });
+  });
+
+  it("offers Not junk for a MIXED conversation (junk message + clean reply) so the junk message can be rescued", () => {
+    // The P1 finding: `allJunk` made a conversation containing a junk message
+    // AND the user's own reply offer "Junk" — which would then report the
+    // reply as junk too. The verb keys off ANY junk, and "Not junk" rescues
+    // every message in the conversation.
+    useMail.setState({
+      activeThread: makeThread([
+        makeMessage({ id: "M500", isJunk: false }),
+        makeMessage({ id: "M501", isJunk: true }),
+      ]),
+    });
+
+    render(<MailReadingPane />);
+
+    expect(screen.getByRole("button", { name: "Not junk" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Junk" })).toBeNull();
+  });
+
+  it("clicking Not junk on a mixed conversation dispatches over every message id", () => {
+    const mutateSelected = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mutateSelected,
+      activeThread: makeThread([
+        makeMessage({ id: "M500", isJunk: false }),
+        makeMessage({ id: "M501", isJunk: true }),
+      ]),
+    });
+
+    render(<MailReadingPane />);
+    fireEvent.click(screen.getByRole("button", { name: "Not junk" }));
+
+    expect(mutateSelected).toHaveBeenCalledWith(["M500", "M501"], {
+      kind: "junk",
+      junk: false,
+    });
+  });
+
+  it("clicking Not junk dispatches { kind: junk, junk: false }", () => {
+    const mutateSelected = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mutateSelected,
+      activeThread: makeThread([makeMessage({ isJunk: true })]),
+    });
+
+    render(<MailReadingPane />);
+    fireEvent.click(screen.getByRole("button", { name: "Not junk" }));
+
+    expect(mutateSelected).toHaveBeenCalledWith(["M500"], {
+      kind: "junk",
+      junk: false,
+    });
   });
 });
 

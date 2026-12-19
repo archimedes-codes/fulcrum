@@ -81,6 +81,7 @@ async fn search_mail_local_unseen_only_and_remote_wrap_untrusted_content() {
             is_seen: false,
             is_flagged: false,
             is_draft: false,
+            is_junk: false,
             auth_results_header: None,
             list_unsubscribe: None,
             list_id: None,
@@ -375,6 +376,8 @@ async fn organize_mail_supports_only_reversible_actions() {
                 mailbox_id: "mb_archive".into(),
             },
         ),
+        ("junk", json!({}), MailMutation::Junk { junk: true }),
+        ("unjunk", json!({}), MailMutation::Junk { junk: false }),
     ] {
         let mut params = json!({
             "account_id": "acc_1",
@@ -435,6 +438,19 @@ async fn organize_mail_supports_only_reversible_actions() {
         .await
         .expect_err("destructive action must fail");
         assert!(err.contains(forbidden), "unexpected err: {err}");
+        // One BOUNDARY assertion, not two loose substring checks: "junk" is a
+        // substring of "unjunk", so separate `contains("junk")` /
+        // `contains("unjunk")` checks would each pass while the other token was
+        // gone — the "junk" one could not fail independently of the "unjunk"
+        // one. This pins both tokens AND their order, which is the refusal
+        // string's OWN order (the match-arm list in
+        // `agent/host_tools/exec/mail.rs`, not the `MailMutation` enum's
+        // declaration order); reordering that string reddens this assertion —
+        // the intended property — as does either token disappearing from it.
+        assert!(
+            err.contains(" move, junk, unjunk"),
+            "refusal must list the reversible actions in order (… move, junk, unjunk): {err}"
+        );
     }
 }
 

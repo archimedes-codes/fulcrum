@@ -110,6 +110,14 @@ pub(super) fn read_message_row(row: &Row<'_>) -> rusqlite::Result<Result<MailMes
     let message_id: Option<String> = row.get(22)?;
     let in_reply_to_json: String = row.get(23)?;
     let references_json: String = row.get(24)?;
+    // APPENDED AT THE END of every select list, NOT beside `is_draft`: the
+    // readers address columns BY POSITION, so inserting `is_junk` beside
+    // `is_draft` would renumber the six trailing indices (19-24) in BOTH select
+    // lists — `db/messages.rs`'s `get_messages_by_ids` and `db/threads.rs`'s
+    // message SELECT — while the `INSERT` in `db/messages.rs` would still run
+    // and silently leave the new column at its default, and a select list
+    // missed is a silent mis-read, not a compile error.
+    let is_junk: i64 = row.get(25)?;
 
     Ok((|| {
         let auth_results: Option<AuthHeaderResult> = auth_results_json
@@ -137,6 +145,7 @@ pub(super) fn read_message_row(row: &Row<'_>) -> rusqlite::Result<Result<MailMes
             is_seen: is_seen != 0,
             is_flagged: is_flagged != 0,
             is_draft: is_draft != 0,
+            is_junk: is_junk != 0,
             smart_category: smart_category_from_str(&smart_category_s)?,
             auth_results,
             list_unsubscribe,

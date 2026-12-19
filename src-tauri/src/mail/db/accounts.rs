@@ -368,18 +368,43 @@ impl MailDb {
             return Ok(None);
         };
 
+        // ⚠ THE COUNT AND THE ADVANCE BELOW ARE DELIBERATELY ASYMMETRIC: the count
+        // EXCLUDES junk, the advance does NOT. Junk must not chime (`mail:new-mail`
+        // drives the renderer's arrival sound), but filtering the advance too would
+        // leave the watermark behind on a junk-only arrival, and the next real
+        // arrival would then be counted against a stale window — double-counting
+        // the junk message alongside the real one.
+        //
+        // What this does NOT do: the count keys on the `$junk` KEYWORD (mirrored
+        // into `is_junk`) and NEVER on junk-mailbox membership, so a spam message
+        // filed in the Junk mailbox with `is_junk = 0` still counts and still chimes
+        // — while the banner is silent, because `notify_new_inbox_messages` silences
+        // on inbox membership. The two halves then DISAGREE in the user's face.
+        // Reachability, stated honestly: a row written before the migration reads
+        // `DEFAULT 0` (that is solid — the migration's own default), and a server
+        // that models spam by mailbox membership alone, setting no `$junk`
+        // keyword, would produce the same shape — but that server behaviour is
+        // INFERENCE, not something this repo has sourced;
+        // `docs/research/junk-and-un-junk.md` surveys junk-writing CLIENTS only
+        // (e.g. thunderbird-android's JMAP backend writes no junk keyword — an
+        // analogy for how easy the keyword is to omit, not evidence about any
+        // server). ACCEPTED: `$junk` is the filter-training signal and the
+        // migration's default answer, and a mailbox-role predicate on this hot
+        // path would need a role lookup for a case the banner already handles.
         let count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM mail_messages
-                 WHERE account_id = ?1 AND received_at IS NOT NULL AND received_at > ?2",
+                 WHERE account_id = ?1 AND received_at IS NOT NULL AND received_at > ?2
+                   AND is_junk = 0",
                 params![account_id, watermark],
                 |row| row.get(0),
             )
             .map_err(db_err)?;
 
-        // Advance to the newest seen, which is >= watermark by construction. Done
-        // in the same locked connection as the count, so a second caller cannot
-        // read the same window and report the same arrivals twice.
+        // Advance to the newest seen — junk OR NOT — which is >= watermark by
+        // construction. Done in the same locked connection as the count, so a
+        // second caller cannot read the same window and report the same arrivals
+        // twice.
         let advanced = newest.unwrap_or(watermark).max(watermark);
         conn.execute(
             "UPDATE mail_sync_state SET new_mail_watermark_ms = ?2

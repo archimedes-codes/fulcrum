@@ -578,6 +578,13 @@ impl MailService {
                 !existing_ids.contains(&msg.id)
                     && !msg.is_seen
                     && !msg.is_draft
+                    // ⚠ Junk must be excluded from the BANNER too, not just from
+                    // the watermark count: inbox membership is the only reason a
+                    // junked message is currently excluded here, and a spam
+                    // message that lands in Inbox with `$junk` set would pass.
+                    // Without this the banner would still fire on mail the count
+                    // already silenced.
+                    && !msg.is_junk
                     && msg.mailbox_ids.iter().any(|mb| inbox_ids.contains(mb))
             })
             .collect();
@@ -700,6 +707,7 @@ pub(crate) fn ingest_raw_message(account_id: &str, raw: RawMailMessage) -> MailM
         is_seen: raw.is_seen,
         is_flagged: raw.is_flagged,
         is_draft: raw.is_draft,
+        is_junk: raw.is_junk,
         smart_category,
         auth_results,
         list_unsubscribe: raw.list_unsubscribe,
@@ -880,6 +888,7 @@ mod tests {
             is_seen: false,
             is_flagged: false,
             is_draft: false,
+            is_junk: false,
             auth_results_header: None,
             list_unsubscribe: None,
             list_id: None,

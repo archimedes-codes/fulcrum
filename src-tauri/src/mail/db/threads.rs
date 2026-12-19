@@ -111,7 +111,7 @@ impl MailDb {
                         subject, received_at, sent_at, preview, text_body,
                         html_body_sanitized, has_remote_images, is_seen, is_flagged,
                         is_draft, smart_category, auth_results_json, list_unsubscribe,
-                        message_id, in_reply_to_json, references_json
+                        message_id, in_reply_to_json, references_json, is_junk
                  FROM mail_messages
                  WHERE account_id = ?1 AND thread_id = ?2
                  ORDER BY received_at ASC, id ASC",

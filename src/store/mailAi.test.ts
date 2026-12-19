@@ -128,6 +128,7 @@ const THREAD_DETAIL: MailThreadDetail = {
       isSeen: false,
       isFlagged: false,
       isDraft: false,
+      isJunk: false,
       smartCategory: "people",
       authResults: null,
       listUnsubscribe: null,

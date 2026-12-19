@@ -81,6 +81,19 @@ function thread(
   };
 }
 
+const JUNK: Mailbox = {
+  id: "mb_junk",
+  accountId: "acc_1",
+  name: "Junk",
+  parentId: null,
+  role: "junk",
+  sortOrder: 2,
+  totalEmails: 0,
+  unreadEmails: 0,
+  totalThreads: 0,
+  unreadThreads: 0,
+};
+
 describe("mailOptimistic", () => {
   it("extracts and normalizes sender domains", () => {
     expect(senderDomainOf("NoReply@GitHub.COM")).toBe("github.com");
@@ -166,6 +179,243 @@ describe("mailOptimistic", () => {
     expect(read.mailboxes[0]!.unreadThreads).toBe(0);
     expect(read.noticeMessage).toBe("Marked as read");
   });
+
+  it("reports junk optimistically: the notice names the action and the active thread's messages flip in place", () => {
+    const t1 = thread("t1", { unreadCount: 0, mailboxIds: ["mb_junk"] });
+
+    // Active role is Junk, so junking does NOT remove the row (mirrors how
+    // archiving from the Archive keeps it); the row stays and the message
+    // mapper is what flips the flag.
+    const junked = applyOptimisticMutation(
+      {
+        threads: [t1],
+        searchResults: null,
+        mailboxes: [JUNK],
+        activeMailboxId: "mb_junk",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: t1,
+          messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: false })],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: true },
+    );
+
+    // `describeMutationAction` has no test that calls it by name; every notice
+    // case asserts it indirectly, and this one continues that pattern.
+    expect(junked.noticeMessage).toBe("Reported as junk");
+    // The SILENT hole: the message mapper is not an exhaustive switch, so a new
+    // union member compiles cleanly against it. This assertion is the only thing
+    // that catches a missing `junk` branch — without it the reading pane's
+    // button label never flips and nothing reddens.
+    expect(junked.activeThread!.messages[0]!.isJunk).toBe(true);
+
+    // Un-junking while the active role is Junk is now the REMOVAL direction
+    // (the destination is INBOX, not this view) — asserted in the polarity
+    // case below; only the "stays" half remains here.
+  });
+
+  it("removes junk rows when the mutation removes the row's membership in the current mailbox", () => {
+    // Membership table for `removesFromCurrentView`'s junk arm: junking removes
+    // only INBOX membership, un-junking removes only Junk membership, so the row
+    // leaves the view exactly when the current mailbox is the SOURCE and the
+    // thread no longer holds that membership.
+    const junkedFromInbox = applyOptimisticMutation(
+      {
+        // Default `mailboxIds: ["mb_inbox"]`: the thread's INBOX membership is
+        // exactly what the junk wire patch removes, so the row must go.
+        threads: [thread("t1", { unreadCount: 1 })],
+        searchResults: null,
+        mailboxes: [INBOX, JUNK],
+        activeMailboxId: "mb_inbox",
+        activeThreadId: "t1",
+        activeThread: detail("t1"),
+      },
+      "t1",
+      { kind: "junk", junk: true },
+    );
+    expect(junkedFromInbox.threads).toEqual([]);
+    expect(junkedFromInbox.activeThread).toBeNull();
+    expect(junkedFromInbox.removedActive).toBe(true);
+    expect(junkedFromInbox.noticeMessage).toBe("Reported as junk");
+
+    const junkedInJunk = applyOptimisticMutation(
+      {
+        threads: [thread("t1", { mailboxIds: ["mb_junk"], unreadCount: 0 })],
+        searchResults: null,
+        mailboxes: [INBOX, JUNK],
+        activeMailboxId: "mb_junk",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: thread("t1", { mailboxIds: ["mb_junk"], unreadCount: 0 }),
+          messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: false })],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: true },
+    );
+    expect(junkedInJunk.threads).toHaveLength(1);
+    expect(junkedInJunk.activeThread!.messages[0]!.isJunk).toBe(true);
+
+    const unjunkedFromJunk = applyOptimisticMutation(
+      {
+        threads: [
+          thread("t1", { mailboxIds: ["mb_junk"], unreadCount: 1 }),
+          thread("t2", { mailboxIds: ["mb_junk"], unreadCount: 0 }),
+        ],
+        searchResults: null,
+        // Non-zero unread counts so the badge-decrement assertion cannot pass
+        // vacuously at 0.
+        mailboxes: [INBOX, { ...JUNK, totalThreads: 2, unreadThreads: 2 }],
+        activeMailboxId: "mb_junk",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: thread("t1", { mailboxIds: ["mb_junk"], unreadCount: 1 }),
+          messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: true })],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: false },
+    );
+    expect(unjunkedFromJunk.threads.map((t) => t.id)).toEqual(["t2"]);
+    expect(unjunkedFromJunk.activeThreadId).toBe("t2");
+    expect(unjunkedFromJunk.activeThread).toBeNull();
+    expect(unjunkedFromJunk.removedActive).toBe(true);
+    // The Junk badge drops: unread decrement fires on the removal path.
+    expect(
+      unjunkedFromJunk.mailboxes.find((mb) => mb.id === "mb_junk")!.unreadThreads,
+    ).toBe(1);
+    expect(unjunkedFromJunk.noticeMessage).toBe("Reported as not junk");
+
+    const unjunkedInInbox = applyOptimisticMutation(
+      {
+        threads: [thread("t1", { unreadCount: 0 })],
+        searchResults: null,
+        mailboxes: [INBOX, JUNK],
+        activeMailboxId: "mb_inbox",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: thread("t1", { unreadCount: 0 }),
+          messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: true })],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: false },
+    );
+    expect(unjunkedInInbox.threads).toHaveLength(1);
+    expect(unjunkedInInbox.activeThread!.messages[0]!.isJunk).toBe(false);
+  });
+
+  it("keys removal off the membership the source role holds, in BOTH directions", () => {
+    // The membership clause in `removesFromCurrentView` is the one thing this
+    // suite could not otherwise prove: the two cases above all short-circuit on
+    // `activeRole !== sourceRole`, so their threads never reach the
+    // `summary.mailboxIds.some(...)` line. Replacing that line with an
+    // unconditional `true` kept the whole file green, which is exactly the
+    // "a pin that passes on the broken thing" shape.
+    //
+    // Junking from the INBOX view: the thread DOES hold INBOX, so the wire patch
+    // really does remove it from this list and the row must leave.
+    const holdsInbox = thread("t1", { mailboxIds: ["mb_inbox"], unreadCount: 0 });
+    const removed = applyOptimisticMutation(
+      {
+        threads: [holdsInbox],
+        searchResults: null,
+        mailboxes: [INBOX, ARCHIVE, JUNK],
+        activeMailboxId: "mb_inbox",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: holdsInbox,
+          messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: false })],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: true },
+    );
+    expect(removed.removedActive).toBe(true);
+
+    // Junking from the INBOX view, but the thread has ALREADY lost its INBOX
+    // membership (it was archived server-side). Nothing is removed from this
+    // list, so the row stays and the refresh reconciles.
+    const lacksInbox = thread("t1", { mailboxIds: ["mb_archive"], unreadCount: 0 });
+    const kept = applyOptimisticMutation(
+      {
+        threads: [lacksInbox],
+        searchResults: null,
+        mailboxes: [INBOX, ARCHIVE, JUNK],
+        activeMailboxId: "mb_inbox",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: lacksInbox,
+          messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: false })],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: true },
+    );
+    expect(kept.removedActive).toBe(false);
+    expect(kept.threads.map((t) => t.id)).toEqual(["t1"]);
+  });
+
+  it("keeps a conversation visible when junking leaves its membership in the current mailbox intact", () => {
+    // The P2 finding: junking removes only INBOX membership, so a conversation
+    // that also holds an Archive membership still belongs in the Archive list.
+    // The old destination-based test dropped it and selected a neighbour;
+    // removal must key off the membership actually removed.
+    const t1 = thread("t1", { mailboxIds: ["mb_archive", "mb_junk"], unreadCount: 0 });
+    const patch = applyOptimisticMutation(
+      {
+        threads: [t1],
+        searchResults: null,
+        mailboxes: [INBOX, ARCHIVE, JUNK],
+        activeMailboxId: "mb_archive",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: t1,
+          messages: [
+            makeMessage({ id: "m1", threadId: "t1", isJunk: false }),
+            makeMessage({ id: "m2", threadId: "t1", isJunk: true }),
+          ],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: true },
+    );
+    // The row stays (not a removal), so the selection is untouched and no
+    // neighbour can be marked read on its behalf.
+    expect(patch.threads.map((t) => t.id)).toEqual(["t1"]);
+    expect(patch.activeThreadId).toBe("t1");
+    expect(patch.activeThread).not.toBeNull();
+    expect(patch.removedActive).toBe(false);
+    expect(patch.noticeMessage).toBe("Reported as junk");
+  });
+
+  it("keeps a conversation visible when un-junking removes only its Junk membership", () => {
+    // Mirror image: un-junking removes only the Junk membership, so a thread
+    // that also holds an Archive membership still belongs in the Archive list.
+    const t1 = thread("t1", { mailboxIds: ["mb_archive"], unreadCount: 0 });
+    const patch = applyOptimisticMutation(
+      {
+        threads: [t1],
+        searchResults: null,
+        mailboxes: [INBOX, ARCHIVE, JUNK],
+        activeMailboxId: "mb_archive",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: t1,
+          messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: true })],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: false },
+    );
+    expect(patch.threads.map((t) => t.id)).toEqual(["t1"]);
+    expect(patch.activeThreadId).toBe("t1");
+    expect(patch.removedActive).toBe(false);
+    expect(patch.activeThread!.messages[0]!.isJunk).toBe(false);
+    expect(patch.noticeMessage).toBe("Reported as not junk");
+  });
 });
 
 /**
@@ -210,6 +460,7 @@ function makeMessage(over: Partial<MailMessage> = {}): MailMessage {
     isSeen: false,
     isFlagged: false,
     isDraft: false,
+    isJunk: false,
     smartCategory: "people",
     authResults: null,
     listUnsubscribe: null,

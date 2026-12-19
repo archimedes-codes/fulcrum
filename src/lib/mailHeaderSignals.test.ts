@@ -23,6 +23,7 @@ function makeMessage(overrides: Partial<MailMessage> = {}): MailMessage {
     isSeen: true,
     isFlagged: false,
     isDraft: false,
+    isJunk: false,
     smartCategory: "people",
     authResults: null,
     listUnsubscribe: null,

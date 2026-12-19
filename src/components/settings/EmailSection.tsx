@@ -46,7 +46,7 @@ const DEFAULT_SETTINGS: MailSettings = {
   notifyNewMail: true,
   markReadOnView: true,
   remoteImageAllowedDomains: [],
-  previewActions: ["archive", "star", "markRead"],
+  previewActions: ["archive", "star", "markRead", "junk"],
 };
 
 const PREVIEW_ACTION_OPTIONS: readonly {
@@ -56,6 +56,7 @@ const PREVIEW_ACTION_OPTIONS: readonly {
   { id: "archive", label: "Archive" },
   { id: "star", label: "Star" },
   { id: "markRead", label: "Mark read" },
+  { id: "junk", label: "Junk" },
   { id: "trash", label: "Trash" },
 ];
 
