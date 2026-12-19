@@ -14,4 +14,4 @@
 1152	src-tauri/src/storage/db/tests/sessions.rs
 1140	src-tauri/src/storage/batching/tests/mod.rs
 1111	src-tauri/tests/provider_oauth_flow.rs
-1028	src-tauri/src/mail/tests/service.rs
+1064	src-tauri/src/mail/tests/service.rs

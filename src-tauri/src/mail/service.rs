@@ -825,8 +825,8 @@ fn apply_mutation_locally(msg: &mut MailMessage, mutation: &MailMutation, mailbo
                 msg.is_junk = true;
             } else {
                 // A GUESS — the wire arm's comment says so too: INBOX is the
-                // ecosystem convention and the pre-junk mailbox was destroyed by
-                // the move and is not recoverable locally.
+                // ecosystem convention, and the pre-junk mailbox is not recorded
+                // anywhere, so it is not recoverable.
                 if let Some(junk_id) = role_id("junk") {
                     msg.mailbox_ids.retain(|id| id != &junk_id);
                 }

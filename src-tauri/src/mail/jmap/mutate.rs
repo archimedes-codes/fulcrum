@@ -168,10 +168,10 @@ impl JmapClient {
                 } else if let Some(inbox) = roles.get("inbox") {
                     // UN-JUNK'S DESTINATION IS A GUESS, AND SAYING SO IS THE POINT.
                     // No server mechanism records the mailbox the message was in
-                    // before, and `apply_mutation_locally` replaced `mailbox_ids`
-                    // outright on the way in, so the prior set is unrecoverable
-                    // locally. INBOX is what every JMAP client in the ecosystem
-                    // guesses, and Fastmail's web UI moves to Inbox by default
+                    // before, and no local column persists the pre-junk set, so
+                    // the prior membership is unrecoverable. INBOX is what every
+                    // JMAP client in the ecosystem guesses, and Fastmail's web UI
+                    // moves to Inbox by default
                     // when no user rule matches (evidence about its UI, not its
                     // JMAP keyword surface). Persisting the pre-junk mailbox is
                     // a separate feature.

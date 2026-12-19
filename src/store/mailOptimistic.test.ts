@@ -307,6 +307,57 @@ describe("mailOptimistic", () => {
     expect(unjunkedInInbox.activeThread!.messages[0]!.isJunk).toBe(false);
   });
 
+  it("keys removal off the membership the source role holds, in BOTH directions", () => {
+    // The membership clause in `removesFromCurrentView` is the one thing this
+    // suite could not otherwise prove: the two cases above all short-circuit on
+    // `activeRole !== sourceRole`, so their threads never reach the
+    // `summary.mailboxIds.some(...)` line. Replacing that line with an
+    // unconditional `true` kept the whole file green, which is exactly the
+    // "a pin that passes on the broken thing" shape.
+    //
+    // Junking from the INBOX view: the thread DOES hold INBOX, so the wire patch
+    // really does remove it from this list and the row must leave.
+    const holdsInbox = thread("t1", { mailboxIds: ["mb_inbox"], unreadCount: 0 });
+    const removed = applyOptimisticMutation(
+      {
+        threads: [holdsInbox],
+        searchResults: null,
+        mailboxes: [INBOX, ARCHIVE, JUNK],
+        activeMailboxId: "mb_inbox",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: holdsInbox,
+          messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: false })],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: true },
+    );
+    expect(removed.removedActive).toBe(true);
+
+    // Junking from the INBOX view, but the thread has ALREADY lost its INBOX
+    // membership (it was archived server-side). Nothing is removed from this
+    // list, so the row stays and the refresh reconciles.
+    const lacksInbox = thread("t1", { mailboxIds: ["mb_archive"], unreadCount: 0 });
+    const kept = applyOptimisticMutation(
+      {
+        threads: [lacksInbox],
+        searchResults: null,
+        mailboxes: [INBOX, ARCHIVE, JUNK],
+        activeMailboxId: "mb_inbox",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: lacksInbox,
+          messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: false })],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: true },
+    );
+    expect(kept.removedActive).toBe(false);
+    expect(kept.threads.map((t) => t.id)).toEqual(["t1"]);
+  });
+
   it("keeps a conversation visible when junking leaves its membership in the current mailbox intact", () => {
     // The P2 finding: junking removes only INBOX membership, so a conversation
     // that also holds an Archive membership still belongs in the Archive list.
