@@ -1,0 +1,19 @@
+name: Advisory PR platforms
+
+# Informational Windows/macOS checks on pull requests. This is a separate
+# workflow on purpose: a runner-acquisition cancellation must not cancel the
+# blocking CI workflow. It uses GitHub-hosted runners, which are free for this
+# public repository; the paid Blacksmith macOS runner remains on main and in
+# release.yml.
+on:
+  pull_request:
+
+concurrency:
+  group: advisory-pr-platforms-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  platforms:
+    uses: ./.github/workflows/ci.yml
+    with:
+      advisory: true
