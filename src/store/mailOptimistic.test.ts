@@ -216,12 +216,15 @@ describe("mailOptimistic", () => {
     // case below; only the "stays" half remains here.
   });
 
-  it("removes junk rows only when the current view is not the mutation's destination", () => {
-    // Four-way polarity table for `removesFromCurrentView`'s junk arm: junk
-    // lands in the Junk mailbox, un-junk lands in INBOX, so the row leaves the
-    // view unless the view IS the destination.
+  it("removes junk rows when the mutation removes the row's membership in the current mailbox", () => {
+    // Membership table for `removesFromCurrentView`'s junk arm: junking removes
+    // only INBOX membership, un-junking removes only Junk membership, so the row
+    // leaves the view exactly when the current mailbox is the SOURCE and the
+    // thread no longer holds that membership.
     const junkedFromInbox = applyOptimisticMutation(
       {
+        // Default `mailboxIds: ["mb_inbox"]`: the thread's INBOX membership is
+        // exactly what the junk wire patch removes, so the row must go.
         threads: [thread("t1", { unreadCount: 1 })],
         searchResults: null,
         mailboxes: [INBOX, JUNK],
@@ -302,6 +305,65 @@ describe("mailOptimistic", () => {
     );
     expect(unjunkedInInbox.threads).toHaveLength(1);
     expect(unjunkedInInbox.activeThread!.messages[0]!.isJunk).toBe(false);
+  });
+
+  it("keeps a conversation visible when junking leaves its membership in the current mailbox intact", () => {
+    // The P2 finding: junking removes only INBOX membership, so a conversation
+    // that also holds an Archive membership still belongs in the Archive list.
+    // The old destination-based test dropped it and selected a neighbour;
+    // removal must key off the membership actually removed.
+    const t1 = thread("t1", { mailboxIds: ["mb_archive", "mb_junk"], unreadCount: 0 });
+    const patch = applyOptimisticMutation(
+      {
+        threads: [t1],
+        searchResults: null,
+        mailboxes: [INBOX, ARCHIVE, JUNK],
+        activeMailboxId: "mb_archive",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: t1,
+          messages: [
+            makeMessage({ id: "m1", threadId: "t1", isJunk: false }),
+            makeMessage({ id: "m2", threadId: "t1", isJunk: true }),
+          ],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: true },
+    );
+    // The row stays (not a removal), so the selection is untouched and no
+    // neighbour can be marked read on its behalf.
+    expect(patch.threads.map((t) => t.id)).toEqual(["t1"]);
+    expect(patch.activeThreadId).toBe("t1");
+    expect(patch.activeThread).not.toBeNull();
+    expect(patch.removedActive).toBe(false);
+    expect(patch.noticeMessage).toBe("Reported as junk");
+  });
+
+  it("keeps a conversation visible when un-junking removes only its Junk membership", () => {
+    // Mirror image: un-junking removes only the Junk membership, so a thread
+    // that also holds an Archive membership still belongs in the Archive list.
+    const t1 = thread("t1", { mailboxIds: ["mb_archive"], unreadCount: 0 });
+    const patch = applyOptimisticMutation(
+      {
+        threads: [t1],
+        searchResults: null,
+        mailboxes: [INBOX, ARCHIVE, JUNK],
+        activeMailboxId: "mb_archive",
+        activeThreadId: "t1",
+        activeThread: {
+          summary: t1,
+          messages: [makeMessage({ id: "m1", threadId: "t1", isJunk: true })],
+        },
+      },
+      "t1",
+      { kind: "junk", junk: false },
+    );
+    expect(patch.threads.map((t) => t.id)).toEqual(["t1"]);
+    expect(patch.activeThreadId).toBe("t1");
+    expect(patch.removedActive).toBe(false);
+    expect(patch.activeThread!.messages[0]!.isJunk).toBe(false);
+    expect(patch.noticeMessage).toBe("Reported as not junk");
   });
 });
 

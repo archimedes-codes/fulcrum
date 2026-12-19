@@ -509,7 +509,10 @@ export default function MailReadingPane() {
   const { summary, messages } = activeThread;
   const allMessageIds = messages.map((m) => m.id);
   const allSeen = messages.every((m) => m.isSeen);
-  const allJunk = messages.every((m) => m.isJunk);
+  // ANY-junk, not all-junk: a conversation mixing a junk message with the
+  // user's own reply is still junk, and offering "Junk" there would report the
+  // reply as junk too instead of rescuing the whole conversation.
+  const anyJunk = messages.some((m) => m.isJunk);
   const latest = messages[messages.length - 1];
   // A thread whose newest message is a draft IS a draft the user wrote, not a
   // message they received. `MailMessage.isDraft` has been on the wire since the
@@ -616,14 +619,17 @@ export default function MailReadingPane() {
             size="sm"
             onClick={() =>
               void mutateSelected(allMessageIds, {
+                // "Not junk" is the rescue verb: it un-junks EVERY message in
+                // the conversation, including the junk ones mixed in with a
+                // clean reply, which is what the mixed case needs.
                 kind: "junk",
-                junk: !allJunk,
+                junk: !anyJunk,
               })
             }
             className="text-foreground-subtle hover:text-foreground"
           >
             <ShieldAlert className="size-3.5" />
-            {allJunk ? "Not junk" : "Junk"}
+            {anyJunk ? "Not junk" : "Junk"}
           </Button>
           <Button
             type="button"

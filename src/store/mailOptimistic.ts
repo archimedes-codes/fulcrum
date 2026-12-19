@@ -91,17 +91,30 @@ export function senderDomainOf(email?: string | null): string | null {
   return normalizeDomain(email.slice(at + 1));
 }
 
+/**
+ * Whether a mutation removes the row from EVERY mailbox the conversation could
+ * still appear in. Archive/Trash replace membership wholesale (`vec![...]`), and
+ * `moveToMailbox` replaces it too, so those keep the role-constant test below.
+ *
+ * Junk is the exception: its wire patch is a SET DIFFERENCE — junking removes
+ * only INBOX and adds Junk, un-junking removes only Junk — so the rows that
+ * leave the view are exactly the threads whose membership in the SOURCE mailbox
+ * is gone. A conversation that keeps a mailbox membership (a reply in Archive
+ * inside a junk conversation, or an Archive membership on an un-junked thread)
+ * must stay visible: closing it and selecting a neighbour would drop the user
+ * off a conversation that still belongs in the current list.
+ */
 function removesFromCurrentView(
   mutation: MailMutation,
   activeMailboxId: string | null,
   mailboxes: Mailbox[],
+  summary?: MailThreadSummary,
 ): boolean {
-  const activeRole =
+  const activeMailbox =
     activeMailboxId !== null
-      ? mailboxes
-          .find((mb) => mb.id === activeMailboxId)
-          ?.role?.toLowerCase() ?? null
-      : null;
+      ? mailboxes.find((mb) => mb.id === activeMailboxId)
+      : undefined;
+  const activeRole = activeMailbox?.role?.toLowerCase() ?? null;
   switch (mutation.kind) {
     case "archive":
       return activeRole !== "archive";
@@ -109,12 +122,24 @@ function removesFromCurrentView(
       return activeRole !== "trash";
     case "moveToMailbox":
       return activeMailboxId !== null && mutation.mailboxId !== activeMailboxId;
-    case "junk":
-      // The DESTINATION depends on the polarity, so unlike archive/trash this is
-      // not `activeRole !== <one constant>`: junk lands in the Junk mailbox,
-      // un-junk lands in INBOX (the stated guess in `mutate.rs`). The row leaves
-      // the current view unless the view IS the destination.
-      return activeRole !== (mutation.junk ? "junk" : "inbox");
+    case "junk": {
+      // Membership-driven: removal keys off the membership ACTUALLY REMOVED
+      // (INBOX when junking, Junk when un-junking), not off the active view
+      // being the destination. A null summary or an unknown active mailbox
+      // means nothing can be proven, so the row stays and the refresh
+      // reconciles.
+      const sourceRole = mutation.junk ? "inbox" : "junk";
+      if (!summary || activeRole !== sourceRole) return false;
+      const sourceIds = new Set(
+        mailboxes
+          .filter((mb) => mb.role?.toLowerCase() === sourceRole)
+          .map((mb) => mb.id),
+      );
+      // The current view IS the source mailbox, so the row leaves only if the
+      // thread actually HOLDS that membership — the membership the wire patch
+      // removes. Without it the patch removes nothing from this view.
+      return summary.mailboxIds.some((id) => sourceIds.has(id));
+    }
     case "markSeen":
     case "setFlagged":
       return false;
@@ -189,6 +214,7 @@ export function applyOptimisticMutation(
     mutation,
     state.activeMailboxId,
     state.mailboxes,
+    targetSummary,
   );
 
   if (removes) {

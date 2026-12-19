@@ -602,6 +602,43 @@ describe("MailReadingPane triage action bar", () => {
     });
   });
 
+  it("offers Not junk for a MIXED conversation (junk message + clean reply) so the junk message can be rescued", () => {
+    // The P1 finding: `allJunk` made a conversation containing a junk message
+    // AND the user's own reply offer "Junk" — which would then report the
+    // reply as junk too. The verb keys off ANY junk, and "Not junk" rescues
+    // every message in the conversation.
+    useMail.setState({
+      activeThread: makeThread([
+        makeMessage({ id: "M500", isJunk: false }),
+        makeMessage({ id: "M501", isJunk: true }),
+      ]),
+    });
+
+    render(<MailReadingPane />);
+
+    expect(screen.getByRole("button", { name: "Not junk" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Junk" })).toBeNull();
+  });
+
+  it("clicking Not junk on a mixed conversation dispatches over every message id", () => {
+    const mutateSelected = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mutateSelected,
+      activeThread: makeThread([
+        makeMessage({ id: "M500", isJunk: false }),
+        makeMessage({ id: "M501", isJunk: true }),
+      ]),
+    });
+
+    render(<MailReadingPane />);
+    fireEvent.click(screen.getByRole("button", { name: "Not junk" }));
+
+    expect(mutateSelected).toHaveBeenCalledWith(["M500", "M501"], {
+      kind: "junk",
+      junk: false,
+    });
+  });
+
   it("clicking Not junk dispatches { kind: junk, junk: false }", () => {
     const mutateSelected = vi.fn().mockResolvedValue(undefined);
     useMail.setState({
