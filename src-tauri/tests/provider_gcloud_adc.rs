@@ -86,9 +86,20 @@ fn remove_env(key: &'static str) -> RestoreEnv {
 /// `(client_id, refresh_token)` for the whole app), so a test that counts
 /// exchanges must own them. `ENV_LOCK` serialises against every sibling that
 /// installs an override or mutates the ADC env; the guard restores on panic.
+///
+/// The FIELD DECLARATION ORDER IS LOAD-BEARING and must not be reverted by a
+/// formatting or cleanup pass: fields drop in declaration order, so `_override`
+/// (the core guard that restores the saved process-global override) MUST be
+/// declared BEFORE `_lock`. Reversing them releases `ENV_LOCK` first and lets
+/// a sibling acquire the lock and install its own override before this
+/// struct's `_override` guard restores its stale saved state over the
+/// sibling's new one.
 struct AdcSerial {
-    _lock: std::sync::MutexGuard<'static, ()>,
+    // Drop first: restore the process-global override while ENV_LOCK is held.
     _override: gcloud::TestAdcOverrideGuard,
+
+    // Drop last: release ENV_LOCK only after the override guard this struct owns has restored.
+    _lock: std::sync::MutexGuard<'static, ()>,
 }
 
 /// Take the ADC flow's globals for one test, with NO ADC file installed (the
@@ -101,7 +112,62 @@ fn adc_serial() -> AdcSerial {
         adc_file: AdcFileSource::Explicit(None),
         token_endpoint: None,
     });
-    AdcSerial { _lock, _override }
+    AdcSerial { _override, _lock }
+}
+
+/// Source-level DECLARATION-ORDER guard for `AdcSerial` — not a runtime race
+/// reproduction (the historical flake was never reproduced). Rust drops struct
+/// fields in declaration order, so the override-restoring guard must be declared
+/// BEFORE the `ENV_LOCK` guard; this test reads this file's own source
+/// (`include_str!`) and pins that order. Every search anchor is assembled from
+/// fragments with `concat!` (at compile time) so no complete needle appears as
+/// a literal in this self-included body, and the search is scoped to the
+/// extracted struct block so neither self-inclusion nor the constructor can
+/// produce a false pass.
+#[test]
+fn adc_serial_restores_the_override_while_holding_the_env_lock() {
+    let source = include_str!("provider_gcloud_adc.rs");
+
+    let header = concat!("struct ", "AdcSerial {");
+    let need_override = concat!("_override: gcloud::", "TestAdcOverrideGuard,");
+    let need_lock = concat!("_lock: std::sync::MutexGuard<'static,", " ()>,");
+    let header_start = source
+        .find(header)
+        .unwrap_or_else(|| panic!("cannot find the {header:?} declaration in this file's source"));
+    let after_header = &source[header_start..];
+    // The current struct has no nested braces, so the first line whose only
+    // content is a closing brace closes it; isolate exactly that block. The
+    // search is line-ending-independent (no CRLF-sensitive "\n}\n" literal).
+    let close = after_header
+        .find("\n}")
+        .unwrap_or_else(|| panic!("the {header:?} struct block has no closing brace line"));
+    let block = &after_header[..close];
+
+    // The current struct shape is the header line, the two field lines, and
+    // their two comment lines. The exact field occurrence and ordering
+    // assertions below fail closed on an empty or mis-cut slice (zero
+    // occurrences, or no `override_pos < lock_pos`), so no separate line-count
+    // floor is needed — and a floor over the extracted block would wrongly count
+    // the header line and the comment lines, making the test red for comment
+    // removal that does not violate the ordering invariant.
+
+    let override_count = block.matches(need_override).count();
+    assert_eq!(
+        override_count, 1,
+        "expected exactly one `{need_override}` field line inside the struct block, found {override_count}"
+    );
+    let lock_count = block.matches(need_lock).count();
+    assert_eq!(
+        lock_count, 1,
+        "expected exactly one `{need_lock}` field line inside the struct block, found {lock_count}"
+    );
+
+    let override_pos = block.find(need_override).unwrap();
+    let lock_pos = block.find(need_lock).unwrap();
+    assert!(
+        override_pos < lock_pos,
+        "AdcSerial declares the ENV_LOCK guard before the override guard: reversing these fields drops the lock first, releasing ENV_LOCK before the core override guard restores its saved state, so a sibling that acquires ENV_LOCK in between can have its new override overwritten by stale state"
+    );
 }
 
 /// A scratch `authorized_user` ADC file with a UNIQUE refresh token, so its cache
