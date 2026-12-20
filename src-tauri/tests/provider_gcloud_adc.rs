@@ -119,10 +119,11 @@ fn adc_serial() -> AdcSerial {
 /// reproduction (the historical flake was never reproduced). Rust drops struct
 /// fields in declaration order, so the override-restoring guard must be declared
 /// BEFORE the `ENV_LOCK` guard; this test reads this file's own source
-/// (`include_str!`) and pins that order. Every search anchor is assembled at
-/// runtime with `concat!` so no complete needle appears as a literal in this
-/// self-included body, and the search is scoped to the extracted struct block
-/// so neither self-inclusion nor the constructor can produce a false pass.
+/// (`include_str!`) and pins that order. Every search anchor is assembled from
+/// fragments with `concat!` (at compile time) so no complete needle appears as
+/// a literal in this self-included body, and the search is scoped to the
+/// extracted struct block so neither self-inclusion nor the constructor can
+/// produce a false pass.
 #[test]
 fn adc_serial_restores_the_override_while_holding_the_env_lock() {
     let source = include_str!("provider_gcloud_adc.rs");
@@ -134,21 +135,21 @@ fn adc_serial_restores_the_override_while_holding_the_env_lock() {
         .find(header)
         .unwrap_or_else(|| panic!("cannot find the {header:?} declaration in this file's source"));
     let after_header = &source[header_start..];
-    // The current struct has no nested braces, so the first "\n}\n" after the
-    // header closes it; isolate exactly that block.
+    // The current struct has no nested braces, so the first line whose only
+    // content is a closing brace closes it; isolate exactly that block. The
+    // search is line-ending-independent (no CRLF-sensitive "\n}\n" literal).
     let close = after_header
-        .find("\n}\n")
-        .unwrap_or_else(|| panic!("the {header:?} struct block has no closing brace"));
+        .find("\n}")
+        .unwrap_or_else(|| panic!("the {header:?} struct block has no closing brace line"));
     let block = &after_header[..close];
 
-    // Guard against an empty or mis-cut slice: the proposed form has the header,
-    // two field lines and their two comment lines (five non-blank lines); require
-    // at least the four field+comment lines.
-    let non_blank = block.lines().filter(|l| !l.trim().is_empty()).count();
-    assert!(
-        non_blank >= 4,
-        "the extracted struct block has only {non_blank} non-blank lines; expected at least four (two field lines plus their two comment lines) — the slice was mis-cut or the fields/comments were removed"
-    );
+    // The current struct shape is the header line, the two field lines, and
+    // their two comment lines. The exact field occurrence and ordering
+    // assertions below fail closed on an empty or mis-cut slice (zero
+    // occurrences, or no `override_pos < lock_pos`), so no separate line-count
+    // floor is needed — and a floor over the extracted block would wrongly count
+    // the header line and the comment lines, making the test red for comment
+    // removal that does not violate the ordering invariant.
 
     let override_count = block.matches(need_override).count();
     assert_eq!(
