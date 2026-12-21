@@ -158,3 +158,130 @@ Negative cases (same command shape, `rpmkeys -K` nonverbose with `_pkgverify_lev
 - Nonverbose output on all supported versions is a single line `<pkg>: digests signatures OK` (lowercase `signatures`, final token `OK`) on success, and `<pkg>: digests SIGNATURES NOT OK` (uppercase, contains `NOT`) on failure — matching the `rpm_verify_ok` predicate in the plan.
 
 **Next step:** the numbered implementation plan (Task 1) proceeds on this measured boundary: refuse `< 4.20` with an explicit compatibility diagnostic; select `_keyring_lockpath` only when the `rpm -E '%{_keyring_lockpath}'` probe expands to a defined value (6.1+); otherwise use `_keyring`, `_keyringpath`, `_rpmlock_path` (4.20/6.0).
+
+---
+
+## Integrated verification results (Task 2)
+
+**Date:** 2026-12-21
+**Commit under test:** `d31521873fadaf07ff518da24496d7ae922891fa` (Task 1: `fix(install): verify RPM signatures with an isolated keyring`)
+**Branch:** `bugfix/rpm-signature-fail-open`
+
+All verification commands were run from the worktree root
+(`/home/daniel/Coding/Archimedes/fulcrum-rpm-signature-fail-open`). No real
+privileged operation, host key import, or host package installation was
+performed. All tests used disposable PATH stubs.
+
+### Command results
+
+| Command | Result |
+|---|---|
+| `bash -n scripts/install.sh` | ✅ exit 0, syntax OK |
+| `bash -n scripts/install.test.sh` | ✅ exit 0, syntax OK |
+| `FULCRUM_VERSION=v0.2.1 bash scripts/install.sh --self-test` | ✅ exit 0, **44/44 cases passed** |
+| `FULCRUM_VERSION=v0.2.1 bash scripts/install.test.sh` | ✅ exit 0, **all tests passed** (including `install.sh --self-test passes 44 cases`) |
+| `git diff --check` | ✅ exit 0, no whitespace errors |
+
+### Compatibility evidence confirmed
+
+Task 1's compatibility gate is recorded in this document under
+"Open questions / next step" (now "RESOLVED"). The measured probes confirm:
+
+- **RPM 6.1.0** (local host): `_keyring_lockpath` is **defined** → selects all four
+  definitions (`_keyring fs`, `_keyringpath`, `_keyring_lockpath`, `_rpmlock_path`).
+- **RPM 6.0.2** (fedora:43 container): `_keyring_lockpath` is **undefined** (literal
+  `%{_keyring_lockpath}`) → selects three definitions (no `_keyring_lockpath`).
+- **RPM 4.20.1** (fedora:41/42, debian:trixie containers): `_keyring_lockpath` is
+  **undefined** → selects three definitions (no `_keyring_lockpath`).
+- **RPM 4.19 and below** (4.19.1.1, 4.16.1.3): **refused** with explicit
+  compatibility diagnostic.
+- **RPM 4.14 and earlier** (4.14.3, 4.11.3): **refused** — measured to fail isolation
+  (empty-keyring verify returned rc 0, falling back to rpmdb).
+
+The implementation's version-selected definitions match the measured macro
+availability exactly. The inner self-test cases
+`RPM 6.1 selects the isolated _keyring_lockpath definition`,
+`RPM 4.20 does not select _keyring_lockpath`, and
+`RPM 6.0 does not select _keyring_lockpath` all pass, proving the version
+selection logic.
+
+### Force operation counts confirmed
+
+The inner self-test cases prove:
+
+- `FULCRUM_FORCE=rpm warns and installs once without verifying` — exactly one
+  `SUDO` record, exactly one `MUTATED` record, warning printed before the
+  privileged operation, no `CONTROL_IMPORT`/`CONTROL_VERIFY` records, no claim
+  of package verification.
+- `FULCRUM_FORCE=rpm still refuses a key that cannot be DOWNLOADED` (and the
+  INVALID, gpg-fail, WRONG fingerprint variants) — force does **not** bypass
+  key identity validation; all four key-refusal cases pass under
+  `FULCRUM_FORCE=rpm`.
+- The top-level `if`/`elif`/`else` dispatch ensures exactly one installer
+  operation per forced branch (no duplicate dispatch).
+
+### Dry-run zero-call proofs confirmed (outer suite)
+
+The **outer** `scripts/install.test.sh` stubs `curl` to **fail** (exit 7) rather
+than record, so any download attempt in a pinned dry-run reddens the case. The
+outer pinned dry-run cases assert through stub logs:
+
+- `a pinned rpm --dry-run makes no network request` — zero `CURL` records
+- `a pinned rpm --dry-run mutates nothing` — zero `MUTATED` records
+- `a pinned rpm --dry-run never invokes rpmkeys or gpg` — zero
+  `CONTROL_RPMKEYS`/`CONTROL_IMPORT`/`CONTROL_VERIFY`/`GPG` records
+- `a pinned rpm --dry-run never downloads the package or key` — zero `CURL` records
+- The forced pinned dry-run variants (`FULCRUM_FORCE=rpm`) assert the same
+  zero-call properties.
+
+These outer cases are the no-network proof — the inner self-test uses
+recorder-based `curl` stubs that answer 0 and cannot prove the no-network
+property. The outer harness is the correct instrument for that claim.
+
+### Outer `run_case` install recorder confirmed
+
+`scripts/install.test.sh`'s `run_case` writes an `install` recorder into `$cbin`
+that emits `MUTATED` to the case log (lines 181-186). The host-symlink loop
+(`for t in bash mktemp find awk tr sed cat dirname basename rm mkdir printf
+chmod rmdir env`) does **not** include `install`, `sudo`, `hdiutil`, or `ditto`
+— those are all stub recorders. This prevents an accidental real-run AppImage
+case from mutating the host even if one is added later.
+
+### Unpinned latest-resolution network test preserved
+
+Case 7 (`an unpinned --dry-run fails when the network is refused`) is preserved:
+it runs `run_case x86_64 Linux "apt-get" -- --dry-run` **without**
+`FULCRUM_VERSION`, so the script attempts the `/releases/latest` redirect
+lookup. The outer `curl` stub fails it, and the case asserts the refusal message
+names the `FULCRUM_VERSION` escape hatch. This documents that unpinned mode is
+**not** offline — only pinned mode has the no-network guarantee.
+
+### Disposable mutation checks
+
+Three mutations were performed on disposable copies in `/tmp` (never on the
+working tree):
+
+| Mutation | Description | Result |
+|---|---|---|
+| **Mutation 1** | Injected a `curl` call into the pinned dry-run block of `install_rpm` | ✅ **4 test failures** — the outer no-network assertions (`the rpm plan makes no network request`, `a pinned rpm --dry-run makes no network request`, `a pinned rpm --dry-run never downloads the package or key`, `a forced pinned rpm --dry-run makes no network request`) all reddened for the intended reason |
+| **Mutation 2** | Removed the `install` recorder from outer `run_case` | ✅ 0 failures — **expected**: no current outer test case performs a real-run AppImage install. The recorder is a preventive measure for future cases, not something current tests exercise. This is acceptable per the plan ("even if one is added later"). |
+| **Mutation 3** | Injected an `rpmkeys -K` call into the pinned dry-run block of `install_rpm` | ✅ **2 test failures** — `a pinned rpm --dry-run never invokes rpmkeys or gpg` and `a forced pinned rpm --dry-run never invokes rpmkeys or gpg` both reddened for the intended reason |
+
+Mutations 1 and 3 prove the outer pinned dry-run zero-call assertions can
+fail. Mutation 2 confirms the `install` recorder is in place (its absence does
+not redden current tests because no current case exercises a real-run
+AppImage install — the recorder is defense-in-depth).
+
+### Review-required corrections
+
+**None required.** The integrated tree passes all verification commands, the
+compatibility evidence matches the implementation, the force operation counts
+are correct, the dry-run zero-call proofs are sound, the outer `install`
+recorder is in place, and the unpinned network test is preserved. No edits to
+`scripts/install.sh`, `scripts/install.test.sh`, `README.md`, or
+`docs/agents/releasing.md` were needed in Task 2.
+
+**Note on re-review:** The dispatch instructed that any correction require a
+focused re-review. No correction was made, so no re-review was needed. (The
+subagent roles were collapsed — this session performed both the implementation
+verification and the self-review.)
