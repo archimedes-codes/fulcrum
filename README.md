@@ -51,12 +51,16 @@ offline; unpinned, it makes one request to resolve `latest`).
 
 Two things worth knowing before you run it:
 
-- **`.rpm` hosts** get the package's OpenPGP header signature *checked first*, and
-  the release key imported so the in-app updater works afterwards — one `sudo`,
-  for both. A release whose rpm is **unsigned** is refused with the `.AppImage` as
-  the next step, because an unsigned rpm installs perfectly and then fails every
-  in-app update. Force either way with `FULCRUM_FORCE=appimage` or
-  `FULCRUM_FORCE=rpm`.
+- **`.rpm` hosts** get the package *verified against the release key in a fresh
+  isolated keyring first*, and the release key imported so the in-app updater
+  works afterwards — one `sudo`, for both. Verification requires RPM 4.20+ or
+  6.x; older RPMs are refused with an explicit compatibility diagnostic. A
+  release whose rpm is **unsigned** or fails verification is refused with the
+  `.AppImage` as the next step, because an unverified rpm installs perfectly
+  and then fails every in-app update. Force either way with
+  `FULCRUM_FORCE=appimage` or `FULCRUM_FORCE=rpm` — the latter bypasses
+  package verification only (key download and fingerprint validation still
+  run) and prints a prominent warning.
 - **macOS refuses** — no `.dmg` has ever been published; the release's macOS leg is
   gated on Apple signing secrets and skips when they are absent.
 

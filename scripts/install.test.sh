@@ -91,23 +91,35 @@ EOF
   for m in apt-get dnf rpm; do
     case " $present " in *" $m "*) printf '#!/usr/bin/env bash\nexit 0\n' >"$cbin/$m" ;; esac
   done
-  # `rpm` ANSWERS `-Kv` when the case has any rpm-family manager, because the
-  # signature check in install_rpm reads it even on a dnf host. A plain recorder's
-  # empty output reads as "no signature" and would drive the case down the refusal
-  # branch. Gated on the same whitelist for the same reason install.sh's is:
-  # presence on PATH is what platform detection reads.
+  # `rpm` ANSWERS the two compatibility probes (`-E '%{rpmversion}'` and
+  # `-E '%{_keyring_lockpath}'`) when the case has any rpm-family manager,
+  # because a real rpm run probes compatibility before downloading. A plain
+  # recorder's empty output would make the version probe unparseable and drive
+  # the case into the compatibility refusal. The stub never answers -Kv: that
+  # verb is gone from the installer. Gated on the same whitelist for the same
+  # reason install.sh's is: presence on PATH is what platform detection reads.
   case " $present " in
     *" rpm "* | *" dnf "*)
       cat >"$cbin/rpm" <<'EOF'
 #!/usr/bin/env bash
-if [[ "${1:-}" == "-Kv" ]]; then
-  if [[ "${STUB_RPM_SIGNED:-yes}" == yes ]]; then
-    echo "    Header OpenPGP V4 RSA/SHA256 signature, key ID abcdef0123456789: NOKEY"
-  else
-    echo "    Header OpenPGP signature: NOTFOUND"
-  fi
-  exit 0
-fi
+printf 'CONTROL_PROBE %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+case "${1:-}" in
+  -E)
+    macro="${2:-}"
+    case "$macro" in
+      '%{rpmversion}') printf '%s\n' "${STUB_RPM_VERSION:-6.1.0}" ;;
+      '%{_keyring_lockpath}')
+        if [[ "${STUB_KEYRING_LOCKPATH:-defined}" == defined ]]; then
+          printf '/controlled/fulcrum-keyring.lock\n'
+        else
+          printf '%%{_keyring_lockpath}\n'
+        fi
+        ;;
+      *) printf '%%%s\n' "$macro" ;;
+    esac
+    exit 0
+    ;;
+esac
 exit 0
 EOF
       ;;
@@ -121,6 +133,44 @@ printf 'CURL %s\n' "\$*" >>"$log"
 printf 'curl: (7) refused by the test harness — install.sh --dry-run must not use the network\n' >&2
 exit 7
 EOF
+  # `rpmkeys` and `gpg` are hermetic stubs so a real-run case can never reach
+  # a host executable: rpmkeys records CONTROL_IMPORT/CONTROL_VERIFY and
+  # answers from STUB_VERIFY_MODE; gpg records GPG and derives its fingerprint
+  # from the downloaded key file. Neither delegates to the host.
+  cat >"$cbin/rpmkeys" <<'EOF'
+#!/usr/bin/env bash
+printf 'CONTROL_RPMKEYS %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+mode=""; pkg=""
+while (( $# > 0 )); do
+  case "$1" in
+    --define) shift 2 ;;
+    --import) mode=import; shift ;;
+    --list)   mode=list; shift ;;
+    -K|--checksig) mode=verify; shift ;;
+    -E|--eval) mode=eval; shift ;;
+    *) if [[ "$mode" == verify && -z "$pkg" ]]; then pkg="$1"; fi; shift ;;
+  esac
+done
+case "$mode" in
+  import) printf 'CONTROL_IMPORT %s\n' "$*" >>"${STUB_LOG:-/dev/null}"; exit 0 ;;
+  verify)
+    printf 'CONTROL_VERIFY %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+    if [[ "${STUB_VERIFY_MODE:-ok}" == fail ]]; then
+      printf '%s: digests SIGNATURES NOT OK\n' "$pkg"; exit 1
+    fi
+    printf '%s: digests signatures OK\n' "$pkg"; exit 0 ;;
+  *) exit 0 ;;
+esac
+EOF
+  cat >"$cbin/gpg" <<'EOF'
+#!/usr/bin/env bash
+printf 'GPG %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+key=""
+for arg in "$@"; do key="$arg"; done
+[[ -z "$key" || ! -s "$key" ]] && exit 0
+printf 'fpr:::::::::%s:\n' "${STUB_EXPECTED_FP:-}"
+exit 0
+EOF
   for t in sudo hdiutil ditto; do
     cat >"$cbin/$t" <<EOF
 #!/usr/bin/env bash
@@ -128,9 +178,16 @@ printf 'MUTATED %s\n' "\$*" >>"$log"
 exit 0
 EOF
   done
+  # `install` is a recorder that emits MUTATED, so an accidental real-run
+  # AppImage case cannot mutate the host even if one is added later.
+  cat >"$cbin/install" <<EOF
+#!/usr/bin/env bash
+printf 'MUTATED %s\n' "\$*" >>"$log"
+exit 0
+EOF
 
   for t in bash mktemp find awk tr sed cat dirname basename rm mkdir printf \
-           chmod rmdir env install; do
+           chmod rmdir env; do
     local p
     p="$(command -v "$t" 2>/dev/null || true)"
     [[ -n "$p" ]] && ln -sf "$p" "$cbin/$t"
@@ -202,14 +259,17 @@ expect_no_network "the AppImage fallback makes no network request"
 
 # --- 3. rpm: the branch that installs, and it must VERIFY first. -------------
 # Three things have to be true of the plan, and each is a failure mode on its own:
-# it must check the PACKAGE's header signature (an unsigned rpm installs fine and
-# then fails every in-app update), it must check the KEY's fingerprint before
-# importing it (otherwise the import is ceremonial), and it must ask for the
-# password ONCE rather than once per privileged command.
+# it must verify the PACKAGE against the release key in an isolated keyring
+# (an unsigned rpm installs fine and then fails every in-app update), it must
+# check the KEY's fingerprint before importing it (otherwise the import is
+# ceremonial), and it must ask for the password ONCE rather than once per
+# privileged command. The dry-run is PLAN-ONLY: it prints the planned
+# downloads, probes, controlled import/verification, fingerprint check, and
+# the final sudo — and executes none of them.
 run_case x86_64 Linux "dnf" "FULCRUM_VERSION=$V" -- --dry-run
 expect_exit "an rpm host plans an install" 0
 expect_has "the plan names the x86_64 rpm asset" "Fulcrum-${V#v}-1.x86_64.rpm"
-expect_has "the plan checks the package header signature" "rpm -Kv"
+expect_has "the plan is plan-only: controlled verification, not rpm -Kv" "rpmkeys -K"
 expect_has "the plan verifies the key fingerprint before importing" "6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C"
 expect_has "the plan asks for the password once" "sudo"
 # ONE sudo, and the assertion is a COUNT rather than a substring: the combined
@@ -238,6 +298,40 @@ expect_has "…and says what it costs" "In-app updates"
 run_case x86_64 Linux "dnf" "FULCRUM_VERSION=$V" "FULCRUM_FORCE=nonsense" -- --dry-run
 expect_exit "an unknown FULCRUM_FORCE is refused" 1
 expect_has "…and names the accepted values" "is not understood"
+
+# --- 3c. Pinned dry-run is PLAN-ONLY: zero downloads, rpmkeys, GPG, keyring,
+#         sudo, and mutation calls. The strongest proof is the stub logs, not
+#         the printed plan text: curl FAILS here, so any download attempt
+#         reddens the case, and the recorders assert no rpmkeys/GPG/sudo/MUTATED
+#         record was written.
+run_case x86_64 Linux "dnf" "FULCRUM_VERSION=$V" -- --dry-run
+expect_exit "a pinned rpm --dry-run exits 0" 0
+expect_no_network "a pinned rpm --dry-run makes no network request"
+expect_no_mutation "a pinned rpm --dry-run mutates nothing"
+if grep -qE '^(CONTROL_RPMKEYS|CONTROL_IMPORT|CONTROL_VERIFY|GPG) ' "$RUN_CASE_LOG" 2>/dev/null; then
+  fail "a pinned rpm --dry-run never invokes rpmkeys or gpg
+$(grep -E '^(CONTROL_RPMKEYS|CONTROL_IMPORT|CONTROL_VERIFY|GPG) ' "$RUN_CASE_LOG" | head -3)"
+else
+  pass "a pinned rpm --dry-run never invokes rpmkeys or gpg"
+fi
+if grep -q '^CURL ' "$RUN_CASE_LOG" 2>/dev/null; then
+  fail "a pinned rpm --dry-run never downloads the package or key"
+else
+  pass "a pinned rpm --dry-run never downloads the package or key"
+fi
+
+# The forced dry-run is plan-only too: the warned bypass is printed as part of
+# the plan, but no verification, download, or privileged operation runs.
+run_case x86_64 Linux "dnf" "FULCRUM_VERSION=$V" "FULCRUM_FORCE=rpm" -- --dry-run
+expect_exit "a forced pinned rpm --dry-run exits 0" 0
+expect_no_network "a forced pinned rpm --dry-run makes no network request"
+expect_no_mutation "a forced pinned rpm --dry-run mutates nothing"
+if grep -qE '^(CONTROL_RPMKEYS|CONTROL_IMPORT|CONTROL_VERIFY|GPG) ' "$RUN_CASE_LOG" 2>/dev/null; then
+  fail "a forced pinned rpm --dry-run never invokes rpmkeys or gpg
+$(grep -E '^(CONTROL_RPMKEYS|CONTROL_IMPORT|CONTROL_VERIFY|GPG) ' "$RUN_CASE_LOG" | head -3)"
+else
+  pass "a forced pinned rpm --dry-run never invokes rpmkeys or gpg"
+fi
 
 # --- 4. macOS: refused, because no .dmg is published. ------------------------
 run_case arm64 Darwin "" "FULCRUM_VERSION=$V" -- --dry-run
@@ -276,8 +370,12 @@ run_case x86_64 Linux "apt-get" -- --dry-run
 expect_exit "an unpinned --dry-run fails when the network is refused" 1
 expect_has "the message names the FULCRUM_VERSION escape hatch" "FULCRUM_VERSION"
 
-# --- 8. The premise mode runs. ----------------------------------------------
-st_out="$("$install_script" --self-test 2>&1)" && st_rc=0 || st_rc=$?
+# --- 8. The premise mode runs, PINNED. ---------------------------------------
+# The self-test is invoked with a pinned FULCRUM_VERSION so no case can
+# resolve `latest` over the network. The outer harness is where `curl` fails
+# rather than records, so the pinned dry-run cases above are the proof of the
+# no-network property — not the inner recorder-based self-test.
+st_out="$(FULCRUM_VERSION="$V" "$install_script" --self-test 2>&1)" && st_rc=0 || st_rc=$?
 st_ok="$(printf '%s\n' "$st_out" | grep -c '^ok  ' || true)"
 if [[ "$st_rc" == 0 && "$st_ok" -ge 8 ]]; then
   pass "install.sh --self-test passes $st_ok cases"

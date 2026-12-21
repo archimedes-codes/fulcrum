@@ -108,5 +108,53 @@ The existing unpinned `latest` resolution behavior remains unchanged and documen
 
 ## Open questions / next step
 
-- **Compatibility gate for the next session:** before choosing final command compatibility, probe the controlled-keyring sequence on the oldest supported RPM generation and on current RPM. `_keyring_lockpath` was required on the local RPM 6.1 host; older RPM versions may not recognize it. If the oldest supported version cannot isolate both keyring and locks without privileges, stop and return to design rather than silently weakening verification.
-- **Planning next step:** write the spec and numbered implementation plan from this approved design, including the supported-version compatibility gate, behavioral matrix, dry-run assertions, unsafe-override tests, and disposable mutation proofs.
+**RESOLVED — compatibility gate measured (Task 1, serial implementation session).** The controlled-keyring sequence was probed non-privileged, in disposable user-writable scratch directories and in disposable rootless podman containers; no host keyring, host package-manager operation, or privileged import was used. The supported boundary is **RPM 4.20+ and 6.x**. RPM 4.14 and earlier are unsupported for this mechanism and must refuse with an explicit compatibility diagnostic.
+
+### Measured macro availability (the version-selected definitions)
+
+| RPM version | Environment | `rpm -E '%{rpmversion}'` | `rpm -E '%{_keyring_lockpath}'` | Selected definitions |
+|---|---|---|---|---|
+| 6.1.0 | local host (Fedora 45), user-writable scratch | `6.1.0` (rc 0) | `/usr/lib/sysimage/rpm/.keyring.lock` (rc 0, defined) | `_keyring fs`, `_keyringpath`, `_keyring_lockpath`, `_rpmlock_path` |
+| 6.0.2 | `podman run --rm fedora:43` | `6.0.2` (rc 0) | `%{_keyring_lockpath}` (literal → undefined) | `_keyring fs`, `_keyringpath`, `_rpmlock_path` (no `_keyring_lockpath`) |
+| 4.20.1 | `podman run --rm fedora:41` (also `fedora:42`, `debian:trixie` rpm 4.20.1+dfsg-3) | `4.20.1` (rc 0) | `%{_keyring_lockpath}` (literal → undefined) | `_keyring fs`, `_keyringpath`, `_rpmlock_path` (no `_keyring_lockpath`) |
+| 4.19.1.1 | `podman run --rm fedora:40` | `4.19.1.1` (rc 0) | `%{_keyring_lockpath}` (literal → undefined) | **below boundary — refuse** (4.19 < 4.20) |
+| 4.16.1.3 | `podman run --rm rockylinux:9`, `almalinux:9` | `4.16.1.3` | `%{_keyring_lockpath}` | **below boundary — refuse** |
+| 4.14.3 | `podman run --rm opensuse/leap:15.6` | `%{rpmversion}` (literal → unparseable) | n/a | **below boundary — refuse**; also lacks `--list` and does not isolate the fs keyring (empty-keyring verify returned rc 0) |
+| 4.11.3 | `podman run --rm centos:7` | n/a | n/a | **below boundary — refuse** |
+
+The plan's probe rule is confirmed by measurement: an undefined macro expands to the literal `%{name}`, and `rpm -E` exits 0 for both defined and undefined macros on these versions, so the deciding input is the expanded output, not the exit status. `rpmkeys --eval '%{_keyring_lockpath}'` on local RPM 6.1.0 exits 1 with `rpmkeys: no arguments given` even though the macro is defined — confirming the plan's instruction not to use `rpmkeys --eval` for this decision.
+
+### Measured controlled-keyring results (all non-privileged, disposable)
+
+Positive cases (expected key imported into a fresh filesystem keyring, then `rpmkeys -K` with `--define '_pkgverify_level signature'`, nonverbose, `LC_ALL=C`):
+
+| Target | Import rc | Verify rc | Nonverbose stdout | Keyring files created |
+|---|---|---|---|---|
+| RPM 6.1.0 (local) | 0 | 0 | `<pkg>: digests signatures OK` | `fulcrum-keyring/gpg-pubkey-6fd50559c91ce60f3ef724e2c0201b3adbc3bf4c.key`, `fulcrum-keyring.lock`, `fulcrum-rpm.lock` |
+| RPM 6.0.2 (fedora:43) | 0 | 0 | `<pkg>: digests signatures OK` | same shape, no `.lock` for the keyring (lock macro undefined) |
+| RPM 4.20.1 (fedora:41/42, debian:trixie) | 0 | 0 | `<pkg>: digests signatures OK` | `fulcrum-keyring/gpg-pubkey-dbc3bf4c-6b24600c.key`, `fulcrum-rpm.lock` |
+
+Negative cases (same command shape, `rpmkeys -K` nonverbose with `_pkgverify_level signature`):
+
+| Target | Scenario | Verify rc | Nonverbose stdout / stderr |
+|---|---|---|---|
+| 6.1.0, 6.0.2, 4.20.1 | wrong key imported (disposable probe key) | 1 | `<pkg>: digests SIGNATURES NOT OK` |
+| 6.1.0, 6.0.2, 4.20.1 | empty controlled keyring (no import) | 1 | `<pkg>: digests SIGNATURES NOT OK` |
+| 6.1.0, 6.0.2, 4.20.1 | unsigned package (published v0.2.1 asset) | 1 | `<pkg>: digests SIGNATURES NOT OK` |
+| 6.1.0, 6.0.2, 4.20.1 | malformed/truncated input | 1 | stdout `<pkg>:` then stderr `error: … signature hdr blob(544): BAD, read returned 0` |
+| 6.1.0 | no `_keyring_lockpath` define (host lock path default) | 1 | `<pkg>: digests SIGNATURES NOT OK` — host lock path interferes; the isolated lock path is required on 6.1+ |
+| 4.14.3 (unsupported) | empty controlled keyring | **0** | `<pkg>: digests signatures OK` — **fails to isolate the fs keyring; falls back to rpmdb**. This is why 4.14 and earlier are refused rather than supported. |
+
+### Isolation proof
+
+- On RPM 4.20.1: key imported into controlled keyring A; verifying against a *different, empty* controlled keyring B refused (rc 1, `SIGNATURES NOT OK`); verifying against A succeeded (rc 0). The `_keyring fs` + `_keyringpath` definitions are honored and there is no rpmdb fallback on 4.20+.
+- On RPM 6.1.0: the controlled keyring directory contains exactly the imported key file; `--list` with the controlled definitions lists only that key. The host keyring (`/usr/lib/sysimage/rpm/pubkeys/`) was not written to by any probe.
+- On RPM 4.14.3 the same isolation attempt failed (empty-keyring verify returned rc 0), which is the measured reason the boundary excludes it.
+
+### Operational findings recorded for the implementation
+
+- On RPM 4.20.1 the controlled `rpmkeys --import` **does not create** the keyring directory: importing into a non-existent `_keyringpath` fails with `error: failed to import key: …/gpg-pubkey-….key: No such file or directory` (rc 1). On RPM 6.1.0/6.0.2 the import **does** create it. The implementation must therefore pre-create the keyring directory (`mkdir -p`) before the controlled import on all supported versions; a pre-existing empty directory is harmless on 6.x and required on 4.20.
+- The keyring file name embeds the key's short id and creation time (`gpg-pubkey-dbc3bf4c-6b24600c.key` on 4.20 vs `gpg-pubkey-6fd50559c91ce60f3ef724e2c0201b3adbc3bf4c.key` on 6.x) — tests must not assert a specific file name, only that the controlled keyring directory was used and contains a key.
+- Nonverbose output on all supported versions is a single line `<pkg>: digests signatures OK` (lowercase `signatures`, final token `OK`) on success, and `<pkg>: digests SIGNATURES NOT OK` (uppercase, contains `NOT`) on failure — matching the `rpm_verify_ok` predicate in the plan.
+
+**Next step:** the numbered implementation plan (Task 1) proceeds on this measured boundary: refuse `< 4.20` with an explicit compatibility diagnostic; select `_keyring_lockpath` only when the `rpm -E '%{_keyring_lockpath}'` probe expands to a defined value (6.1+); otherwise use `_keyring`, `_keyringpath`, `_rpmlock_path` (4.20/6.0).

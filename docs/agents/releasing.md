@@ -557,10 +557,17 @@ reject every correctly-signed rpm. And `%{SIGPGP:pgpsig}` returns `(none)` for
 EVERY package on rpm 6.1.0 — archimedes measured it across 12 rpms and got zero
 signatures, killing its own manifest job on the release meant to ship one.
 
-**Install time** — `scripts/install.sh` reads the header before installing and
-refuses with the AppImage as the next step, so a user never lands in the
-"installs, then updates fail" state. `FULCRUM_FORCE=appimage` / `FULCRUM_FORCE=rpm`
-are the escape hatches; an unknown value is refused rather than ignored.
+**Install time** — `scripts/install.sh` verifies the package against the
+fingerprint-validated release key in a fresh isolated keyring before installing
+(RPM 4.20+ or 6.x; older versions are refused with an explicit compatibility
+diagnostic), and refuses with the AppImage as the next step when verification
+cannot establish trust, so a user never lands in the "installs, then updates
+fail" state. `FULCRUM_FORCE=appimage` / `FULCRUM_FORCE=rpm` are the escape
+hatches — the latter bypasses package verification only (key download and
+fingerprint validation still run) and prints a prominent warning; an unknown
+value is refused rather than ignored. A pinned `--dry-run` is plan-only: it
+prints the planned downloads, probes, controlled import/verification, and the
+final privileged command without executing any of them.
 
 ## Verifying the whole chain without a release
 
