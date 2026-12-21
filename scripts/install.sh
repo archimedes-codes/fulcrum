@@ -862,8 +862,8 @@ EOF
     local -a forbidden=()
     case "$mode" in
       download-fail) forbidden=("NOT the release key" "could not validate the downloaded release signing key") ;;
-      invalid|gpg-fail) forbidden=("NOT the release key") ;;
-      wrong-key) forbidden=("could not validate the downloaded release signing key") ;;
+      invalid|gpg-fail) forbidden=("NOT the release key" "could not download the release signing key") ;;
+      wrong-key) forbidden=("could not validate the downloaded release signing key" "could not download the release signing key") ;;
     esac
     [[ -n "$forbid" ]] && forbidden+=("$forbid")
 
@@ -948,7 +948,7 @@ EOF
       fail_msg="wanted exit 0, got $got"
     elif [[ "$out" != *"$needle"* ]]; then
       fail_msg="output lacked $needle"
-    elif [[ "$out" == *"NOT the release key"* || "$out" == *"could not validate the downloaded release signing key"* ]]; then
+    elif [[ "$out" == *"NOT the release key"* || "$out" == *"could not validate the downloaded release signing key"* || "$out" == *"could not download the release signing key"* ]]; then
       fail_msg="a verified key must not produce a refusal diagnostic"
     fi
 
