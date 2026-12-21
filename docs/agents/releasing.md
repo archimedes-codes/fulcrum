@@ -508,7 +508,14 @@ Check the trio before tagging:
 
 ```sh
 grep -n 'EXPECTED_KEY_FP=' scripts/install.sh
-gpg --show-keys --with-colons keys/fulcrum-rpm-key.asc | awk -F: '/^fpr/{print $10; exit}'
+gpg --show-keys --with-colons keys/fulcrum-rpm-key.asc | awk -F: '
+  /^pub/ { pubs++; primary=1; next }
+  /^sub/ { primary=0; next }
+  /^fpr/ { if (primary && !seen) { fp = $10; seen = 1 } }
+  END { printf "%d|%s\n", pubs + 0, (seen ? fp : "") }
+'
+# Expected output, exactly one line: 1|6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C
+# (one primary key, with that primary fingerprint — a subkey fpr never counts).
 grep -rn '6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C' README.md docs/agents/releasing.md
 ```
 

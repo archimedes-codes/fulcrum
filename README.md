@@ -91,15 +91,26 @@ updater runs — refuses a package whose key it does not already trust.
 Download the key, then **validate it before importing**: it must contain exactly
 one primary key whose primary fingerprint is
 **`6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C`**
-(`Fulcrum Release Signing <rpm-signing@fulcrum.codes>`). `gpg --show-keys`
-prints the fingerprint; check it matches before any import:
+(`Fulcrum Release Signing <rpm-signing@fulcrum.codes>`). The same check
+`install.sh` performs is reproduced below: it counts `pub` (primary key)
+records, takes the `fpr` fingerprint of the **primary** key only (a subkey's
+`fpr` never counts), and prints one line of the form `pub_count|fingerprint`:
 
 ```sh
 curl -fsSL -o /tmp/fulcrum-rpm-key.asc \
   https://raw.githubusercontent.com/archimedes-codes/fulcrum/main/keys/fulcrum-rpm-key.asc
-gpg --show-keys --with-colons /tmp/fulcrum-rpm-key.asc | awk -F: '/^fpr/{print $10; exit}'
-# The fingerprint printed must be exactly 6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C.
-# If it is not, stop — do not import this key.
+gpg --show-keys --with-colons /tmp/fulcrum-rpm-key.asc | awk -F: '
+  /^pub/ { pubs++; primary=1; next }
+  /^sub/ { primary=0; next }
+  /^fpr/ { if (primary && !seen) { fp = $10; seen = 1 } }
+  END { printf "%d|%s\n", pubs + 0, (seen ? fp : "") }
+'
+# The output must be exactly one line:
+#   1|6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C
+# The first field is the number of primary keys in the file (must be 1);
+# the second is that primary key's fingerprint (must match the value above).
+# If the output is anything else — a different fingerprint, more or fewer
+# than one primary key, or no fingerprint at all — STOP: do not import this key.
 ```
 
 Only once the fingerprint matches, import it:
