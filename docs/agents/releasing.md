@@ -508,7 +508,14 @@ Check the trio before tagging:
 
 ```sh
 grep -n 'EXPECTED_KEY_FP=' scripts/install.sh
-gpg --show-keys --with-colons keys/fulcrum-rpm-key.asc | awk -F: '/^fpr/{print $10; exit}'
+gpg --show-keys --with-colons keys/fulcrum-rpm-key.asc | awk -F: '
+  /^pub/ { pubs++; primary=1; next }
+  /^sub/ { primary=0; next }
+  /^fpr/ { if (primary && !seen) { fp = $10; seen = 1 } }
+  END { printf "%d|%s\n", pubs + 0, (seen ? fp : "") }
+'
+# Expected output, exactly one line: 1|6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C
+# (one primary key, with that primary fingerprint — a subkey fpr never counts).
 grep -rn '6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C' README.md docs/agents/releasing.md
 ```
 
@@ -557,10 +564,31 @@ reject every correctly-signed rpm. And `%{SIGPGP:pgpsig}` returns `(none)` for
 EVERY package on rpm 6.1.0 — archimedes measured it across 12 rpms and got zero
 signatures, killing its own manifest job on the release meant to ship one.
 
-**Install time** — `scripts/install.sh` reads the header before installing and
-refuses with the AppImage as the next step, so a user never lands in the
-"installs, then updates fail" state. `FULCRUM_FORCE=appimage` / `FULCRUM_FORCE=rpm`
-are the escape hatches; an unknown value is refused rather than ignored.
+**Publish time vs install time — two DIFFERENT mechanisms.** The publish-time
+gate (`compose-updater-manifest.sh --require-rpm-payload`) checks whether the
+rpm carries an OpenPGP header signature at all, using `rpm -Kv`'s signature
+line — it does NOT verify the signature cryptographically, and `NOKEY` is
+normal on a build machine. The install-time gate (`scripts/install.sh`) is a
+DIFFERENT mechanism entirely: it downloads the release key, validates its
+fingerprint against a hard-coded constant, imports ONLY that key into a fresh
+isolated keyring, and verifies the package cryptographically against that key
+with an explicit signature policy. The publish-time check answers "is there a
+signature?"; the install-time check answers "was it signed by THE release
+key?". Neither substitutes for the other.
+
+**Install time** — `scripts/install.sh` verifies the package against the
+fingerprint-validated release key in a fresh isolated keyring before installing
+(measured on RPM 4.20, 6.0 and 6.1; later major versions are accepted by the
+compatibility probe but have not been measured; older versions are refused
+with an explicit compatibility diagnostic), and refuses with the AppImage as
+the next step when verification cannot establish trust, so a user never lands
+in the "installs, then updates fail" state. `FULCRUM_FORCE=appimage` /
+`FULCRUM_FORCE=rpm` are the escape hatches — the latter bypasses package
+verification only (key download and fingerprint validation still run) and
+prints a prominent warning; an unknown value is refused rather than ignored.
+A pinned `--dry-run` is plan-only: it prints the planned downloads, probes,
+controlled import/verification, and the final privileged command without
+executing any of them.
 
 ## Verifying the whole chain without a release
 

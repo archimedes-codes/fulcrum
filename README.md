@@ -51,12 +51,18 @@ offline; unpinned, it makes one request to resolve `latest`).
 
 Two things worth knowing before you run it:
 
-- **`.rpm` hosts** get the package's OpenPGP header signature *checked first*, and
-  the release key imported so the in-app updater works afterwards — one `sudo`,
-  for both. A release whose rpm is **unsigned** is refused with the `.AppImage` as
-  the next step, because an unsigned rpm installs perfectly and then fails every
-  in-app update. Force either way with `FULCRUM_FORCE=appimage` or
-  `FULCRUM_FORCE=rpm`.
+- **`.rpm` hosts** get the package *verified against the release key in a fresh
+  isolated keyring first*, and the release key imported so the in-app updater
+  works afterwards — one `sudo`, for both. Verification was **measured on
+  RPM 4.20, 6.0 and 6.1**; later major versions are accepted by the compatibility
+  probe but have not been measured. RPMs older than 4.20 are refused with an
+  explicit compatibility diagnostic. A
+  release whose rpm is **unsigned** or fails verification is refused with the
+  `.AppImage` as the next step, because an unverified rpm installs perfectly
+  and then fails every in-app update. Force either way with
+  `FULCRUM_FORCE=appimage` or `FULCRUM_FORCE=rpm` — the latter bypasses
+  package verification only (key download and fingerprint validation still
+  run) and prints a prominent warning.
 - **macOS refuses** — no `.dmg` has ever been published; the release's macOS leg is
   gated on Apple signing secrets and skips when they are absent.
 
@@ -71,28 +77,53 @@ or `.rpm` → **[Releases](https://github.com/archimedes-codes/fulcrum/releases/
 *macOS builds are wired up but nothing is published yet — no `.dmg` today. Build it
 yourself from source below.*
 
-#### Installing the `.rpm` by hand: import the signing key once
+#### Installing the `.rpm` by hand: validate the signing key, then import it once
 
-`install.sh` above does this for you, verifying the fingerprint as it goes. This
-section is for installing by hand.
+`install.sh` above does this for you, verifying the fingerprint as it goes —
+**prefer it**. This section is for installing by hand, and the order matters:
+the key must be **validated before** it is imported, not after.
 
 The `.rpm` carries a second signature — an **OpenPGP** signature over the package
 header, distinct from the minisign `.sig` that signs the *download*. Fedora 45 and
 later set `%_pkgverify_level all`, so `rpm -U` — the exact command the in-app
-updater runs — refuses a package whose key it does not already trust:
+updater runs — refuses a package whose key it does not already trust.
+
+Download the key, then **validate it before importing**: it must contain exactly
+one primary key whose primary fingerprint is
+**`6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C`**
+(`Fulcrum Release Signing <rpm-signing@fulcrum.codes>`). The same check
+`install.sh` performs is reproduced below: it counts `pub` (primary key)
+records, takes the `fpr` fingerprint of the **primary** key only (a subkey's
+`fpr` never counts), and prints one line of the form `pub_count|fingerprint`:
 
 ```sh
 curl -fsSL -o /tmp/fulcrum-rpm-key.asc \
   https://raw.githubusercontent.com/archimedes-codes/fulcrum/main/keys/fulcrum-rpm-key.asc
+gpg --show-keys --with-colons /tmp/fulcrum-rpm-key.asc | awk -F: '
+  /^pub/ { pubs++; primary=1; next }
+  /^sub/ { primary=0; next }
+  /^fpr/ { if (primary && !seen) { fp = $10; seen = 1 } }
+  END { printf "%d|%s\n", pubs + 0, (seen ? fp : "") }
+'
+# The output must be exactly one line:
+#   1|6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C
+# The first field is the number of primary keys in the file (must be 1);
+# the second is that primary key's fingerprint (must match the value above).
+# If the output is anything else — a different fingerprint, more or fewer
+# than one primary key, or no fingerprint at all — STOP: do not import this key.
+```
+
+Only once the fingerprint matches, import it:
+
+```sh
 sudo rpmkeys --import /tmp/fulcrum-rpm-key.asc
 ```
 
 The `sudo` is not optional — rpm's keyring is root-owned, so an unprivileged import
 fails and the update still will not work.
 
-Verify what you imported before trusting it — `rpmkeys --list` prints the
-fingerprint, and it must be **`6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C`**
-(`Fulcrum Release Signing <rpm-signing@fulcrum.codes>`). A release whose rpm carries
+You can confirm what is now trusted with `rpmkeys --list`; the fingerprint must
+still be **`6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C`**. A release whose rpm carries
 no header signature at all cannot be imported into; `install.sh` refuses those and
 points at the `.AppImage`, which needs no key.
 
