@@ -108,7 +108,7 @@ The existing unpinned `latest` resolution behavior remains unchanged and documen
 
 ## Open questions / next step
 
-**RESOLVED — compatibility gate measured (Task 1, serial implementation session).** The controlled-keyring sequence was probed non-privileged, in disposable user-writable scratch directories and in disposable rootless podman containers; no host keyring, host package-manager operation, or privileged import was used. The supported boundary is **RPM 4.20+ and 6.x**. RPM 4.14 and earlier are unsupported for this mechanism and must refuse with an explicit compatibility diagnostic.
+**RESOLVED — compatibility gate measured (Task 1, serial implementation session).** The controlled-keyring sequence was probed non-privileged, in disposable user-writable scratch directories and in disposable rootless podman containers; no host keyring, host package-manager operation, or privileged import was used. The compatibility boundary is: **measured on RPM 4.20, 6.0 and 6.1**. The version probe accepts any major > 4 (or major 4 with minor >= 20), so later major versions are accepted by the probe but have **not been measured** — they are not claimed as supported. RPM 4.14 and earlier are unsupported for this mechanism and must refuse with an explicit compatibility diagnostic.
 
 ### Measured macro availability (the version-selected definitions)
 

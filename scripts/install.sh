@@ -251,7 +251,9 @@ install_appimage() {
 # The old `rpm -Kv` regex is gone: it accepted signature-shaped output
 # regardless of NOKEY/BAD/wrong-key and a discarded exit status, and it never
 # bound the signature to the validated key. The full measured compatibility
-# gate (RPM 4.20+ and 6.x; the version-selected macro definitions) is recorded
+# gate (measured on RPM 4.20, 6.0 and 6.1; later major versions are accepted
+# by the compatibility probe but have not been measured; the version-selected
+# macro definitions) is recorded
 # in docs/research/rpm-signature-verification-design.md.
 #
 # ORDER MATTERS: probe compatibility before downloading, download the package
@@ -310,7 +312,7 @@ install_rpm() {
     say "  [dry-run] rpmkeys --import <key> into a fresh isolated keyring under \$TMP"
     say "  [dry-run] rpmkeys -K <package> with isolated keyring and --define '_pkgverify_level signature'"
     say "  [dry-run] verify the key fingerprint is $EXPECTED_KEY_FP"
-    say "  [dry-run] sudo sh -c \"rpmkeys --import <key> && dnf install -y $name\""
+    say "  [dry-run] sudo sh -c 'rpmkeys --import \"\$1\" && dnf install -y \"\$2\"' sh <key> <package>"
     return 0
   fi
 
@@ -351,7 +353,7 @@ install_rpm() {
     rest="${rpmver#*.}"
     min="${rest%%.*}"
     if (( maj < 4 )) || { (( maj == 4 )) && (( min < 20 )); }; then
-      die "unsupported RPM version $rpmver for controlled signature verification (need RPM 4.20+ or 6.x) — install the AppImage instead (FULCRUM_FORCE=appimage)"
+      die "unsupported RPM version $rpmver for controlled signature verification (measured on RPM 4.20, 6.0 and 6.1; later major versions are accepted by the probe but not measured) — install the AppImage instead (FULCRUM_FORCE=appimage)"
     fi
     # The lock macro is defined only when the expansion does NOT contain the
     # literal `%{`. An undefined macro expands to the literal
@@ -403,16 +405,44 @@ install_rpm() {
   # `set -euo pipefail` a bare assignment aborts before any diagnostic runs, and
   # `local` masks the status. The awk program DRAINS the producer (an early
   # exit can turn a valid key into a false SIGPIPE refusal under pipefail) and
-  # records the FIRST fpr record — the primary key's fingerprint.
-  local fp="" gpg_rc=0
+  # records the primary key's fingerprint AND counts primary keys.
+  #
+  # ⚠ EXPECTED-KEY BINDING: a key FILE can carry SEVERAL primary keys (a
+  # combined keyring export), each with its own primary `pub` record and its
+  # own `fpr` fingerprint, plus `sub` records with their own `fpr`s. The
+  # installer imports the WHOLE key file with `rpmkeys --import`, so taking the
+  # FIRST `fpr` fingerprint would validate only the first key while the import
+  # carries every key in the file — a second, unvalidated primary key would be
+  # trusted into the isolated keyring and the host keyring. The guard therefore
+  # requires EXACTLY ONE primary key (`pub` record): subkey `fpr` records are
+  # allowed (they belong to the one primary key), but a second `pub` record is
+  # a refusal BEFORE any controlled import. The invalid-key diagnostic (no
+  # parseable identity) and the wrong-fingerprint diagnostic (a parsed identity
+  # that differs from EXPECTED_KEY_FP) stay distinct: a multi-primary key
+  # file HAS a parseable identity, so it is refused as "not exactly one
+  # primary key", never as invalid or wrong.
+  local fp="" pub_count=0 gpg_rc=0
   fp="$(gpg --show-keys --with-colons "$key" 2>/dev/null | awk -F: '
-    /^fpr/ && !seen { fp = $10; seen = 1 }
-    END { if (seen) print fp }
+    /^pub/  { pubs++ }
+    /^fpr/  { if (!seen) { fp = $10; seen = 1 } }
+    END {
+      printf "%d\n%s\n", pubs + 0, (seen ? fp : "")
+    }
   ')" || gpg_rc=$?
-  if (( gpg_rc != 0 )) || [[ -z "$fp" ]]; then
-    # INVALID KEY, not a wrong fingerprint: gpg failed or printed no fpr
-    # record, so there is no parsed identity to compare.
+  # The awk prints two lines: the primary-key count, then the first fpr.
+  pub_count="${fp%%$'\n'*}"
+  fp="${fp#*$'\n'}"
+  if (( gpg_rc != 0 )) || [[ -z "$fp" ]] || [[ "$pub_count" == "0" ]]; then
+    # INVALID KEY, not a wrong fingerprint: gpg failed, printed no fpr
+    # record, or printed no primary-key record — there is no parsed identity
+    # to compare.
     die "could not validate the downloaded release signing key (gpg exit $gpg_rc, parsed fingerprint: ${fp:-none})"
+  fi
+  if [[ "$pub_count" != "1" ]]; then
+    # MULTIPLE PRIMARY KEYS: the key file parses fine and HAS a fingerprint,
+    # but it carries more than one primary key, and `rpmkeys --import` would
+    # import ALL of them. Refuse before any controlled import.
+    die "the downloaded key file contains $pub_count primary keys; expected exactly one — refusing to import it"
   fi
   [[ "$fp" == "$EXPECTED_KEY_FP" ]] ||
     die "the downloaded key is NOT the release key (got $fp, want $EXPECTED_KEY_FP) — refusing to import it"
@@ -454,20 +484,41 @@ install_rpm() {
     # explicit signature policy, LC_ALL=C so RPM's summary tokens are not
     # localized. No --nosignature, --nodigest, --verbose, or disabling flags.
     # Capture status and output WITHOUT discarding the execution status.
-    local verify_rc=0 verify_out=""
-    verify_out="$(LC_ALL=C rpmkeys "${ctrl_defs[@]}" --define "_pkgverify_level signature" -K "$pkg" 2>/dev/null)" || verify_rc=$?
+    #
+    # ⚠ DIAGNOSTIC PRECISION: the unsigned/bad/wrong-key wording is reserved
+    # for a RECOGNIZED NEGATIVE summary — nonverbose output whose final tokens
+    # are exactly `SIGNATURES NOT OK`. For empty output or unrecognized
+    # output, print ONLY the execution/verification failure: claiming the
+    # package is unsigned when rpmkeys could not even produce a summary is a
+    # false negative. Useful stderr is preserved in the diagnostic (safely
+    # quoted, never eval'd).
+    local verify_rc=0 verify_out="" verify_err=""
+    verify_out="$(LC_ALL=C rpmkeys "${ctrl_defs[@]}" --define "_pkgverify_level signature" -K "$pkg" 2>"$TMP/verify-stderr")" || verify_rc=$?
+    verify_err="$(cat "$TMP/verify-stderr" 2>/dev/null)"
     if (( verify_rc != 0 )); then
-      # Distinguish "could not verify" (execution/setup failure) from a verified
-      # absence or bad signature. Nonzero status with signature-looking output
-      # is still a refusal — status is never discarded.
+      # Distinguish three refusal classes:
+      #   1. rpmkeys exited nonzero DESPITE a positive summary — a contradiction,
+      #      always a refusal.
+      #   2. rpmkeys produced a RECOGNIZED NEGATIVE summary (final tokens
+      #      `SIGNATURES NOT OK`) — the package is unsigned, badly signed, or
+      #      signed by an unexpected key.
+      #   3. Empty or unrecognized output — rpmkeys failed to produce a
+      #      verdict; print ONLY the execution failure, never claim unsigned.
       if [[ -n "$verify_out" ]] && rpm_verify_ok "$verify_out"; then
         say ""
         say "Package verification FAILED: rpmkeys exited $verify_rc despite a positive summary."
         say "Refusing to install an unverified package."
-      else
+      elif [[ -n "$verify_out" ]] && [[ "$verify_out" == *"SIGNATURES NOT OK"* ]]; then
         say ""
         say "Could not verify the package signature (rpmkeys exit $verify_rc)."
         say "The package is unsigned, badly signed, or signed by an unexpected key."
+      else
+        say ""
+        say "Could not verify the package signature: rpmkeys exited $verify_rc"
+        say "and produced no recognizable verification summary."
+        if [[ -n "$verify_err" ]]; then
+          say "rpmkeys stderr: $verify_err"
+        fi
       fi
       say ""
       say "  Install the AppImage instead (no root, no key, updates in place):"
@@ -497,7 +548,18 @@ install_rpm() {
   # twice is two password prompts for one install — the exact friction this
   # script exists to remove. This is the single final privileged operation;
   # controlled rpmkeys operations above were unprivileged.
-  run sudo sh -c "rpmkeys --import '$key' && dnf install -y '$pkg'"
+  #
+  # ⚠ PRIVILEGED SHELL INTERPOLATION: the key and package paths are passed as
+  # POSITIONAL ARGUMENTS to `sh -c`, never interpolated into the command
+  # string. The old form — `sudo sh -c "rpmkeys --import '$key' && dnf
+  # install -y '$pkg'"` — would evaluate any shell metacharacters in `$key`
+  # or `$pkg` as shell source inside the privileged shell. `$pkg` is derived
+  # from `FULCRUM_VERSION`, which is attacker-controllable in principle; a
+  # version like `v0.2.1'; rm -rf ~; echo '` would inject commands into the
+  # root shell. Positional arguments are data, not source: `sh -c 'cmd' sh
+  # "$1" "$2"` binds `$1`/`$2` to the literal strings, so the command string
+  # is CONSTANT and the paths are separate argv entries.
+  run sudo sh -c 'rpmkeys --import "$1" && dnf install -y "$2"' sh "$key" "$pkg"
   say ""
   if [[ "$FORCE" == "rpm" ]]; then
     say "Installed with package verification bypassed (FULCRUM_FORCE=rpm)."
@@ -802,6 +864,10 @@ printf 'GPG %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
 key=""
 for arg in "$@"; do key="$arg"; done
 [[ -z "$key" || ! -s "$key" ]] && exit 0
+# Emit a primary-key record (`pub`) AND its fingerprint (`fpr`): the
+# installer's awk counts `pub` records and requires exactly one, so a stub
+# that prints only `fpr` would now be refused as "0 primary keys".
+printf 'pub:u:2048:1:STUBKEYID:0:0::u:::scESC::+\n'
 printf 'fpr:::::::::%s:\n' "${STUB_EXPECTED_FP:-}"
 exit 0
 EOF
@@ -931,6 +997,8 @@ case "$mode" in
       not-ok)       printf '%s: digests SIGNATURES NOT OK\n' "$pkg"; exit 0 ;;
       contradictory) printf '%s: digests signatures OK\n%s: digests signatures NOT OK\n' "$pkg" "$pkg"; exit 0 ;;
       wrong-key)    printf '%s: digests SIGNATURES NOT OK\n' "$pkg"; exit 1 ;;
+      nonzero-empty) exit 1 ;;
+      nonzero-garbage) printf 'something entirely unexpected\n'; exit 1 ;;
       *)            printf 'unknown STUB_VERIFY_MODE\n' >&2; exit 2 ;;
     esac
     ;;
@@ -991,9 +1059,25 @@ if [[ "${STUB_GPG_FAIL:-0}" == 1 ]]; then
 fi
 content="$(cat "$key")"
 case "$content" in
-  *EXPECTED*) printf 'fpr:::::::::%s:\n' "${STUB_EXPECTED_FP:-}" ;;
-  *WRONG*)    printf 'fpr:::::::::0000000000000000000000000000000000000000:\n' ;;
-  *)          : ;;  # unparseable material: no fpr record
+  *EXPECTED*)
+    printf 'pub:u:2048:1:STUBKEYID:0:0::u:::scESC::+\n'
+    printf 'fpr:::::::::%s:\n' "${STUB_EXPECTED_FP:-}" ;;
+  *WRONG*)
+    printf 'pub:u:2048:1:STUBKEYID:0:0::u:::scESC::+\n'
+    printf 'fpr:::::::::0000000000000000000000000000000000000000:\n' ;;
+  *TWO-PRIMARY*)
+    # A key file carrying TWO primary keys: the first fpr is EXPECTED (so a
+    # first-fpr-only parser would accept it), the second primary key is a
+    # different, unvalidated key. The single-primary-key guard must refuse.
+    printf 'pub:u:2048:1:FIRSTKEY:0:0::u:::scESC::+\n'
+    printf 'fpr:::::::::%s:\n' "${STUB_EXPECTED_FP:-}"
+    printf 'sub:u:2048:1:SUBKEY1:0:0::::::+\n'
+    printf 'fpr:::::::::1111111111111111111111111111111111111111:\n'
+    printf 'pub:u:2048:1:SECONDKEY:0:0::u:::scESC::+\n'
+    printf 'fpr:::::::::2222222222222222222222222222222222222222:\n'
+    printf 'sub:u:2048:1:SUBKEY2:0:0::::::+\n'
+    printf 'fpr:::::::::3333333333333333333333333333333333333333:\n' ;;
+  *)          : ;;  # unparseable material: no pub/fpr records
 esac
 exit 0
 EOF
@@ -1033,6 +1117,9 @@ EOF
   #   mode=invalid        the key downloads, but its content is unparseable
   #   mode=gpg-fail       the key downloads, and gpg itself fails to parse it
   #   mode=wrong-key      the key downloads and parses to a DIFFERENT fingerprint
+  #   mode=two-primary    the key downloads and parses to TWO primary keys
+  #                       (the first fpr is EXPECTED, so a first-fpr-only
+  #                       parser would accept it); the guard must refuse
   #
   # Every case gets a monotonic number (st_key_n), a stub directory and a
   # per-case log under st_root OUTSIDE the stub directory, truncated before the
@@ -1058,6 +1145,7 @@ EOF
       invalid)       fixture="INVALID" ;;
       gpg-fail)      gpg_fail=1; fixture="WRONG" ;;
       wrong-key)     fixture="WRONG" ;;
+      two-primary)   fixture="TWO-PRIMARY" ;;
       *)
         printf 'FAIL %s (unknown key case mode %q)\n' "$label" "$mode"
         st_fail=$((st_fail + 1)); return
@@ -1080,6 +1168,7 @@ EOF
       download-fail) forbidden=("NOT the release key" "could not validate the downloaded release signing key") ;;
       invalid|gpg-fail) forbidden=("NOT the release key" "could not download the release signing key") ;;
       wrong-key) forbidden=("could not validate the downloaded release signing key" "could not download the release signing key") ;;
+      two-primary) forbidden=("NOT the release key" "could not validate the downloaded release signing key" "could not download the release signing key") ;;
     esac
     [[ -n "$forbid" ]] && forbidden+=("$forbid")
 
@@ -1100,12 +1189,16 @@ EOF
     # Exact operation counts from the per-case log, zero-match-safe. Every
     # real key-flow case attempts exactly ONE key request, including the sole
     # failed one; only cases that reach validation record a GPG record; a
-    # refusal never records SUDO or MUTATED.
-    local key_curl gpg_n sudo_n mut_n
+    # refusal never records SUDO or MUTATED. A refusal also never records a
+    # controlled import or verification — the key identity is validated BEFORE
+    # the controlled keyring is touched.
+    local key_curl gpg_n sudo_n mut_n ctrl_import ctrl_verify
     key_curl="$(st_count "$log" KEY_CURL)"
     gpg_n="$(st_count "$log" GPG)"
     sudo_n="$(st_count "$log" SUDO)"
     mut_n="$(st_count "$log" MUTATED)"
+    ctrl_import="$(st_count "$log" CONTROL_IMPORT)"
+    ctrl_verify="$(st_count "$log" CONTROL_VERIFY)"
     if [[ -z "$fail_msg" ]]; then
       if [[ "$key_curl" != 1 ]]; then
         fail_msg="expected exactly 1 KEY_CURL record, got $key_curl"
@@ -1115,6 +1208,8 @@ EOF
         fail_msg="expected exactly 1 GPG record, got $gpg_n"
       elif [[ "$sudo_n" != 0 || "$mut_n" != 0 ]]; then
         fail_msg="a refusal must not mutate (SUDO records: $sudo_n, MUTATED records: $mut_n)"
+      elif [[ "$ctrl_import" != 0 || "$ctrl_verify" != 0 ]]; then
+        fail_msg="a key refusal must not reach the controlled keyring (CONTROL_IMPORT: $ctrl_import, CONTROL_VERIFY: $ctrl_verify)"
       fi
     fi
     if [[ -n "$fail_msg" ]]; then
@@ -1280,6 +1375,18 @@ EOF
   #        `rpm_verify_ok` summary, so a wrong-key refusal must NOT print it.
   st_key_case "a wrong-key refusal never claims the package was verified" 1 "x86_64" \
     wrong-key "NOT the release key" "Package signature verified against the release key"
+
+  # 2a''''' EXPECTED-KEY BINDING: a key FILE can carry SEVERAL primary keys.
+  #         `rpmkeys --import` imports the WHOLE file, so taking only the
+  #         FIRST fpr fingerprint would validate the first key while the
+  #         import carries every key in the file. This case's fixture has
+  #         TWO primary keys — the first fpr is EXPECTED (so a first-fpr-only
+  #         parser would accept it), the second is a different, unvalidated
+  #         key. The single-primary-key guard must refuse BEFORE any
+  #         controlled import, and the refusal must assert zero
+  #         CONTROL_IMPORT/CONTROL_VERIFY/SUDO/MUTATED records.
+  st_key_case "a key file with two primary keys is refused before import" 1 "x86_64" \
+    two-primary "contains 2 primary keys" "Package signature verified against the release key"
 
   # 2a''. THE DOWNLOAD, which is the bug this case exists for. The sole key
   #       request fails, so the run must stop with the canonical DOWNLOAD
@@ -1467,6 +1574,8 @@ case "$mode" in
       not-ok)       printf '%s: digests SIGNATURES NOT OK\n' "$pkg"; exit 0 ;;
       contradictory) printf '%s: digests signatures OK\n%s: digests signatures NOT OK\n' "$pkg" "$pkg"; exit 0 ;;
       wrong-key)    printf '%s: digests SIGNATURES NOT OK\n' "$pkg"; exit 1 ;;
+      nonzero-empty) exit 1 ;;
+      nonzero-garbage) printf 'something entirely unexpected\n'; exit 1 ;;
       *)            printf 'unknown STUB_VERIFY_MODE\n' >&2; exit 2 ;;
     esac
     ;;
@@ -1526,9 +1635,25 @@ if [[ "${STUB_GPG_FAIL:-0}" == 1 ]]; then
 fi
 content="$(cat "$key")"
 case "$content" in
-  *EXPECTED*) printf 'fpr:::::::::%s:\n' "${STUB_EXPECTED_FP:-}" ;;
-  *WRONG*)    printf 'fpr:::::::::0000000000000000000000000000000000000000:\n' ;;
-  *)          : ;;  # unparseable material: no fpr record
+  *EXPECTED*)
+    printf 'pub:u:2048:1:STUBKEYID:0:0::u:::scESC::+\n'
+    printf 'fpr:::::::::%s:\n' "${STUB_EXPECTED_FP:-}" ;;
+  *WRONG*)
+    printf 'pub:u:2048:1:STUBKEYID:0:0::u:::scESC::+\n'
+    printf 'fpr:::::::::0000000000000000000000000000000000000000:\n' ;;
+  *TWO-PRIMARY*)
+    # A key file carrying TWO primary keys: the first fpr is EXPECTED (so a
+    # first-fpr-only parser would accept it), the second primary key is a
+    # different, unvalidated key. The single-primary-key guard must refuse.
+    printf 'pub:u:2048:1:FIRSTKEY:0:0::u:::scESC::+\n'
+    printf 'fpr:::::::::%s:\n' "${STUB_EXPECTED_FP:-}"
+    printf 'sub:u:2048:1:SUBKEY1:0:0::::::+\n'
+    printf 'fpr:::::::::1111111111111111111111111111111111111111:\n'
+    printf 'pub:u:2048:1:SECONDKEY:0:0::u:::scESC::+\n'
+    printf 'fpr:::::::::2222222222222222222222222222222222222222:\n'
+    printf 'sub:u:2048:1:SUBKEY2:0:0::::::+\n'
+    printf 'fpr:::::::::3333333333333333333333333333333333333333:\n' ;;
+  *)          : ;;  # unparseable material: no pub/fpr records
 esac
 exit 0
 EOF
@@ -1595,6 +1720,175 @@ EOF
     printf 'ok   %s\n' "$label"
   }
 
+  # st_ctrl_defs_case <label> <env1> <env2> <lockpath:present|absent> <macro>
+  # Runs a real rpm install with the given environment and asserts on the
+  # CONTROL_DEFINE records in the per-case log. This is the NON-VACUOUS
+  # version-selection test: it inspects the log, not just the exit code.
+  #
+  #   lockpath=present  the named macro MUST appear as a CONTROL_DEFINE with
+  #                     an isolated $TMP path (RPM 6.1 selects it)
+  #   lockpath=absent   the named macro MUST NOT appear in any CONTROL_DEFINE
+  #                     (RPM 4.20/6.0 do not define it)
+  #
+  # In ALL cases the common isolated definitions (_keyring fs, _keyringpath,
+  # _rpmlock_path) and the _pkgverify_level signature policy MUST be present.
+  st_ctrl_defs_case() {
+    local label="$1" env1="$2" env2="$3" lockpath_want="$4" macro="$5"
+    st_key_n=$((st_key_n + 1))
+    local case_bin="$st_root/defs-$st_key_n-bin"
+    local log="$st_root/defs-$st_key_n.log"
+    : >"$log"
+    rm -rf "$case_bin"; mkdir -p "$case_bin"
+
+    cat >"$case_bin/uname" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in -m) echo x86_64 ;; -s) echo Linux ;; esac
+EOF
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$case_bin/dnf"
+
+    cat >"$case_bin/rpm" <<'EOF'
+#!/usr/bin/env bash
+printf 'CONTROL_PROBE %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+case "${1:-}" in
+  -E)
+    macro="${2:-}"
+    case "$macro" in
+      '%{rpmversion}') printf '%s\n' "${STUB_RPM_VERSION:-6.1.0}" ;;
+      '%{_keyring_lockpath}')
+        if [[ "${STUB_KEYRING_LOCKPATH:-defined}" == defined ]]; then
+          printf '/controlled/fulcrum-keyring.lock\n'
+        else
+          printf '%%{_keyring_lockpath}\n'
+        fi
+        ;;
+      *) printf '%%%s\n' "$macro" ;;
+    esac
+    exit 0
+    ;;
+esac
+exit 0
+EOF
+
+    cat >"$case_bin/rpmkeys" <<'EOF'
+#!/usr/bin/env bash
+printf 'CONTROL_RPMKEYS %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+defs=(); mode=""; pkg=""
+while (( $# > 0 )); do
+  case "$1" in
+    --define) defs+=("$2"); shift 2 ;;
+    --import) mode=import; shift ;;
+    --list)   mode=list; shift ;;
+    -K|--checksig) mode=verify; shift ;;
+    -E|--eval) mode=eval; shift ;;
+    *) if [[ "$mode" == verify && -z "$pkg" ]]; then pkg="$1"; fi; shift ;;
+  esac
+done
+for d in "${defs[@]}"; do
+  printf 'CONTROL_DEFINE %s\n' "$d" >>"${STUB_LOG:-/dev/null}"
+done
+case "$mode" in
+  import) printf 'CONTROL_IMPORT %s\n' "$*" >>"${STUB_LOG:-/dev/null}"; exit 0 ;;
+  verify)
+    printf 'CONTROL_VERIFY %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+    printf '%s: digests signatures OK\n' "$pkg"; exit 0 ;;
+  *) exit 0 ;;
+esac
+exit 0
+EOF
+
+    cat >"$case_bin/curl" <<'EOF'
+#!/usr/bin/env bash
+url="${@: -1}"
+if [[ -n "${STUB_KEY_URL:-}" && "$url" == "$STUB_KEY_URL" ]]; then
+  printf 'KEY_CURL %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+  dest="" prev=""
+  for arg in "$@"; do [[ "$prev" == "-o" ]] && dest="$arg"; prev="$arg"; done
+  [[ -n "$dest" ]] && printf 'EXPECTED\n' >"$dest"
+  exit 0
+fi
+printf 'PKG_CURL %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+dest="" prev=""
+for arg in "$@"; do [[ "$prev" == "-o" ]] && dest="$arg"; prev="$arg"; done
+[[ -n "$dest" ]] && printf 'stub payload\n' >"$dest"
+exit 0
+EOF
+
+    cat >"$case_bin/gpg" <<'EOF'
+#!/usr/bin/env bash
+printf 'GPG %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+key=""
+for arg in "$@"; do key="$arg"; done
+[[ -z "$key" || ! -s "$key" ]] && exit 0
+printf 'pub:u:2048:1:STUBKEYID:0:0::u:::scESC::+\n'
+printf 'fpr:::::::::%s:\n' "${STUB_EXPECTED_FP:-}"
+exit 0
+EOF
+
+    cat >"$case_bin/sudo" <<'EOF'
+#!/usr/bin/env bash
+printf 'SUDO %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+printf 'MUTATED %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+exit 0
+EOF
+    for t in install hdiutil ditto; do
+      cat >"$case_bin/$t" <<'EOF'
+#!/usr/bin/env bash
+printf 'MUTATED %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+exit 0
+EOF
+    done
+    for t in bash mktemp find awk tr sed cat dirname basename rm mkdir printf chmod rmdir env grep; do
+      local p
+      p="$(command -v "$t" 2>/dev/null || true)"
+      [[ -n "$p" ]] && ln -sf "$p" "$case_bin/$t"
+    done
+    chmod +x "$case_bin"/* 2>/dev/null || true
+
+    local out got=0
+    out="$(env STUB_LOG="$log" PATH="$case_bin" FULCRUM_VERSION="$STUB_VERSION" \
+      STUB_KEY_URL="$KEY_URL" STUB_EXPECTED_FP="$EXPECTED_KEY_FP" \
+      "$env1" "$env2" bash "$0" 2>&1)" || got=$?
+    rm -rf "$case_bin"
+
+    local fail_msg=""
+    if [[ "$got" != 0 ]]; then
+      fail_msg="wanted exit 0, got $got"
+    fi
+
+    # The lock-path macro assertion: present or absent, as the case requires.
+    if [[ -z "$fail_msg" ]]; then
+      if [[ "$lockpath_want" == "present" ]]; then
+        if ! grep -q "^CONTROL_DEFINE ${macro} .*/fulcrum-keyring" "$log" 2>/dev/null; then
+          fail_msg="expected CONTROL_DEFINE ${macro} with an isolated \$TMP path, but none was recorded"
+        fi
+      else
+        if grep -q "^CONTROL_DEFINE ${macro} " "$log" 2>/dev/null; then
+          fail_msg="CONTROL_DEFINE ${macro} must NOT be present for this RPM version, but was recorded"
+        fi
+      fi
+    fi
+
+    # Common isolated definitions must ALWAYS be present, regardless of version.
+    if [[ -z "$fail_msg" ]]; then
+      if ! grep -q '^CONTROL_DEFINE _keyring fs$' "$log" 2>/dev/null; then
+        fail_msg="controlled definitions lack '_keyring fs'"
+      elif ! grep -q '^CONTROL_DEFINE _keyringpath .*/fulcrum-keyring$' "$log" 2>/dev/null; then
+        fail_msg="controlled definitions lack the isolated _keyringpath under \$TMP"
+      elif ! grep -q '^CONTROL_DEFINE _rpmlock_path .*/fulcrum-rpm.lock$' "$log" 2>/dev/null; then
+        fail_msg="controlled definitions lack the isolated _rpmlock_path under \$TMP"
+      elif ! grep -q '^CONTROL_DEFINE _pkgverify_level signature$' "$log" 2>/dev/null; then
+        fail_msg="controlled verification lacks --define _pkgverify_level signature"
+      fi
+    fi
+
+    if [[ -n "$fail_msg" ]]; then
+      printf 'FAIL %s (%s)\n%s\n' "$label" "$fail_msg" "$out"
+      st_log_dump "$log"
+      st_fail=$((st_fail + 1)); return
+    fi
+    printf 'ok   %s\n' "$label"
+  }
+
   # Success on the default stub (RPM 6.1.0, lock macro defined): the controlled
   # sequence runs and exactly one privileged operation follows it.
   st_ctrl_case "a verified rpm installs under exactly one sudo" 0 \
@@ -1602,13 +1896,26 @@ EOF
 
   # Version-selected definitions: RPM 6.1+ selects _keyring_lockpath; RPM
   # 4.20/6.0 do not (the macro is undefined there). These cases assert the
-  # exact CONTROL_DEFINE records the stub observed.
-  st_ctrl_case "RPM 6.1 selects the isolated _keyring_lockpath definition" 0 \
-    "" "" "STUB_RPM_VERSION=6.1.0" "STUB_KEYRING_LOCKPATH=defined"
-  st_ctrl_case "RPM 4.20 does not select _keyring_lockpath" 0 \
-    "" "" "STUB_RPM_VERSION=4.20.1" "STUB_KEYRING_LOCKPATH=undefined"
-  st_ctrl_case "RPM 6.0 does not select _keyring_lockpath" 0 \
-    "" "" "STUB_RPM_VERSION=6.0.2" "STUB_KEYRING_LOCKPATH=undefined"
+  # exact CONTROL_DEFINE records the stub observed — the log assertions are
+  # the point, not the exit code. A case that passes with empty needle/forbid
+  # and never inspects the log is vacuous.
+  st_ctrl_defs_case "RPM 6.1 selects the isolated _keyring_lockpath definition" \
+    "STUB_RPM_VERSION=6.1.0" "STUB_KEYRING_LOCKPATH=defined" \
+    "present" "_keyring_lockpath"
+  st_ctrl_defs_case "RPM 4.20 does not select _keyring_lockpath" \
+    "STUB_RPM_VERSION=4.20.1" "STUB_KEYRING_LOCKPATH=undefined" \
+    "absent" "_keyring_lockpath"
+  st_ctrl_defs_case "RPM 6.0 does not select _keyring_lockpath" \
+    "STUB_RPM_VERSION=6.0.2" "STUB_KEYRING_LOCKPATH=undefined" \
+    "absent" "_keyring_lockpath"
+
+  # st_ctrl_defs_case <label> <env1> <env2> <lockpath:present|absent> <macro>
+  # Runs a real rpm install and asserts on the CONTROL_DEFINE records in the
+  # per-case log: the named macro must be present (with an isolated $TMP
+  # path) or absent, AND the common isolated definitions (_keyring fs,
+  # _keyringpath, _rpmlock_path) AND the _pkgverify_level signature policy
+  # must always be present. This makes the version-selection test non-vacuous:
+  # it inspects the log, not just the exit code.
 
   # The compatibility boundary: below 4.20 refuses BEFORE any download, with an
   # explicit diagnostic and zero privileged operations.
@@ -1646,6 +1953,204 @@ EOF
     "summary was not a positive" "" "STUB_VERIFY_MODE=contradictory"
   st_ctrl_case "a wrong-key signature refuses" 1 \
     "Could not verify the package signature" "" "STUB_VERIFY_MODE=wrong-key"
+
+  # ⚠ FALSE-NEGATIVE DIAGNOSTIC: nonzero rpmkeys with EMPTY or GARBAGE stdout
+  # must print ONLY the execution/verification failure, never the
+  # unsigned/bad/wrong-key wording. The unsigned/bad/wrong-key diagnostic is
+  # reserved for a RECOGNIZED NEGATIVE summary (final tokens `SIGNATURES
+  # NOT OK`). These cases assert the forbidden diagnostic is absent and zero
+  # privileged operations were performed.
+  st_ctrl_case "nonzero with empty output prints only execution failure" 1 \
+    "no recognizable verification summary" "unsigned, badly signed" "STUB_VERIFY_MODE=nonzero-empty"
+  st_ctrl_case "nonzero with garbage output prints only execution failure" 1 \
+    "no recognizable verification summary" "unsigned, badly signed" "STUB_VERIFY_MODE=nonzero-garbage"
+
+  # ⚠ PRIVILEGED SHELL INTERPOLATION: the final `sudo sh -c` must pass the
+  # key and package as POSITIONAL ARGUMENTS, never interpolate them into the
+  # command string. A malicious FULCRUM_VERSION like `v0.2.1'; rm -rf ~; echo '
+  # would inject commands into the root shell if the old form were used.
+  # This case asserts: (1) the command string is CONSTANT, (2) the paths are
+  # separate argv entries, (3) exactly one sudo invocation with both
+  # privileged operations. Uses stubs only — never real sudo/sh execution.
+  st_sudo_argv_case() {
+    local label="$1"
+    st_key_n=$((st_key_n + 1))
+    local case_bin="$st_root/sudoargv-$st_key_n-bin"
+    local log="$st_root/sudoargv-$st_key_n.log"
+    : >"$log"
+    rm -rf "$case_bin"; mkdir -p "$case_bin"
+
+    cat >"$case_bin/uname" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in -m) echo x86_64 ;; -s) echo Linux ;; esac
+EOF
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$case_bin/dnf"
+
+    cat >"$case_bin/rpm" <<'EOF'
+#!/usr/bin/env bash
+printf 'CONTROL_PROBE %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+case "${1:-}" in
+  -E)
+    macro="${2:-}"
+    case "$macro" in
+      '%{rpmversion}') printf '%s\n' "${STUB_RPM_VERSION:-6.1.0}" ;;
+      '%{_keyring_lockpath}')
+        if [[ "${STUB_KEYRING_LOCKPATH:-defined}" == defined ]]; then
+          printf '/controlled/fulcrum-keyring.lock\n'
+        else
+          printf '%%{_keyring_lockpath}\n'
+        fi
+        ;;
+      *) printf '%%%s\n' "$macro" ;;
+    esac
+    exit 0
+    ;;
+esac
+exit 0
+EOF
+
+    cat >"$case_bin/rpmkeys" <<'EOF'
+#!/usr/bin/env bash
+printf 'CONTROL_RPMKEYS %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+defs=(); mode=""; pkg=""
+while (( $# > 0 )); do
+  case "$1" in
+    --define) defs+=("$2"); shift 2 ;;
+    --import) mode=import; shift ;;
+    --list)   mode=list; shift ;;
+    -K|--checksig) mode=verify; shift ;;
+    -E|--eval) mode=eval; shift ;;
+    *) if [[ "$mode" == verify && -z "$pkg" ]]; then pkg="$1"; fi; shift ;;
+  esac
+done
+for d in "${defs[@]}"; do
+  printf 'CONTROL_DEFINE %s\n' "$d" >>"${STUB_LOG:-/dev/null}"
+done
+case "$mode" in
+  import) printf 'CONTROL_IMPORT %s\n' "$*" >>"${STUB_LOG:-/dev/null}"; exit 0 ;;
+  verify)
+    printf 'CONTROL_VERIFY %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+    printf '%s: digests signatures OK\n' "$pkg"; exit 0 ;;
+  *) exit 0 ;;
+esac
+exit 0
+EOF
+
+    cat >"$case_bin/curl" <<'EOF'
+#!/usr/bin/env bash
+url="${@: -1}"
+if [[ -n "${STUB_KEY_URL:-}" && "$url" == "$STUB_KEY_URL" ]]; then
+  printf 'KEY_CURL %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+  dest="" prev=""
+  for arg in "$@"; do [[ "$prev" == "-o" ]] && dest="$arg"; prev="$arg"; done
+  [[ -n "$dest" ]] && printf 'EXPECTED\n' >"$dest"
+  exit 0
+fi
+printf 'PKG_CURL %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+dest="" prev=""
+for arg in "$@"; do [[ "$prev" == "-o" ]] && dest="$arg"; prev="$arg"; done
+[[ -n "$dest" ]] && printf 'stub payload\n' >"$dest"
+exit 0
+EOF
+
+    cat >"$case_bin/gpg" <<'EOF'
+#!/usr/bin/env bash
+printf 'GPG %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+key=""
+for arg in "$@"; do key="$arg"; done
+[[ -z "$key" || ! -s "$key" ]] && exit 0
+printf 'pub:u:2048:1:STUBKEYID:0:0::u:::scESC::+\n'
+printf 'fpr:::::::::%s:\n' "${STUB_EXPECTED_FP:-}"
+exit 0
+EOF
+
+    # The `sudo` stub records each argv entry SEPARATELY so the case can
+    # assert the command string is constant and paths are separate argv.
+    cat >"$case_bin/sudo" <<'EOF'
+#!/usr/bin/env bash
+printf 'SUDO_ARGC %d\n' "$#" >>"${STUB_LOG:-/dev/null}"
+i=1
+for arg in "$@"; do
+  printf 'SUDO_ARGV_%d %s\n' "$i" "$arg" >>"${STUB_LOG:-/dev/null}"
+  i=$((i + 1))
+done
+printf 'SUDO %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+printf 'MUTATED %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+exit 0
+EOF
+    for t in install hdiutil ditto; do
+      cat >"$case_bin/$t" <<'EOF'
+#!/usr/bin/env bash
+printf 'MUTATED %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+exit 0
+EOF
+    done
+    for t in bash mktemp find awk tr sed cat dirname basename rm mkdir printf chmod rmdir env grep; do
+      local p
+      p="$(command -v "$t" 2>/dev/null || true)"
+      [[ -n "$p" ]] && ln -sf "$p" "$case_bin/$t"
+    done
+    chmod +x "$case_bin"/* 2>/dev/null || true
+
+    # A MALICIOUS version that would inject shell commands if interpolated.
+    local malicious_version="v0.2.1'; touch /tmp/pwned-by-installer; echo '"
+    local out got=0
+    out="$(env STUB_LOG="$log" PATH="$case_bin" FULCRUM_VERSION="$malicious_version" \
+      STUB_KEY_URL="$KEY_URL" STUB_EXPECTED_FP="$EXPECTED_KEY_FP" \
+      bash "$0" 2>&1)" || got=$?
+    rm -rf "$case_bin"
+
+    local fail_msg=""
+    if [[ "$got" != 0 ]]; then
+      fail_msg="wanted exit 0, got $got"
+    fi
+
+    # The command string (argv[2] to sudo, i.e. the sh -c argument) must be
+    # CONSTANT — it must not contain the malicious version or any path.
+    if [[ -z "$fail_msg" ]]; then
+      local cmd_string
+      cmd_string="$(grep '^SUDO_ARGV_3 ' "$log" 2>/dev/null | sed 's/^SUDO_ARGV_3 //')"
+      if [[ "$cmd_string" != *'rpmkeys --import "$1" && dnf install -y "$2"'* ]]; then
+        fail_msg="the sh -c command string must be the constant 'rpmkeys --import \"\$1\" && dnf install -y \"\$2\"', got: $cmd_string"
+      elif [[ "$cmd_string" == *"pwned"* ]] || [[ "$cmd_string" == *"rm -rf"* ]] || [[ "$cmd_string" == *"touch"* ]]; then
+        fail_msg="the command string contains injected shell metacharacters: $cmd_string"
+      fi
+    fi
+
+    # The paths must be separate argv entries (argv[4] and argv[5]).
+    # ⚠ The package path legitimately CONTAINS the malicious version string
+    #   (the filename is derived from FULCRUM_VERSION) — that is fine, because
+    #   it is passed as a separate argv entry (data), not interpolated into
+    #   the command string (source). The assertion is that the paths are
+    #   separate argv entries, NOT that they don't contain metacharacters.
+    if [[ -z "$fail_msg" ]]; then
+      local key_arg pkg_arg
+      key_arg="$(grep '^SUDO_ARGV_5 ' "$log" 2>/dev/null | sed 's/^SUDO_ARGV_5 //')"
+      pkg_arg="$(grep '^SUDO_ARGV_6 ' "$log" 2>/dev/null | sed 's/^SUDO_ARGV_6 //')"
+      if [[ "$key_arg" != *"fulcrum-rpm-key.asc"* ]]; then
+        fail_msg="expected the key path as a separate argv entry, got: $key_arg"
+      elif [[ "$pkg_arg" != *".rpm"* ]]; then
+        fail_msg="expected the package path as a separate argv entry, got: $pkg_arg"
+      fi
+    fi
+
+    # Exactly one sudo invocation.
+    if [[ -z "$fail_msg" ]]; then
+      local sudo_n
+      sudo_n="$(st_count "$log" SUDO)"
+      if [[ "$sudo_n" != 1 ]]; then
+        fail_msg="expected exactly 1 sudo invocation, got $sudo_n"
+      fi
+    fi
+
+    if [[ -n "$fail_msg" ]]; then
+      printf 'FAIL %s (%s)\n%s\n' "$label" "$fail_msg" "$out"
+      st_log_dump "$log"
+      st_fail=$((st_fail + 1)); return
+    fi
+    printf 'ok   %s\n' "$label"
+  }
+  st_sudo_argv_case "the privileged command string is constant, paths are separate argv"
 
   # Ordering and isolation: on the success path the tagged records must appear
   # CONTROL_PROBE → PKG_CURL/KEY_CURL → GPG → CONTROL_IMPORT → CONTROL_VERIFY
@@ -1740,6 +2245,9 @@ printf 'GPG %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
 key=""
 for arg in "$@"; do key="$arg"; done
 [[ -z "$key" || ! -s "$key" ]] && exit 0
+# Emit a primary-key record (`pub`) AND its fingerprint (`fpr`): the
+# installer's awk counts `pub` records and requires exactly one.
+printf 'pub:u:2048:1:STUBKEYID:0:0::u:::scESC::+\n'
 printf 'fpr:::::::::%s:\n' "${STUB_EXPECTED_FP:-}"
 exit 0
 EOF

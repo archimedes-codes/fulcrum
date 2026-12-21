@@ -557,17 +557,31 @@ reject every correctly-signed rpm. And `%{SIGPGP:pgpsig}` returns `(none)` for
 EVERY package on rpm 6.1.0 — archimedes measured it across 12 rpms and got zero
 signatures, killing its own manifest job on the release meant to ship one.
 
+**Publish time vs install time — two DIFFERENT mechanisms.** The publish-time
+gate (`compose-updater-manifest.sh --require-rpm-payload`) checks whether the
+rpm carries an OpenPGP header signature at all, using `rpm -Kv`'s signature
+line — it does NOT verify the signature cryptographically, and `NOKEY` is
+normal on a build machine. The install-time gate (`scripts/install.sh`) is a
+DIFFERENT mechanism entirely: it downloads the release key, validates its
+fingerprint against a hard-coded constant, imports ONLY that key into a fresh
+isolated keyring, and verifies the package cryptographically against that key
+with an explicit signature policy. The publish-time check answers "is there a
+signature?"; the install-time check answers "was it signed by THE release
+key?". Neither substitutes for the other.
+
 **Install time** — `scripts/install.sh` verifies the package against the
 fingerprint-validated release key in a fresh isolated keyring before installing
-(RPM 4.20+ or 6.x; older versions are refused with an explicit compatibility
-diagnostic), and refuses with the AppImage as the next step when verification
-cannot establish trust, so a user never lands in the "installs, then updates
-fail" state. `FULCRUM_FORCE=appimage` / `FULCRUM_FORCE=rpm` are the escape
-hatches — the latter bypasses package verification only (key download and
-fingerprint validation still run) and prints a prominent warning; an unknown
-value is refused rather than ignored. A pinned `--dry-run` is plan-only: it
-prints the planned downloads, probes, controlled import/verification, and the
-final privileged command without executing any of them.
+(measured on RPM 4.20, 6.0 and 6.1; later major versions are accepted by the
+compatibility probe but have not been measured; older versions are refused
+with an explicit compatibility diagnostic), and refuses with the AppImage as
+the next step when verification cannot establish trust, so a user never lands
+in the "installs, then updates fail" state. `FULCRUM_FORCE=appimage` /
+`FULCRUM_FORCE=rpm` are the escape hatches — the latter bypasses package
+verification only (key download and fingerprint validation still run) and
+prints a prominent warning; an unknown value is refused rather than ignored.
+A pinned `--dry-run` is plan-only: it prints the planned downloads, probes,
+controlled import/verification, and the final privileged command without
+executing any of them.
 
 ## Verifying the whole chain without a release
 

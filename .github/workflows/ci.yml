@@ -618,7 +618,7 @@ jobs:
         run: bash scripts/install.test.sh
 
       - name: Prove the installer exercises every platform
-        run: bash scripts/install.sh --self-test
+        run: FULCRUM_VERSION=v0.2.1 bash scripts/install.sh --self-test
 
       # The size ratchet's own fixture harness, HERE for the same reason the census
       # and crash-log harnesses are: the guard is a shell script, and the cases that

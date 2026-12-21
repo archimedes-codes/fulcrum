@@ -53,8 +53,10 @@ Two things worth knowing before you run it:
 
 - **`.rpm` hosts** get the package *verified against the release key in a fresh
   isolated keyring first*, and the release key imported so the in-app updater
-  works afterwards — one `sudo`, for both. Verification requires RPM 4.20+ or
-  6.x; older RPMs are refused with an explicit compatibility diagnostic. A
+  works afterwards — one `sudo`, for both. Verification was **measured on
+  RPM 4.20, 6.0 and 6.1**; later major versions are accepted by the compatibility
+  probe but have not been measured. RPMs older than 4.20 are refused with an
+  explicit compatibility diagnostic. A
   release whose rpm is **unsigned** or fails verification is refused with the
   `.AppImage` as the next step, because an unverified rpm installs perfectly
   and then fails every in-app update. Force either way with

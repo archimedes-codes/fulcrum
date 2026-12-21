@@ -140,10 +140,10 @@ EOF
   cat >"$cbin/rpmkeys" <<'EOF'
 #!/usr/bin/env bash
 printf 'CONTROL_RPMKEYS %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
-mode=""; pkg=""
+defs=(); mode=""; pkg=""
 while (( $# > 0 )); do
   case "$1" in
-    --define) shift 2 ;;
+    --define) defs+=("$2"); shift 2 ;;
     --import) mode=import; shift ;;
     --list)   mode=list; shift ;;
     -K|--checksig) mode=verify; shift ;;
@@ -151,16 +151,30 @@ while (( $# > 0 )); do
     *) if [[ "$mode" == verify && -z "$pkg" ]]; then pkg="$1"; fi; shift ;;
   esac
 done
+for d in "${defs[@]}"; do
+  printf 'CONTROL_DEFINE %s\n' "$d" >>"${STUB_LOG:-/dev/null}"
+done
 case "$mode" in
   import) printf 'CONTROL_IMPORT %s\n' "$*" >>"${STUB_LOG:-/dev/null}"; exit 0 ;;
   verify)
     printf 'CONTROL_VERIFY %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
-    if [[ "${STUB_VERIFY_MODE:-ok}" == fail ]]; then
-      printf '%s: digests SIGNATURES NOT OK\n' "$pkg"; exit 1
-    fi
-    printf '%s: digests signatures OK\n' "$pkg"; exit 0 ;;
+    case "${STUB_VERIFY_MODE:-ok}" in
+      ok)           printf '%s: digests signatures OK\n' "$pkg"; exit 0 ;;
+      fail)         printf '%s: digests SIGNATURES NOT OK\n' "$pkg"; exit 1 ;;
+      empty)        exit 0 ;;
+      garbage)      printf 'something entirely unexpected\n'; exit 0 ;;
+      digest-only)  printf '%s: digests OK\n' "$pkg"; exit 0 ;;
+      not-ok)       printf '%s: digests SIGNATURES NOT OK\n' "$pkg"; exit 0 ;;
+      contradictory) printf '%s: digests signatures OK\n%s: digests signatures NOT OK\n' "$pkg" "$pkg"; exit 0 ;;
+      wrong-key)    printf '%s: digests SIGNATURES NOT OK\n' "$pkg"; exit 1 ;;
+      nonzero-empty) exit 1 ;;
+      nonzero-garbage) printf 'something entirely unexpected\n'; exit 1 ;;
+      *)            printf 'unknown STUB_VERIFY_MODE\n' >&2; exit 2 ;;
+    esac
+    ;;
   *) exit 0 ;;
 esac
+exit 0
 EOF
   cat >"$cbin/gpg" <<'EOF'
 #!/usr/bin/env bash
@@ -168,6 +182,9 @@ printf 'GPG %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
 key=""
 for arg in "$@"; do key="$arg"; done
 [[ -z "$key" || ! -s "$key" ]] && exit 0
+# Emit a primary-key record (`pub`) AND its fingerprint (`fpr`): the
+# installer's awk counts `pub` records and requires exactly one.
+printf 'pub:u:2048:1:STUBKEYID:0:0::u:::scESC::+\n'
 printf 'fpr:::::::::%s:\n' "${STUB_EXPECTED_FP:-}"
 exit 0
 EOF
