@@ -339,6 +339,13 @@ fi
 
 # The forced dry-run is plan-only too: the warned bypass is printed as part of
 # the plan, but no verification, download, or privileged operation runs.
+# ⚠ FORCED DRY-RUN ACCURACY: the forced real path skips the compatibility
+# probes, the controlled keyring import, and the controlled verification —
+# so the forced dry-run must NOT print them either. It prints the package/key
+# downloads, the fingerprint validation, the warned bypass, and the final
+# privileged command. The old forced dry-run printed the full normal plan
+# (probes, controlled import, controlled verification), which misdescribed
+# what the forced path actually does.
 run_case x86_64 Linux "dnf" "FULCRUM_VERSION=$V" "FULCRUM_FORCE=rpm" -- --dry-run
 expect_exit "a forced pinned rpm --dry-run exits 0" 0
 expect_no_network "a forced pinned rpm --dry-run makes no network request"
@@ -349,6 +356,13 @@ $(grep -E '^(CONTROL_RPMKEYS|CONTROL_IMPORT|CONTROL_VERIFY|GPG) ' "$RUN_CASE_LOG
 else
   pass "a forced pinned rpm --dry-run never invokes rpmkeys or gpg"
 fi
+# The forced plan must print the warned bypass and the fingerprint validation.
+expect_has "a forced pinned rpm --dry-run prints the warned bypass" "WARNING: FULCRUM_FORCE=rpm bypasses RPM package verification"
+expect_has "a forced pinned rpm --dry-run prints the fingerprint validation" "6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C"
+# The forced plan must NOT print the steps the forced real path skips.
+expect_lacks "a forced pinned rpm --dry-run omits the compatibility probes" "compatibility probes"
+expect_lacks "a forced pinned rpm --dry-run omits the controlled keyring import" "fresh isolated keyring"
+expect_lacks "a forced pinned rpm --dry-run omits the controlled verification" "rpmkeys -K <package>"
 
 # --- 4. macOS: refused, because no .dmg is published. ------------------------
 run_case arm64 Darwin "" "FULCRUM_VERSION=$V" -- --dry-run

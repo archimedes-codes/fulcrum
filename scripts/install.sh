@@ -278,9 +278,11 @@ rpm_verify_ok() {
   # Content after the last ": " must be the token list.
   local summary="${out##*: }"
   [[ "$summary" != "$out" ]] || return 1
-  # Tokenize on whitespace; require final token OK, a lowercase `signatures`
-  # token, and no `NOT` token anywhere.
-  local -a toks=($summary)
+  # Tokenize on whitespace with `read -r -a` — an unquoted array expansion
+  # (`toks=($summary)`) is glob-prone: a token like `*` or `?` in the output
+  # would expand against the caller's cwd before the token checks run.
+  local -a toks=()
+  read -r -a toks <<<"$summary"
   ((${#toks[@]} > 0)) || return 1
   [[ "${toks[-1]}" == "OK" ]] || return 1
   local t has_sig=0
@@ -292,27 +294,72 @@ rpm_verify_ok() {
   return 0
 }
 
+# rpm_verify_not_ok <captured-output> — the strict NEGATIVE-summary predicate.
+# Requires a SINGLE line whose content after the last `: ` is whitespace tokens
+# whose FINAL THREE tokens are exactly `SIGNATURES`, `NOT`, `OK`. The phrase
+# must be the verdict, not embedded prose: `<pkg>: digests SIGNATURES NOT OK
+# unexpected` has the right words but an unrecognizable verdict and is NOT a
+# recognized negative summary. Multiple lines and output with no `: ` separator
+# refuse. Used to reserve the unsigned/bad/wrong-key diagnostic for a
+# RECOGNIZED negative verdict — empty, garbage, or contradictory output prints
+# only the execution/no-recognizable-summary diagnostic instead.
+rpm_verify_not_ok() {
+  local out="$1"
+  [[ -n "$out" ]] || return 1
+  # Exactly one line: no embedded newline.
+  [[ "$out" != *$'\n'* ]] || return 1
+  # Content after the last ": " must be the token list.
+  local summary="${out##*: }"
+  [[ "$summary" != "$out" ]] || return 1
+  local -a toks=()
+  read -r -a toks <<<"$summary"
+  (( ${#toks[@]} >= 3 )) || return 1
+  # The final three tokens must be exactly SIGNATURES, NOT, OK — nothing may
+  # follow them, and the uppercase spelling is RPM's negative verdict form.
+  [[ "${toks[-3]}" == "SIGNATURES" ]] || return 1
+  [[ "${toks[-2]}" == "NOT" ]] || return 1
+  [[ "${toks[-1]}" == "OK" ]] || return 1
+  return 0
+}
+
 install_rpm() {
   local name="Fulcrum-${VER}-1.${ASSET_ARCH}.rpm"
   local key="$TMP/fulcrum-rpm-key.asc"
 
   # ── Pinned dry-run is PLAN-ONLY, at the very start ─────────────────────────
   #
-  # Before calling `fetch` or creating any path: print the planned package/key
-  # downloads, the compatibility probes, the controlled keyring import, the
-  # controlled verification, the fingerprint check, and the final privileged
-  # command — then return successfully. NO curl, rpmkeys, GPG, keyring
-  # operation, privileged command, or mutation runs. This replaces the old
-  # behavior where dry-run still invoked `rpm -Kv` against an empty `$pkg`
-  # and printed a check message without interpreting anything.
+  # Before calling `fetch` or creating any path: print the planned operations
+  # — then return successfully. NO curl, rpmkeys, GPG, keyring operation,
+  # privileged command, or mutation runs. This replaces the old behavior where
+  # dry-run still invoked `rpm -Kv` against an empty `$pkg` and printed a check
+  # message without interpreting anything.
+  #
+  # The plan MUST MATCH THE REAL PATH. Under FULCRUM_FORCE=rpm the real path
+  # skips the compatibility probes, the controlled keyring import, and the
+  # controlled verification entirely (package verification is bypassed), so the
+  # forced dry-run must NOT print them — printing a step the real run would
+  # never perform is a false plan. It prints the package/key downloads, the
+  # key fingerprint validation (which the forced path DOES run), the warned
+  # package-verification bypass, and the final positional-args privileged
+  # command. A normal dry-run retains every planned step.
   if (( DRY_RUN )); then
     say "  [dry-run] curl -fsSL $BASE/$name -o <package>"
     say "  [dry-run] curl -fsSL $KEY_URL -o <release key>"
-    say "  [dry-run] rpm -E '%{rpmversion}' and rpm -E '%{_keyring_lockpath}' (compatibility probes)"
-    say "  [dry-run] rpmkeys --import <key> into a fresh isolated keyring under \$TMP"
-    say "  [dry-run] rpmkeys -K <package> with isolated keyring and --define '_pkgverify_level signature'"
-    say "  [dry-run] verify the key fingerprint is $EXPECTED_KEY_FP"
-    say "  [dry-run] sudo sh -c 'rpmkeys --import \"\$1\" && dnf install -y \"\$2\"' sh <key> <package>"
+    if [[ "$FORCE" == "rpm" ]]; then
+      # Forced: the real path skips the compatibility probes, the controlled
+      # keyring import, and the controlled verification. Print only what the
+      # forced path actually does.
+      say "  [dry-run] verify the key fingerprint is $EXPECTED_KEY_FP"
+      say "  [dry-run] WARNING: FULCRUM_FORCE=rpm bypasses RPM package verification"
+      say "  [dry-run] sudo sh -c 'rpmkeys --import \"\$1\" && dnf install -y \"\$2\"' sh <key> <package>"
+    else
+      # Normal: the full verify-then-install plan.
+      say "  [dry-run] rpm -E '%{rpmversion}' and rpm -E '%{_keyring_lockpath}' (compatibility probes)"
+      say "  [dry-run] rpmkeys --import <key> into a fresh isolated keyring under \$TMP"
+      say "  [dry-run] rpmkeys -K <package> with isolated keyring and --define '_pkgverify_level signature'"
+      say "  [dry-run] verify the key fingerprint is $EXPECTED_KEY_FP"
+      say "  [dry-run] sudo sh -c 'rpmkeys --import \"\$1\" && dnf install -y \"\$2\"' sh <key> <package>"
+    fi
     return 0
   fi
 
@@ -339,15 +386,23 @@ install_rpm() {
     fi
 
     # Probe the RPM version and the lock-path macro with EXPLICIT status
-    # capture — never `|| true`. The version must parse as numeric
-    # major.minor.patch; accept major > 4, or major 4 with minor >= 20, and
-    # refuse malformed versions or anything below 4.20 with an explicit
-    # compatibility diagnostic (RPM 4.14 and earlier cannot isolate the
-    # filesystem keyring — measured, see the design doc).
+    # capture — never `|| true`. The version must parse as a dotted numeric
+    # version with at least major.minor and zero or more additional .numeric
+    # components (`^[0-9]+\.[0-9]+(\.[0-9]+)*$`): RPM releases record
+    # four-component versions such as 4.19.1.1 and 4.16.1.3, so a shape that
+    # stops at three components would refuse them as MALFORMED rather than
+    # judging them on the measured policy. Only major/minor are compared
+    # against the policy (major > 4, or major 4 with minor >= 20); the
+    # additional components are accepted but do not influence the decision.
+    # Malformed output and a nonzero probe exit are refused with the
+    # malformed-probe diagnostic; a well-formed numeric version below 4.20 is
+    # refused with the numeric-unsupported diagnostic — the two never share
+    # a message. RPM 4.14 and earlier cannot isolate the filesystem keyring
+    # (measured, see the design doc).
     local rpmver="" lockpath="" probe_rc=0
     rpmver="$(rpm -E '%{rpmversion}' 2>/dev/null)" || probe_rc=$?
-    if (( probe_rc != 0 )) || [[ ! "$rpmver" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-      die "unsupported RPM version for controlled signature verification (probe returned '${rpmver:-none}', exit $probe_rc) — install the AppImage instead (FULCRUM_FORCE=appimage)"
+    if (( probe_rc != 0 )) || [[ ! "$rpmver" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)*$ ]]; then
+      die "unsupported RPM version for controlled signature verification (probe returned '${rpmver:-none}', exit $probe_rc; expected a dotted numeric version like 4.20.1 or 6.1.0) — install the AppImage instead (FULCRUM_FORCE=appimage)"
     fi
     local maj="${rpmver%%.*}" rest min
     rest="${rpmver#*.}"
@@ -407,6 +462,20 @@ install_rpm() {
   # exit can turn a valid key into a false SIGPIPE refusal under pipefail) and
   # records the primary key's fingerprint AND counts primary keys.
   #
+  # ⚠ SINGLE-LINE DELIMITER ENCODING: the awk emits ONE line,
+  # `pub_count|fingerprint` (e.g. `1|6FD5…`), not two lines. The previous
+  # two-line shape went through command substitution, which strips trailing
+  # newlines — so a `pub` record with NO following `fpr` printed `1\n\n`, the
+  # substitution collapsed it to `1`, and the split below read `pub_count=1`
+  # with an empty fingerprint that then compared unequal to EXPECTED_KEY_FP
+  # and fell through to the WRONG-fingerprint diagnostic instead of the
+  # invalid-key one. The delimiter encoding cannot lose the empty second
+  # field: `pub_count|fpr` always carries both fields, and the caller checks
+  # the delimiter is present before splitting. The fpr is associated with the
+  # PRIMARY key only: an `fpr` record that follows a `sub` record (a subkey
+  # fingerprint) is ignored, because a primary key with no primary fpr has no
+  # parsed identity — subkey material must never stand in for it.
+  #
   # ⚠ EXPECTED-KEY BINDING: a key FILE can carry SEVERAL primary keys (a
   # combined keyring export), each with its own primary `pub` record and its
   # own `fpr` fingerprint, plus `sub` records with their own `fpr`s. The
@@ -421,21 +490,30 @@ install_rpm() {
   # that differs from EXPECTED_KEY_FP) stay distinct: a multi-primary key
   # file HAS a parseable identity, so it is refused as "not exactly one
   # primary key", never as invalid or wrong.
-  local fp="" pub_count=0 gpg_rc=0
-  fp="$(gpg --show-keys --with-colons "$key" 2>/dev/null | awk -F: '
-    /^pub/  { pubs++ }
-    /^fpr/  { if (!seen) { fp = $10; seen = 1 } }
+  local fp="" pub_count=0 gpg_rc=0 parsed=""
+  parsed="$(gpg --show-keys --with-colons "$key" 2>/dev/null | awk -F: '
+    /^pub/ { pubs++; primary=1; next }
+    /^sub/ { primary=0; next }
+    /^fpr/ { if (primary && !seen) { fp = $10; seen = 1 } }
     END {
-      printf "%d\n%s\n", pubs + 0, (seen ? fp : "")
+      printf "%d|%s\n", pubs + 0, (seen ? fp : "")
     }
   ')" || gpg_rc=$?
-  # The awk prints two lines: the primary-key count, then the first fpr.
-  pub_count="${fp%%$'\n'*}"
-  fp="${fp#*$'\n'}"
+  # The awk prints exactly one line: `pub_count|fingerprint`. Split on the
+  # delimiter ONLY when it is present — a missing delimiter means the
+  # producer did not emit the expected record (empty output, a truncated
+  # line), which is the invalid-key class, never a wrong fingerprint.
+  if [[ "$parsed" == *'|'* ]]; then
+    pub_count="${parsed%%|*}"
+    fp="${parsed#*|}"
+  else
+    pub_count=0
+    fp=""
+  fi
   if (( gpg_rc != 0 )) || [[ -z "$fp" ]] || [[ "$pub_count" == "0" ]]; then
-    # INVALID KEY, not a wrong fingerprint: gpg failed, printed no fpr
-    # record, or printed no primary-key record — there is no parsed identity
-    # to compare.
+    # INVALID KEY, not a wrong fingerprint: gpg failed, printed no primary
+    # `fpr` record, printed no primary-key record, or the record carried no
+    # delimiter — there is no parsed primary identity to compare.
     die "could not validate the downloaded release signing key (gpg exit $gpg_rc, parsed fingerprint: ${fp:-none})"
   fi
   if [[ "$pub_count" != "1" ]]; then
@@ -508,7 +586,7 @@ install_rpm() {
         say ""
         say "Package verification FAILED: rpmkeys exited $verify_rc despite a positive summary."
         say "Refusing to install an unverified package."
-      elif [[ -n "$verify_out" ]] && [[ "$verify_out" == *"SIGNATURES NOT OK"* ]]; then
+      elif [[ -n "$verify_out" ]] && rpm_verify_not_ok "$verify_out"; then
         say ""
         say "Could not verify the package signature (rpmkeys exit $verify_rc)."
         say "The package is unsigned, badly signed, or signed by an unexpected key."
@@ -999,6 +1077,7 @@ case "$mode" in
       wrong-key)    printf '%s: digests SIGNATURES NOT OK\n' "$pkg"; exit 1 ;;
       nonzero-empty) exit 1 ;;
       nonzero-garbage) printf 'something entirely unexpected\n'; exit 1 ;;
+      nonzero-embedded-not-ok) printf '%s: digests SIGNATURES NOT OK unexpected\n' "$pkg"; exit 1 ;;
       *)            printf 'unknown STUB_VERIFY_MODE\n' >&2; exit 2 ;;
     esac
     ;;
@@ -1077,6 +1156,17 @@ case "$content" in
     printf 'fpr:::::::::2222222222222222222222222222222222222222:\n'
     printf 'sub:u:2048:1:SUBKEY2:0:0::::::+\n'
     printf 'fpr:::::::::3333333333333333333333333333333333333333:\n' ;;
+  *PUB-NO-FPR*)
+    # A key file with a PRIMARY `pub` record but NO primary `fpr` — only a
+    # subkey `fpr` follows. The old two-line parser collapsed `1\n\n` through
+    # command substitution into `1`, read pub_count=1 with an empty fingerprint,
+    # and fell through to the WRONG-fingerprint diagnostic. The single-line
+    # delimiter encoding must instead refuse as INVALID with
+    # `parsed fingerprint: none`. The subkey fpr must NOT stand in for the
+    # missing primary fpr.
+    printf 'pub:u:2048:1:STUBKEYID:0:0::u:::scESC::+\n'
+    printf 'sub:u:2048:1:SUBKEY1:0:0::::::+\n'
+    printf 'fpr:::::::::1111111111111111111111111111111111111111:\n' ;;
   *)          : ;;  # unparseable material: no pub/fpr records
 esac
 exit 0
@@ -1146,6 +1236,7 @@ EOF
       gpg-fail)      gpg_fail=1; fixture="WRONG" ;;
       wrong-key)     fixture="WRONG" ;;
       two-primary)   fixture="TWO-PRIMARY" ;;
+      pub-no-fpr)    fixture="PUB-NO-FPR" ;;
       *)
         printf 'FAIL %s (unknown key case mode %q)\n' "$label" "$mode"
         st_fail=$((st_fail + 1)); return
@@ -1166,7 +1257,7 @@ EOF
     local -a forbidden=()
     case "$mode" in
       download-fail) forbidden=("NOT the release key" "could not validate the downloaded release signing key") ;;
-      invalid|gpg-fail) forbidden=("NOT the release key" "could not download the release signing key") ;;
+      invalid|gpg-fail|pub-no-fpr) forbidden=("NOT the release key" "could not download the release signing key") ;;
       wrong-key) forbidden=("could not validate the downloaded release signing key" "could not download the release signing key") ;;
       two-primary) forbidden=("NOT the release key" "could not validate the downloaded release signing key" "could not download the release signing key") ;;
     esac
@@ -1405,6 +1496,19 @@ EOF
     invalid "could not validate the downloaded release signing key" "NOT the release key"
   st_key_case "a gpg parse failure on the downloaded key is a validation refusal, not a wrong key" 1 "x86_64" \
     gpg-fail "could not validate the downloaded release signing key" "NOT the release key"
+
+  # ⚠ PUB-WITHOUT-PRIMARY-FPR: a key file with a `pub` record but NO primary
+  # `fpr` — only a subkey `fpr` follows. The old two-line awk parser printed
+  # `1\n\n` (count, then empty fpr), command substitution stripped the trailing
+  # newlines to `1`, and the split read pub_count=1 with an EMPTY fingerprint —
+  # which then compared unequal to EXPECTED_KEY_FP and fell through to the
+  # WRONG-fingerprint diagnostic. The single-line `pub_count|fpr` delimiter
+  # encoding must instead refuse as INVALID with `parsed fingerprint: none`.
+  # The subkey fpr must NOT stand in for the missing primary fpr. The helper
+  # asserts zero CONTROL_IMPORT/CONTROL_VERIFY/SUDO/MUTATED records.
+  st_key_case "a key with a pub but no primary fpr is refused as invalid with fingerprint: none" 1 "x86_64" \
+    pub-no-fpr "could not validate the downloaded release signing key (gpg exit 0, parsed fingerprint: none)" \
+    "NOT the release key"
   # …and the fingerprint refusal must STILL fire when the key downloads fine and
   # parses to a different fingerprint. That is the wrong-key case above; these
   # together are what make "one refusal, two spellings" impossible to reintroduce.
@@ -1576,6 +1680,7 @@ case "$mode" in
       wrong-key)    printf '%s: digests SIGNATURES NOT OK\n' "$pkg"; exit 1 ;;
       nonzero-empty) exit 1 ;;
       nonzero-garbage) printf 'something entirely unexpected\n'; exit 1 ;;
+      nonzero-embedded-not-ok) printf '%s: digests SIGNATURES NOT OK unexpected\n' "$pkg"; exit 1 ;;
       *)            printf 'unknown STUB_VERIFY_MODE\n' >&2; exit 2 ;;
     esac
     ;;
@@ -1653,6 +1758,17 @@ case "$content" in
     printf 'fpr:::::::::2222222222222222222222222222222222222222:\n'
     printf 'sub:u:2048:1:SUBKEY2:0:0::::::+\n'
     printf 'fpr:::::::::3333333333333333333333333333333333333333:\n' ;;
+  *PUB-NO-FPR*)
+    # A key file with a PRIMARY `pub` record but NO primary `fpr` — only a
+    # subkey `fpr` follows. The old two-line parser collapsed `1\n\n` through
+    # command substitution into `1`, read pub_count=1 with an empty fingerprint,
+    # and fell through to the WRONG-fingerprint diagnostic. The single-line
+    # delimiter encoding must instead refuse as INVALID with
+    # `parsed fingerprint: none`. The subkey fpr must NOT stand in for the
+    # missing primary fpr.
+    printf 'pub:u:2048:1:STUBKEYID:0:0::u:::scESC::+\n'
+    printf 'sub:u:2048:1:SUBKEY1:0:0::::::+\n'
+    printf 'fpr:::::::::1111111111111111111111111111111111111111:\n' ;;
   *)          : ;;  # unparseable material: no pub/fpr records
 esac
 exit 0
@@ -1926,6 +2042,28 @@ EOF
   st_ctrl_case "a malformed RPM version probe is refused" 1 \
     "unsupported RPM version" "" "STUB_RPM_VERSION=not-a-version"
 
+  # ⚠ VERSION PARSER — dotted numeric versions with MORE than three components.
+  # RPM releases record four-component versions (4.19.1.1 on fedora:40,
+  # 4.16.1.3 on rockylinux:9/almalinux:9 — measured in the design doc). The
+  # parser must accept the SHAPE (`major.minor` plus zero or more additional
+  # `.numeric` components) and judge only major/minor against the policy:
+  # these are well-formed numeric versions BELOW 4.20, so they must refuse with
+  # the NUMERIC-UNSUPPORTED diagnostic — never the malformed-probe one.
+  # The malformed case above (`not-a-version`) pins the other class.
+  st_ctrl_case "RPM 4.19.1.1 (four components) is a numeric unsupported refusal, not malformed" 1 \
+    "unsupported RPM version 4.19.1.1" "" "STUB_RPM_VERSION=4.19.1.1"
+  st_ctrl_case "RPM 4.16.1.3 (four components) is a numeric unsupported refusal, not malformed" 1 \
+    "unsupported RPM version 4.16.1.3" "" "STUB_RPM_VERSION=4.16.1.3"
+
+  # A four-component numeric version ABOVE the boundary (6.1.0.1) must be
+  # ACCEPTED by the parser and proceed — proving the parser uses major/minor
+  # rather than rejecting the shape. The case asserts the full success path
+  # (exit 0 and the verified-install message), not just that it got past the
+  # version check.
+  st_ctrl_case "RPM 6.1.0.1 (four components, above boundary) is accepted via major/minor" 0 \
+    "Package signature verified against the release key in an isolated keyring" "" \
+    "STUB_RPM_VERSION=6.1.0.1"
+
   # Missing tools fail closed: no rpmkeys, or no rpm, refuses with a
   # verification/setup diagnostic before any download or privileged operation.
   st_ctrl_case "a missing rpmkeys refuses verification" 1 \
@@ -1964,6 +2102,17 @@ EOF
     "no recognizable verification summary" "unsigned, badly signed" "STUB_VERIFY_MODE=nonzero-empty"
   st_ctrl_case "nonzero with garbage output prints only execution failure" 1 \
     "no recognizable verification summary" "unsigned, badly signed" "STUB_VERIFY_MODE=nonzero-garbage"
+
+  # ⚠ STRICT NEGATIVE PREDICATE: nonzero rpmkeys with output that EMBEDS the
+  # phrase `SIGNATURES NOT OK` but does not END with it (final tokens are
+  # `SIGNATURES NOT OK unexpected`) is NOT a recognized negative summary.
+  # The old substring match (`[[ "$verify_out" == *"SIGNATURES NOT OK"* ]]`)
+  # would have printed the unsigned/bad/wrong-key diagnostic. The strict
+  # `rpm_verify_not_ok` predicate requires the final three tokens to be
+  # exactly `SIGNATURES NOT OK`, so this must print ONLY the
+  # execution/no-recognizable-summary diagnostic.
+  st_ctrl_case "nonzero with embedded 'SIGNATURES NOT OK unexpected' prints only execution failure" 1 \
+    "no recognizable verification summary" "unsigned, badly signed" "STUB_VERIFY_MODE=nonzero-embedded-not-ok"
 
   # ⚠ PRIVILEGED SHELL INTERPOLATION: the final `sudo sh -c` must pass the
   # key and package as POSITIONAL ARGUMENTS, never interpolate them into the
