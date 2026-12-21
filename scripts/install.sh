@@ -334,51 +334,74 @@ install_rpm() {
     exit 1
   fi
 
-  say "Fetching the release signing key …"
-  # ⚠ THE DOWNLOAD, AND IT IS NOT OPTIONAL. `install_rpm` names `$key` and then
-  # reads it with `gpg`, so without this line the fingerprint check runs against a
-  # file nothing wrote — which reads as "unreadable" and REFUSES EVERY INSTALL.
+  # ONE key request, immediately before the fingerprint check. The previous
+  # shape requested KEY_URL twice on every successful real install — once
+  # before the dry-run branch and once inside it — and the first request's
+  # failure diagnostic ("could not fetch the signing key") made the second
+  # request's diagnostic unreachable. MEASURED in the disposable call-count
+  # probes recorded in docs/research/installer-key-download-consolidation.md:
+  # every successful real key-flow case made TWO requests, and deleting the
+  # first request left the whole suite green. Consolidating to one request is
+  # what makes "exactly one request" testable at all; the inner self-test now
+  # pins it with tagged per-case logs.
   #
-  # MEASURED, on the v0.2.2 release run: the rpm downloaded, its header signature
-  # verified, and then `install: the downloaded key is NOT the release key (got
-  # unreadable, …)` — the check firing correctly on an empty input. The line went
-  # missing during a restructure of this function, and ALL 52 test cases stayed
-  # green, because a dry-run never reaches the non-dry-run branch and the real-run
-  # cases stub `curl` to record rather than to write a parseable key. A guard whose
-  # input is always missing still "passes" when the thing it guards is absent.
+  # ⚠ THE DOWNLOAD, AND IT IS NOT OPTIONAL. `install_rpm` names `$key` and then
+  # reads it with `gpg`, so without this line the fingerprint check runs against
+  # a file nothing wrote — which reads as "unreadable" and REFUSES EVERY
+  # INSTALL. MEASURED, on the v0.2.2 release run: the rpm downloaded, its header
+  # signature verified, and then the key check refused on an empty input. The
+  # line went missing during a restructure of this function, and ALL 52 test
+  # cases stayed green, because a dry-run never reaches the non-dry-run branch
+  # and the old real-run cases stubbed `gpg` to answer a CONSTANT. A guard whose
+  # input is always missing still "passes" when the thing it guards is absent;
+  # the key-case stubs below now DERIVE their answer from the downloaded file.
   #
   # The fingerprint check below is what makes this line safe rather than merely
-  # necessary: it compares the downloaded key against a constant that did not come
-  # from the same download.
-  ((DRY_RUN)) || curl -fsSL --retry 3 -o "$key" "$KEY_URL" || die "could not fetch the signing key"
-
-  # VERIFY BEFORE TRUSTING. The key is public, so its authenticity does not come
-  # from the transport — it comes from the fingerprint matching a value that did
-  # not come from the same download. This is the check that makes the import
-  # honest rather than ceremonial.
+  # necessary: it compares the downloaded key against a constant that did not
+  # come from the same download.
   if ((DRY_RUN)); then
     say "  [dry-run] would verify the key fingerprint is $EXPECTED_KEY_FP"
   else
-    local fp
-    # THE DOWNLOAD, and it is the whole point of this block. `KEY_URL` was
-    # declared at the top and then never used: the fingerprint check ran `gpg`
-    # against `$TMP/fulcrum-rpm-key.asc` for a file nothing had fetched, so it
-    # read an ABSENT path, got no output, and refused every rpm host with
-    # "got unreadable" — a correct refusal fired on a bug, which is the loudest
-    # possible way to be wrong. MEASURED end-to-end on 0.2.2: the package
-    # verified, then the key check refused before the download it was checking.
-    #
-    # ⚠ A fetch failure is NOT the fingerprint refusal. `die` here says the key
+    say "Fetching the release signing key …"
+    # A fetch failure is NOT the fingerprint refusal. `die` here says the key
     # could not be downloaded; only a key that WAS downloaded and hashes to
     # something else is refused below. Collapsing the two would print "not the
     # release key" for a network blip and teach a user to distrust a check that
     # had not run.
     curl -fsSL --retry 3 -o "$key" "$KEY_URL" ||
       die "could not download the release signing key from $KEY_URL"
-    # ONE source for the fingerprint, and it is the downloaded file's.
-    fp="$(gpg --show-keys --with-colons "$key" 2>/dev/null | awk -F: '/^fpr/{print $10; exit}')" || true
+
+    # VERIFY BEFORE TRUSTING. The key is public, so its authenticity does not
+    # come from the transport — it comes from the fingerprint matching a value
+    # that did not come from the same download (EXPECTED_KEY_FP is hard-coded
+    # above, independently). This is the check that makes the import honest
+    # rather than ceremonial.
+    #
+    # ⚠ EXPLICIT STATUS CAPTURE, never `|| true`. Under `set -euo pipefail` a
+    # bare `fp="$(gpg … | awk …)"` aborts the script before any diagnostic
+    # runs, and declaring the command substitution with `local` masks its
+    # status entirely. The declaration is therefore separate from the
+    # assignment and the pipeline's status lands in `gpg_rc`. The `awk`
+    # program DRAINS the producer instead of exiting early: an early `exit`
+    # can turn a valid key into a false refusal through SIGPIPE (141) once
+    # `pipefail` is in play. It records the FIRST `fpr` record — the primary
+    # key's fingerprint; subkey fingerprints follow it — and prints it in
+    # END. A nonzero gpg status or an empty fingerprint is a VALIDATION
+    # refusal; only a successfully parsed DIFFERENT fingerprint is the
+    # wrong-key refusal below. The two classes must not share a message.
+    local fp="" gpg_rc=0
+    fp="$(gpg --show-keys --with-colons "$key" 2>/dev/null | awk -F: '
+      /^fpr/ && !seen { fp = $10; seen = 1 }
+      END { if (seen) print fp }
+    ')" || gpg_rc=$?
+    if (( gpg_rc != 0 )) || [[ -z "$fp" ]]; then
+      # INVALID KEY, not a wrong fingerprint: gpg failed or printed no fpr
+      # record, so there is no parsed identity to compare. Claiming "NOT the
+      # release key" here would assert a mismatch the check never established.
+      die "could not validate the downloaded release signing key (gpg exit $gpg_rc, parsed fingerprint: ${fp:-none})"
+    fi
     [[ "$fp" == "$EXPECTED_KEY_FP" ]] ||
-      die "the downloaded key is NOT the release key (got ${fp:-unreadable}, want $EXPECTED_KEY_FP) — refusing to import it"
+      die "the downloaded key is NOT the release key (got $fp, want $EXPECTED_KEY_FP) — refusing to import it"
     say "Key fingerprint verified: $fp"
   fi
 
@@ -460,9 +483,56 @@ refuse_macos() {
 # script never reaches it.
 if [[ "${1:-}" == "--self-test" ]]; then
   st_root="$(mktemp -d)"
-  trap 'rm -rf "$st_root"' EXIT
+  # ⚠ BOTH directories. The earlier trap at the top of the script removes only
+  # "$TMP"; replacing it here with a "$st_root"-only trap left that independent
+  # directory behind on every self-test run. The trap must clean up BOTH, or
+  # every run leaks a temp dir that the census guard would have to observe.
+  trap 'rm -rf "$TMP" "$st_root"' EXIT
 
   st_fail=0
+  # Monotonic per-case identity for the key-flow helpers. `$RANDOM` was the
+  # previous identity source and is deliberately NOT used for log identity:
+  # it is not reproducible, so a failure could not be tied to a recorded log
+  # afterwards. Every key case gets the next number, its stub directory and
+  # its tagged log both carry it, and the log is truncated before the case
+  # runs so records can never leak from one case into the next.
+  st_key_n=0
+  # st_log_dump <log> — print a case's tagged operation log into a FAILURE
+  # diagnostic BEFORE the case's cleanup removes it. Without this the log
+  # counts that support an assertion are invisible when the assertion fires.
+  st_log_dump() {
+    if [[ -s "$1" ]]; then
+      printf '%s\n' '--- per-case operation log ---'
+      cat "$1"
+      printf '%s\n' '--- end of log ---'
+    else
+      printf '%s\n' '--- per-case operation log: (empty) ---'
+    fi
+  }
+  # st_count <log> <tag> — zero-match-safe count of tagged records.
+  st_count() { grep -c "^$2 " "$1" 2>/dev/null || true; }
+  # st_order <log> <tag>... — the tagged records must appear in exactly this
+  # order, judged on the FIRST occurrence of each tag. Used to pin
+  # KEY_CURL → GPG → SUDO/MUTATED on the verified path: validation must happen
+  # after the download and before the one privileged operation.
+  st_order() {
+    local log="$1"; shift
+    local prev=0 line tag
+    for tag in "$@"; do
+      line="$(grep -n "^$tag " "$log" 2>/dev/null || true)"
+      line="${line%%:*}"
+      if [[ -z "$line" ]]; then
+        printf 'st_order: no %s record in %s\n' "$tag" "$log" >&2
+        return 1
+      fi
+      if (( line <= prev )); then
+        printf 'st_order: %s record out of order in %s\n' "$tag" "$log" >&2
+        return 1
+      fi
+      prev="$line"
+    done
+    return 0
+  }
   # st_case <label> <want-exit> <arch> <os> <managers-present> <needle>
   st_case() {
     local label="$1" want="$2" arch="$3" os="$4" present="$5" needle="$6" case_env="${7:-}"
@@ -627,12 +697,14 @@ EOF
     printf 'ok   %s\n' "$label"
   }
 
-  # st_key_case: a real run past the signature check, with a `gpg` that reports a
-  # fingerprint that is NOT the expected one. The key fetch has to succeed for the
-  # comparison to be reached, so this stubs `curl` as a success that writes a file.
-  st_key_case() {
-    local label="$1" want="$2" arch="$3" needle="$4" present="$5" case_env="${6:-}" forbid="${7:-}"
-    local case_bin="$st_root/bink-$RANDOM"
+  # st_key_write_stubs <case_bin> <arch> <managers-present>
+  # Writes the stub PATH shared by every key-flow case. The heredocs stay
+  # QUOTED ('EOF') so the stub's own $@, $prev, $arg and STUB_LOG expressions
+  # are not expanded at write time; case-specific values arrive through the
+  # env invocation instead (STUB_KEY_URL, STUB_KEY_FIXTURE, STUB_EXPECTED_FP,
+  # STUB_KEY_CURL_FAIL, STUB_GPG_FAIL).
+  st_key_write_stubs() {
+    local case_bin="$1" arch="$2" present="$3"
     rm -rf "$case_bin"; mkdir -p "$case_bin"
     cat >"$case_bin/uname" <<EOF
 #!/usr/bin/env bash
@@ -642,6 +714,9 @@ EOF
     for m in apt-get dnf rpm; do
       case " $present " in *" $m "*) printf '#!/usr/bin/env bash\nexit 0\n' >"$case_bin/$m" ;; esac
     done
+    # `rpm` ANSWERS -Kv so the package reads as signed and the run reaches the
+    # key flow; a recorder's empty output would drive every case into the
+    # unsigned refusal before the key is ever touched.
     cat >"$case_bin/rpm" <<'EOF'
 #!/usr/bin/env bash
 if [[ "${1:-}" == "-Kv" ]]; then
@@ -650,45 +725,76 @@ if [[ "${1:-}" == "-Kv" ]]; then
 fi
 exit 0
 EOF
+    # `curl`: the KEY request is recognized by its FINAL URL argument — exactly
+    # STUB_KEY_URL — never by the key filename, which also appears in the `-o`
+    # destination. Package downloads are logged separately as PKG_CURL and are
+    # NOT counted as key requests.
     cat >"$case_bin/curl" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"${STUB_LOG:-/dev/null}"
-# `STUB_KEY_CURL_FAIL=1` refuses the KEY download and nothing else.
+url="${@: -1}"
+if [[ -n "${STUB_KEY_URL:-}" && "$url" == "$STUB_KEY_URL" ]]; then
+  printf 'KEY_CURL %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+  if [[ "${STUB_KEY_CURL_FAIL:-0}" == 1 ]]; then
+    printf 'curl: (6) could not resolve host (stubbed)\n' >&2
+    exit 6
+  fi
+  dest="" prev=""
+  for arg in "$@"; do
+    [[ "$prev" == "-o" ]] && dest="$arg"
+    prev="$arg"
+  done
+  # The downloaded key's CONTENT is the case's fixture token; the stub `gpg`
+  # below derives its fingerprint from these bytes.
+  [[ -n "$dest" ]] && printf '%s\n' "${STUB_KEY_FIXTURE:-}" >"$dest"
+  exit 0
+fi
+printf 'PKG_CURL %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+dest="" prev=""
 for arg in "$@"; do
-  case "$arg" in
-    *fulcrum-rpm-key.asc)
-      if [[ "${STUB_KEY_CURL_FAIL:-0}" == 1 ]]; then
-        printf 'curl: (6) could not resolve host (stubbed)\n' >&2
-        exit 6
-      fi
-      ;;
-  esac
-done
-for arg in "$@"; do
-  case "$prev" in -o) printf 'not the release key\n' >"$arg" ;; esac
+  [[ "$prev" == "-o" ]] && dest="$arg"
   prev="$arg"
 done
+[[ -n "$dest" ]] && printf 'stub payload\n' >"$dest"
 exit 0
 EOF
-    # THE stub that decides this case: a fingerprint that is not the real one.
-    #
-    # ⚠ IT ANSWERS FOR A FILE THAT IS NOT THERE, so on its own it cannot tell
-    # "read the downloaded key and got a wrong fingerprint" from "read a path
-    # nobody fetched". MEASURED: the download was absent for the whole life of
-    # this case and it was GREEN, because the refusal it expects is the one the
-    # bug produced too (the absent file makes `gpg` print nothing, and the
-    # `${fp:-unreadable}` fallback says the same sentence). The case's own
-    # forbidden needle — `unreadable` — is what closes that hole: a refusal that
-    # blames an absent file is not the refusal this case is named for.
+    # `gpg`: derives its answer from the named key file. A MISSING or EMPTY
+    # file prints no fpr record at all (validation refusal); STUB_GPG_FAIL=1
+    # simulates a parse failure (exit 2); otherwise the fixture token selects
+    # the fingerprint. The EXPECTED fingerprint comes from the environment,
+    # not from a constant duplicated in this stub.
     cat >"$case_bin/gpg" <<'EOF'
 #!/usr/bin/env bash
-echo "fpr:::::::::0000000000000000000000000000000000000000:"
+printf 'GPG %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+key=""
+for arg in "$@"; do key="$arg"; done
+if [[ -z "$key" || ! -s "$key" ]]; then
+  exit 0
+fi
+if [[ "${STUB_GPG_FAIL:-0}" == 1 ]]; then
+  printf 'gpg: stubbed parse failure\n' >&2
+  exit 2
+fi
+content="$(cat "$key")"
+case "$content" in
+  *EXPECTED*) printf 'fpr:::::::::%s:\n' "${STUB_EXPECTED_FP:-}" ;;
+  *WRONG*)    printf 'fpr:::::::::0000000000000000000000000000000000000000:\n' ;;
+  *)          : ;;  # unparseable material: no fpr record
+esac
 exit 0
 EOF
-    for t in sudo install hdiutil ditto; do
-      cat >"$case_bin/$t" <<EOF
+    # `sudo` records the ONE privileged operation and its mutation; it never
+    # executes a host command. Two records for one operation: SUDO is the
+    # invocation, MUTATED is the side effect every refusal case must forbid.
+    cat >"$case_bin/sudo" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"\${STUB_LOG:-/dev/null}"
+printf 'SUDO %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+printf 'MUTATED %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
+exit 0
+EOF
+    for t in install hdiutil ditto; do
+      cat >"$case_bin/$t" <<'EOF'
+#!/usr/bin/env bash
+printf 'MUTATED %s\n' "$*" >>"${STUB_LOG:-/dev/null}"
 exit 0
 EOF
     done
@@ -697,108 +803,177 @@ EOF
       p="$(command -v "$t" 2>/dev/null || true)"
       [[ -n "$p" ]] && ln -sf "$p" "$case_bin/$t"
     done
+    # Stubs written by redirection do not get the execute bit: without this the
+    # case fails with 126 "Permission denied" for a reason unrelated to the
+    # script under test.
+    chmod +x "$case_bin"/* 2>/dev/null || true
+  }
+
+  # st_key_case: a real (non-dry-run) rpm run whose KEY download and `gpg`
+  # outcome are both driven by the CASE, not by constants baked into a stub.
+  #
+  #   st_key_case <label> <want-exit> <arch> <mode> <needle> <forbid> [env...]
+  #
+  #   mode=download-fail  the sole KEY_URL request fails (STUB_KEY_CURL_FAIL=1)
+  #   mode=invalid        the key downloads, but its content is unparseable
+  #   mode=gpg-fail       the key downloads, and gpg itself fails to parse it
+  #   mode=wrong-key      the key downloads and parses to a DIFFERENT fingerprint
+  #
+  # Every case gets a monotonic number (st_key_n), a stub directory and a
+  # per-case log under st_root OUTSIDE the stub directory, truncated before the
+  # run — never $RANDOM, so a failure can be tied to its recorded log. The
+  # stubs record tagged operations (KEY_CURL, PKG_CURL, GPG, SUDO, MUTATED) and
+  # DERIVE their answers from the downloaded file: a missing or empty key file
+  # produces no fingerprint, so an absent download can never again satisfy a
+  # wrong-key refusal. That closes the hole MEASURED in
+  # docs/research/installer-key-download-consolidation.md, where a constant-
+  # answer `gpg` stub stayed green while the download was absent.
+  st_key_case() {
+    local label="$1" want="$2" arch="$3" mode="$4" needle="$5" forbid="$6"
+    local extra=()
+    if (( $# > 6 )); then extra=("${@:7}"); fi
+    st_key_n=$((st_key_n + 1))
+    local case_bin="$st_root/key-$st_key_n-bin"
+    local log="$st_root/key-$st_key_n.log"
+    : >"$log"
+    local key_fail=0 gpg_fail=0 fixture=""
+    case "$mode" in
+      download-fail) key_fail=1; fixture="WRONG" ;;
+      invalid)       fixture="INVALID" ;;
+      gpg-fail)      gpg_fail=1; fixture="WRONG" ;;
+      wrong-key)     fixture="WRONG" ;;
+      *)
+        printf 'FAIL %s (unknown key case mode %q)\n' "$label" "$mode"
+        st_fail=$((st_fail + 1)); return
+        ;;
+    esac
+    st_key_write_stubs "$case_bin" "$arch" "rpm"
     chmod +x "$case_bin"/* 2>/dev/null || true
 
     local out got=0
-    out="$(env STUB_LOG="$st_root/log" PATH="$case_bin" FULCRUM_VERSION="$STUB_VERSION" \
-      ${case_env:+$case_env} bash "$0" 2>&1)" || got=$?
+    out="$(env STUB_LOG="$log" PATH="$case_bin" FULCRUM_VERSION="$STUB_VERSION" \
+      STUB_KEY_URL="$KEY_URL" STUB_EXPECTED_FP="$EXPECTED_KEY_FP" \
+      STUB_KEY_FIXTURE="$fixture" STUB_KEY_CURL_FAIL="$key_fail" STUB_GPG_FAIL="$gpg_fail" \
+      ${extra[@]+"${extra[@]}"} bash "$0" 2>&1)" || got=$?
     rm -rf "$case_bin"
+
+    # The refusal classes must not share a message: each mode forbids the
+    # diagnostics of the others, plus any case-specific forbidden needle.
+    local -a forbidden=()
+    case "$mode" in
+      download-fail) forbidden=("NOT the release key" "could not validate the downloaded release signing key") ;;
+      invalid|gpg-fail) forbidden=("NOT the release key") ;;
+      wrong-key) forbidden=("could not validate the downloaded release signing key") ;;
+    esac
+    [[ -n "$forbid" ]] && forbidden+=("$forbid")
+
+    local fail_msg="" f
     if [[ "$got" != "$want" ]]; then
-      printf 'FAIL %s (wanted exit %s, got %s)\n%s\n' "$label" "$want" "$got" "$out"
-      st_fail=$((st_fail + 1)); return
+      fail_msg="wanted exit $want, got $got"
+    elif [[ -n "$needle" ]] && [[ "$out" != *"$needle"* ]]; then
+      fail_msg="output lacked $needle"
+    else
+      for f in "${forbidden[@]}"; do
+        if [[ "$out" == *"$f"* ]]; then
+          fail_msg="output contained the forbidden $f"
+          break
+        fi
+      done
     fi
-    if [[ -n "$needle" ]] && [[ "$out" != *"$needle"* ]]; then
-      printf 'FAIL %s (exit %s was right, but output lacked %q)\n%s\n' "$label" "$want" "$needle" "$out"
-      st_fail=$((st_fail + 1)); return
+
+    # Exact operation counts from the per-case log, zero-match-safe. Every
+    # real key-flow case attempts exactly ONE key request, including the sole
+    # failed one; only cases that reach validation record a GPG record; a
+    # refusal never records SUDO or MUTATED.
+    local key_curl gpg_n sudo_n mut_n
+    key_curl="$(st_count "$log" KEY_CURL)"
+    gpg_n="$(st_count "$log" GPG)"
+    sudo_n="$(st_count "$log" SUDO)"
+    mut_n="$(st_count "$log" MUTATED)"
+    if [[ -z "$fail_msg" ]]; then
+      if [[ "$key_curl" != 1 ]]; then
+        fail_msg="expected exactly 1 KEY_CURL record, got $key_curl"
+      elif [[ "$mode" == download-fail && "$gpg_n" != 0 ]]; then
+        fail_msg="a failed download must not reach gpg (GPG records: $gpg_n)"
+      elif [[ "$mode" != download-fail && "$gpg_n" != 1 ]]; then
+        fail_msg="expected exactly 1 GPG record, got $gpg_n"
+      elif [[ "$sudo_n" != 0 || "$mut_n" != 0 ]]; then
+        fail_msg="a refusal must not mutate (SUDO records: $sudo_n, MUTATED records: $mut_n)"
+      fi
     fi
-    # A SECOND needle that must be ABSENT. A case whose only assertion is a
-    # positive substring can pass on a message that prints both the right thing
-    # and the wrong one; the download-failure refusal has to NOT blame the
-    # fingerprint, or the two refusals are one refusal with two spellings.
-    if [[ -n "$forbid" ]] && [[ "$out" == *"$forbid"* ]]; then
-      printf 'FAIL %s (output should not have contained %q)\n%s\n' "$label" "$forbid" "$out"
+    if [[ -n "$fail_msg" ]]; then
+      # Print the per-case log BEFORE cleanup so the counts behind this
+      # assertion are inspectable.
+      printf 'FAIL %s (%s)\n%s\n' "$label" "$fail_msg" "$out"
+      st_log_dump "$log"
       st_fail=$((st_fail + 1)); return
     fi
     printf 'ok   %s\n' "$label"
   }
 
-  # st_key_fetch_case: a real run whose `gpg` stub DERIVES its answer from the file
-  # the script downloaded. Unlike st_key_case (which hard-codes a wrong
-  # fingerprint and so never looks at the file), this one fails when nothing was
-  # written — the exact shape of the bug that shipped.
+  # st_key_fetch_case: a real run whose `gpg` stub DERIVES its answer from the
+  # file the script downloaded — the VERIFIED-success path of the key flow.
+  # The shared stub writer writes the EXPECTED fixture token into the key
+  # file, and the stub `gpg` reports the expected fingerprint only when that
+  # file exists and is non-empty. A missing download therefore reddens this
+  # case (no fpr record → validation refusal) instead of passing silently —
+  # the exact shape of the bug that shipped. Unlike a constant-answer `gpg`
+  # stub, this one cannot be satisfied by an absent input.
+  #
+  #   st_key_fetch_case <label> <arch> <needle>
+  #
+  # Assertions beyond the exit code and needle: exactly ONE key request, the
+  # ordered sequence KEY_CURL → GPG → SUDO → MUTATED (validation after the
+  # download, before the one privileged operation), exactly one SUDO record
+  # and exactly one MUTATED record for that single operation — two counts for
+  # one privileged invocation, not alternative spellings of one record.
   st_key_fetch_case() {
-    local label="$1" want="$2" arch="$3" needle="$4" present="$5" case_env="${6:-}"
-    local case_bin="$st_root/binf-$RANDOM"
-    rm -rf "$case_bin"; mkdir -p "$case_bin"
-    cat >"$case_bin/uname" <<EOF
-#!/usr/bin/env bash
-case "\$1" in -m) echo "$arch" ;; -s) echo Linux ;; esac
-EOF
-    local m
-    for m in apt-get dnf rpm; do
-      case " $present " in *" $m "*) printf '#!/usr/bin/env bash\nexit 0\n' >"$case_bin/$m" ;; esac
-    done
-    cat >"$case_bin/rpm" <<'EOF'
-#!/usr/bin/env bash
-[[ "${1:-}" == "-Kv" ]] && echo "    Header OpenPGP V4 RSA/SHA256 signature, key ID abcdef0123456789: NOKEY"
-exit 0
-EOF
-    # `curl` writes a file whose fingerprint the stub `gpg` below will read back.
-    # It writes the EXPECTED constant, so a correct download verifies; a missing
-    # download leaves the file absent and gpg returns nothing.
-    cat >"$case_bin/curl" <<'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >>"${STUB_LOG:-/dev/null}"
-for arg in "$@"; do
-  case "$prev" in
-    -o) case "$arg" in
-          *rpm-key*) printf 'PUBKEY\n' >"$arg" ;;
-          *)         printf 'stub payload\n' >"$arg" ;;
-        esac ;;
-  esac
-  prev="$arg"
-done
-exit 0
-EOF
-    # THE stub that decides this case: it reads the file, so an absent download is
-    # a failure rather than a silent pass.
-    cat >"$case_bin/gpg" <<'EOF'
-#!/usr/bin/env bash
-# Find the key file the script asked for and report the EXPECTED fingerprint only
-# if a non-empty file is actually there.
-for arg in "$@"; do
-  case "$arg" in
-    *rpm-key*)
-      [[ -s "$arg" ]] && echo "fpr:::::::::6FD50559C91CE60F3EF724E2C0201B3ADBC3BF4C:"
-      exit 0 ;;
-  esac
-done
-exit 0
-EOF
-    for t in sudo install hdiutil ditto; do
-      cat >"$case_bin/$t" <<EOF
-#!/usr/bin/env bash
-printf '%s\n' "$*" >>"\${STUB_LOG:-/dev/null}"
-exit 0
-EOF
-    done
-    for t in bash mktemp find awk tr sed cat dirname basename rm mkdir printf chmod rmdir env grep; do
-      local p
-      p="$(command -v "$t" 2>/dev/null || true)"
-      [[ -n "$p" ]] && ln -sf "$p" "$case_bin/$t"
-    done
+    local label="$1" arch="$2" needle="$3"
+    st_key_n=$((st_key_n + 1))
+    local case_bin="$st_root/key-$st_key_n-bin"
+    local log="$st_root/key-$st_key_n.log"
+    : >"$log"
+    st_key_write_stubs "$case_bin" "$arch" "rpm"
     chmod +x "$case_bin"/* 2>/dev/null || true
 
     local out got=0
-    out="$(env STUB_LOG="$st_root/log" PATH="$case_bin" FULCRUM_VERSION="$STUB_VERSION" \
-      ${case_env:+$case_env} bash "$0" 2>&1)" || got=$?
+    out="$(env STUB_LOG="$log" PATH="$case_bin" FULCRUM_VERSION="$STUB_VERSION" \
+      STUB_KEY_URL="$KEY_URL" STUB_EXPECTED_FP="$EXPECTED_KEY_FP" \
+      STUB_KEY_FIXTURE="EXPECTED" STUB_KEY_CURL_FAIL=0 STUB_GPG_FAIL=0 \
+      bash "$0" 2>&1)" || got=$?
     rm -rf "$case_bin"
-    if [[ "$got" != "$want" ]]; then
-      printf 'FAIL %s (wanted exit %s, got %s)\n%s\n' "$label" "$want" "$got" "$out"
-      st_fail=$((st_fail + 1)); return
+
+    local fail_msg=""
+    if [[ "$got" != 0 ]]; then
+      fail_msg="wanted exit 0, got $got"
+    elif [[ "$out" != *"$needle"* ]]; then
+      fail_msg="output lacked $needle"
+    elif [[ "$out" == *"NOT the release key"* || "$out" == *"could not validate the downloaded release signing key"* ]]; then
+      fail_msg="a verified key must not produce a refusal diagnostic"
     fi
-    if [[ -n "$needle" ]] && [[ "$out" != *"$needle"* ]]; then
-      printf 'FAIL %s (exit %s was right, but output lacked %q)\n%s\n' "$label" "$want" "$needle" "$out"
+
+    # Exact counts and ordering from the per-case log.
+    local key_curl gpg_n sudo_n mut_n
+    key_curl="$(st_count "$log" KEY_CURL)"
+    gpg_n="$(st_count "$log" GPG)"
+    sudo_n="$(st_count "$log" SUDO)"
+    mut_n="$(st_count "$log" MUTATED)"
+    if [[ -z "$fail_msg" ]]; then
+      if [[ "$key_curl" != 1 ]]; then
+        fail_msg="expected exactly 1 KEY_CURL record, got $key_curl"
+      elif [[ "$gpg_n" != 1 ]]; then
+        fail_msg="expected exactly 1 GPG record, got $gpg_n"
+      elif [[ "$sudo_n" != 1 || "$mut_n" != 1 ]]; then
+        fail_msg="expected exactly one privileged operation (SUDO records: $sudo_n, MUTATED records: $mut_n)"
+      elif ! st_order "$log" KEY_CURL GPG SUDO MUTATED; then
+        fail_msg="operations out of order (want KEY_CURL → GPG → SUDO → MUTATED)"
+      fi
+    fi
+    if [[ -n "$fail_msg" ]]; then
+      # Print the per-case log BEFORE cleanup so the counts and ordering
+      # behind this assertion are inspectable.
+      printf 'FAIL %s (%s)\n%s\n' "$label" "$fail_msg" "$out"
+      st_log_dump "$log"
       st_fail=$((st_fail + 1)); return
     fi
     printf 'ok   %s\n' "$label"
@@ -839,47 +1014,62 @@ EOF
   st_real_case "an unsigned rpm makes a REAL run refuse" 1 "x86_64" \
     "This release's .rpm carries NO OpenPGP header signature" "rpm" "STUB_RPM_SIGNED=no"
 
-  # 2a'. THE KEY CHECK, on a real run: a package that IS signed, but a downloaded
-  #      key that is not the release key. The stub `gpg` reports a different
-  #      fingerprint, so the import must be refused. Without this the fingerprint
-  #      comparison is unreachable by any case — MEASURED: stubbing it out left
-  #      both harnesses green, because every case ran --dry-run, and a dry-run
-  #      only prints the constant.
+  # 2a'. THE KEY CHECK, on a real run: a package that IS signed, and the key
+  #      downloads and parses successfully — but to a DIFFERENT fingerprint
+  #      than the hard-coded EXPECTED_KEY_FP. This is the wrong-key refusal,
+  #      which must stay DISTINCT from the download failure and from the
+  #      invalid-key refusal: the key was obtained and readable, and it is not
+  #      the release key. The stub `gpg` derives its answer from the downloaded
+  #      file's fixture token (WRONG), so a missing download produces no
+  #      fingerprint at all and this case reddens for the validation reason
+  #      instead of passing on a constant. Its forbidden needle is the
+  #      canonical VALIDATION phrase, so a refusal that blames an unreadable
+  #      key cannot satisfy this case either.
   st_key_case "a key whose fingerprint does not match is refused" 1 "x86_64" \
-    "the downloaded key is NOT the release key" "rpm" "STUB_RPM_SIGNED=yes" "unreadable"
+    wrong-key "the downloaded key is NOT the release key" \
+    "could not validate the downloaded release signing key"
 
   # 2a'''. THE VERIFIED LINE HAS A VALUE IN IT. `Package signature verified: ` with
   #        nothing after the colon is what a regex-scraped fragment produces when
   #        the pattern misses — MEASURED on the published v0.2.2 rpm, exactly
   #        that. The needle is the signature line itself, so an empty value fails.
+  #        This case also refuses (wrong-key mode): the signature line is printed
+  #        before the fingerprint check, so it can be observed on a refusal.
   st_key_case "the verified-package line names the signature it read" 1 "x86_64" \
-    "Package signature verified: Header OpenPGP V4 RSA/SHA256 signature, key ID abcdef0123456789" "rpm" "STUB_RPM_SIGNED=yes"
+    wrong-key "Package signature verified: Header OpenPGP V4 RSA/SHA256 signature, key ID abcdef0123456789" ""
 
-  # 2a''. THE DOWNLOAD, which is the bug this case exists for. Every case above
-  #       was green while `install.sh` downloaded NOTHING: it declared `KEY_URL`,
-  #       never fetched it, and refused every rpm host with "not the release key
-  #       (got unreadable)" — a correct refusal fired on a bug. MEASURED on
-  #       v0.2.2's own release, by a user running the published one-liner.
-  #
-  #       The needle is the DIFFERENT message. A failed fetch has to say so; only
-  #       a key that was downloaded and hashes to something else is a fingerprint
-  #       refusal. Collapsing the two prints "not the release key" for a network
-  #       blip and teaches a user to distrust a check that never ran.
+  # 2a''. THE DOWNLOAD, which is the bug this case exists for. The sole key
+  #       request fails, so the run must stop with the canonical DOWNLOAD
+  #       diagnostic — and must NOT print either refusal: no fingerprint check
+  #       ever ran, and no key was obtained. The helper asserts exactly one
+  #       KEY_CURL record, zero GPG records, and zero SUDO/MUTATED records.
   st_key_case "a key that cannot be DOWNLOADED is refused for that, not as a wrong key" 1 "x86_64" \
-    "could not download the release signing key" "rpm" "STUB_RPM_SIGNED=yes STUB_KEY_CURL_FAIL=1" \
-    "refusing to import it"
-  # …and the fingerprint refusal must STILL fire when the key downloads fine and
-  # is the wrong key. That is the case above; these two together are what make
-  # "one refusal, two spellings" impossible to reintroduce.
+    download-fail "could not download the release signing key" "refusing to import it"
 
-  # 2a''. THE KEY IS ACTUALLY DOWNLOADED. `install_rpm` names `$key` and reads it
-  #      with `gpg`; if the `curl` that fills it goes missing the fingerprint check
-  #      runs against nothing and refuses EVERY install — MEASURED on the v0.2.2
-  #      release run, where all 52 cases stayed green. This case's `gpg` stub READS
-  #      the file the script was supposed to write, so a missing download reddens
-  #      it instead of being indistinguishable from a wrong key.
-  st_key_fetch_case "the release key is actually downloaded before it is verified" 0 "x86_64" \
-    "Key fingerprint verified" "rpm"
+  # 2a''''. THE DOWNLOADED KEY IS INVALID. The request succeeds, but the key
+  #       material is unparseable (or `gpg` itself fails), so there is no
+  #       fingerprint to compare: this is the canonical VALIDATION refusal, and
+  #       it must NOT claim a wrong fingerprint. Two modes cover both shapes —
+  #       invalid material, and a simulated gpg parse failure.
+  st_key_case "a downloaded key that cannot be parsed is refused as invalid, not as a wrong key" 1 "x86_64" \
+    invalid "could not validate the downloaded release signing key" "NOT the release key"
+  st_key_case "a gpg parse failure on the downloaded key is a validation refusal, not a wrong key" 1 "x86_64" \
+    gpg-fail "could not validate the downloaded release signing key" "NOT the release key"
+  # …and the fingerprint refusal must STILL fire when the key downloads fine and
+  # parses to a different fingerprint. That is the wrong-key case above; these
+  # together are what make "one refusal, two spellings" impossible to reintroduce.
+
+  # 2a'''''. THE KEY IS ACTUALLY DOWNLOADED AND VERIFIED. `install_rpm` names
+  #         `$key` and reads it with `gpg`; if the `curl` that fills it goes
+  #         missing the fingerprint check runs against nothing and refuses
+  #         EVERY install — MEASURED on the v0.2.2 release run, where all 52
+  #         cases stayed green because the old `gpg` stub answered a constant.
+  #         This case's stub derives its answer from the file the script was
+  #         supposed to write, and additionally pins the exact request count
+  #         and the KEY_CURL → GPG → SUDO → MUTATED ordering: one key request,
+  #         validation after it, one privileged operation after validation.
+  st_key_fetch_case "the release key is downloaded, verified, then imported once" "x86_64" \
+    "Key fingerprint verified"
 
   # 2b. The escape hatches. `appimage` re-points the platform; an unknown value is
   #     refused rather than ignored, because a typo'd FORCE that silently did
