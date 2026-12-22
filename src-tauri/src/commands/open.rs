@@ -23,6 +23,19 @@
 
 use crate::agent::errors::OpenError;
 
+pub(crate) async fn external_open_inner(
+    window: Option<&tauri::WebviewWindow>,
+    href: String,
+    cwd: Option<String>,
+) -> Result<(), OpenError> {
+    let cwd_path = cwd.as_deref().map(std::path::Path::new);
+    match window {
+        Some(win) => crate::open::open_with_window(win, &href, cwd_path).await,
+        None => crate::open::open(&href, cwd_path),
+    }
+    .map_err(OpenError::Code)
+}
+
 /// Hand `href` to the OS's own default handler (ADR 0051).
 ///
 /// `href` is whatever the user clicked (a URL, or a path — possibly relative,
@@ -33,14 +46,22 @@ use crate::agent::errors::OpenError;
 /// [`OpenError`], whose `message` IS that code verbatim — the `externalOpen`
 /// wrapper logs it and a bug report is read from it, so the sentence is
 /// unchanged and `kind` is the envelope's addition (ADR 0063).
+///
+/// Receives `window` so Linux/Wayland can open through GTK with the window's
+/// GDK launch context and an `XDG_ACTIVATION_TOKEN` minted from the focused
+/// Fulcrum window (allowing the target browser/app to take focus).
 #[tauri::command]
-pub async fn external_open(href: String, cwd: Option<String>) -> Result<(), OpenError> {
-    crate::open::open(&href, cwd.as_deref().map(std::path::Path::new)).map_err(OpenError::Code)
+pub async fn external_open(
+    window: tauri::WebviewWindow,
+    href: String,
+    cwd: Option<String>,
+) -> Result<(), OpenError> {
+    external_open_inner(Some(&window), href, cwd).await
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{external_open, OpenError};
+    use super::{external_open_inner, OpenError};
 
     // These exercise ONLY the refusal arms of the policy, and that is a hard
     // requirement rather than tidiness: every ACCEPTING row would hand a real
@@ -60,7 +81,9 @@ mod tests {
 
     #[tokio::test]
     async fn an_empty_href_refuses_as_empty_through_ipc() {
-        let wire = external_open(String::new(), None).await.unwrap_err();
+        let wire = external_open_inner(None, String::new(), None)
+            .await
+            .unwrap_err();
         // The `message` half is the OLD assertion, unchanged: the refusal code
         // survives verbatim. The `kind` half is what the envelope adds.
         assert_eq!(wire.kind(), "invalid_href");
@@ -69,7 +92,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_denied_scheme_refuses_with_its_scheme_name_even_with_a_cwd() {
-        let wire = external_open(
+        let wire = external_open_inner(
+            None,
             "javascript:alert(1)".to_string(),
             Some("/home/u/proj".to_string()),
         )
@@ -85,7 +109,7 @@ mod tests {
         // `Option<&Path>` move: a wrapper that defaulted a missing cwd to `""`
         // or `"."` would resolve `notes.md` against the CWD of the APP PROCESS
         // and open something the user never named.
-        let wire = external_open("notes.md".to_string(), None)
+        let wire = external_open_inner(None, "notes.md".to_string(), None)
             .await
             .unwrap_err();
         assert_eq!(wire.kind(), "relative_without_cwd");
