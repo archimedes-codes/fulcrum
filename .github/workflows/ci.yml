@@ -109,7 +109,7 @@ jobs:
         # macOS separately. Main pushes retain all three platforms; release.yml
         # retains all shipping platforms. Blacksmith macOS is deliberately
         # main/release-only: it is the paid leg.
-        os: ${{ inputs.advisory && fromJSON('["windows-latest","macos-latest"]') || (github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","windows-latest","blacksmith-6vcpu-macos-26"]')) }}
+        os: ${{ inputs.advisory && fromJSON('["depot-windows-latest","depot-macos-latest"]') || (github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","windows-latest","blacksmith-6vcpu-macos-26"]')) }}
 
     steps:
       - name: Checkout

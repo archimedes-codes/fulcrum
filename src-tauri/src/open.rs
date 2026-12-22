@@ -205,6 +205,72 @@ pub fn classify(href: &str, cwd: Option<&Path>) -> Result<Target, Refusal> {
     }
 }
 
+fn open_target(target: &Target) -> Result<(), String> {
+    match target {
+        Target::Url(u) if u.contains('\0') => {
+            Err("os-error:URL contains an interior NUL".to_string())
+        }
+        Target::Url(u) => {
+            tauri_plugin_opener::open_url(u, None::<&str>).map_err(|e| format!("os-error:{e}"))
+        }
+        Target::Path(p) => {
+            tauri_plugin_opener::open_path(p, None::<&str>).map_err(|e| format!("os-error:{e}"))
+        }
+    }
+}
+
+/// Convert a classified [`Target`] to the URI string GTK's
+/// `gtk_show_uri_on_window` accepts.
+///
+/// URLs pass through verbatim (never re-encoded); filesystem paths become
+/// absolute `file://` URIs without resolving symlinks, so GIO launches the
+/// default handler with a Wayland `XDG_ACTIVATION_TOKEN`. URLs containing an
+/// interior NUL return `None` so they can be rejected before the FFI boundary.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn gtk_uri_for_target(target: &Target) -> Option<String> {
+    match target {
+        Target::Url(u) => (!u.contains('\0')).then(|| u.clone()),
+        Target::Path(p) => std::path::absolute(p)
+            .ok()
+            .and_then(|path| Url::from_file_path(path).ok())
+            .map(String::from),
+    }
+}
+
+/// Launch `uri` through GTK3's `gtk_show_uri_on_window` on the main thread so
+/// `GdkAppLaunchContext` mints a Wayland `xdg-activation-v1` token from the
+/// focused Fulcrum window and exports the parent-window handle for portal
+/// launches. Returns `false` if GTK cannot schedule the launch, letting the
+/// caller fall back to `tauri_plugin_opener`.
+#[cfg(target_os = "linux")]
+async fn open_uri_with_gtk_window(window: &tauri::WebviewWindow, uri: String) -> bool {
+    let (tx, rx) = tokio::sync::oneshot::channel::<bool>();
+    let win = window.clone();
+    if window
+        .run_on_main_thread(move || {
+            let ok = win
+                .gtk_window()
+                .ok()
+                .and_then(|gtk_win| {
+                    // `GDK_CURRENT_TIME` (0): on Wayland GDK ignores the X11 timestamp and
+                    // mints the `xdg-activation-v1` token from the seat's latest input serial.
+                    gtk::show_uri_on_window(
+                        Some(&gtk_win),
+                        &uri,
+                        gtk::gdk::ffi::GDK_CURRENT_TIME as u32,
+                    )
+                    .ok()
+                })
+                .is_some();
+            let _ = tx.send(ok);
+        })
+        .is_err()
+    {
+        return false;
+    }
+    rx.await.unwrap_or(false)
+}
+
 /// [`classify`], then the plugin's Rust free functions (which bypass the ACL
 /// scope, by design — see the module docs).
 ///
@@ -212,15 +278,32 @@ pub fn classify(href: &str, cwd: Option<&Path>) -> Result<Target, Refusal> {
 /// missing one, so checking here would only race it and duplicate its error.
 pub fn open(href: &str, cwd: Option<&Path>) -> Result<(), String> {
     // No `?` on the refusal: its wire form is `Refusal::code()`, not a Display.
-    match classify(href, cwd) {
-        Err(r) => Err(r.code()),
-        Ok(Target::Url(u)) => {
-            tauri_plugin_opener::open_url(&u, None::<&str>).map_err(|e| format!("os-error:{e}"))
-        }
-        Ok(Target::Path(p)) => {
-            tauri_plugin_opener::open_path(&p, None::<&str>).map_err(|e| format!("os-error:{e}"))
+    let target = classify(href, cwd).map_err(|r| r.code())?;
+    open_target(&target)
+}
+
+/// Window-aware variant of [`open`] used by the `external_open` IPC command.
+///
+/// On Linux, tries `gtk::show_uri_on_window` on the GTK main thread first so
+/// Wayland compositors (Niri, Sway, GNOME, KDE) receive a valid
+/// `XDG_ACTIVATION_TOKEN` minted from the focused Fulcrum window and allow the
+/// target browser/app to take focus. Falls back to `tauri_plugin_opener` if the
+/// launch fails or on non-Linux platforms.
+pub async fn open_with_window(
+    window: &tauri::WebviewWindow,
+    href: &str,
+    cwd: Option<&Path>,
+) -> Result<(), String> {
+    let target = classify(href, cwd).map_err(|r| r.code())?;
+    #[cfg(target_os = "linux")]
+    if let Some(uri) = gtk_uri_for_target(&target) {
+        if open_uri_with_gtk_window(window, uri).await {
+            return Ok(());
         }
     }
+    #[cfg(not(target_os = "linux"))]
+    let _ = window;
+    open_target(&target)
 }
 
 /// The desktop's implementation of the crate's `archimedes_codes_harness_mcp::OpenRequester`
@@ -760,5 +843,65 @@ mod tests {
             open("src/main.rs", None),
             Err("relative-without-cwd".to_string())
         );
+    }
+
+    #[test]
+    fn gtk_uri_for_target_does_not_resolve_symlinks_or_require_existing_paths() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let target = dir.path().join("target.md");
+        let link = dir.path().join("link.md");
+        std::fs::write(&target, "hi").expect("write");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, &link).expect("symlink");
+        #[cfg(not(unix))]
+        std::fs::copy(&target, &link).expect("copy");
+
+        let uri = gtk_uri_for_target(&Target::Path(link)).expect("path yields file URI");
+        assert!(uri.ends_with("/link.md"), "symlink was resolved: {uri}");
+
+        let missing = dir.path().join("does-not-exist.md");
+        let uri = gtk_uri_for_target(&Target::Path(missing)).expect("missing path yields file URI");
+        assert!(uri.ends_with("/does-not-exist.md"));
+    }
+
+    #[test]
+    fn open_target_rejects_an_interior_nul_before_calling_the_os() {
+        assert_eq!(
+            open_target(&Target::Url("https://example.com/a\0b".to_string())),
+            Err("os-error:URL contains an interior NUL".to_string())
+        );
+    }
+
+    #[test]
+    fn gtk_uri_for_target_refuses_an_interior_nul_instead_of_truncating_the_uri() {
+        assert_eq!(
+            gtk_uri_for_target(&Target::Url("https://example.com/a\0b".to_string())),
+            None
+        );
+    }
+
+    #[test]
+    fn gtk_uri_for_target_keeps_urls_verbatim_and_makes_paths_absolute() {
+        assert_eq!(
+            gtk_uri_for_target(&Target::Url("https://example.com/a%20b".to_string())),
+            Some("https://example.com/a%20b".to_string())
+        );
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("notes.md");
+        std::fs::write(&file, "hi").expect("write");
+        let uri = gtk_uri_for_target(&Target::Path(file)).expect("existing file yields file URI");
+        assert!(
+            uri.starts_with("file://"),
+            "expected file:// URI, got {uri}"
+        );
+        assert!(
+            uri.ends_with("/notes.md"),
+            "expected notes.md suffix, got {uri}"
+        );
+
+        let missing = dir.path().join("does-not-exist.md");
+        let uri = gtk_uri_for_target(&Target::Path(missing)).expect("missing path yields file URI");
+        assert!(uri.ends_with("/does-not-exist.md"));
     }
 }
