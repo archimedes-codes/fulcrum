@@ -326,11 +326,9 @@ function McpDialog({
               : `Edit MCP server ${initial.name}`}
           </DialogTitle>
           <DialogDescription>
-            Stored in the desktop's settings.json. A Space's own MCP config
-            overrides an entry here, and an entry here overrides the
-            user-level config (Space &gt; desktop &gt; user). Switching a
-            server off means Settings stops registering it; it takes effect
-            for new sessions.
+            Stored in the desktop's settings.json, overriding the user-level
+            config. Switching a server off means Settings stops registering it;
+            it takes effect for new sessions.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
@@ -478,7 +476,7 @@ export default function McpSection({
   // (ADR 0019) The MCP section: the desktop's OWN `mcpServers` entries
   // (pi's `mcp.json` entries stay in their own files — not listed here).
   return (
-    <div className="space-y-3">
+    <div data-setting-id="mcp.servers" className="space-y-3">
       <SettingsGroupCard>
         {Object.keys(settings.mcpServers).length === 0 ? (
           <div className="px-4 py-3 text-ui-base text-foreground-subtle">

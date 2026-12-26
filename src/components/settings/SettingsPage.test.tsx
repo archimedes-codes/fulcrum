@@ -410,46 +410,48 @@ beforeEach(() => {
 
 /** Wait for the page's `getSettings` load to land in state (a marker row). */
 async function loaded(): Promise<void> {
-  await screen.findByText("Name sessions automatically");
+  await screen.findByText("Start at login");
 }
 
 /** Navigate to a section (click its sidebar button) and wait for it. */
 async function go(
-  section: "Appearance" | "Models" | "MCP" | "Web search" | "Permissions",
+  section:
+    | "Appearance"
+    | "Models"
+    | "MCP"
+    | "Web search"
+    | "Permissions"
+    | "Notifications",
 ): Promise<void> {
-  fireEvent.click(screen.getByRole("button", { name: section }));
+  const buttonName =
+    section === "Permissions" ? "Privacy & Safety" : section;
+  fireEvent.click(screen.getByRole("button", { name: buttonName }));
   if (section === "Appearance") await screen.findByText("Theme");
   else if (section === "Models")
     await screen.findByRole("button", { name: "Custom provider" });
+  else if (section === "Notifications")
+    await screen.findByRole("switch", {
+      name: "Alert when the app is waiting on you",
+    });
   else if (section === "Web search")
     await screen.findByText(
       "Configure Search providers and proxy for web_search and fetch_content tools.",
     );
-  // BEFORE the MCP `else`: the fallthrough awaits the MCP section's "Add
-  // server" button, so a `"Permissions"` arm placed after it would never be
-  // reached and a navigation test could pass for the wrong reason (the
-  // Detached-sessions describe documents this exact trap).
   else if (section === "Permissions")
-    await screen.findByRole("switch", {
-      name: "Trust new Spaces by default",
-    });
-  // The "Add server" button is always in the MCP section (below the card).
+    await screen.findByRole("combobox", { name: "Reads" });
   else await screen.findByRole("button", { name: "Add server" });
 }
 
 describe("SettingsPage (the ZCode port — sections + immediate save)", () => {
   it("renders_the_three_sections_and_no_back_button", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
-    // The section nav, and NO exit control: this page's `Back` is retired — the
-    // Session list's pressed Settings door and any Session row are the two ways
-    // out (N1). Asserted by absence so a re-added button fails here.
     expect(screen.getByRole("button", { name: "General" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Appearance" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Models" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
     // The default section is General.
     await loaded();
-    expect(screen.getByText("Name sessions automatically")).toBeTruthy();
+    expect(screen.getByText("Start at login")).toBeTruthy();
 
     // Appearance: the Theme + Font size rows.
     fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
@@ -926,11 +928,10 @@ describe("SettingsPage (the ZCode port — sections + immediate save)", () => {
   it("the_enabled_tools_checkboxes_commit_the_checked_names", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Models");
     // One row per native harness tool (the `listTools` fixture).
     const bash = await screen.findByRole("checkbox", { name: /bash/ });
     const edit = screen.getByRole("checkbox", { name: /edit/ });
-    // Toggle two on (the initial `enabledTools` is `[]`): each toggle
-    // commits the checked names (immediate save — two saves).
     fireEvent.click(bash);
     fireEvent.click(edit);
     await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(2));
@@ -939,14 +940,13 @@ describe("SettingsPage (the ZCode port — sections + immediate save)", () => {
   });
 
   it("an_unchecked_all_enabled_tools_list_commits_an_empty_list", async () => {
-    // The loaded document explicitly enables two tools; unchecking both
-    // commits `[]` (= all tools — the backend's convention).
     vi.mocked(getSettings).mockResolvedValueOnce({
       ...baseSettings,
       enabledTools: ["bash", "read"],
     });
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Models");
     fireEvent.click(await screen.findByRole("checkbox", { name: /bash/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /read/ }));
     await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(2));
@@ -1092,11 +1092,10 @@ describe("SettingsPage (the session-naming rows)", () => {
   it("the naming switch renders from the setting (on by default, off when stored)", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Models");
     const toggle = await screen.findByRole("switch", {
       name: "Name sessions automatically",
     });
-    // Naming ships ON (pi does), so a fresh document reads as enabled — and
-    // opening the page saves nothing.
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(saveSettings).not.toHaveBeenCalled();
     cleanup();
@@ -1107,6 +1106,7 @@ describe("SettingsPage (the session-naming rows)", () => {
     });
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Models");
     expect(
       screen
         .getByRole("switch", { name: "Name sessions automatically" })
@@ -1117,6 +1117,7 @@ describe("SettingsPage (the session-naming rows)", () => {
   it("flipping the naming switch saves the complete document with the flag", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Models");
     fireEvent.click(
       await screen.findByRole("switch", {
         name: "Name sessions automatically",
@@ -1124,15 +1125,11 @@ describe("SettingsPage (the session-naming rows)", () => {
     );
     await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
     const saved = vi.mocked(saveSettings).mock.calls[0][0] as AppSettings;
-    // ONE save of the COMPLETE document with the FLIPPED flag (naming ships
-    // on, so the first click turns it OFF — the case Task 4's guard honours:
-    // off must persist as `false`, not vanish as `null`/absent).
     expect(saved.sessionNamingEnabled).toBe(false);
     expect(saved.theme).toBe("dark");
     expect(saved.providers).toHaveLength(1);
     expect(saved.filePolicy).toEqual(baseSettings.filePolicy);
     expect(saved.font).toEqual(baseSettings.font);
-    // The switch reflects the saved document (optimistic state = what was written).
     expect(
       screen
         .getByRole("switch", { name: "Name sessions automatically" })
@@ -1143,15 +1140,13 @@ describe("SettingsPage (the session-naming rows)", () => {
   it("the naming switch's description says a session keeps the name it already has", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Models");
     const toggle = await screen.findByRole("switch", {
       name: "Name sessions automatically",
     });
     const row = toggle.closest(".border-t");
     expect(row).toBeTruthy();
     const text = row!.textContent ?? "";
-    // The copy states WHEN the name is written and the once-only rule — a
-    // user must learn that naming never overwrites a name (the re-title
-    // fear) without opening a doc.
     expect(text).toContain("first exchange");
     expect(text).toContain("keeps the name it already has");
   });
@@ -1159,32 +1154,22 @@ describe("SettingsPage (the session-naming rows)", () => {
   it("the naming model picker writes the composed key and null for its unset row", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
-    // The model pickers are DIALOGS (the shared `ModelPicker`): the trigger
-    // is a button labelled by its `label` prop (the component sets
-    // `aria-label={label}` on its own trigger), not a combobox.
+    await go("Models");
     const trigger = await screen.findByRole("button", {
       name: "Session naming model",
     });
     fireEvent.click(trigger);
-    // The catalog entry (the BARE model id + the provider's display-name
-    // cue) + the unset row; the row is picked scoped to the dialog because
-    // its text is ALSO the trigger's readout.
     const dialog = within(
       document.querySelector("[data-slot=dialog-content]") as HTMLElement,
     );
     expect(dialog.getByText(/Qwen3\.8/)).toBeTruthy();
     expect(dialog.getByText("Session's own model")).toBeTruthy();
-    // Choosing the model saves the COMPOSED key (the row's text is the bare
-    // id, the value is `provider/id`).
     fireEvent.click(dialog.getByText(/Qwen3\.8/));
     await waitFor(() =>
       expect(saveSettings).toHaveBeenLastCalledWith(
         expect.objectContaining({ sessionNamingModel: "tama/Qwen3.8" }),
       ),
     );
-    // Choosing the unset row saves `sessionNamingModel: null` (the session's
-    // own model). Re-capture the dialog content — Radix REMOUNTS it on the
-    // second open (the reference captured above is detached and inert).
     fireEvent.click(trigger);
     const reopenedDialog = within(
       document.querySelector("[data-slot=dialog-content]") as HTMLElement,
@@ -1198,10 +1183,9 @@ describe("SettingsPage (the session-naming rows)", () => {
   });
 
   it("the naming model trigger shows the stored model, and the unset row's name when unset", async () => {
-    // A fresh document (`null`): the trigger reads the UNSET row's name —
-    // never an empty box, which would leave the user without a readout.
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Models");
     expect(
       screen
         .getByRole("button", { name: "Session naming model" })
@@ -1209,14 +1193,13 @@ describe("SettingsPage (the session-naming rows)", () => {
     ).toBe(true);
     cleanup();
 
-    // A stored override: the trigger shows that model (the bare id + the
-    // provider cue), NOT the unset name.
     vi.mocked(getSettings).mockResolvedValueOnce({
       ...baseSettings,
       sessionNamingModel: "tama/Qwen3.8",
     });
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Models");
     const trigger = screen.getByRole("button", {
       name: "Session naming model",
     });
@@ -1227,8 +1210,7 @@ describe("SettingsPage (the session-naming rows)", () => {
   it("the naming rows sit with the model rows, above the enabled-tools list", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
-    // The layout is the plan's: the session-naming rows lead General (the model
-    // rows moved to Models), and the enabled-tools list stays last in the section.
+    await go("Models");
     const rows = document.querySelectorAll(".border-t");
     const index = (label: string): number =>
       [...rows].findIndex((r) =>
@@ -1242,24 +1224,14 @@ describe("SettingsPage (the session-naming rows)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The attention-alert rows (ADR 0038/0039): the master switch and the delay.
-// Both live in General, in the block right after the session-naming rows. The
-// switch ships ON and the delay defaults to 15 s (the backend always emits
-// both), and the delay select must render a stored value that is NOT one of
-// its four options rather than an empty control (the failure `PolicyRow`
-// documents — a hand-edited `settings.json` is a real producer).
-// ---------------------------------------------------------------------------
-
 describe("SettingsPage (the attention-alert rows)", () => {
   it("the alert switch renders from the setting (on by default, off when stored)", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Notifications");
     const toggle = await screen.findByRole("switch", {
       name: "Alert when the app is waiting on you",
     });
-    // Alerts ship ON, so the loaded document reads as enabled — and opening
-    // the page saves nothing.
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(saveSettings).not.toHaveBeenCalled();
     cleanup();
@@ -1270,6 +1242,7 @@ describe("SettingsPage (the attention-alert rows)", () => {
     });
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Notifications");
     expect(
       screen
         .getByRole("switch", { name: "Alert when the app is waiting on you" })
@@ -1280,6 +1253,7 @@ describe("SettingsPage (the attention-alert rows)", () => {
   it("flipping the alert switch saves the complete document with the flag", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Notifications");
     fireEvent.click(
       await screen.findByRole("switch", {
         name: "Alert when the app is waiting on you",
@@ -1287,16 +1261,12 @@ describe("SettingsPage (the attention-alert rows)", () => {
     );
     await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
     const saved = vi.mocked(saveSettings).mock.calls[0][0] as AppSettings;
-    // ONE save of the COMPLETE document with the FLIPPED flag (alerts ship on,
-    // so the first click turns them OFF — off must persist as `false`, not
-    // vanish as `null`/absent).
     expect(saved.attentionAlertsEnabled).toBe(false);
     expect(saved.attentionAlertDelaySecs).toBe(15);
     expect(saved.theme).toBe("dark");
     expect(saved.providers).toHaveLength(1);
     expect(saved.filePolicy).toEqual(baseSettings.filePolicy);
     expect(saved.font).toEqual(baseSettings.font);
-    // The switch reflects the saved document (optimistic state = what was written).
     expect(
       screen
         .getByRole("switch", { name: "Alert when the app is waiting on you" })
@@ -1307,10 +1277,10 @@ describe("SettingsPage (the attention-alert rows)", () => {
   it("the delay select shows the stored delay and offers the four options", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Notifications");
     const trigger = await screen.findByRole("combobox", {
       name: "Delay before alerting",
     });
-    // The trigger DISPLAYS the stored delay (never a placeholder).
     expect(trigger.querySelector("[data-slot=select-value]")?.textContent).toBe(
       "15s",
     );
@@ -1319,27 +1289,24 @@ describe("SettingsPage (the attention-alert rows)", () => {
     expect(
       screen.getAllByRole("option").map((o) => o.textContent ?? ""),
     ).toEqual(["5s", "15s", "30s", "60s"]);
-    // Merely looking saved nothing.
     expect(saveSettings).not.toHaveBeenCalled();
   });
 
   it("choosing a delay saves the complete document with the seconds", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Notifications");
     fireEvent.click(
       await screen.findByRole("combobox", { name: "Delay before alerting" }),
     );
     fireEvent.click(await screen.findByRole("option", { name: "60s" }));
     await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
     const saved = vi.mocked(saveSettings).mock.calls[0][0] as AppSettings;
-    // The wire value is the NUMBER of seconds (the `s` suffix is UI-only),
-    // and every other field rode along untouched.
     expect(saved.attentionAlertDelaySecs).toBe(60);
     expect(saved.attentionAlertsEnabled).toBe(true);
     expect(saved.theme).toBe("dark");
     expect(saved.providers).toHaveLength(1);
     expect(saved.font).toEqual(baseSettings.font);
-    // The select reloads from the saved document.
     expect(
       screen
         .getByRole("combobox", { name: "Delay before alerting" })
@@ -1348,65 +1315,62 @@ describe("SettingsPage (the attention-alert rows)", () => {
   });
 
   it("a stored delay outside the four options renders instead of an empty select", async () => {
-    // A hand-edited `settings.json` is a real producer and there is NO
-    // clamping layer, so `90` reaches the UI. Radix renders the PLACEHOLDER
-    // for a value with no matching item — an empty control would misrepresent
-    // the saved delay (the failure `PolicyRow` solves the same way).
     vi.mocked(getSettings).mockResolvedValueOnce({
       ...baseSettings,
       attentionAlertDelaySecs: 90,
     });
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Notifications");
     const trigger = await screen.findByRole("combobox", {
       name: "Delay before alerting",
     });
     expect(trigger.querySelector("[data-slot=select-value]")?.textContent).toBe(
       "90s",
     );
-    // And the value is untouched: looking saves nothing.
     expect(saveSettings).not.toHaveBeenCalled();
   });
 
-  it("the alert rows sit with the session-naming rows, above the enabled-tools list", async () => {
+  it("the alert rows sit in Notifications after New mail notifications", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
+    await go("Notifications");
     const rows = document.querySelectorAll(".border-t");
     const index = (label: string): number =>
       [...rows].findIndex((r) =>
         [...r.querySelectorAll("div")].some((d) => d.textContent === label),
       );
-    expect(index("Name sessions automatically")).toBeGreaterThanOrEqual(0);
-    expect(index("Name sessions automatically")).toBeLessThan(
+    expect(index("New mail notifications")).toBeGreaterThanOrEqual(0);
+    expect(index("New mail notifications")).toBeLessThan(
       index("Alert when the app is waiting on you"),
     );
     expect(index("Alert when the app is waiting on you")).toBeLessThan(
       index("Delay before alerting"),
     );
-    expect(index("Delay before alerting")).toBeLessThan(
-      index("Enabled tools"),
-    );
+    expect(index("Delay before alerting")).toBeLessThan(index("Alert sound"));
   });
 });
 
 describe("SettingsPage (the Updates section — ADR 0053)", () => {
-  it("the Updates nav button is in the sidebar, after MCP", async () => {
+  it("lists the mail-first settings sections in sidebar order", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
     const buttons = [...document.querySelectorAll("nav button")].map(
       (b) => b.getAttribute("aria-label") ?? "",
     );
-    // The section list, in sidebar order (the render chain's order is this).
-    //
-    // THE "Modes" GROUP IS GONE AND WITH IT THREE DOORS: "Modes" (the mode
-    // switcher's own section), "Spaces" (the permissions door, now named
-    // "Permissions") and "Chat". "Email" stays — it is the mail account surface,
-    // not the link-rules editor `EmailSection` used to be — and "Detached
-    // sessions" stays with it, which is why the list is shorter by three rather
-    // than by four.
     expect(buttons).toEqual([
-      "General", "Appearance", "Models", "Agents", "Skills", "MCP", "Web search",
-      "Permissions", "Email", "Detached sessions", "Updates",
+      "General",
+      "Accounts",
+      "Appearance",
+      "Reading",
+      "Composing",
+      "Notifications",
+      "Privacy & Safety",
+      "Shortcuts",
+      "Models",
+      "MCP",
+      "Web search",
+      "Updates",
     ]);
   });
 
@@ -1414,48 +1378,31 @@ describe("SettingsPage (the Updates section — ADR 0053)", () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
     fireEvent.click(screen.getByRole("button", { name: "Updates" }));
-    // The render arm is live (the section's own behaviour is tested in
-    // `UpdateSection.test.tsx` — this pins only that the page reaches it).
     expect(
       await screen.findByRole("button", { name: "Check for updates" }),
     ).toBeTruthy();
     expect(screen.getByText("Version")).toBeTruthy();
-    // The previous section's content is gone (one arm renders at a time).
-    expect(screen.queryByText("Name sessions automatically")).toBeNull();
-    // And the arm switches back out.
+    expect(screen.queryByText("Start at login")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "General" }));
-    expect(await screen.findByText("Name sessions automatically")).toBeTruthy();
+    expect(await screen.findByText("Start at login")).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Check for updates" }),
     ).toBeNull();
   });
 
-  it("selecting Permissions renders the section, and General still renders after going back", async () => {
+  it("selecting Privacy & Safety renders the section, and General still renders after going back", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
-    fireEvent.click(screen.getByRole("button", { name: "Permissions" }));
-    // The render arm is live; the trust row is the first SettingsRow of the
-    // new card (the section's layout) and is unique to the Permissions section.
+    fireEvent.click(screen.getByRole("button", { name: "Privacy & Safety" }));
     expect(
-      await screen.findByRole("switch", {
-        name: "Trust new Spaces by default",
-      }),
+      await screen.findByText("How Fulcrum keeps mail safe"),
     ).toBeTruthy();
-    // The previous section's content is gone (one arm renders at a time).
-    expect(screen.queryByText("Name sessions automatically")).toBeNull();
-    // THE SECOND LEG (fixes the failure-mode conflation): while Permissions
-    // is selected, the Updates content must NOT render either. Without this,
-    // a nav button that points at the wrong arm — or a ternary that misplaces
-    // the `"permissions"` case — fails only the trust-switch query, which
-    // lumps "nav button missing" and "arm missing" into one indistinguishable
-    // red. The "Check for updates" button is unique to `updatesSection`
-    // (`UpdateSection.tsx`), so it is a reliable Updates-probe.
+    expect(screen.queryByText("Start at login")).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Check for updates" }),
     ).toBeNull();
-    // And the arm switches back out.
     fireEvent.click(screen.getByRole("button", { name: "General" }));
-    expect(await screen.findByText("Name sessions automatically")).toBeTruthy();
+    expect(await screen.findByText("Start at login")).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Check for updates" }),
     ).toBeNull();
@@ -1474,17 +1421,8 @@ describe("SettingsPage (the Updates section — ADR 0053)", () => {
   });
 });
 
-describe("SettingsPage (the Detached sessions section — ADR 0016 amended)", () => {
-  // NOT routed through this file's `go` helper: its final `else` arm awaits the
-  // MCP section's `Add server` button, so a new member would fall through to it
-  // and time out. The nav button is clicked directly and this section's OWN
-  // text is awaited.
-  //
-  // The store is seeded IN THIS TEST's body: this file seeds `getSettings` but
-  // not `useSessions`, and several earlier tests call
-  // `useSessions.getState().loadSession()`, so the sessions store is NOT
-  // reliably empty by the time a later test runs.
-  it("selecting Detached sessions renders the section, and General still renders after going back", async () => {
+describe("SettingsPage (AI session history inside Privacy & Safety)", () => {
+  it("renders stored AI session history inside Privacy & Safety", async () => {
     useSessions.setState({
       sessions: [],
       historySessions: [],
@@ -1493,24 +1431,18 @@ describe("SettingsPage (the Detached sessions section — ADR 0016 amended)", ()
     });
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
-    fireEvent.click(screen.getByRole("button", { name: "Detached sessions" }));
-    // The empty state (zero detached rows). `Clear all` is deliberately NOT
-    // asserted enabled here — it is disabled at zero rows (the behaviour is
-    // pinned in `SessionsSection.test.tsx`).
+    fireEvent.click(screen.getByRole("button", { name: "Privacy & Safety" }));
     expect(
-      await screen.findByText(/^No detached sessions\./),
+      await screen.findByText("No stored AI sessions yet."),
     ).toBeTruthy();
-    // The previous section's content is gone (one arm renders at a time) — and
-    // Updates is still reachable, i.e. the new arm did not swallow it.
-    expect(screen.queryByText("Name sessions automatically")).toBeNull();
+    expect(screen.queryByText("Start at login")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Updates" }));
     expect(
       await screen.findByRole("button", { name: "Check for updates" }),
     ).toBeTruthy();
-    // And back out to General.
     fireEvent.click(screen.getByRole("button", { name: "General" }));
-    expect(await screen.findByText("Name sessions automatically")).toBeTruthy();
-    expect(screen.queryByText(/^No detached sessions\./)).toBeNull();
+    expect(await screen.findByText("Start at login")).toBeTruthy();
+    expect(screen.queryByText("No stored AI sessions yet.")).toBeNull();
   });
 });
 
@@ -2088,133 +2020,6 @@ describe("Appearance: thinking spinner", () => {
   });
 });
 
-describe("Appearance: empty-session animation", () => {
-  // The film's control (WCAG 2.2.2: motion that runs on its own needs a way to
-  // be stopped, so the setting has to be reachable without editing a file). It
-  // is a THREE-cell radiogroup beside the spinner picker, and its vocabulary is
-  // closed (`"off"` / `"static"` / `"animated"`) with `null` as the stored
-  // default — so `null` reads back as Animated, exactly as `closedSelectValue`
-  // renders an off-list value as the default rather than re-saving it.
-  /** The three cells of the film's radiogroup, scoped — the spinner picker
-   * above also answers to `role="radio"`, so an unscoped query is ambiguous. */
-  function filmRadios(): Record<"Off" | "Static" | "Animated", HTMLButtonElement> {
-    const group = screen.getByRole("radiogroup", {
-      name: "Empty-session animation",
-    });
-    return {
-      Off: within(group).getByRole("radio", {
-        name: "Off",
-      }) as HTMLButtonElement,
-      Static: within(group).getByRole("radio", {
-        name: "Static",
-      }) as HTMLButtonElement,
-      Animated: within(group).getByRole("radio", {
-        name: "Animated",
-      }) as HTMLButtonElement,
-    };
-  }
-
-  it("renders the row with Animated selected while the setting is null", async () => {
-    render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
-    await loaded();
-    await go("Appearance");
-    expect(
-      screen.getByText("Empty-session animation"),
-    ).toBeTruthy();
-    const radios = filmRadios();
-    // `null` is the app default, which IS animated — so the cell that matches
-    // what is on screen is Animated, not Off.
-    expect(radios.Animated.getAttribute("aria-checked")).toBe("true");
-    expect(radios.Static.getAttribute("aria-checked")).toBe("false");
-    expect(radios.Off.getAttribute("aria-checked")).toBe("false");
-  });
-
-  it("selects the stored value for each of the three vocabulary values", async () => {
-    const expected = {
-      off: "Off",
-      static: "Static",
-      animated: "Animated",
-    } as const;
-    for (const [stored, selected] of Object.entries(expected) as [
-      string,
-      keyof ReturnType<typeof filmRadios>,
-    ][]) {
-      vi.mocked(getSettings).mockResolvedValueOnce({
-        ...baseSettings,
-        emptyStateAnimation: stored,
-      });
-      const { unmount } = render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
-      await loaded();
-      await go("Appearance");
-      const radios = filmRadios();
-      for (const key of ["Off", "Static", "Animated"] as const) {
-        expect(
-          radios[key].getAttribute("aria-checked"),
-          `emptyStateAnimation: ${stored} → ${key}`,
-        ).toBe(String(key === selected));
-      }
-      unmount();
-      cleanup();
-    }
-  });
-
-  it("renders Animated selected for a value outside the vocabulary, and saves nothing", async () => {
-    // A hand-edited `"spatial"` follows `closedSelectValue`'s convention: it is
-    // RENDERED as the default (Animated, which is what the film actually shows —
-    // `resolveFilmMode` treats anything unrecognised as the film), and merely
-    // opening the page must not rewrite the user's file.
-    vi.mocked(getSettings).mockResolvedValueOnce({
-      ...baseSettings,
-      emptyStateAnimation: "spatial",
-    });
-    render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
-    await loaded();
-    await go("Appearance");
-    expect(filmRadios().Animated.getAttribute("aria-checked")).toBe("true");
-    expect(saveSettings).not.toHaveBeenCalled();
-  });
-
-  it("saves `static` when Static is chosen (immediate save, complete document)", async () => {
-    render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
-    await loaded();
-    await go("Appearance");
-    fireEvent.click(filmRadios().Static);
-    await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
-    const saved = vi.mocked(saveSettings).mock.calls[0][0] as AppSettings;
-    expect(saved.emptyStateAnimation).toBe("static");
-    // Every other key of the document survives the patch.
-    expect(saved.theme).toBe(baseSettings.theme);
-    expect(saved.font).toEqual(baseSettings.font);
-    expect(saved.providers).toEqual(baseSettings.providers);
-    expect(saved.spinnerStyle).toBe(baseSettings.spinnerStyle);
-    expect(Object.keys(saved).sort()).toEqual(Object.keys(baseSettings).sort());
-  });
-
-  it("saves `off` when Off is chosen, and `animated` when Animated is chosen", async () => {
-    // Two directions in one render: starting from the `null` default, Animated is
-    // ALREADY selected, so Radix-style immediate-save controls fire nothing —
-    // Off has to be clicked first to make Animated a real change.
-    // Animated writes the STRING, not `null`: unlike `palette`, whose `null`
-    // keeps `settings.json` minimal, this default is genuinely animated and a
-    // user re-choosing it is an explicit choice worth persisting.
-    render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
-    await loaded();
-    await go("Appearance");
-    fireEvent.click(filmRadios().Off);
-    await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
-    expect(
-      (vi.mocked(saveSettings).mock.calls[0][0] as AppSettings)
-        .emptyStateAnimation,
-    ).toBe("off");
-
-    fireEvent.click(filmRadios().Animated);
-    await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(2));
-    const saved = vi.mocked(saveSettings).mock.calls[1][0] as AppSettings;
-    expect(saved.emptyStateAnimation).toBe("animated");
-    expect(saved.theme).toBe(baseSettings.theme);
-  });
-});
-
 describe("a stored value the option list does not offer", () => {
   // The settings document is user-editable and the backend round-trips
   // `palette` / `theme` / the font families UNVALIDATED, so any string can
@@ -2696,11 +2501,23 @@ describe("SettingsPage (the full-width layout + the Models integration — the A
 describe("SettingsPage: no section silently renders another", () => {
   const SECTIONS: ReadonlyArray<{ id: string; label: string; marker: string }> =
     [
-      { id: "general", label: "General", marker: "Appearance" },
+      { id: "general", label: "General", marker: "Start at login" },
+      { id: "accounts", label: "Accounts", marker: "Connected accounts" },
       { id: "appearance", label: "Appearance", marker: "Theme" },
+      { id: "reading", label: "Reading", marker: "Mark as read" },
+      { id: "composing", label: "Composing", marker: "Undo Send delay" },
+      {
+        id: "notifications",
+        label: "Notifications",
+        marker: "New mail notifications",
+      },
+      {
+        id: "privacy",
+        label: "Privacy & Safety",
+        marker: "How Fulcrum keeps mail safe",
+      },
+      { id: "shortcuts", label: "Shortcuts", marker: "Mail triage" },
       { id: "models", label: "Models", marker: "Custom provider" },
-      { id: "agents", label: "Agents", marker: "No Agent definitions found." },
-      { id: "skills", label: "Skills", marker: "Skills" },
       { id: "mcp", label: "MCP", marker: "Add server" },
       {
         id: "web-search",
@@ -2708,13 +2525,6 @@ describe("SettingsPage: no section silently renders another", () => {
         marker:
           "Configure Search providers and proxy for web_search and fetch_content tools.",
       },
-      {
-        id: "permissions",
-        label: "Permissions",
-        marker: "Trust new Spaces by default",
-      },
-      { id: "email", label: "Email", marker: "Accounts" },
-      { id: "sessions", label: "Detached sessions", marker: "Clear all" },
       { id: "updates", label: "Updates", marker: "Check for updates" },
     ];
 

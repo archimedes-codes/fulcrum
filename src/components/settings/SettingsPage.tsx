@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { getAppInfo } from "@/lib/version";
@@ -29,20 +29,46 @@ import { useModelCatalog } from "@/store/modelCatalog";
 import { useOnboarding } from "@/store/onboarding";
 import { useAppMode } from "@/store/appMode";
 import GeneralSection from "./GeneralSection";
+import AccountsSection from "./AccountsSection";
 import AppearanceSection from "./AppearanceSection";
+import ReadingSection from "./ReadingSection";
+import ComposingSection from "./ComposingSection";
+import NotificationsSection from "./NotificationsSection";
+import PrivacySection from "./PrivacySection";
+import ShortcutsSection from "./ShortcutsSection";
 import ProviderSection from "./ProviderSection";
-import AgentsSection from "./AgentsSection";
-import SkillsSection from "./SkillsSection";
 import UpdateSection from "./UpdateSection";
 import McpSection, { type McpDraft } from "./McpSection";
-import PermissionsSection, { type RuleDraft } from "./PermissionsSection";
+import type { RuleDraft } from "./PermissionsSection";
 import WebSearchSection from "./WebSearchSection";
-import SessionsSection from "./SessionsSection";
-import EmailSection from "./EmailSection";
 import SettingsSidebar, {
-  isSettingsSection,
+  resolveSettingsSection,
   type SettingsSection,
 } from "./SettingsSidebar";
+
+export interface HighlightedSetting {
+  id: string;
+  nonce: number;
+}
+
+const HIGHLIGHT_CLASSES = [
+  "bg-m3-primary-container/20",
+  "border-l-2",
+  "border-primary",
+  "!ring-2",
+  "!ring-primary/50",
+] as const;
+
+const FOCUSABLE_SELECTOR = [
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[role="combobox"]:not([aria-disabled="true"])',
+  '[role="switch"]:not([aria-disabled="true"])',
+  '[role="radio"]:not([aria-disabled="true"])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(", ");
 
 const SECTION_HEADERS: Record<
   SettingsSection,
@@ -50,23 +76,39 @@ const SECTION_HEADERS: Record<
 > = {
   general: {
     title: "General",
-    subtitle: "Session naming, attention alerts, startup behavior, and tool defaults.",
+    subtitle: "Startup behavior, system tray, swipe gestures, and onboarding.",
+  },
+  accounts: {
+    title: "Accounts",
+    subtitle: "Connected mail accounts, sync status, and local cache limits.",
   },
   appearance: {
     title: "Appearance",
-    subtitle: "Theme mode, color palette, typography, and motion preferences.",
+    subtitle: "Theme mode, color palette, typography, and quick actions.",
+  },
+  reading: {
+    title: "Reading",
+    subtitle: "Read-state timing, translation model, and remote-image privacy.",
+  },
+  composing: {
+    title: "Composing",
+    subtitle: "Undo Send window and synced sender identities.",
+  },
+  notifications: {
+    title: "Notifications",
+    subtitle: "New mail notifications and AI attention alerts.",
+  },
+  privacy: {
+    title: "Privacy & Safety",
+    subtitle: "Draft-only mail guarantees, AI session history, and tool permissions.",
+  },
+  shortcuts: {
+    title: "Shortcuts",
+    subtitle: "Keyboard shortcuts for mail triage, composing, and the assistant.",
   },
   models: {
     title: "Models",
-    subtitle: "Default models, configured providers, and external ACP harnesses.",
-  },
-  agents: {
-    title: "Agents",
-    subtitle: "Custom agent definitions, system prompts, and model overrides.",
-  },
-  skills: {
-    title: "Agent skills",
-    subtitle: "Installed skills and reusable instruction packs.",
+    subtitle: "Default models, session naming, enabled tools, and configured providers.",
   },
   mcp: {
     title: "MCP",
@@ -76,47 +118,26 @@ const SECTION_HEADERS: Record<
     title: "Web search",
     subtitle: "Search provider credentials and web retrieval configuration.",
   },
-  permissions: {
-    title: "Permissions",
-    subtitle: "Filesystem access rules, command policies, and shell sandboxing.",
-  },
-  email: {
-    title: "Email",
-    subtitle: "Connected mail accounts, sync cadence, undo send window, and safety.",
-  },
-  sessions: {
-    title: "Detached sessions",
-    subtitle: "Historical and detached agent sessions stored on disk.",
-  },
   updates: {
     title: "Updates",
-    subtitle: "Application version and release update checks.",
+    subtitle: "Application version, release updates, and diagnostics.",
   },
 };
 
-/**
- * The settings page (the approved ZCode-parity design, spec §1/§4): a full
- * content-area view — a 268px **Menu panel** (the eight sections: General /
- * Appearance / Providers / MCP / Permissions / Detached sessions / Web search /
- * Updates) + the active section's content, as TWO islands side by side on the
- * chrome plane (ADR 0097). It is NOT a sidebar and the nav is not a
- * dividered-off column: the 8px frame gap between the two islands is what
- * separates them. Immediate save: a control change → `saveSettings` with the
- * COMPLETE document (text fields commit on blur/Enter; no save button, no dirty
- * state).
- *
- * THE PAGE OWNS NO EXIT. It is a view `App` mounts beside the permanent Session
- * list, and the Session list's command strip is the view switcher (N1): the
- * pressed **Settings** door toggles this view off and any **Session** row leaves it.
- * `onReturnToWorkspace` is therefore NOT a Back handler — it exists for exactly one
- * consumer, `SessionsSection`'s Reopen Space, which must land the user on the tab it
- * just re-opened rather than on a Settings page whose transcript is elsewhere.
- */
+function escapeAttrValue(value: string): string {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+    return CSS.escape(value);
+  }
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
 export default function SettingsPage({
   onReturnToWorkspace,
   section: controlledSection,
   onSelectSection,
   embedded = false,
+  platform: controlledPlatform,
+  highlightedSetting: controlledHighlight,
 }: {
   onReturnToWorkspace: () => void;
   section?: SettingsSection;
@@ -124,80 +145,61 @@ export default function SettingsPage({
   /** When `true` (`App.tsx`), `SettingsSidebar` is mounted inside
    *  `LeftSidebarShell`, so `SettingsPage` renders only the content island. */
   embedded?: boolean;
+  /** Platform supplied by `App` when embedded; fetched locally when standalone. */
+  platform?: string | null;
+  /** Transient jump-highlight target supplied by `App` when embedded. */
+  highlightedSetting?: HighlightedSetting | null;
 }): ReactElement {
-  // THE settings document, from its one owner (`useSettingsDocument`): the store,
-  // loaded on mount, saved + re-applied by `patch`. The page used to keep a second
-  // copy of it in `useState` and mirror it into the store by hand at two sites, so
-  // within this screen two things owned one document (finding 13a).
   const { settings, patch: update } = useSettingsDocument();
   const [localSection, setLocalSection] = useState<SettingsSection>("general");
   const section = controlledSection ?? localSection;
   const selectSection = onSelectSection ?? setLocalSection;
+
+  const [localHighlight, setLocalHighlight] =
+    useState<HighlightedSetting | null>(null);
+  const activeHighlight =
+    controlledHighlight !== undefined ? controlledHighlight : localHighlight;
+
+  const contentRef = useRef<HTMLElement | null>(null);
+
   const pendingSettingsSection = useAppMode((s) => s.pendingSettingsSection);
   const clearPendingSettingsSection = useAppMode(
     (s) => s.clearPendingSettingsSection,
   );
-  // THE GUARD IS `pendingSettingsSection &&`, NOT `isSettingsSection(…)` ALONE.
-  // A request naming a section that no longer exists must still be CONSUMED:
-  // leaving it in the store re-fires this effect on every later render, so the
-  // door would stay half-open forever. `"email"` is exactly such a name today —
-  // `EmailSection` was the mail↔Space link-rules editor and the link surface is
-  // cut — so this is a live path, not a defensive one. A valid name still selects
-  // its section; an unknown one is dropped and the page stays where it was.
   useEffect(() => {
     if (!pendingSettingsSection) return;
-    if (isSettingsSection(pendingSettingsSection)) {
-      selectSection(pendingSettingsSection);
+    const resolved = resolveSettingsSection(pendingSettingsSection);
+    if (resolved !== null) {
+      selectSection(resolved);
     }
     clearPendingSettingsSection();
   }, [pendingSettingsSection, clearPendingSettingsSection, selectSection]);
+
   const [models, setModels] = useState<ModelDto[]>([]);
-  // The known-providers catalog (ADR 0024 — the Models section's quick-add
-  // data source; `[]` = not loaded / the load failed).
   const [knownProviders, setKnownProviders] = useState<KnownProvider[]>([]);
-  /**
-   * The spend/budget rows by PROVIDER id (issue #132). `get_provider_budget` is
-   * a BULK read — it answers EVERY provider's rows in one call, so this map is
-   * built from that single response by `providerId`. An id with no entry means
-   * not fetched / fetch failed / that provider has no rows, and the row renders
-   * NOTHING (a missing figure is never `$0.00` — `moneyOf`'s rule).
-   */
   const [budgets, setBudgets] = useState<
     Record<string, ProviderBudgetRowDto[] | undefined>
   >({});
-  // The native harness's tool names (the enabled-tools checkbox list).
   const [tools, setTools] = useState<string[]>([]);
-  // (ADR 0030) The OS the app runs on — the Shell `Sandboxed` tier is
-  // Landlock, i.e. Linux only, so the option is hidden elsewhere. `null`
-  // until the load lands (treated as "not offered": an option is never
-  // shown on an assumption).
-  const [platform, setPlatform] = useState<string | null>(null);
-  // (ADR 0030 Task 5) Whether THIS kernel can confine a shell (the
-  // `shell_sandbox_available` probe). On Linux `false` greys the tier out
-  // with the reason (confined commands fail closed here — offering it as a
-  // live choice would be a lie). `null` until the load lands, treated as
-  // unsupported: never advertise a capability on an assumption.
+  const [localPlatform, setLocalPlatform] = useState<string | null>(null);
+  const platform =
+    controlledPlatform !== undefined ? controlledPlatform : localPlatform;
   const [sandboxSupported, setSandboxSupported] = useState<boolean | null>(null);
-  // The MCP add/edit dialog draft (`null` = closed — a fresh draft per open
-  // so a Cancel never leaks the draft into the next open).
   const [mcpDialog, setMcpDialog] = useState<McpDraft | null>(null);
-  // The rules add/edit dialog draft (`null` = closed — a fresh draft per open,
-  // the MCP dialog's pattern).
   const [rulesDialog, setRulesDialog] = useState<RuleDraft | null>(null);
 
   useEffect(() => {
-    // The page's own picker data — NOT the settings document, which
-    // `useSettingsDocument` loads through the store. Each fetch degrades to its
-    // own empty/not-offered value: a section is never built on an assumption.
     listModels()
       .then(setModels)
       .catch(() => {});
     listTools()
       .then(setTools)
       .catch(() => {});
-    void getAppInfo()
-      .then((info) => setPlatform(info.platform))
-      .catch(() => setPlatform(null));
+    if (controlledPlatform === undefined) {
+      void getAppInfo()
+        .then((info) => setLocalPlatform(info.platform))
+        .catch(() => setLocalPlatform(null));
+    }
     void shellSandboxAvailable()
       .then(setSandboxSupported)
       .catch(() => setSandboxSupported(false));
@@ -207,22 +209,56 @@ export default function SettingsPage({
         console.error("loading the known-providers catalog failed", error);
         setKnownProviders([]);
       });
-    // The spend/budget ledger (issue #132) — a PAGE-level fetch, deliberately NOT
-    // an App boot fetch. `src/App.test.tsx` mocks the barrel by spreading
-    // `vi.importActual`, so a boot fetch it does not mock resolves to the REAL
-    // wrapper, rejects, and reddens tests that have nothing to do with budgets (the
-    // AGENTS.md trap). This call is id-less — `get_provider_budget` answers the
-    // WHOLE ledger, so it needs no `providers` dependency — and the `.catch` is
-    // synchronous and total: an absent ledger (or a rejected read) leaves the map
-    // empty and every row renders no figure. The background poller
-    // (`BUDGET_POLL_INTERVAL_MILLIS`) keeps the ledger warm, so a plain read at
-    // mount is the right call — no forced tick.
     getProviderBudget()
       .then((all) =>
-        setBudgets(Object.fromEntries(all.map((dto) => [dto.providerId, dto.rows]))),
+        setBudgets(
+          Object.fromEntries(all.map((dto) => [dto.providerId, dto.rows])),
+        ),
       )
       .catch(() => {});
-  }, []);
+  }, [controlledPlatform]);
+
+  // Transient row highlight + scroll + focus when jumping from Settings Search.
+  useEffect(() => {
+    if (!activeHighlight) return;
+    const root = contentRef.current;
+    if (!root) return;
+    const target = root.querySelector<HTMLElement>(
+      `[data-setting-id="${escapeAttrValue(activeHighlight.id)}"]`,
+    );
+    if (!target) return;
+
+    target.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    target.setAttribute("data-highlighted", "true");
+    target.classList.add(...HIGHLIGHT_CLASSES);
+
+    // Focus an inner focusable control (not the row container itself) so
+    // `base.css`'s `:focus { box-shadow: none !important }` never erases the
+    // row highlight ring, and without clicking or toggling any control.
+    const focusable = target.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+    focusable?.focus({ preventScroll: true });
+
+    const clearHighlight = () => {
+      target.removeAttribute("data-highlighted");
+      target.classList.remove(...HIGHLIGHT_CLASSES);
+    };
+    const timer = setTimeout(clearHighlight, 1500);
+    return () => {
+      clearTimeout(timer);
+      clearHighlight();
+    };
+  }, [activeHighlight, section]);
+
+  const handleJumpToSetting = (
+    targetSection: SettingsSection,
+    settingId: string,
+  ) => {
+    selectSection(targetSection);
+    setLocalHighlight((prev) => ({
+      id: settingId,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  };
 
   const { thinkingLevelUnion, storedLevelOutsideUnion } = useMemo(
     () => resolveThinkingLevelOptions(models, settings?.defaultThinkingLevel),
@@ -249,18 +285,9 @@ export default function SettingsPage({
 
   const removeProvider = (id: string) => {
     if (settings === null) return;
-    // No catalog refresh here, deliberately: the picker filters the store's
-    // `models` against the CONFIGURED providers (`settings.providers`), and
-    // `patch` publishes the new provider list to `useSettings` synchronously — so
-    // the removed provider's rows drop out of every picker on the next render
-    // with no network call. The stale rows the store still holds are never
-    // rendered for an unconfigured provider, and a re-fetch could only return
-    // them again.
     update({ providers: settings.providers.filter((p) => p.id !== id) });
   };
 
-  /** Toggle one tool in the enabled-tools list (immediate save — the CHECKED
-   * names are the saved list; `[]` = all tools). */
   const toggleTool = (name: string) => {
     if (settings === null) return;
     const current = settings.enabledTools;
@@ -270,7 +297,6 @@ export default function SettingsPage({
     update({ enabledTools: next });
   };
 
-  /** Save an MCP server (the dialog's Save — immediate save, the provider pattern). */
   const saveMcpServer = (name: string, entry: McpServerEntry) => {
     if (settings === null) return;
     update({ mcpServers: { ...settings.mcpServers, [name]: entry } });
@@ -284,16 +310,6 @@ export default function SettingsPage({
     update({ mcpServers });
   };
 
-  /** Save one rule (the dialog's Save — immediate save, the provider pattern).
-   * Always composes over `settings.filePolicy` (spread), so an existing `rules`
-   * list is never dropped by an add/edit/remove. (Composes over the RENDERED
-   * `settings`, not a ref — the two-write interleave pin in
-   * `SettingsPage.test.tsx` makes that window observable.)
-   *
-   * `replaces` is the rule an EDIT started from (the store's own object,
-   * carried on the draft — there is no rule id, and the dialog's Save builds a
-   * FRESH `{path, direction, decision}`, so the fresh triple cannot locate the
-   * rule it replaces). An add omits it and appends. */
   const saveRule = (rule: AccessRule, replaces?: AccessRule) => {
     if (settings === null) return;
     const rules = settings.filePolicy?.rules ?? [];
@@ -321,15 +337,6 @@ export default function SettingsPage({
     });
   };
 
-  /**
-   * Ask for a fresh budget read for ONE provider (issue #132).
-   * `get_provider_budget`'s `forceRefresh` parameter carries a PROVIDER ID, not
-   * a boolean — passing the id runs one bounded budget tick for that provider
-   * and then answers the WHOLE ledger, which is re-mapped by `providerId`.
-   * Deliberately fire-and-forget with its own total `.catch`: the row refresh's
-   * contract is the model catalog + the session windows, and a budget hop that
-   * fails must not fail the refresh the user asked for.
-   */
   const refreshBudgetFor = (id: string): void => {
     getProviderBudget(id)
       .then((all) =>
@@ -341,140 +348,84 @@ export default function SettingsPage({
   };
 
   const refreshProvider = (id: string): Promise<void> => {
-    // The budget ledger rides the same refresh (fire-and-forget, own `.catch` —
-    // see `refreshBudgetFor`), so it never joins this promise's outcome.
     refreshBudgetFor(id);
     return listModels(id)
       .then(setModels)
       .then(() =>
-        // (#85) The refreshed window must reach STORED sessions too, not just
-        // this page's list: a closed session's bar reads the row's
-        // `contextUsage`, and `listSessions` is fetched once at boot, so without
-        // this the corrected window would not appear until a restart. The merge
-        // action deliberately touches only the per-id maps (never membership).
         listSessions(true).then((rows) =>
           useSessions.getState().mergeRefreshedSessionRows(rows),
         ),
       )
-      .then(() =>
-        // …and the shared catalog, which is what the subagent card's context %
-        // reads. `forceRefresh` keeps the backend's own bypass in play (it is
-        // what pushes the corrected window to LIVE sessions).
-        useModelCatalog.getState().loadModels(id),
-      )
+      .then(() => useModelCatalog.getState().loadModels(id))
       .catch(() => {});
   };
 
-  const generalSection = (
-    <GeneralSection
-      settings={settings}
-      models={models}
-      tools={tools}
-      onSave={update}
-      platform={platform}
-      onToggleTool={toggleTool}
-      onRunOnboarding={() => {
-        onReturnToWorkspace();
-        useOnboarding.getState().start(0);
-      }}
-    />
-  );
-
-  const appearanceSection = (
-    <AppearanceSection settings={settings} onSave={update} />
-  );
-
-  const modelsSection = (
-    <ProviderSection
-      settings={settings}
-      models={models}
-      knownProviders={knownProviders}
-      onSave={update}
-      thinkingLevelUnion={thinkingLevelUnion}
-      storedLevelOutsideUnion={storedLevelOutsideUnion}
-      onCommitField={commitProviderField}
-      budgets={budgets}
-      onRefresh={refreshProvider}
-      onRemove={removeProvider}
-      onAdd={addProvider}
-    />
-  );
-
-  const agentsSection = (
-    <AgentsSection
-      settings={settings}
-      models={models}
-      tools={tools}
-      thinkingLevelUnion={thinkingLevelUnion}
-    />
-  );
-
-  const skillsSection = <SkillsSection />;
-
-  const mcpSection = (
-    <McpSection
-      settings={settings}
-      dialog={mcpDialog}
-      setDialog={setMcpDialog}
-      onSave={saveMcpServer}
-      onRemove={removeMcpServer}
-    />
-  );
-
-  const permissionsSection = (
-    <PermissionsSection
-      settings={settings}
-      dialog={rulesDialog}
-      setDialog={setRulesDialog}
-      shellSandboxAvailable={platform === "linux"}
-      shellSandboxSupported={sandboxSupported === true}
-      onSave={update}
-      onSaveRule={saveRule}
-      onRemoveRule={removeRule}
-    />
-  );
-
-  const webSearchSection = (
-    <WebSearchSection settings={settings} onSave={update} />
-  );
-
-  // The Detached sessions section takes NO props: it reads the sessions store
-  // directly (no new command, no new fetch — `App` loads the stored rows at boot
-  // and `deleteSession` removes ids from all three lists). Its `Reopen Space`
-  // exit went with the Space tabs, so it no longer needs the page's exit
-  // callback handed down.
-  const sessionsSection = <SessionsSection />;
-
-  // The Updates section takes no props: its version row reads `getAppInfo`
-  // itself and its state machine is entirely local (no settings document is
-  // involved — an update is not a preference).
-  const updatesSection = <UpdateSection />;
-
-  // The Email section takes no props either: it reads the mail store directly.
-  const emailSection = <EmailSection />;
-
-  // EXHAUSTIVE, and deliberately NOT a chain that ends in a bare fallback.
-  //
-  // This used to end in `: updatesSection`, so ANY section the chain did not
-  // name silently rendered Updates — including `email`, whose own component had
-  // been deleted, so clicking Email in the sidebar showed the Update section and
-  // nothing said so. A final `: null` cannot do that: an unhandled section would
-  // render nothing and be obvious, and `satisfies`-style exhaustiveness below
-  // means adding a section to `SettingsSection` without handling it here is a
-  // type error rather than a silent misroute.
   const sectionViews: Record<SettingsSection, ReactElement> = {
-    general: generalSection,
-    appearance: appearanceSection,
-    models: modelsSection,
-    agents: agentsSection,
-    skills: skillsSection,
-    mcp: mcpSection,
-    "web-search": webSearchSection,
-    permissions: permissionsSection,
-    sessions: sessionsSection,
-    email: emailSection,
-    updates: updatesSection,
+    general: (
+      <GeneralSection
+        settings={settings}
+        onSave={update}
+        platform={platform}
+        onRunOnboarding={() => {
+          onReturnToWorkspace();
+          useOnboarding.getState().start(0);
+        }}
+      />
+    ),
+    accounts: <AccountsSection />,
+    appearance: <AppearanceSection settings={settings} onSave={update} />,
+    reading: <ReadingSection />,
+    composing: <ComposingSection />,
+    notifications: (
+      <NotificationsSection settings={settings} onSave={update} />
+    ),
+    privacy: (
+      <PrivacySection
+        settings={settings}
+        dialog={rulesDialog}
+        setDialog={setRulesDialog}
+        shellSandboxAvailable={platform === "linux"}
+        shellSandboxSupported={sandboxSupported === true}
+        onSave={update}
+        onSaveRule={saveRule}
+        onRemoveRule={removeRule}
+      />
+    ),
+    shortcuts: <ShortcutsSection />,
+    models: (
+      <ProviderSection
+        settings={settings}
+        models={models}
+        knownProviders={knownProviders}
+        onSave={update}
+        thinkingLevelUnion={thinkingLevelUnion}
+        storedLevelOutsideUnion={storedLevelOutsideUnion}
+        onCommitField={commitProviderField}
+        budgets={budgets}
+        onRefresh={refreshProvider}
+        onRemove={removeProvider}
+        onAdd={addProvider}
+        tools={tools}
+        onToggleTool={toggleTool}
+      />
+    ),
+    mcp: (
+      <McpSection
+        settings={settings}
+        dialog={mcpDialog}
+        setDialog={setMcpDialog}
+        onSave={saveMcpServer}
+        onRemove={removeMcpServer}
+      />
+    ),
+    "web-search": (
+      <div data-setting-id="web-search.providers">
+        <WebSearchSection settings={settings} onSave={update} />
+      </div>
+    ),
+    updates: <UpdateSection />,
   };
+
   const activeSection = sectionViews[section];
   const activeHeader = SECTION_HEADERS[section];
 
@@ -486,11 +437,14 @@ export default function SettingsPage({
             <SettingsSidebar
               section={section}
               onSelectSection={selectSection}
+              platform={platform}
+              onJumpToSetting={handleJumpToSetting}
             />
           </div>
         </MenuPanel>
       )}
       <section
+        ref={contentRef}
         className="relative m-1 flex min-w-0 flex-1 flex-col overflow-hidden rounded-[20px] bg-chat"
         data-testid="settings-content"
       >

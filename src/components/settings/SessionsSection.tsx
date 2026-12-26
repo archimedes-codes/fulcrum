@@ -180,7 +180,7 @@ export default function SessionsSection(): ReactElement {
       <SettingsGroupCard>
         {detached.length === 0 ? (
           <div className="px-4 py-3 text-ui-base text-foreground-subtle">
-            No detached sessions. Every stored session belongs to an open Space.
+            No stored AI sessions yet.
           </div>
         ) : (
           detached.map((row) => (

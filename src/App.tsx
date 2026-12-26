@@ -31,10 +31,13 @@ import MailEventBridge from "./components/mail/MailEventBridge";
 import MailWorkspace from "./components/mail/MailWorkspace";
 import WindowControls from "./components/WindowControls";
 import { SubagentModals } from "./components/SubagentModals";
-import SettingsPage from "./components/settings/SettingsPage";
+import SettingsPage, {
+  type HighlightedSetting,
+} from "./components/settings/SettingsPage";
 import SettingsSidebar, {
   type SettingsSection,
 } from "./components/settings/SettingsSidebar";
+import { getAppInfo } from "./lib/version";
 import OnboardingFlow from "./components/onboarding/OnboardingFlow";
 import { cn } from "./components/lib/utils";
 import type { AppView } from "./lib/appView";
@@ -354,6 +357,26 @@ function App() {
   const [view, setView] = useState<AppView | null>(null);
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection>("general");
+  const [platform, setPlatform] = useState<string | null>(null);
+  const [highlightedSetting, setHighlightedSetting] =
+    useState<HighlightedSetting | null>(null);
+
+  useEffect(() => {
+    void getAppInfo()
+      .then((info) => setPlatform(info.platform))
+      .catch(() => setPlatform(null));
+  }, []);
+
+  const handleJumpToSetting = (
+    targetSection: SettingsSection,
+    settingId: string,
+  ) => {
+    setSettingsSection(targetSection);
+    setHighlightedSetting((prev) => ({
+      id: settingId,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  };
   // The Attention-alert CLICK listener (ADR 0038/0039's client half). It takes
   // NO view setter any more — with the mode switcher and the workspace pane
   // gone, a click has no navigation left to perform; see the hook's own header.
@@ -578,6 +601,8 @@ function App() {
                   <SettingsSidebar
                     section={settingsSection}
                     onSelectSection={setSettingsSection}
+                    platform={platform}
+                    onJumpToSetting={handleJumpToSetting}
                   />
                 ) : (
                   <MailSidebar />
@@ -588,6 +613,8 @@ function App() {
                   embedded
                   section={settingsSection}
                   onSelectSection={setSettingsSection}
+                  platform={platform}
+                  highlightedSetting={highlightedSetting}
                   onReturnToWorkspace={() => setView(null)}
                 />
               ) : (

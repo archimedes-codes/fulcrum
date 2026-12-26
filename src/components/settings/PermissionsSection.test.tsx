@@ -211,14 +211,16 @@ afterEach(() => {
  * (`defaultTrustNewSpaces`, a Rust `AppSettings` field that outlives the Space
  * tabs), and the row keeps its label so the copy and the wire name still agree. */
 async function loaded(): Promise<void> {
-  await screen.findByText("Name sessions automatically");
+  await screen.findByText("Start at login");
 }
 
 /** Navigate to a section (click its sidebar button) and wait for it. */
 async function go(
   section: "Appearance" | "Models" | "MCP" | "Web search" | "Permissions",
 ): Promise<void> {
-  fireEvent.click(screen.getByRole("button", { name: section }));
+  const buttonName =
+    section === "Permissions" ? "Privacy & Safety" : section;
+  fireEvent.click(screen.getByRole("button", { name: buttonName }));
   if (section === "Appearance") await screen.findByText("Theme");
   else if (section === "Models")
     await screen.findByRole("button", { name: "Custom provider" });
@@ -226,12 +228,8 @@ async function go(
     await screen.findByText(
       "Configure Search providers and proxy for web_search and fetch_content tools.",
     );
-  // BEFORE the MCP `else` (the same fallthrough trap `SettingsPage.test.tsx`
-  // names: a `"Permissions"` arm after the `else` would await "Add server").
   else if (section === "Permissions")
-    await screen.findByRole("switch", {
-      name: "Trust new Spaces by default",
-    });
+    await screen.findByRole("combobox", { name: "Reads" });
   else await screen.findByRole("button", { name: "Add server" });
 }
 
@@ -296,7 +294,6 @@ describe("PermissionsSection (the moved posture rows — ADR 0030)", () => {
     expect(index("Reads")).toBeGreaterThanOrEqual(0);
     expect(index("Reads")).toBeLessThan(index("Writes"));
     expect(index("Writes")).toBeLessThan(index("Shell"));
-    expect(index("Shell")).toBeLessThan(index("Trust new Spaces by default"));
   });
 
   it("the_file_access_rows_state_the_honest_default (the copy carries the all-allow posture)", async () => {
@@ -497,27 +494,13 @@ describe("PermissionsSection (the moved posture rows — ADR 0030)", () => {
     }
   });
 
-  it("the trust copy states the self-modification implication", async () => {
-    // The spec's approved replacement copy (VERBATIM): trusting a Space now
-    // ALSO silences the self-modification guard, so the old "for
-    // bash/edit/write … existing Spaces are unaffected" promise is a lie.
+  it("omits the legacy Trust new Spaces by default switch", async () => {
     render(<SettingsPage onReturnToWorkspace={vi.fn()} />);
     await loaded();
     await go("Permissions");
-    const toggle = await screen.findByRole("switch", {
-      name: "Trust new Spaces by default",
-    });
-    const row = toggle.closest(".border-t");
-    expect(row).toBeTruthy();
-    const text = row!.textContent ?? "";
-    expect(text).toContain("write its own instruction directories without asking");
-    expect(text).toContain("deny those paths with a rule above");
-    // The moved toggle still saves the TOP-LEVEL key (a UI move only — no
-    // wire change: `defaultTrustNewSpaces` is not a `FilePolicy` key).
-    fireEvent.click(toggle);
-    await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
-    const saved = vi.mocked(saveSettings).mock.calls[0][0] as AppSettings;
-    expect(saved.defaultTrustNewSpaces).toBe(true);
+    expect(
+      screen.queryByRole("switch", { name: "Trust new Spaces by default" }),
+    ).toBeNull();
   });
 
   it("the scope copy states bash is not covered (the spec's honesty)", async () => {

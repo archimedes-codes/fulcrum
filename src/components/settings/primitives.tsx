@@ -50,15 +50,21 @@ export function SettingsRow({
   control,
   detail,
   controlLayout = "default",
+  settingId,
 }: {
   label: ReactNode;
   description?: ReactNode;
   control: ReactNode;
   detail?: ReactNode;
   controlLayout?: "default" | "wide";
+  /** Optional identifier for Settings Search jump + highlight targeting. */
+  settingId?: string;
 }): ReactElement {
   return (
-    <div className="border-t border-border px-5 py-3.5 first:border-t-0">
+    <div
+      data-setting-id={settingId}
+      className="border-t border-border px-5 py-3.5 first:border-t-0"
+    >
       <div
         className={cn(
           "grid items-center gap-4",
@@ -119,12 +125,16 @@ export function SettingsRow({
 export function SettingsDataRow({
   children,
   className,
+  settingId,
 }: {
   children: ReactNode;
   className?: string;
+  /** Optional identifier for Settings Search jump + highlight targeting. */
+  settingId?: string;
 }): ReactElement {
   return (
     <div
+      data-setting-id={settingId}
       className={cn(
         "border-t border-border px-4 py-3 first:border-t-0",
         className,

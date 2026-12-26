@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { EyeIcon, EyeOffIcon, RefreshCwIcon, TrashIcon } from "lucide-react";
+import { Check, EyeIcon, EyeOffIcon, RefreshCwIcon, TrashIcon } from "lucide-react";
 import type {
   AppSettings,
   KnownProvider,
@@ -11,6 +11,7 @@ import type {
   WireApi,
 } from "@/lib/tauri";
 import { externalOpen } from "@/lib/tauri";
+import { cn } from "@/components/lib/utils";
 import ModelPicker from "@/components/ModelPicker";
 import { modelItemsFromCatalog } from "@/components/ModelPickerDialog";
 import {
@@ -32,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import {
   SettingsBadge,
   SettingsDataRow,
@@ -77,6 +79,10 @@ interface ProviderSectionProps {
     api?: WireApi;
     keyUrl?: string;
   }) => void;
+  /** The native harness's tool names (the enabled-tools chip list). */
+  tools?: string[];
+  /** Toggle one tool in the enabled-tools list (immediate save). */
+  onToggleTool?: (name: string) => void;
 }
 /** The endpoint APIs a provider row can speak (ADR 0024 + 0026: the wire the harness speaks, or a discovery mode — `litellm` routes discovery to `GET /model/info` on the openai-completions wire). */
 const API_VALUES: WireApi[] = [
@@ -360,6 +366,8 @@ export default function ProviderSection({
   onRefresh,
   onRemove,
   onAdd,
+  tools = [],
+  onToggleTool,
 }: ProviderSectionProps): ReactElement | null {
   if (settings === null) return null;
   const addTemplate = (template: KnownProvider) =>
@@ -384,17 +392,10 @@ export default function ProviderSection({
       <div data-testid="model-defaults-card">
         <SettingsGroupCard>
           <SettingsRow
+            settingId="models.default-model"
             label="Default model"
             description="The model new sessions start with (the system default when unset)"
             control={
-              // The SHARED `ModelPicker` (the one component every model picker
-              // uses — a trigger opening the fuzzy-searched, alphabetical
-              // dialog; the catalog is too long for a Radix dropdown). The
-              // items are the SHARED derivation (the row name is the BARE
-              // model id — the provider prefix is dropped; the provider cue is
-              // the provider's display name — `tama` → `Tama` from the
-              // configured providers) + the "System default" row (value `""`
-              // → `defaultModel: null`).
               <ModelPicker
                 label="Default model"
                 value={settings.defaultModel ?? ""}
@@ -413,6 +414,7 @@ export default function ProviderSection({
             }
           />
           <SettingsRow
+            settingId="models.default-thinking"
             label="Default thinking level"
             description="The thinking level new sessions start with (the model's own default when unset)"
             control={
@@ -433,10 +435,6 @@ export default function ProviderSection({
                     </SelectItem>
                   ))}
                   {storedLevelOutsideUnion !== null && (
-                    // DISABLED, symmetric with the Agents modal's stale items: the
-                    // control already holds this value, so clicking the item re-fires
-                    // `onValueChange` with the same string and rewrites the same level —
-                    // a control that looks like it does something and only costs a save.
                     <SelectItem value={storedLevelOutsideUnion} disabled>
                       {storedLevelOutsideUnion}
                     </SelectItem>
@@ -445,27 +443,107 @@ export default function ProviderSection({
               </Select>
             }
           />
+          <SettingsRow
+            settingId="models.session-naming-enabled"
+            label="Name sessions automatically"
+            description="A short model-written name for each session after its first exchange. A session keeps the name it already has — naming never overwrites one."
+            control={
+              <Switch
+                checked={settings.sessionNamingEnabled}
+                aria-label="Name sessions automatically"
+                onCheckedChange={(checked) =>
+                  onSave({ sessionNamingEnabled: checked })
+                }
+              />
+            }
+          />
+          <SettingsRow
+            settingId="models.session-naming-model"
+            label="Session naming model"
+            description="Model used to write session titles (the session's own model when unset)"
+            control={
+              <ModelPicker
+                label="Session naming model"
+                value={settings.sessionNamingModel ?? ""}
+                placeholder="Session's own model"
+                items={[
+                  ...modelItemsFromCatalog(
+                    models.map((model) => `${model.provider}/${model.id}`),
+                    settings.providers,
+                  ),
+                  { value: "", name: "Session's own model" },
+                ]}
+                onSelect={(value) =>
+                  onSave({ sessionNamingModel: value === "" ? null : value })
+                }
+              />
+            }
+          />
+          {onToggleTool ? (
+            <SettingsDataRow settingId="models.enabled-tools">
+              <div className="m3-title-small-emph text-foreground">
+                Enabled tools
+              </div>
+              <div className="mt-1 text-ui-sm leading-5 text-foreground-subtle">
+                The tools new sessions start with — empty = all tools
+              </div>
+              {tools.length === 0 ? (
+                <div className="mt-2.5 text-ui-sm text-foreground-subtlest">
+                  Loading…
+                </div>
+              ) : (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {tools.map((name) => {
+                    const checked = settings.enabledTools.includes(name);
+                    return (
+                      <label
+                        key={name}
+                        className={cn(
+                          "m3-morph-toggle inline-flex h-7 cursor-pointer select-none items-center gap-1.5 rounded-[8px] border px-2.5 text-ui-sm transition-[background-color,color,border-color,border-radius] duration-150 focus-within:ring-2 focus-within:ring-ring/50",
+                          checked
+                            ? "border-transparent bg-m3-secondary-container font-medium text-m3-on-secondary-container"
+                            : "border-m3-outline-variant bg-m3-surface-low text-foreground hover:bg-hover",
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          aria-label={`Enable tool ${name}`}
+                          onChange={() => onToggleTool(name)}
+                          className="sr-only"
+                        />
+                        {checked ? <Check className="size-3.5 shrink-0" /> : null}
+                        <span>{name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </SettingsDataRow>
+          ) : null}
         </SettingsGroupCard>
       </div>
-      <SettingsGroupCard>
-        {settings.providers.length === 0 ? (
-          <div className="px-4 py-3 text-ui-base text-foreground-subtle">
-            No providers yet — add one to connect a model provider.
-          </div>
-        ) : (
-          settings.providers.map((provider, index) => (
-            <ProviderRow
-              key={provider.id}
-              provider={provider}
-              modelCount={models.filter((m) => m.provider === provider.id).length}
-              budget={budgets[provider.id]}
-              onCommitField={(patch) => onCommitField(index, patch)}
-              onRefresh={() => onRefresh(provider.id)}
-              onRemove={() => onRemove(provider.id)}
-            />
-          ))
-        )}
-      </SettingsGroupCard>
+      <div data-setting-id="models.providers">
+        <SettingsGroupCard>
+          {settings.providers.length === 0 ? (
+            <div className="px-4 py-3 text-ui-base text-foreground-subtle">
+              No providers yet — add one to connect a model provider.
+            </div>
+          ) : (
+            settings.providers.map((provider, index) => (
+              <ProviderRow
+                key={provider.id}
+                provider={provider}
+                modelCount={models.filter((m) => m.provider === provider.id).length}
+                budget={budgets[provider.id]}
+                onCommitField={(patch) => onCommitField(index, patch)}
+                onRefresh={() => onRefresh(provider.id)}
+                onRemove={() => onRemove(provider.id)}
+              />
+            ))
+          )}
+        </SettingsGroupCard>
+      </div>
       {/* (ADR 0024) The quick-add block. Eight featured providers are one-click
           logo buttons; the other twelve catalog templates sit behind a "More
           providers…" select (value is always `""`, so it always shows its

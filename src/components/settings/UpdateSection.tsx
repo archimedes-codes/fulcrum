@@ -1,5 +1,6 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
+import { CheckIcon, CopyIcon } from "lucide-react";
 import { getAppInfo } from "@/lib/version";
 import {
   getAutoCheck,
@@ -53,9 +54,12 @@ function lastCheckedLabel(at: number | null): string {
  * its 12-hour cadence and the offer it finds is waiting when the user comes back.
  */
 export default function UpdateSection(): ReactElement {
-  // The version row's only source (`getAppInfo` — the same read the rest of
-  // the settings use; there is no second version string in the UI).
+  // The version + platform rows' only source (`getAppInfo` — the same read the
+  // rest of the settings use; there is no second version string in the UI).
   const [version, setVersion] = useState<string | null>(null);
+  const [platform, setPlatform] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const phase = useSyncExternalStore(subscribe, getPhase);
   // The switch and the last-checked line both read the store, so a background
   // answer re-renders the line and a toggle re-renders the switch.
@@ -68,56 +72,118 @@ export default function UpdateSection(): ReactElement {
     let alive = true;
     getAppInfo()
       .then((info) => {
-        if (alive) setVersion(info.version);
+        if (alive) {
+          setVersion(info.version);
+          setPlatform(info.platform);
+        }
       })
       .catch(() => {});
     return () => {
       alive = false;
+      if (copiedTimerRef.current !== null) {
+        clearTimeout(copiedTimerRef.current);
+      }
     };
   }, []);
 
+  const handleCopyDiagnostics = () => {
+    const payload = JSON.stringify(
+      {
+        app: "Fulcrum",
+        version: version ?? "unknown",
+        platform: platform ?? "unknown",
+        autoUpdateCheck: autoCheck,
+        updatePhase: phase.kind,
+      },
+      null,
+      2,
+    );
+    void navigator.clipboard?.writeText(payload).catch(() => {});
+    setCopied(true);
+    if (copiedTimerRef.current !== null) {
+      clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = setTimeout(() => {
+      setCopied(false);
+      copiedTimerRef.current = null;
+    }, 2000);
+  };
+
   return (
-    <SettingsGroupCard>
-      <SettingsRow
-        label="Version"
-        description="The build you are running."
-        control={<SettingsBadge>{version ?? "unknown"}</SettingsBadge>}
-      />
-      <SettingsRow
-        label="Updates"
-        description="Fulcrum checks for updates in the background. Nothing is downloaded without a click."
-        detail={<UpdateStatus phase={phase} />}
-        control={
-          <UpdateControl
-            phase={phase}
-            onCheck={() => {
-              void runCheck({ silent: false });
-            }}
-            onInstall={(available, notes, releaseUrl) => {
-              void runInstall(available, notes, releaseUrl);
-            }}
-            onRestart={restartApp}
-          />
-        }
-      />
-      {phase.kind === "installing" ? <UpdateProgressRow phase={phase} /> : null}
-      <SettingsRow
-        label="Check for updates automatically"
-        description="Every 12 hours. Updates are never downloaded or installed without your click."
-        control={
-          <Switch
-            checked={autoCheck}
-            aria-label="Check for updates automatically"
-            onCheckedChange={setAutoCheck}
-          />
-        }
-      />
-      <SettingsDataRow>
-        <p className="text-ui-base text-foreground-subtle">
-          {lastCheckedLabel(lastCheckedAt)}
-        </p>
-      </SettingsDataRow>
-    </SettingsGroupCard>
+    <div className="space-y-4">
+      <SettingsGroupCard>
+        <SettingsRow
+          settingId="updates.version"
+          label="Version"
+          description="The build you are running."
+          control={<SettingsBadge>{version ?? "unknown"}</SettingsBadge>}
+        />
+        <SettingsRow
+          settingId="updates.check"
+          label="Updates"
+          description="Fulcrum checks for updates in the background. Nothing is downloaded without a click."
+          detail={<UpdateStatus phase={phase} />}
+          control={
+            <UpdateControl
+              phase={phase}
+              onCheck={() => {
+                void runCheck({ silent: false });
+              }}
+              onInstall={(available, notes, releaseUrl) => {
+                void runInstall(available, notes, releaseUrl);
+              }}
+              onRestart={restartApp}
+            />
+          }
+        />
+        {phase.kind === "installing" ? <UpdateProgressRow phase={phase} /> : null}
+        <SettingsRow
+          settingId="updates.auto-check"
+          label="Check for updates automatically"
+          description="Every 12 hours. Updates are never downloaded or installed without your click."
+          control={
+            <Switch
+              checked={autoCheck}
+              aria-label="Check for updates automatically"
+              onCheckedChange={setAutoCheck}
+            />
+          }
+        />
+        <SettingsDataRow>
+          <p className="text-ui-base text-foreground-subtle">
+            {lastCheckedLabel(lastCheckedAt)}
+          </p>
+        </SettingsDataRow>
+      </SettingsGroupCard>
+
+      <SettingsGroupCard>
+        <SettingsRow
+          settingId="updates.diagnostics"
+          label="Diagnostics"
+          description={`Fulcrum ${version ?? "unknown"} · Platform: ${platform ?? "unknown"}. Copies a redacted summary for bug reports.`}
+          control={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleCopyDiagnostics}
+            >
+              {copied ? (
+                <>
+                  <CheckIcon className="size-3.5" />
+                  Copied
+                </>
+              ) : (
+                <>
+                  <CopyIcon className="size-3.5" />
+                  Copy diagnostics
+                </>
+              )}
+            </Button>
+          }
+        />
+      </SettingsGroupCard>
+    </div>
   );
 }
 

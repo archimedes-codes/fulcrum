@@ -144,18 +144,7 @@ describe("SettingsPage — the Updates entry carries the update dot (ADR 0121)",
 });
 
 describe("SettingsPage — pendingSettingsSection navigation", () => {
-  it("CONSUMES a section name that no longer exists, and clears the request", async () => {
-    // THE DOOR'S FAILURE MODE, and it is a live path rather than a defensive one.
-    // `"email"` used to name a real section — `EmailSection`, the mail↔Space
-    // link-rules editor — and that section is GONE with the link surface, so a
-    // request naming it must not strand the page. Before the guard was widened to
-    // `pendingSettingsSection &&` (rather than `isSettingsSection(…)` ALONE), an
-    // unknown name was left IN the store: the effect re-fired on every later
-    // render and the door stayed half-open forever.
-    //
-    // What this pins is the CONSUME half and nothing about which section renders:
-    // the request is cleared, and the page is on its DEFAULT section rather than
-    // blank or stuck.
+  it("maps legacy 'email' pendingSettingsSection to Accounts and clears the request", async () => {
     useAppMode.getState().requestSettingsSection("email");
     expect(useAppMode.getState().pendingSettingsSection).toBe("email");
 
@@ -163,20 +152,29 @@ describe("SettingsPage — pendingSettingsSection navigation", () => {
     await act(async () => {});
 
     expect(useAppMode.getState().pendingSettingsSection).toBeNull();
-    // The page still rendered SOMETHING: the General section is the default, so
-    // an unknown request must not leave the content area empty.
-    expect(screen.getByTestId("settings-content")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Accounts" })).toBeTruthy();
   });
 
-  it("a valid section name still selects it and clears the request", async () => {
-    // The other half of the same effect, so the guard above cannot be satisfied
-    // by "always clear, never select".
-    useAppMode.getState().requestSettingsSection("general");
+  it("CONSUMES an unknown section name, clears the request, and stays on default General", async () => {
+    useAppMode.getState().requestSettingsSection("nonexistent-section");
+    expect(useAppMode.getState().pendingSettingsSection).toBe(
+      "nonexistent-section",
+    );
 
     render(<SettingsPage onReturnToWorkspace={() => {}} />);
     await act(async () => {});
 
     expect(useAppMode.getState().pendingSettingsSection).toBeNull();
-    expect(screen.getByTestId("settings-content")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "General" })).toBeTruthy();
+  });
+
+  it("a valid section name selects it and clears the request", async () => {
+    useAppMode.getState().requestSettingsSection("reading");
+
+    render(<SettingsPage onReturnToWorkspace={() => {}} />);
+    await act(async () => {});
+
+    expect(useAppMode.getState().pendingSettingsSection).toBeNull();
+    expect(screen.getByRole("heading", { name: "Reading" })).toBeTruthy();
   });
 });

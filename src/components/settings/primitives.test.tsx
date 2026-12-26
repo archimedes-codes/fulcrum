@@ -450,14 +450,13 @@ describe("the settings data-row shell is spelled once (Finding 6b's acceptance)"
     "src/components/settings/ProviderSection.tsx",
     "src/components/settings/McpSection.tsx",
     "src/components/settings/SessionsSection.tsx",
-    "src/components/settings/GeneralSection.tsx",
     "src/components/settings/UpdateSection.tsx",
   ];
 
   it("only primitives.tsx spells the row shell; every section imports it", () => {
     // Vacuity guard first (an empty list would make the filter below pass for the
     // wrong reason — the lesson `themeTokens.test.ts` records).
-    expect(FILES).toHaveLength(6);
+    expect(FILES).toHaveLength(5);
     const spellers = FILES.filter((file) =>
       // The shell minus `first:border-t-0`, so the gate also catches a section
       // that keeps the padding and drops the first-row reset.
@@ -491,10 +490,7 @@ describe("the settings data-row shell is spelled once (Finding 6b's acceptance)"
     //
     // Asserted on the SOURCE because neither file has a test of its own and
     // `SettingsPage.test.tsx` locates rows positionally, not by class list.
-    for (const file of [
-      "src/components/settings/GeneralSection.tsx",
-      "src/components/settings/UpdateSection.tsx",
-    ]) {
+    for (const file of ["src/components/settings/UpdateSection.tsx"]) {
       const source = stripJsComments(readFileSync(file, "utf8"));
       // The primitive is used…
       expect(source, file).toContain("<SettingsDataRow>");

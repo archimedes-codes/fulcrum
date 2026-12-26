@@ -36,7 +36,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import {
   SettingsBadge,
   SettingsDataRow,
@@ -325,7 +324,7 @@ export default function PermissionsSection({
           label="Reads"
           description={
             <>
-              Reading files outside the boundary (the Space folder and the
+              Reading files outside the boundary (the workspace folder and the
               skill/agent directories). "Don't ask me" = no prompt and no log;
               "Ask me" prompts for each read outside the boundary; "Sandboxed"
               refuses it.
@@ -374,7 +373,7 @@ export default function PermissionsSection({
               this policy). The default, "Don't ask me", runs commands anywhere
               on the machine with no prompt.
               {shellSandboxAvailable && shellSandboxSupported
-                ? " Sandboxed runs them inside an OS sandbox (Landlock) confined to your Space folder and the system temp dirs (/tmp, /var/tmp): writes stay inside those, system files stay readable, and there are no network rules."
+                ? " Sandboxed runs them inside an OS sandbox (Landlock) confined to your workspace folder and the system temp dirs (/tmp, /var/tmp): writes stay inside those, system files stay readable, and there are no network rules."
                 : null}
               {/* (ADR 0030 Task 5) Linux without Landlock: the tier is greyed
                   out and the reason is stated — the honest sentence is that
@@ -394,19 +393,6 @@ export default function PermissionsSection({
           onChange={(value) => savePolicy("shell", value)}
           hideSandbox={!shellSandboxAvailable}
           sandboxDisabled={!shellSandboxSupported}
-        />
-        <SettingsRow
-          label="Trust new Spaces by default"
-          description="New Spaces start trusted (skip permission prompts). A trusted Space's agent can also write its own instruction directories without asking — deny those paths with a rule above if you want that to still prompt."
-          control={
-            <Switch
-              checked={settings.defaultTrustNewSpaces}
-              aria-label="Trust new Spaces by default"
-              onCheckedChange={(checked) =>
-                onSave({ defaultTrustNewSpaces: checked })
-              }
-            />
-          }
         />
         {/* The scope copy the bash decision REQUIRES (not optional prose):
             the rules panel must not imply bash is covered — it is not, and
