@@ -263,6 +263,11 @@ describe("MailThreadList r shortcut on a draft", () => {
         swipeLeftFull: "trash",
         swipeMouseEnabled: false,
         markReadMode: "immediately",
+        writeLikeMe: false,
+        answerTokenLimit: 10_000,
+        mailAiModel: null,
+        lastTranslateLanguage: null,
+        voiceAcknowledgedHosts: [],
       },
     });
     render(<MailThreadList />);
@@ -424,6 +429,11 @@ describe("MailThreadList junk actions", () => {
     swipeLeftFull: "trash",
     swipeMouseEnabled: false,
     markReadMode: "immediately",
+    writeLikeMe: false,
+    answerTokenLimit: 10_000,
+    mailAiModel: null,
+    lastTranslateLanguage: null,
+    voiceAcknowledgedHosts: [],
   };
 
   beforeEach(() => {

@@ -27,6 +27,7 @@ use crate::mail::auth::{
 };
 use crate::mail::blobs::sanitize_path_segment;
 pub use crate::mail::blobs::DownloadedAttachment;
+use crate::mail::compose_ai::ComposeAssistCancelRegistry;
 use crate::mail::db::MailDb;
 use crate::mail::error::MailError;
 use crate::mail::jmap::{JmapProvider, FASTMAIL_SESSION_URL};
@@ -84,6 +85,7 @@ pub struct MailService {
     provider_locks: AccountLockMap,
     sync_locks: AccountLockMap,
     sync_cancel: CancellationToken,
+    compose_cancel: ComposeAssistCancelRegistry,
     account_cancels: std::sync::Mutex<HashMap<String, CancellationToken>>,
     inbox_repaired_accounts: std::sync::Mutex<HashSet<String>>,
     sync_tasks: tokio::sync::Mutex<Vec<JoinHandle<()>>>,
@@ -150,6 +152,7 @@ impl MailService {
             provider_locks: std::sync::Mutex::new(HashMap::new()),
             sync_locks: std::sync::Mutex::new(HashMap::new()),
             sync_cancel: CancellationToken::new(),
+            compose_cancel: ComposeAssistCancelRegistry::new(),
             account_cancels: std::sync::Mutex::new(HashMap::new()),
             inbox_repaired_accounts: std::sync::Mutex::new(HashSet::new()),
             sync_tasks: tokio::sync::Mutex::new(Vec::new()),
@@ -178,6 +181,10 @@ impl MailService {
 
     pub(crate) fn notification_delivery(&self) -> Option<&Delivery> {
         self.notification_delivery.get()
+    }
+
+    pub fn compose_cancel(&self) -> &ComposeAssistCancelRegistry {
+        &self.compose_cancel
     }
 
     #[cfg(test)]

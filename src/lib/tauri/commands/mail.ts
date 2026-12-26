@@ -6,9 +6,11 @@
  * stays strictly balanced in both directions.
  */
 
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import type { SessionInfo } from "../types";
 import type {
+  ComposeAssistEvent,
+  ComposeAssistRequest,
   DownloadedAttachment,
   DraftAttachment,
   DraftInput,
@@ -26,6 +28,7 @@ import type {
   QuickDraftResult,
   SavedDraft,
   SmartCategory,
+  TestAiWritingResult,
   ThreadSummaryResult,
   TranslationResult,
 } from "../mailTypes";
@@ -318,5 +321,28 @@ export async function mailListSnoozes(
   accountId: string,
 ): Promise<MailSnoozeEntry[]> {
   return invoke<MailSnoozeEntry[]>("mail_list_snoozes", { accountId });
+}
+
+export async function mailComposeAssist(
+  request: ComposeAssistRequest,
+  onEvent: (event: ComposeAssistEvent) => void,
+): Promise<void> {
+  const channel = new Channel<ComposeAssistEvent>();
+  channel.onmessage = onEvent;
+  return invoke("mail_compose_assist", { request, onEvent: channel });
+}
+
+export async function mailCancelComposeAssist(
+  requestId: string,
+): Promise<void> {
+  return invoke("mail_cancel_compose_assist", { requestId });
+}
+
+export async function mailTestAiWriting(
+  modelOverride?: string | null,
+): Promise<TestAiWritingResult> {
+  return invoke<TestAiWritingResult>("mail_test_ai_writing", {
+    modelOverride: modelOverride ?? null,
+  });
 }
 

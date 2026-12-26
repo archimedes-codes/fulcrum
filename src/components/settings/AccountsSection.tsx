@@ -40,6 +40,11 @@ export const DEFAULT_MAIL_SETTINGS: MailSettings = {
   swipeLeftFull: "trash",
   swipeMouseEnabled: false,
   markReadMode: "immediately",
+  writeLikeMe: false,
+  answerTokenLimit: 10_000,
+  mailAiModel: null,
+  lastTranslateLanguage: null,
+  voiceAcknowledgedHosts: [],
 };
 
 /** Merge a potentially null or partial `MailSettings` over complete defaults. */

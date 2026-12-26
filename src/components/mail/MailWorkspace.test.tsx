@@ -292,6 +292,11 @@ const DEFAULT_SETTINGS: MailSettings = {
   swipeLeftFull: "trash",
   swipeMouseEnabled: false,
   markReadMode: "immediately",
+  writeLikeMe: false,
+  answerTokenLimit: 10_000,
+  mailAiModel: null,
+  lastTranslateLanguage: null,
+  voiceAcknowledgedHosts: [],
 };
 
 const OUTBOX_1: OutboxEntry = {

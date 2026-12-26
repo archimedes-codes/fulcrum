@@ -510,6 +510,28 @@ pub fn install_gtk_bridge(app: &tauri::App) {
     }
 }
 
+/// Returns the configured `productName` when present and non-blank.
+pub(crate) fn resolved_product_name(config: &tauri::Config) -> Option<&str> {
+    config
+        .product_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+/// Syncs the `"main"` window title from `productName` so a `--config` overlay
+/// (e.g. `make dev` setting `"productName": "FulcrumDev"`) updates the
+/// native window title without having to duplicate the `app.windows` array in
+/// the overlay (RFC 7396 merge replaces arrays wholesale).
+pub(crate) fn sync_main_window_title<R: tauri::Runtime>(app: &tauri::App<R>) {
+    use tauri::Manager;
+    if let Some(name) = resolved_product_name(app.config()) {
+        if let Some(main_win) = app.get_webview_window("main") {
+            let _ = main_win.set_title(name);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -858,5 +880,36 @@ mod tests {
         assert!(!guard.should_reload(t0 + Duration::from_secs(15)));
         // Once the first reload ages out of the 30s window, recovery is allowed again.
         assert!(guard.should_reload(t0 + Duration::from_secs(31)));
+    }
+
+    #[test]
+    fn resolved_product_name_returns_non_blank_override_and_ignores_empty() {
+        let mut ctx: tauri::Context<tauri::test::MockRuntime> =
+            tauri::test::mock_context(tauri::test::noop_assets());
+        ctx.config_mut().product_name = Some("FulcrumDev".into());
+        assert_eq!(resolved_product_name(ctx.config()), Some("FulcrumDev"));
+
+        ctx.config_mut().product_name = Some("   ".into());
+        assert_eq!(resolved_product_name(ctx.config()), None);
+
+        ctx.config_mut().product_name = None;
+        assert_eq!(resolved_product_name(ctx.config()), None);
+    }
+
+    #[test]
+    fn sync_main_window_title_tolerates_missing_or_present_main_window() {
+        let mut ctx = tauri::test::mock_context(tauri::test::noop_assets());
+        ctx.config_mut().product_name = Some("FulcrumDev".into());
+        let app = tauri::test::mock_builder()
+            .build(ctx)
+            .expect("mock app should build");
+        // No "main" window yet — must be a safe no-op.
+        sync_main_window_title(&app);
+
+        let _win = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .title("Fulcrum")
+            .build()
+            .expect("main window should build");
+        sync_main_window_title(&app);
     }
 }

@@ -8,6 +8,7 @@
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use tokio_util::sync::CancellationToken;
 
 use crate::agent::errors::SessionError;
 use crate::agent::harness::provider::{
@@ -17,6 +18,50 @@ use crate::agent::harness::ModelKey;
 use crate::config::load_settings;
 
 use super::{resolve_composed_model, resolve_native_model, SessionManager};
+
+/// Options for [`SessionManager::run_single_turn_stream`].
+pub struct SingleTurnStreamOptions<'a> {
+    pub model_override: Option<&'a str>,
+    pub session_tag: &'a str,
+    pub timeout: Duration,
+    pub max_tokens: Option<u32>,
+    pub temperature: Option<f32>,
+}
+
+/// Completed outcome of [`SessionManager::run_single_turn_stream`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SingleTurnStreamResult {
+    pub text: String,
+    pub model_used: String,
+    pub cut: bool,
+}
+
+/// Returns `true` when `base_url` points at a local loopback endpoint
+/// (`localhost`, `127.*`, or `[::1]`) where local inference servers such as
+/// Ollama or LM Studio legitimately run without an API key.
+pub(crate) fn is_loopback_base_url(base_url: &str) -> bool {
+    let lower = base_url.trim().to_ascii_lowercase();
+    for prefix in ["http://localhost", "https://localhost"] {
+        if let Some(rest) = lower.strip_prefix(prefix) {
+            if rest.is_empty() || rest.starts_with(':') || rest.starts_with('/') {
+                return true;
+            }
+        }
+    }
+    for prefix in ["http://127.", "https://127."] {
+        if lower.starts_with(prefix) {
+            return true;
+        }
+    }
+    for prefix in ["http://[::1]", "https://[::1]"] {
+        if let Some(rest) = lower.strip_prefix(prefix) {
+            if rest.is_empty() || rest.starts_with(':') || rest.starts_with('/') {
+                return true;
+            }
+        }
+    }
+    false
+}
 
 impl SessionManager {
     /// Runs a single-turn, tool-less completion against the resolved model and
@@ -74,7 +119,7 @@ impl SessionManager {
             None => resolve_native_model(&catalog, &settings.default_model),
         }?;
         let model_label = ModelKey::from(&model).to_string();
-        if model.api_key.is_empty() {
+        if model.api_key.is_empty() && !is_loopback_base_url(&model.base_url) {
             return Err(SessionError::Command {
                 error: format!("no configured API key for model `{model_label}`"),
             });
@@ -174,6 +219,148 @@ impl SessionManager {
         }
 
         Ok((text, model_label))
+    }
+
+    /// Runs a strictly tool-less, streaming single-turn completion with
+    /// cooperative cancellation and per-delta callback.
+    ///
+    /// Unlike [`Self::run_single_turn_with_model_id`], `FinishReason::Length`
+    /// returns `Ok(SingleTurnStreamResult { text, model_used, cut: true })` so
+    /// streaming prose callers (such as compose assist) can keep partial text
+    /// and surface a truncation hint instead of discarding the draft.
+    pub async fn run_single_turn_stream<F>(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        opts: SingleTurnStreamOptions<'_>,
+        cancel: CancellationToken,
+        mut on_delta: F,
+    ) -> Result<SingleTurnStreamResult, SessionError>
+    where
+        F: FnMut(&str) + Send,
+    {
+        if cancel.is_cancelled() {
+            return Err(SessionError::Command {
+                error: "cancelled".to_string(),
+            });
+        }
+
+        let catalog = self.effective_catalog(None, true).await;
+        let settings = load_settings(&self.config_dir);
+        let requested = opts.model_override.map(str::trim).filter(|k| !k.is_empty());
+        let model = match requested {
+            Some(key) => resolve_composed_model(&catalog, key)
+                .or_else(|| catalog.models.iter().find(|m| m.id == key).cloned())
+                .map_or_else(
+                    || resolve_native_model(&catalog, &settings.default_model),
+                    Ok,
+                ),
+            None => resolve_native_model(&catalog, &settings.default_model),
+        }?;
+        let model_label = ModelKey::from(&model).to_string();
+        if model.api_key.is_empty() && !is_loopback_base_url(&model.base_url) {
+            return Err(SessionError::Command {
+                error: format!("no configured API key for model `{model_label}`"),
+            });
+        }
+
+        let mut messages = Vec::with_capacity(2);
+        if !system_prompt.trim().is_empty() {
+            messages.push(ChatMessage {
+                role: ChatRole::System,
+                content: MessageContent::Text(system_prompt.to_string()),
+                tool_call_id: None,
+                tool_calls: None,
+            });
+        }
+        messages.push(ChatMessage {
+            role: ChatRole::User,
+            content: MessageContent::Text(user_prompt.to_string()),
+            tool_call_id: None,
+            tool_calls: None,
+        });
+
+        let request = ModelRequest {
+            model: model.id.clone(),
+            messages,
+            tools: Vec::new(),
+            options: ModelOptions {
+                temperature: opts.temperature,
+                max_tokens: opts.max_tokens,
+                reasoning_effort: None,
+                stream: true,
+            },
+            session_id: Some(format!("mail-{}", opts.session_tag)),
+        };
+
+        let provider = (self.provider_factory)(&model);
+        let timeout = opts.timeout;
+        let (text, finish) = tokio::time::timeout(timeout, async {
+            let mut stream = tokio::select! {
+                biased;
+                _ = cancel.cancelled() => {
+                    return Err(SessionError::Command {
+                        error: "cancelled".to_string(),
+                    });
+                }
+                res = provider.complete(&request) => {
+                    res.map_err(|e| SessionError::Command {
+                        error: e.to_string(),
+                    })?
+                }
+            };
+            let mut text = String::new();
+            let finish = loop {
+                tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => {
+                        return Err(SessionError::Command {
+                            error: "cancelled".to_string(),
+                        });
+                    }
+                    evt = stream.next() => {
+                        match evt {
+                            Some(ProviderEvent::TextDelta(delta)) => {
+                                if !delta.is_empty() {
+                                    on_delta(&delta);
+                                    text.push_str(&delta);
+                                }
+                            }
+                            Some(ProviderEvent::Done(finish)) => break finish,
+                            Some(ProviderEvent::Error(e)) => {
+                                return Err(SessionError::Command {
+                                    error: e.to_string(),
+                                });
+                            }
+                            Some(_) => {}
+                            None => {
+                                return Err(SessionError::Command {
+                                    error: "single-turn stream ended without a finish_reason"
+                                        .to_string(),
+                                });
+                            }
+                        }
+                    }
+                }
+            };
+            Ok::<_, SessionError>((text, finish))
+        })
+        .await
+        .map_err(|_| SessionError::Command {
+            error: format!("single-turn request timed out after {timeout:?}"),
+        })??;
+
+        if finish == FinishReason::Error {
+            return Err(SessionError::Command {
+                error: "single-turn provider finished with error".to_string(),
+            });
+        }
+
+        Ok(SingleTurnStreamResult {
+            text,
+            model_used: model_label,
+            cut: finish == FinishReason::Length,
+        })
     }
 }
 

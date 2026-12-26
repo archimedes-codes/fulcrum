@@ -378,8 +378,14 @@ fn default_swipe_left_full() -> MailSwipeAction {
     MailSwipeAction::Trash
 }
 
+pub const DEFAULT_ANSWER_TOKEN_LIMIT: u32 = 10_000;
+
 fn default_mark_read_mode() -> MailMarkReadMode {
     MailMarkReadMode::Immediately
+}
+
+fn default_answer_token_limit() -> u32 {
+    DEFAULT_ANSWER_TOKEN_LIMIT
 }
 
 /// User-configurable mail behavior and local cache bounds.
@@ -428,6 +434,22 @@ pub struct MailSettings {
     /// 3-way timing policy for marking an opened conversation as read.
     #[serde(default = "default_mark_read_mode")]
     pub mark_read_mode: MailMarkReadMode,
+    /// Opt-in "Write like me" voice sampling from the user's recent sent mail.
+    #[serde(default)]
+    pub write_like_me: bool,
+    /// Maximum output tokens requested for compose-assist completions.
+    #[serde(default = "default_answer_token_limit")]
+    pub answer_token_limit: u32,
+    /// Optional model override for Mail AI compose assist.
+    #[serde(default)]
+    pub mail_ai_model: Option<String>,
+    /// Last target language selected for inline compose translation.
+    #[serde(default)]
+    pub last_translate_language: Option<String>,
+    /// Remote provider hostnames the user has explicitly acknowledged for
+    /// sending "Write like me" voice excerpts.
+    #[serde(default)]
+    pub voice_acknowledged_hosts: Vec<String>,
 }
 
 impl Default for MailSettings {
@@ -448,6 +470,11 @@ impl Default for MailSettings {
             swipe_left_full: default_swipe_left_full(),
             swipe_mouse_enabled: false,
             mark_read_mode: default_mark_read_mode(),
+            write_like_me: false,
+            answer_token_limit: DEFAULT_ANSWER_TOKEN_LIMIT,
+            mail_ai_model: None,
+            last_translate_language: None,
+            voice_acknowledged_hosts: Vec::new(),
         }
     }
 }

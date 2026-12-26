@@ -280,6 +280,11 @@ export interface MailSettings {
   swipeLeftFull: MailSwipeAction;
   swipeMouseEnabled: boolean;
   markReadMode: MailMarkReadMode;
+  writeLikeMe: boolean;
+  answerTokenLimit: number;
+  mailAiModel: string | null;
+  lastTranslateLanguage: string | null;
+  voiceAcknowledgedHosts: string[];
 }
 
 export interface DownloadedAttachment {
@@ -378,4 +383,45 @@ export interface QuickDraftResult {
 export interface OpenSpaceSessionResult {
   session: SessionInfo;
   seedPrompt: string;
+}
+
+export type ComposeTone =
+  | "friendlier"
+  | "moreFormal"
+  | "moreDirect"
+  | "moreConfident";
+
+export type ComposeAssistAction =
+  | { kind: "reply"; instruction?: string | null }
+  | { kind: "write"; instruction: string }
+  | { kind: "improve" }
+  | { kind: "fixGrammar" }
+  | { kind: "shorten" }
+  | { kind: "expand" }
+  | { kind: "changeTone"; tone: ComposeTone }
+  | { kind: "translate"; language: string }
+  | { kind: "ask"; instruction: string };
+
+export interface ComposeAssistRequest {
+  requestId: string;
+  accountId: string;
+  threadId?: string | null;
+  subject?: string | null;
+  to: string[];
+  draftText: string;
+  selectedText?: string | null;
+  action: ComposeAssistAction;
+  modelOverride?: string | null;
+}
+
+export type ComposeAssistEvent =
+  | { kind: "voiceUsed"; count: number }
+  | { kind: "delta"; text: string }
+  | { kind: "done"; text: string; cut: boolean; modelUsed: string }
+  | { kind: "error"; message: string };
+
+export interface TestAiWritingResult {
+  fixedText: string;
+  modelUsed: string;
+  cut: boolean;
 }

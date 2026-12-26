@@ -282,6 +282,11 @@ export type {
   PhishingCheckResult,
   QuickDraftResult,
   OpenSpaceSessionResult,
+  ComposeTone,
+  ComposeAssistAction,
+  ComposeAssistRequest,
+  ComposeAssistEvent,
+  TestAiWritingResult,
 } from "./tauri/mailTypes";
 
 export {
@@ -418,6 +423,9 @@ export {
   mailTranslateMessage,
   mailCheckPhishing,
   mailQuickDraftReply,
+  mailComposeAssist,
+  mailCancelComposeAssist,
+  mailTestAiWriting,
   mailSnoozeThread,
   mailUnsnoozeThread,
   mailListSnoozes,

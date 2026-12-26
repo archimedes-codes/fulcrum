@@ -134,6 +134,9 @@ pub use errors::{
 };
 pub use interactive::PendingInteractive;
 pub use permission::{permission_key, PendingPermissions, PermissionOutcome};
+#[cfg(test)]
+pub(crate) use session::single_turn::is_loopback_base_url;
+pub use session::single_turn::{SingleTurnStreamOptions, SingleTurnStreamResult};
 pub use session::{
     user_message_payload, ClosedReason, EffectiveCatalog, ImagePayload, ProviderFactory,
     SessionManager, SessionManagerBuilder, StalledInfo, StopReason, MAX_IMAGE_BYTES,

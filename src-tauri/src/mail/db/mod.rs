@@ -212,6 +212,8 @@ CREATE TABLE IF NOT EXISTS mail_snoozes (
 
 CREATE INDEX IF NOT EXISTS idx_mail_messages_thread
     ON mail_messages(account_id, thread_id, received_at);
+CREATE INDEX IF NOT EXISTS idx_mail_messages_account_received
+    ON mail_messages(account_id, received_at DESC);
 CREATE INDEX IF NOT EXISTS idx_mail_threads_received
     ON mail_threads(account_id, last_received_at DESC);
 CREATE INDEX IF NOT EXISTS idx_mail_outbox_status_send_at
