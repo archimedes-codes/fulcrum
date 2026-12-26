@@ -199,6 +199,7 @@ export default function SwipeableThreadRow({
   const {
     containerRef,
     x,
+    activeSide,
     openSide,
     fullSwipeSide,
     isAnimating,
@@ -228,9 +229,9 @@ export default function SwipeableThreadRow({
   }
 
   const rightRevealed =
-    openSide === "right" || fullSwipeSide === "right" || isAnimating;
+    activeSide === "right" || openSide === "right" || fullSwipeSide === "right";
   const leftRevealed =
-    openSide === "left" || fullSwipeSide === "left" || isAnimating;
+    activeSide === "left" || openSide === "left" || fullSwipeSide === "left";
 
   return (
     <div
@@ -249,6 +250,7 @@ export default function SwipeableThreadRow({
           aria-hidden={!rightRevealed}
           className={cn(
             "absolute inset-y-0 left-0 flex items-center pl-1.5 transition-[width] duration-280",
+            !rightRevealed && "invisible pointer-events-none",
             fullSwipeSide === "right" ? "inset-x-0 px-1.5" : "w-[84px]",
           )}
         >
@@ -280,6 +282,7 @@ export default function SwipeableThreadRow({
           aria-hidden={!leftRevealed}
           className={cn(
             "absolute inset-y-0 right-0 flex items-center justify-end gap-1.5 pr-1.5 transition-[width] duration-280",
+            !leftRevealed && "invisible pointer-events-none",
             fullSwipeSide === "left"
               ? "inset-x-0 px-1.5"
               : leftActions.length >= 2

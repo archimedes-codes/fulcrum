@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { animate, useMotionValue, type MotionValue } from "motion/react";
+import {
+  animate,
+  useMotionValue,
+  useMotionValueEvent,
+  type MotionValue,
+} from "motion/react";
 
 const DEADZONE_PX = 6;
 const LOCK_RATIO = 1.5;
@@ -32,6 +37,7 @@ export interface UseThreadSwipeOptions {
 export interface UseThreadSwipeReturn {
   containerRef: React.RefObject<HTMLDivElement | null>;
   x: MotionValue<number>;
+  activeSide: SwipeSide;
   openSide: SwipeSide;
   fullSwipeSide: SwipeSide;
   isAnimating: boolean;
@@ -83,10 +89,21 @@ export function useThreadSwipe(
   const containerRef = useRef<HTMLDivElement | null>(null);
   const x = useMotionValue(0);
 
+  const [activeSide, setActiveSide] = useState<SwipeSide>(null);
   const [openSide, setOpenSide] = useState<SwipeSide>(null);
   const [fullSwipeSide, setFullSwipeSide] = useState<SwipeSide>(null);
   const [isAnimating, setIsAnimating] = useState(false);
   const [collapsing, setCollapsing] = useState(false);
+
+  const activeSideRef = useRef<SwipeSide>(null);
+  useMotionValueEvent(x, "change", (latest) => {
+    const next: SwipeSide =
+      latest > 0.5 ? "right" : latest < -0.5 ? "left" : null;
+    if (next !== activeSideRef.current) {
+      activeSideRef.current = next;
+      setActiveSide(next);
+    }
+  });
 
   const optsRef = useRef(options);
   optsRef.current = options;
@@ -519,6 +536,7 @@ export function useThreadSwipe(
   return {
     containerRef,
     x,
+    activeSide,
     openSide,
     fullSwipeSide,
     isAnimating,
