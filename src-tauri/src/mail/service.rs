@@ -707,7 +707,15 @@ impl MailService {
     }
 
     pub fn save_settings(&self, settings: &MailSettings) -> Result<(), MailError> {
-        self.db.save_settings(settings)
+        let prev = self.db.get_settings().unwrap_or_default();
+        self.db.save_settings(settings)?;
+        let window_widened = (settings.sync_days == 0 && prev.sync_days != 0)
+            || (prev.sync_days != 0 && settings.sync_days > prev.sync_days)
+            || settings.max_bootstrap_threads > prev.max_bootstrap_threads;
+        if window_widened {
+            self.db.clear_sync_cursors_preserve_watermarks()?;
+        }
+        Ok(())
     }
 
     pub fn mail_sidecar_session_ids(&self) -> Result<HashSet<String>, MailError> {

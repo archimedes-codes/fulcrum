@@ -254,8 +254,13 @@ impl JmapClient {
             }
         }
 
+        let recent_filter = if since_ms <= 0 {
+            json!({})
+        } else {
+            json!({"after": rfc3339(since_ms)})
+        };
         let recent_ids = self
-            .query_thread_ids_filtered(acc, json!({"after": rfc3339(since_ms)}), max_threads)
+            .query_thread_ids_filtered(acc, recent_filter, max_threads)
             .await?;
         for id in recent_ids {
             if seen_query_ids.insert(id.clone()) {

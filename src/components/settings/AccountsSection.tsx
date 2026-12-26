@@ -18,11 +18,41 @@ import { MutedCaption } from "@/components/MutedCaption";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   SettingsBadge,
   SettingsDataRow,
   SettingsGroupCard,
   SettingsRow,
 } from "./primitives";
+
+const SYNC_WINDOW_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: "30", label: "30 days" },
+  { value: "90", label: "90 days" },
+  { value: "180", label: "180 days" },
+  { value: "365", label: "1 year" },
+  { value: "730", label: "2 years" },
+  { value: "0", label: "All mail" },
+];
+
+const MAX_THREADS_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: "500", label: "500 threads" },
+  { value: "1000", label: "1,000 threads" },
+  { value: "2500", label: "2,500 threads" },
+  { value: "5000", label: "5,000 threads" },
+];
+
+const BLOB_CACHE_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: "128", label: "128 MB" },
+  { value: "256", label: "256 MB" },
+  { value: "512", label: "512 MB" },
+  { value: "1024", label: "1 GB" },
+];
 
 export const DEFAULT_MAIL_SETTINGS: MailSettings = {
   undoSendSecs: 8,
@@ -106,12 +136,14 @@ export default function AccountsSection(): ReactElement {
   const connectApiToken = useMail((s) => s.connectApiToken);
   const disconnectAccount = useMail((s) => s.disconnectAccount);
   const syncNow = useMail((s) => s.syncNow);
+  const saveSettings = useMail((s) => s.saveSettings);
 
   const [showTokenForm, setShowTokenForm] = useState(false);
   const [apiToken, setApiToken] = useState("");
   const [confirmDisconnectId, setConfirmDisconnectId] = useState<string | null>(
     null,
   );
+  const [backfilling, setBackfilling] = useState(false);
 
   useEffect(() => {
     if (!loadedOnce) {
@@ -135,7 +167,25 @@ export default function AccountsSection(): ReactElement {
     });
   };
 
-  const bootstrapSummary = `${effectiveSettings.syncDays} days / ${effectiveSettings.maxBootstrapThreads} threads · ${effectiveSettings.blobCacheMb} MB attachment cache`;
+  const updateSyncSettings = async (patch: Partial<MailSettings>) => {
+    const prev = effectiveSettings;
+    const next: MailSettings = { ...prev, ...patch };
+    const windowWidened =
+      (next.syncDays === 0 && prev.syncDays !== 0) ||
+      (prev.syncDays !== 0 && next.syncDays > prev.syncDays) ||
+      next.maxBootstrapThreads > prev.maxBootstrapThreads;
+    await saveSettings(next);
+    if (windowWidened && accounts.length > 0) {
+      setBackfilling(true);
+      try {
+        for (const acc of accounts) {
+          await syncNow(acc.id);
+        }
+      } finally {
+        setBackfilling(false);
+      }
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -345,13 +395,96 @@ export default function AccountsSection(): ReactElement {
       <SettingsGroupCard>
         <SettingsRow
           settingId="accounts.sync-window"
-          label="Bootstrap sync window"
-          description="Initial history window and local attachment blob cache budget."
-          controlLayout="wide"
+          label="Sync history window"
+          description={
+            backfilling
+              ? "Backfilling older conversations…"
+              : "How far back to sync mail locally. Increasing this backfills older mail right away."
+          }
           control={
-            <MutedCaption className="text-right">
-              {bootstrapSummary}
-            </MutedCaption>
+            <Select
+              value={String(effectiveSettings.syncDays)}
+              onValueChange={(value) => {
+                const days = Number(value);
+                if (Number.isFinite(days)) {
+                  void updateSyncSettings({ syncDays: days });
+                }
+              }}
+            >
+              <SelectTrigger
+                aria-label="Sync history window"
+                className="w-36"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SYNC_WINDOW_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
+        />
+        <SettingsRow
+          settingId="accounts.max-threads"
+          label="Max synced threads"
+          description="Maximum number of recent conversations cached locally per account."
+          control={
+            <Select
+              value={String(effectiveSettings.maxBootstrapThreads)}
+              onValueChange={(value) => {
+                const maxThreads = Number(value);
+                if (Number.isFinite(maxThreads)) {
+                  void updateSyncSettings({ maxBootstrapThreads: maxThreads });
+                }
+              }}
+            >
+              <SelectTrigger
+                aria-label="Max synced threads"
+                className="w-36"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {MAX_THREADS_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
+        />
+        <SettingsRow
+          settingId="accounts.blob-cache"
+          label="Attachment cache limit"
+          description="Maximum local disk space for cached email attachments."
+          control={
+            <Select
+              value={String(effectiveSettings.blobCacheMb)}
+              onValueChange={(value) => {
+                const mb = Number(value);
+                if (Number.isFinite(mb)) {
+                  void updateSyncSettings({ blobCacheMb: mb });
+                }
+              }}
+            >
+              <SelectTrigger
+                aria-label="Attachment cache limit"
+                className="w-36"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {BLOB_CACHE_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           }
         />
       </SettingsGroupCard>

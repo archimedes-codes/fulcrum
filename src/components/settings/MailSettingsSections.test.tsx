@@ -110,7 +110,13 @@ describe("AccountsSection", () => {
     expect(screen.getByText("alice@fastmail.com")).toBeTruthy();
     expect(screen.getByText("OS Keyring")).toBeTruthy();
     expect(
-      screen.getByText("90 days / 500 threads · 256 MB attachment cache"),
+      screen.getByRole("combobox", { name: "Sync history window" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("combobox", { name: "Max synced threads" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("combobox", { name: "Attachment cache limit" }),
     ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Sync now" }));

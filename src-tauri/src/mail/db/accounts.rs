@@ -252,22 +252,39 @@ impl MailDb {
 
     pub fn get_sync_state(&self, account_id: &str) -> Result<Option<MailSyncState>, MailError> {
         let conn = self.lock_conn();
-        conn.query_row(
-            "SELECT account_id, mailbox_state, thread_state, email_state, updated_at_ms
-             FROM mail_sync_state WHERE account_id = ?1",
-            params![account_id],
-            |row| {
-                Ok(MailSyncState {
-                    account_id: row.get(0)?,
-                    mailbox_state: row.get(1)?,
-                    thread_state: row.get(2)?,
-                    email_state: row.get(3)?,
-                    updated_at_ms: row.get(4)?,
-                })
-            },
+        let state = conn
+            .query_row(
+                "SELECT account_id, mailbox_state, thread_state, email_state, updated_at_ms
+                 FROM mail_sync_state WHERE account_id = ?1",
+                params![account_id],
+                |row| {
+                    Ok(MailSyncState {
+                        account_id: row.get(0)?,
+                        mailbox_state: row.get(1)?,
+                        thread_state: row.get(2)?,
+                        email_state: row.get(3)?,
+                        updated_at_ms: row.get(4)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(db_err)?;
+        // Empty cursors mean a history-window widening requested a fresh
+        // bootstrap sync while intentionally preserving `new_mail_watermark`.
+        Ok(state.filter(|s| !s.mailbox_state.is_empty()))
+    }
+
+    /// Clears JMAP delta cursors for all accounts while preserving each
+    /// account's `new_mail_watermark` so backfilling older history does not
+    /// trigger false new-mail notifications.
+    pub fn clear_sync_cursors_preserve_watermarks(&self) -> Result<(), MailError> {
+        let conn = self.lock_conn();
+        conn.execute(
+            "UPDATE mail_sync_state SET mailbox_state = '', thread_state = '', email_state = ''",
+            [],
         )
-        .optional()
-        .map_err(db_err)
+        .map_err(db_err)?;
+        Ok(())
     }
 
     pub fn set_sync_state(&self, state: &MailSyncState) -> Result<(), MailError> {

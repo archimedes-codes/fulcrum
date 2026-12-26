@@ -55,7 +55,11 @@ impl MailService {
         };
 
         let settings = self.db().get_settings()?;
-        let since_ms = current_time_ms().saturating_sub(i64::from(settings.sync_days) * MS_PER_DAY);
+        let since_ms = if settings.sync_days == 0 {
+            0
+        } else {
+            current_time_ms().saturating_sub(i64::from(settings.sync_days) * MS_PER_DAY)
+        };
         let existing_state = self.db().get_sync_state(account_id)?;
 
         let fetch_result = match existing_state {

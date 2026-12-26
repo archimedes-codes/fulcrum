@@ -112,9 +112,25 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     id: "accounts.sync-window",
     section: "accounts",
     sectionLabel: "Accounts",
-    label: "Bootstrap sync window",
-    description: "Initial history window and local attachment blob cache budget.",
-    keywords: ["sync", "cache", "days", "threads", "attachments", "storage"],
+    label: "Sync history window",
+    description: "How far back to sync mail locally.",
+    keywords: ["sync", "history", "window", "days", "year", "all mail", "backfill"],
+  },
+  {
+    id: "accounts.max-threads",
+    section: "accounts",
+    sectionLabel: "Accounts",
+    label: "Max synced threads",
+    description: "Maximum number of recent conversations cached locally per account.",
+    keywords: ["sync", "threads", "limit", "cache", "bootstrap"],
+  },
+  {
+    id: "accounts.blob-cache",
+    section: "accounts",
+    sectionLabel: "Accounts",
+    label: "Attachment cache limit",
+    description: "Maximum local disk space for cached email attachments.",
+    keywords: ["attachments", "blob", "cache", "storage", "disk", "mb", "gb"],
   },
 
   // Appearance
