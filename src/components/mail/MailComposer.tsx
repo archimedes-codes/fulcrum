@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Maximize2,
-  Minimize2,
-  Minus,
   Paperclip,
   Send,
   Sparkles,
@@ -20,10 +18,8 @@ import { useAppMode } from "../../store/appMode";
 import { useMail } from "../../store/mail";
 import { IpcErrorLine } from "../IpcErrorLine";
 import { cn } from "../lib/utils";
-import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { M3LoadingIndicator } from "../ui/M3LoadingIndicator";
 import {
   Select,
   SelectContent,
@@ -36,11 +32,14 @@ import {
   FORMAT_ACTIONS,
   applyMarkdownFormat,
   formatAddressesForInput,
-  formatAttachmentSize,
   parseAddressInput,
   seedAttachmentsFromDraft,
   type MailFormatKind,
 } from "./mailComposerHelpers";
+import {
+  MailComposerAttachments,
+  MailComposerHeader,
+} from "./MailComposerAttachments";
 import { MailComposeAiCard } from "./MailComposeAiCard";
 import { MailComposeAiMenu } from "./MailComposeAiMenu";
 import { useComposeAi } from "./useComposeAi";
@@ -416,56 +415,14 @@ export default function MailComposer({
             : "right-22 w-[min(clamp(560px,50vw,680px),calc(100vw-6.5rem))]"),
       )}
     >
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-m3-outline-variant/70 px-5 py-3">
-        <span className="min-w-0 truncate m3-title-medium-emph text-foreground">
-          {composerDraft.inReplyTo ? "Reply" : "New Message"}
-        </span>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {saveState === "saving" ? (
-            <MutedCaption className="rounded-full bg-m3-surface-high px-2.5 py-0.5">
-              Saving draft…
-            </MutedCaption>
-          ) : saveState === "saved" ? (
-            <MutedCaption className="rounded-full bg-m3-surface-high px-2.5 py-0.5">
-              Draft saved
-            </MutedCaption>
-          ) : null}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Minimize composer"
-            title="Minimize"
-            onClick={() => setMinimized(true)}
-          >
-            <Minus className="size-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={expanded ? "Restore composer size" : "Expand composer"}
-            title={expanded ? "Restore size" : "Expand"}
-            onClick={() => setExpanded((v) => !v)}
-          >
-            {expanded ? (
-              <Minimize2 className="size-3.5" />
-            ) : (
-              <Maximize2 className="size-3.5" />
-            )}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Close composer"
-            title="Close (keep draft)"
-            onClick={closeComposer}
-          >
-            <X className="size-3.5" />
-          </Button>
-        </div>
-      </header>
+      <MailComposerHeader
+        isReply={Boolean(composerDraft.inReplyTo)}
+        saveState={saveState}
+        expanded={expanded}
+        onMinimize={() => setMinimized(true)}
+        onToggleExpand={() => setExpanded((v) => !v)}
+        onClose={closeComposer}
+      />
 
       {draftAgentNotice ? (
         <div
@@ -649,44 +606,11 @@ export default function MailComposer({
         </div>
       ) : null}
 
-      {attachments.length > 0 || uploadingCount > 0 ? (
-        <div
-          data-testid="mail-composer-attachments"
-          className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-m3-outline-variant/60 px-5 py-2.5"
-        >
-          {attachments.map((att) => (
-            <span
-              key={att.blobId}
-              className="inline-flex max-w-64 items-center gap-1.5 rounded-[8px] border border-m3-outline-variant bg-m3-surface-low px-2.5 py-1 text-ui-xs text-foreground"
-            >
-              <Paperclip className="size-3 shrink-0 text-foreground-subtle" />
-              <span className="truncate">{att.name}</span>
-              {att.size > 0 ? (
-                <span className="shrink-0 text-foreground-subtlest m3-tabular">
-                  {formatAttachmentSize(att.size)}
-                </span>
-              ) : null}
-              <button
-                type="button"
-                aria-label={`Remove attachment ${att.name}`}
-                onClick={() => removeAttachment(att.blobId)}
-                className="shrink-0 rounded-full p-0.5 text-foreground-subtle hover:bg-hover hover:text-foreground"
-              >
-                <X className="size-3" />
-              </button>
-            </span>
-          ))}
-          {uploadingCount > 0 ? (
-            <span className="inline-flex items-center gap-1.5 rounded-[8px] border border-m3-outline-variant/60 bg-m3-surface-low/60 px-2.5 py-1 text-ui-xs text-foreground-subtle">
-              <M3LoadingIndicator size="sm" label="Uploading files" />
-              <span>
-                Uploading {uploadingCount}{" "}
-                {uploadingCount === 1 ? "file…" : "files…"}
-              </span>
-            </span>
-          ) : null}
-        </div>
-      ) : null}
+      <MailComposerAttachments
+        attachments={attachments}
+        uploadingCount={uploadingCount}
+        onRemove={removeAttachment}
+      />
 
       <input
         ref={fileInputRef}

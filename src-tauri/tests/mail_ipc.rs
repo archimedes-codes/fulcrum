@@ -94,14 +94,24 @@ fn build_mail_app(use_production_exit: bool) -> TestMailApp {
 
     let deadline = std::time::Instant::now() + Duration::from_secs(15);
     while std::time::Instant::now() < deadline {
-        if handle.try_state::<Arc<MailService>>().is_some() {
+        if handle.try_state::<Arc<MailService>>().is_some()
+            && handle
+                .try_state::<Arc<fulcrum_lib::agent::SessionManager>>()
+                .is_some()
+            && handle
+                .try_state::<Arc<dyn fulcrum_lib::agent::EventSink>>()
+                .is_some()
+        {
             break;
         }
         std::thread::sleep(Duration::from_millis(25));
     }
     assert!(
-        handle.try_state::<Arc<MailService>>().is_some(),
-        "MailService must be managed state after setup_dirs_with_factory"
+        handle.try_state::<Arc<MailService>>().is_some()
+            && handle
+                .try_state::<Arc<fulcrum_lib::agent::SessionManager>>()
+                .is_some(),
+        "MailService and SessionManager must be managed state after setup_dirs_with_factory"
     );
 
     let webview = handle
