@@ -37,30 +37,22 @@ pub struct SingleTurnStreamResult {
 }
 
 /// Returns `true` when `base_url` points at a local loopback endpoint
-/// (`localhost`, `127.*`, or `[::1]`) where local inference servers such as
-/// Ollama or LM Studio legitimately run without an API key.
+/// (`localhost`, `127.0.0.0/8`, or `::1`) over `http`/`https`, where local
+/// inference servers such as Ollama or LM Studio legitimately run without an
+/// API key.
 pub(crate) fn is_loopback_base_url(base_url: &str) -> bool {
-    let lower = base_url.trim().to_ascii_lowercase();
-    for prefix in ["http://localhost", "https://localhost"] {
-        if let Some(rest) = lower.strip_prefix(prefix) {
-            if rest.is_empty() || rest.starts_with(':') || rest.starts_with('/') {
-                return true;
-            }
-        }
+    let Ok(parsed) = url::Url::parse(base_url.trim()) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
     }
-    for prefix in ["http://127.", "https://127."] {
-        if lower.starts_with(prefix) {
-            return true;
-        }
+    match parsed.host() {
+        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
     }
-    for prefix in ["http://[::1]", "https://[::1]"] {
-        if let Some(rest) = lower.strip_prefix(prefix) {
-            if rest.is_empty() || rest.starts_with(':') || rest.starts_with('/') {
-                return true;
-            }
-        }
-    }
-    false
 }
 
 impl SessionManager {

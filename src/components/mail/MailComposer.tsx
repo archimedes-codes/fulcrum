@@ -377,6 +377,7 @@ export default function MailComposer({
           !e.repeat &&
           e.key.toLowerCase() === "j"
         ) {
+          if (!composerDraft.accountId) return;
           e.preventDefault();
           composeAi.openMenu();
         }

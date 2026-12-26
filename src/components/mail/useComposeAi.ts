@@ -7,10 +7,12 @@ import {
   type ComposeAssistAction,
   type ComposeAssistEvent,
   type ComposeAssistRequest,
+  type ModelDto,
   type ProviderConfig,
 } from "@/lib/tauri";
 import { useMail } from "@/store/mail";
 import { defaultMailSettings } from "@/store/mailOptimistic";
+import { useModelCatalog } from "@/store/modelCatalog";
 import { useSettings } from "@/store/settings";
 
 export interface PinnedSelection {
@@ -61,36 +63,87 @@ export interface ResolvedProviderHost {
   providerName: string;
 }
 
+function isLoopbackHost(hostname: string): boolean {
+  const normalized = hostname.toLowerCase();
+  if (
+    normalized === "localhost" ||
+    normalized === "::1" ||
+    normalized === "[::1]"
+  ) {
+    return true;
+  }
+  const match = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(normalized);
+  if (!match) return false;
+  return (
+    Number(match[1]) <= 255 &&
+    Number(match[2]) <= 255 &&
+    Number(match[3]) <= 255
+  );
+}
+
 export function resolveMailAiProviderHost(
   modelSpec: string | null | undefined,
   providers: readonly ProviderConfig[],
+  models?: readonly Pick<ModelDto, "id" | "provider">[],
 ): ResolvedProviderHost | null {
-  let provider: ProviderConfig | undefined;
-  if (modelSpec && modelSpec.includes("/")) {
-    const providerId = modelSpec.slice(0, modelSpec.indexOf("/"));
-    provider = providers.find((p) => p.id === providerId);
+  const trimmed = modelSpec?.trim();
+  let explicitProviderId: string | null = null;
+  if (trimmed) {
+    if (trimmed.includes("/")) {
+      const id = trimmed.slice(0, trimmed.indexOf("/")).trim();
+      if (id) explicitProviderId = id;
+    } else {
+      const catalogModels = models ?? useModelCatalog.getState().models;
+      const matched = catalogModels.find((m) => m.id === trimmed);
+      if (matched?.provider) {
+        explicitProviderId = matched.provider;
+      }
+    }
   }
-  if (!provider) {
+
+  let provider: ProviderConfig | undefined;
+  if (explicitProviderId) {
+    provider = providers.find((p) => p.id === explicitProviderId);
+    if (!provider) {
+      return {
+        host: explicitProviderId,
+        hostname: explicitProviderId,
+        isLoopback: false,
+        providerName: explicitProviderId,
+      };
+    }
+  } else {
     provider = providers[0];
   }
-  if (!provider?.baseUrl) return null;
+
+  if (!provider?.baseUrl) {
+    return explicitProviderId
+      ? {
+          host: explicitProviderId,
+          hostname: explicitProviderId,
+          isLoopback: false,
+          providerName: provider?.name || explicitProviderId,
+        }
+      : null;
+  }
   try {
     const url = new URL(provider.baseUrl);
     const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-    const isLoopback =
-      hostname === "localhost" ||
-      hostname === "127.0.0.1" ||
-      hostname === "::1" ||
-      hostname === "0.0.0.0" ||
-      hostname.endsWith(".localhost");
     return {
       host: url.host || hostname,
       hostname,
-      isLoopback,
+      isLoopback: isLoopbackHost(hostname),
       providerName: provider.name || provider.id,
     };
   } catch {
-    return null;
+    return explicitProviderId
+      ? {
+          host: explicitProviderId,
+          hostname: explicitProviderId,
+          isLoopback: false,
+          providerName: provider.name || explicitProviderId,
+        }
+      : null;
   }
 }
 

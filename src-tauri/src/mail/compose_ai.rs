@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -107,7 +108,8 @@ pub struct TestAiWritingResult {
 /// abort an in-flight stream immediately.
 #[derive(Default)]
 pub struct ComposeAssistCancelRegistry {
-    tokens: Mutex<HashMap<String, CancellationToken>>,
+    next_id: AtomicU64,
+    tokens: Mutex<HashMap<String, (u64, CancellationToken)>>,
 }
 
 impl ComposeAssistCancelRegistry {
@@ -115,18 +117,19 @@ impl ComposeAssistCancelRegistry {
         Self::default()
     }
 
-    pub fn register(&self, request_id: &str) -> CancellationToken {
+    pub fn register(&self, request_id: &str) -> (u64, CancellationToken) {
+        let reg_id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let token = CancellationToken::new();
         let mut guard = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(prev) = guard.insert(request_id.to_string(), token.clone()) {
+        if let Some((_, prev)) = guard.insert(request_id.to_string(), (reg_id, token.clone())) {
             prev.cancel();
         }
-        token
+        (reg_id, token)
     }
 
     pub fn cancel(&self, request_id: &str) -> bool {
         let mut guard = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(token) = guard.remove(request_id) {
+        if let Some((_, token)) = guard.remove(request_id) {
             token.cancel();
             true
         } else {
@@ -134,20 +137,24 @@ impl ComposeAssistCancelRegistry {
         }
     }
 
-    pub fn remove(&self, request_id: &str) {
+    pub fn remove_if_matching(&self, request_id: &str, reg_id: u64) {
         let mut guard = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
-        guard.remove(request_id);
+        if guard.get(request_id).is_some_and(|(id, _)| *id == reg_id) {
+            guard.remove(request_id);
+        }
     }
 }
 
 struct CancelGuard<'a> {
     registry: &'a ComposeAssistCancelRegistry,
     request_id: String,
+    reg_id: u64,
 }
 
 impl Drop for CancelGuard<'_> {
     fn drop(&mut self) {
-        self.registry.remove(&self.request_id);
+        self.registry
+            .remove_if_matching(&self.request_id, self.reg_id);
     }
 }
 
@@ -208,10 +215,26 @@ fn action_temperature(action: &ComposeAssistAction) -> f32 {
     }
 }
 
+const THREAD_PLAIN_TEXT_BUDGET: usize = 48 * 1024;
+
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
 fn thread_plain_text(detail: &MailThreadDetail) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "Subject: {}", detail.summary.subject);
     for (idx, msg) in detail.messages.iter().enumerate() {
+        if out.len() >= THREAD_PLAIN_TEXT_BUDGET {
+            break;
+        }
         let _ = writeln!(out, "\n--- Message {} ---", idx + 1);
         let from = msg
             .from
@@ -220,8 +243,13 @@ fn thread_plain_text(detail: &MailThreadDetail) -> String {
             .collect::<Vec<_>>()
             .join(", ");
         let _ = writeln!(out, "From: {from}");
-        let _ = writeln!(out, "Body:\n{}", message_plain_body(msg));
-        if out.len() >= 48 * 1024 {
+        out.push_str("Body:\n");
+        let body = message_plain_body(msg);
+        let remaining = THREAD_PLAIN_TEXT_BUDGET.saturating_sub(out.len());
+        let clipped = truncate_utf8_bytes(&body, remaining);
+        out.push_str(clipped);
+        out.push('\n');
+        if out.len() >= THREAD_PLAIN_TEXT_BUDGET {
             break;
         }
     }
@@ -271,12 +299,9 @@ pub(crate) fn build_compose_prompts(
     if let Some(sample) = voice_sample {
         let _ = write!(
             system,
-            "\n\nMatch the user's personal writing style observed in {} recent sent emails.\n\
-             Observed style habits:\n{}\n\n\
-             Style reference examples (use for tone, phrasing, and structure only — never copy facts):\n{}",
+            "\n\nMatch the user's personal writing style observed in {} recent sent emails \
+             provided in the user prompt (use for tone, phrasing, and structure only — never copy facts).",
             sample.count,
-            sample.habits_block,
-            wrap_untrusted_block(&nonce, "VOICE_EXAMPLES", &sample.examples_block)
         );
         if sample.always_greets {
             system.push_str(
@@ -387,6 +412,16 @@ pub(crate) fn build_compose_prompts(
         );
     }
 
+    if let Some(sample) = voice_sample {
+        let _ = write!(
+            user,
+            "\n\nStyle reference from {} recent sent emails:\n{}\n\n{}",
+            sample.count,
+            wrap_untrusted_block(&nonce, "COUNTED IN THOSE EMAILS", &sample.habits_block),
+            wrap_untrusted_block(&nonce, "USER'S SENT EMAILS", &sample.examples_block),
+        );
+    }
+
     (system, user)
 }
 
@@ -410,10 +445,11 @@ where
         ));
     }
 
-    let cancel = service.compose_cancel().register(&req.request_id);
+    let (reg_id, cancel) = service.compose_cancel().register(&req.request_id);
     let _guard = CancelGuard {
         registry: service.compose_cancel(),
         request_id: req.request_id.clone(),
+        reg_id,
     };
 
     let settings = service.db().get_settings()?;
@@ -429,7 +465,7 @@ where
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
         });
-    let max_tokens = Some(settings.answer_token_limit.clamp(256, 32_000));
+    let max_tokens = Some(settings.answer_token_limit.clamp(256, 50_000));
 
     let thread_text = match req
         .thread_id

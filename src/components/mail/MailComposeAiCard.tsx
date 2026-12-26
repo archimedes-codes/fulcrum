@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Lock, Sparkles, X } from "lucide-react";
 import { useAppMode } from "@/store/appMode";
 import { Button } from "@/components/ui/button";
@@ -34,12 +34,19 @@ export function MailComposeAiCard({
   onDiscard,
 }: MailComposeAiCardProps) {
   const [words, setWords] = useState("");
+  const cardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (card.kind === "words") {
       setWords("");
     }
   }, [card.kind, card.kind === "words" ? card.mode : ""]);
+
+  useEffect(() => {
+    if (card.kind !== "words") {
+      cardRef.current?.focus();
+    }
+  }, [card.kind]);
 
   if (card.kind === "words") {
     const isReply = card.mode === "reply";
@@ -138,7 +145,15 @@ export function MailComposeAiCard({
   if (card.kind === "consent") {
     return (
       <div
+        ref={cardRef}
         data-testid="mail-compose-ai-card"
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            onDiscard();
+          }
+        }}
         className="mb-2.5 flex shrink-0 flex-col gap-2 rounded-2xl border border-m3-outline-variant bg-m3-surface-low p-3"
       >
         <div className="flex items-center justify-between gap-2">
@@ -181,7 +196,15 @@ export function MailComposeAiCard({
   if (card.kind === "empty") {
     return (
       <div
+        ref={cardRef}
         data-testid="mail-compose-ai-card"
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            onDiscard();
+          }
+        }}
         className="mb-2.5 flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-m3-outline-variant bg-m3-surface-low px-3 py-2.5"
       >
         <span className="text-ui-xs text-foreground-subtle">
@@ -201,6 +224,7 @@ export function MailComposeAiCard({
 
   return (
     <div
+      ref={cardRef}
       data-testid="mail-compose-ai-card"
       tabIndex={-1}
       onKeyDown={(e) => {

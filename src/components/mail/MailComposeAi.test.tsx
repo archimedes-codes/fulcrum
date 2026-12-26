@@ -12,6 +12,7 @@ import type {
   ComposeAssistRequest,
   MailAccount,
   MailIdentity,
+  ProviderConfig,
 } from "@/lib/tauri";
 
 vi.mock("@/lib/tauri", async () => {
@@ -40,6 +41,7 @@ import { useMail } from "@/store/mail";
 import { defaultMailSettings } from "@/store/mailOptimistic";
 import { resetStores } from "@/test/resetStores";
 import MailComposer from "./MailComposer";
+import { resolveMailAiProviderHost } from "./useComposeAi";
 
 const ACCOUNT_1: MailAccount = {
   id: "acc_1",
@@ -327,5 +329,124 @@ describe("MailComposer AI flyout", () => {
     expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe(
       "Shortened partial...",
     );
+  });
+
+  it("focuses the AI card automatically so Enter applies and Escape discards on done without clicking inside", () => {
+    let emit: ((event: ComposeAssistEvent) => void) | null = null;
+    vi.mocked(mailComposeAssist).mockImplementation(async (_req, onEvent) => {
+      emit = onEvent;
+    });
+
+    seedComposer({ textBody: "Draft to polish." });
+    render(<MailComposer />);
+
+    // Enter applies on done without clicking inside the card first.
+    fireEvent.click(screen.getByTestId("mail-composer-ai-trigger"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Improve" }));
+    act(() => {
+      emit!({
+        kind: "done",
+        text: "Polished draft.",
+        cut: false,
+        modelUsed: "openai/gpt-4o-mini",
+      });
+    });
+
+    const card = screen.getByTestId("mail-compose-ai-card");
+    expect(document.activeElement).toBe(card);
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe(
+      "Polished draft.",
+    );
+    expect(screen.queryByTestId("mail-compose-ai-card")).toBeNull();
+
+    // Escape discards on done without clicking inside the card first.
+    fireEvent.click(screen.getByTestId("mail-composer-ai-trigger"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Shorten" }));
+    act(() => {
+      emit!({
+        kind: "done",
+        text: "Short.",
+        cut: false,
+        modelUsed: "openai/gpt-4o-mini",
+      });
+    });
+
+    const card2 = screen.getByTestId("mail-compose-ai-card");
+    expect(document.activeElement).toBe(card2);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByTestId("mail-compose-ai-card")).toBeNull();
+    expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe(
+      "Polished draft.",
+    );
+  });
+
+  it("resolveMailAiProviderHost fails closed for unmatched/remote providers and never falls back to a local providers[0]", () => {
+    const localOllama: ProviderConfig = {
+      id: "ollama",
+      name: "Ollama",
+      baseUrl: "http://localhost:11434/v1",
+      api: "openai-completions",
+      apiKey: "",
+    };
+    const bindAll: ProviderConfig = {
+      id: "bindall",
+      name: "Bind All",
+      baseUrl: "http://0.0.0.0:11434/v1",
+      api: "openai-completions",
+      apiKey: "",
+    };
+    const ipv4Loopback: ProviderConfig = {
+      id: "local-ip",
+      name: "Local IP",
+      baseUrl: "http://127.0.0.1:1234/v1",
+      api: "openai-completions",
+      apiKey: "",
+    };
+    const ipv6Loopback: ProviderConfig = {
+      id: "local-v6",
+      name: "Local V6",
+      baseUrl: "http://[::1]:8080/v1",
+      api: "openai-completions",
+      apiKey: "",
+    };
+
+    // Unmatched explicit provider/model must NOT fall back to local providers[0].
+    expect(
+      resolveMailAiProviderHost("openai/gpt-4o-mini", [localOllama]),
+    ).toEqual({
+      host: "openai",
+      hostname: "openai",
+      isLoopback: false,
+      providerName: "openai",
+    });
+
+    // Bare model ID resolved through catalog must also fail closed if provider is unconfigured.
+    expect(
+      resolveMailAiProviderHost(
+        "gpt-4o-mini",
+        [localOllama],
+        [{ id: "gpt-4o-mini", provider: "openai" }],
+      ),
+    ).toEqual({
+      host: "openai",
+      hostname: "openai",
+      isLoopback: false,
+      providerName: "openai",
+    });
+
+    // 0.0.0.0 is NOT loopback; localhost, 127.x.y.z, and [::1] ARE loopback.
+    expect(
+      resolveMailAiProviderHost("bindall/llama3", [bindAll])?.isLoopback,
+    ).toBe(false);
+    expect(
+      resolveMailAiProviderHost("ollama/llama3", [localOllama])?.isLoopback,
+    ).toBe(true);
+    expect(
+      resolveMailAiProviderHost("local-ip/llama3", [ipv4Loopback])?.isLoopback,
+    ).toBe(true);
+    expect(
+      resolveMailAiProviderHost("local-v6/llama3", [ipv6Loopback])?.isLoopback,
+    ).toBe(true);
   });
 });
