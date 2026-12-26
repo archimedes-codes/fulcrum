@@ -6,6 +6,7 @@ import {
   listenMailSyncUpdated,
 } from "../../lib/tauri";
 import { useMail } from "../../store/mail";
+import { useMailSnooze } from "../../store/mailSnooze";
 
 /**
  * The four `mail:*` event listeners, mounted for the LIFE OF THE APP.
@@ -56,7 +57,12 @@ export default function MailEventBridge() {
     let disposed = false;
     const unlistenPromises: Array<Promise<() => void>> = [
       listenMailSyncUpdated((payload) => {
-        if (!disposed) void useMail.getState().applySyncEvent(payload);
+        if (!disposed) {
+          void useMail.getState().applySyncEvent(payload);
+          if (useMail.getState().activeAccountId === payload.accountId) {
+            void useMailSnooze.getState().loadSnoozes(payload.accountId);
+          }
+        }
       }),
       listenMailAccountStatus((payload) => {
         if (!disposed) useMail.getState().applyAccountStatusEvent(payload);

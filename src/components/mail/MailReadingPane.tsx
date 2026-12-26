@@ -4,6 +4,7 @@ import {
   Archive,
   ChevronDown,
   ChevronRight,
+  Clock,
   Download,
   Forward,
   Info,
@@ -27,6 +28,7 @@ import {
   type MailMessage,
 } from "../../lib/tauri";
 import { useMail, draftSeedFromMessage } from "../../store/mail";
+import { useMailSnooze } from "../../store/mailSnooze";
 import { senderDomainOf } from "../../store/mailOptimistic";
 import { replyThreadHeaders } from "../../lib/replyThreadHeaders";
 import {
@@ -47,6 +49,7 @@ import {
   EmailLinksInspector,
 } from "./EmailLinkSafetyBar";
 import MailAiBar from "./MailAiBar";
+import MailSnoozeMenu from "./MailSnoozeMenu";
 import SafeEmailHtml from "./SafeEmailHtml";
 import { SenderAvatar } from "./SenderAvatar";
 
@@ -448,12 +451,16 @@ function MessageCard({
 }
 
 export default function MailReadingPane() {
+  const activeAccountId = useMail((s) => s.activeAccountId);
   const activeThread = useMail((s) => s.activeThread);
   const accounts = useMail((s) => s.accounts);
   const error = useMail((s) => s.error);
   const mutateSelected = useMail((s) => s.mutateSelected);
   const openComposer = useMail((s) => s.openComposer);
   const editDraft = useMail((s) => s.editDraft);
+  const snoozes = useMailSnooze((s) => s.snoozes);
+  const snoozeThread = useMailSnooze((s) => s.snoozeThread);
+  const unsnoozeThread = useMailSnooze((s) => s.unsnoozeThread);
 
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
@@ -507,6 +514,7 @@ export default function MailReadingPane() {
   }
 
   const { summary, messages } = activeThread;
+  const isSnoozed = snoozes.some((entry) => entry.threadId === summary.id);
   const allMessageIds = messages.map((m) => m.id);
   const allSeen = messages.every((m) => m.isSeen);
   // ANY-junk, not all-junk: a conversation mixing a junk message with the
@@ -576,6 +584,43 @@ export default function MailReadingPane() {
             <Archive className="size-3.5" />
             Archive
           </Button>
+          {isSnoozed ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="mail-reading-unsnooze"
+              onClick={() => {
+                if (activeAccountId) {
+                  void unsnoozeThread(activeAccountId, summary.id, true);
+                }
+              }}
+              className="text-warning hover:text-warning"
+            >
+              <Clock className="size-3.5" />
+              Unsnooze
+            </Button>
+          ) : (
+            <MailSnoozeMenu
+              onSelect={(untilMs, noReply) => {
+                if (activeAccountId) {
+                  void snoozeThread(activeAccountId, summary, untilMs, noReply);
+                }
+              }}
+              trigger={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-testid="mail-reading-snooze"
+                  className="text-foreground-subtle hover:text-foreground"
+                >
+                  <Clock className="size-3.5" />
+                  Snooze
+                </Button>
+              }
+            />
+          )}
           <Button
             type="button"
             variant="ghost"

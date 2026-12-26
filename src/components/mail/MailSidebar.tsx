@@ -1,7 +1,9 @@
+import { useEffect, type ReactNode } from "react";
 import {
   Archive,
   Bell,
   Calendar,
+  Clock,
   FileEdit,
   Folder,
   Inbox,
@@ -15,10 +17,10 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import type { ReactNode } from "react";
 import type { Mailbox } from "../../lib/tauri";
 import { useAppMode } from "../../store/appMode";
 import { useMail, type MailSmartFilter } from "../../store/mail";
+import { useMailSnooze } from "../../store/mailSnooze";
 import { cn } from "../lib/utils";
 import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
@@ -115,6 +117,19 @@ export default function MailSidebar() {
   const setSmartFilter = useMail((s) => s.setSmartFilter);
   const openComposer = useMail((s) => s.openComposer);
   const syncNow = useMail((s) => s.syncNow);
+  const snoozes = useMailSnooze((s) => s.snoozes);
+  const snoozedViewActive = useMailSnooze((s) => s.snoozedViewActive);
+  const loadSnoozes = useMailSnooze((s) => s.loadSnoozes);
+  const setSnoozedViewActive = useMailSnooze((s) => s.setSnoozedViewActive);
+
+  useEffect(() => {
+    setSnoozedViewActive(false);
+    if (!activeAccountId) {
+      useMailSnooze.setState({ snoozes: [] });
+      return;
+    }
+    void loadSnoozes(activeAccountId);
+  }, [activeAccountId, loadSnoozes, setSnoozedViewActive]);
 
   const sortedMailboxes = sortMailboxes(mailboxes);
 
@@ -215,13 +230,16 @@ export default function MailSidebar() {
           Smart Inbox
         </MutedCaption>
         {SMART_FILTERS.map((item) => {
-          const active = smartFilter === item.id;
+          const active = !snoozedViewActive && smartFilter === item.id;
           return (
             <button
               key={item.id}
               type="button"
               aria-pressed={active}
-              onClick={() => void setSmartFilter(item.id)}
+              onClick={() => {
+                setSnoozedViewActive(false);
+                void setSmartFilter(item.id);
+              }}
               className={cn(ROW_BASE, active ? ROW_ACTIVE : ROW_IDLE)}
             >
               {item.icon}
@@ -236,7 +254,7 @@ export default function MailSidebar() {
           Mailboxes
         </MutedCaption>
         {sortedMailboxes.map((mb) => {
-          const active = activeMailboxId === mb.id;
+          const active = !snoozedViewActive && activeMailboxId === mb.id;
           const unread = mb.unreadThreads || mb.unreadEmails;
           const isInbox = mb.role?.toLowerCase() === "inbox";
           return (
@@ -244,7 +262,10 @@ export default function MailSidebar() {
               key={mb.id}
               type="button"
               aria-pressed={active}
-              onClick={() => void selectMailbox(mb.id)}
+              onClick={() => {
+                setSnoozedViewActive(false);
+                void selectMailbox(mb.id);
+              }}
               className={cn(ROW_BASE, active ? ROW_ACTIVE : ROW_IDLE)}
             >
               {mailboxIcon(mb.role)}
@@ -266,6 +287,29 @@ export default function MailSidebar() {
             </button>
           );
         })}
+        <button
+          type="button"
+          data-testid="mail-sidebar-snoozed"
+          aria-pressed={snoozedViewActive}
+          onClick={() => setSnoozedViewActive(true)}
+          className={cn(ROW_BASE, snoozedViewActive ? ROW_ACTIVE : ROW_IDLE)}
+        >
+          <Clock className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">Snoozed</span>
+          {snoozes.length > 0 ? (
+            <span
+              data-testid="mail-sidebar-snoozed-count"
+              className={cn(
+                "m3-tabular shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold leading-4",
+                snoozedViewActive
+                  ? "bg-primary/15 text-m3-on-secondary-container"
+                  : "text-foreground-subtle",
+              )}
+            >
+              {snoozes.length}
+            </span>
+          ) : null}
+        </button>
       </nav>
     </div>
   );

@@ -10,6 +10,8 @@ import { useAppMode } from "../store/appMode";
 import { useAppBoot } from "../store/appBoot";
 import { useMail } from "../store/mail";
 import { useMailAi } from "../store/mailAi";
+import { useMailSnooze } from "../store/mailSnooze";
+import { useMailUndo } from "../store/mailUndo";
 import { useDrafts } from "../store/drafts";
 import { useUnseenFinished } from "../store/unseenFinished";
 import { resetMailOptimisticState } from "../store/mailOptimistic";
@@ -87,6 +89,8 @@ const ALL_STORES: readonly StoreApi<unknown>[] = [
   useAppBoot,
   useMail,
   useMailAi,
+  useMailSnooze,
+  useMailUndo,
   useDrafts,
   useUnseenFinished,
 ];

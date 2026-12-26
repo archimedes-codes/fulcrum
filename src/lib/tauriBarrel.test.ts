@@ -1231,12 +1231,16 @@ describe("the scanner actually reads the tree", () => {
     // IS THE BARREL CONSUMER. It drives `listenMailNewMail` (to emit an arrival)
     // and `mailNotifyNewMail` (to pin that a failed banner still plays the cue),
     // and a `vi.mock` of a subpath would not reach either.
-    expect(mockers).toHaveLength(52);
+    // And 52 → 54 for Mail Snooze + Undo Toast / 3-way Mark-as-Read:
+    // `src/components/mail/MailActionToast.test.tsx` and
+    // `src/components/mail/MailSnooze.test.tsx` both mock `@/lib/tauri` with
+    // `vi.importActual` to exercise the real stores over stubbed mail IPC.
+    expect(mockers).toHaveLength(54);
     expect(
       mockers.filter((f) =>
         /vi\.importActual/.test(sweep.listed(f) ?? ""),
       ).length,
-    ).toBe(50);
+    ).toBe(52);
   });
 });
 
