@@ -44,6 +44,7 @@ import {
 import { Field, TextField } from "./controls";
 import ProviderAuthSection from "./ProviderAuthSection";
 import ExternalHarnessesPanel from "./ExternalHarnessesPanel";
+import { MailAiSettingsCard } from "./MailAiSettingsCard";
 import { FEATURED_PROVIDER_IDS, ProviderLogo } from "./providerLogos";
 
 /** The props the Models section takes (every piece of state stays in `SettingsPage`). */
@@ -523,6 +524,11 @@ export default function ProviderSection({
           ) : null}
         </SettingsGroupCard>
       </div>
+      <MailAiSettingsCard
+        models={models}
+        providers={settings.providers}
+        defaultModel={settings.defaultModel}
+      />
       <div data-setting-id="models.providers">
         <SettingsGroupCard>
           {settings.providers.length === 0 ? (

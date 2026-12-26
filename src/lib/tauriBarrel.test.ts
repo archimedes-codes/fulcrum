@@ -1246,12 +1246,17 @@ describe("the scanner actually reads the tree", () => {
     // `src/components/mail/MailActionToast.test.tsx` and
     // `src/components/mail/MailSnooze.test.tsx` both mock `@/lib/tauri` with
     // `vi.importActual` to exercise the real stores over stubbed mail IPC.
-    expect(mockers).toHaveLength(54);
+    // And 54 → 56 for Composer AI flyout & Mail AI settings:
+    // `src/components/mail/MailComposeAi.test.tsx` and
+    // `src/components/settings/MailAiSettingsCard.test.tsx` both mock
+    // `@/lib/tauri` with `vi.importActual` to drive streaming compose assist
+    // and the Mail AI writing settings card over stubbed IPC.
+    expect(mockers).toHaveLength(56);
     expect(
       mockers.filter((f) =>
         /vi\.importActual/.test(sweep.listed(f) ?? ""),
       ).length,
-    ).toBe(52);
+    ).toBe(54);
   });
 });
 

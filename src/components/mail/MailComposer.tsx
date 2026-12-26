@@ -1,16 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Bold,
-  Code,
-  Italic,
-  Link2,
-  List,
-  ListOrdered,
   Maximize2,
   Minimize2,
   Minus,
   Paperclip,
-  Quote,
   Send,
   Sparkles,
   Trash2,
@@ -40,6 +33,7 @@ import {
 } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import {
+  FORMAT_ACTIONS,
   applyMarkdownFormat,
   formatAddressesForInput,
   formatAttachmentSize,
@@ -47,20 +41,9 @@ import {
   seedAttachmentsFromDraft,
   type MailFormatKind,
 } from "./mailComposerHelpers";
-
-const FORMAT_ACTIONS: {
-  kind: MailFormatKind;
-  label: string;
-  icon: typeof Bold;
-}[] = [
-  { kind: "bold", label: "Bold", icon: Bold },
-  { kind: "italic", label: "Italic", icon: Italic },
-  { kind: "code", label: "Inline code", icon: Code },
-  { kind: "bullet", label: "Bullet list", icon: List },
-  { kind: "numbered", label: "Numbered list", icon: ListOrdered },
-  { kind: "quote", label: "Quote", icon: Quote },
-  { kind: "link", label: "Insert link", icon: Link2 },
-];
+import { MailComposeAiCard } from "./MailComposeAiCard";
+import { MailComposeAiMenu } from "./MailComposeAiMenu";
+import { useComposeAi } from "./useComposeAi";
 
 export interface MailComposerProps {
   /** Below `xl:`, brings the non-expanded composer above an overlay `MailSessionSidecar`. */
@@ -197,12 +180,24 @@ export default function MailComposer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [identityId, toText, ccText, bccText, subject, body, attachments]);
 
-  if (!composerDraft) return null;
-
   const markDirty = () => {
     dirtyRef.current = true;
     setSaveState("idle");
   };
+
+  const composeAi = useComposeAi({
+    accountId: composerDraft?.accountId ?? "",
+    threadId: composerDraft?.threadId ?? null,
+    subject,
+    to: parseAddressInput(toText).map((addr) => addr.email),
+    body,
+    draftKey,
+    bodyRef,
+    setBody,
+    markDirty,
+  });
+
+  if (!composerDraft) return null;
 
   const hasServerDraft = Boolean(composerDraft.draftId);
   const headerTitle =
@@ -374,6 +369,18 @@ export default function MailComposer({
       aria-label="Email composer"
       onPointerDown={onBringToFront}
       onFocusCapture={onBringToFront}
+      onKeyDown={(e) => {
+        if (
+          (e.metaKey || e.ctrlKey) &&
+          !e.shiftKey &&
+          !e.altKey &&
+          !e.repeat &&
+          e.key.toLowerCase() === "j"
+        ) {
+          e.preventDefault();
+          composeAi.openMenu();
+        }
+      }}
       onDragEnter={(e) => {
         if (!e.dataTransfer?.types.includes("Files")) return;
         e.preventDefault();
@@ -581,6 +588,30 @@ export default function MailComposer({
       </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col px-5 py-3.5">
+        {composeAi.card ? (
+          <MailComposeAiCard
+            card={composeAi.card}
+            isBodyEmpty={body.trim().length === 0}
+            onSubmitWords={composeAi.submitWords}
+            onConfirmConsent={composeAi.confirmConsent}
+            onStop={composeAi.stop}
+            onRetry={composeAi.retry}
+            onApply={composeAi.apply}
+            onDiscard={composeAi.discard}
+          />
+        ) : composeAi.lastUndo ? (
+          <div className="mb-2 flex shrink-0 items-center justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              data-testid="mail-compose-ai-undo"
+              onClick={composeAi.undoLastApply}
+            >
+              Undo AI edit
+            </Button>
+          </div>
+        ) : null}
         <Textarea
           ref={bodyRef}
           id="mail-composer-body"
@@ -672,6 +703,18 @@ export default function MailComposer({
 
       <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-m3-outline-variant/70 px-4 py-2.5">
         <div className="flex items-center gap-0.5 rounded-full border border-m3-outline-variant/55 bg-m3-surface-low/80 p-0.5">
+          <MailComposeAiMenu
+            open={composeAi.menuOpen}
+            onOpenChange={composeAi.setMenuOpen}
+            isReplying={Boolean(composerDraft.inReplyTo)}
+            disabled={!composerDraft.accountId}
+            onOpenWords={composeAi.openWords}
+            onRunAction={(action) => composeAi.runAction(action)}
+          />
+          <span
+            aria-hidden="true"
+            className="mx-1 h-4 w-px bg-m3-outline-variant"
+          />
           <Button
             type="button"
             variant="ghost"
