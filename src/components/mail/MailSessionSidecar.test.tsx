@@ -81,9 +81,10 @@ describe("MailSessionSidecar", () => {
     fireEvent.click(screen.getByRole("button", { name: /New Session/i }));
     expect(startMailSession).toHaveBeenCalledWith("acc_1", "t1");
 
-    // Minimize floating assistant
-    fireEvent.click(screen.getByRole("button", { name: /Minimize Mail Assistant/i }));
-    expect(useAppMode.getState().mailSidecarOpen).toBe(false);
+    // Minimize button is no longer in the sidecar header (toggled from top chrome bar).
+    expect(
+      screen.queryByRole("button", { name: /Minimize Mail Assistant/i }),
+    ).toBeNull();
   });
 
   it("offers ONLY resumable mail_sidecar sessions in the picker, and keeps the space_handoff rows on the store", () => {

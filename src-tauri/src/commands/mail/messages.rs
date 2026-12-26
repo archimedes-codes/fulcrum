@@ -57,6 +57,7 @@ pub(crate) fn mail_get_thread_inner(
 /// host tool gets the same offload from the same place — the read is the
 /// service's, and a per-caller `spawn_blocking` would be two owners of one
 /// decision.
+#[cfg(test)]
 pub(crate) async fn mail_search_inner(
     service: &MailService,
     account_id: &str,
@@ -65,15 +66,28 @@ pub(crate) async fn mail_search_inner(
     remote: Option<bool>,
     limit: Option<u32>,
 ) -> Result<Vec<MailThreadSummary>, MailError> {
+    mail_search_filtered_inner(service, account_id, query, mailbox_id, remote, None, limit).await
+}
+
+pub(crate) async fn mail_search_filtered_inner(
+    service: &MailService,
+    account_id: &str,
+    query: &str,
+    mailbox_id: Option<&str>,
+    remote: Option<bool>,
+    include_trash_and_spam: Option<bool>,
+    limit: Option<u32>,
+) -> Result<Vec<MailThreadSummary>, MailError> {
     let clamped_limit = limit
         .unwrap_or(DEFAULT_THREAD_LIMIT)
         .clamp(1, MAX_THREAD_LIMIT);
     service
-        .search(
+        .search_filtered(
             account_id,
             query,
             mailbox_id,
             false,
+            include_trash_and_spam.unwrap_or(true),
             remote.unwrap_or(false),
             clamped_limit,
         )
@@ -222,14 +236,16 @@ pub async fn mail_search(
     query: String,
     mailbox_id: Option<String>,
     remote: Option<bool>,
+    include_trash_and_spam: Option<bool>,
     limit: Option<u32>,
 ) -> Result<Vec<MailThreadSummary>, MailError> {
-    mail_search_inner(
+    mail_search_filtered_inner(
         service.inner(),
         &account_id,
         &query,
         mailbox_id.as_deref(),
         remote,
+        include_trash_and_spam,
         limit,
     )
     .await

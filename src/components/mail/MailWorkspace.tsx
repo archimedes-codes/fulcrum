@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppMode } from "../../store/appMode";
 import { useMail } from "../../store/mail";
-import { useMailAi } from "../../store/mailAi";
-import { useSessions } from "../../store/sessions";
-import { FloatingAssistantFab } from "../FloatingAssistantShell";
 import MailActionToast from "./MailActionToast";
 import MailComposer from "./MailComposer";
 import MailReadingPane from "./MailReadingPane";
+import MailSearchModal from "./MailSearchModal";
 import MailSessionSidecar from "./MailSessionSidecar";
 import MailThreadList from "./MailThreadList";
 import UndoSendToast from "./UndoSendToast";
@@ -15,11 +13,6 @@ export default function MailWorkspace() {
   const composerOpen = useMail((s) => s.composerDraft !== null);
   const composerSeed = useMail((s) => s.composerSeed);
   const mailSidecarOpen = useAppMode((s) => s.mailSidecarOpen);
-  const toggleMailSidecar = useAppMode((s) => s.toggleMailSidecar);
-  const activeMailSessionId = useMailAi((s) => s.activeMailSessionId);
-  const mailAssistantWorking = useSessions((s) =>
-    activeMailSessionId ? Boolean(s.inTurn[activeMailSessionId]) : false,
-  );
   // Below `xl:`, MailComposer and MailSessionSidecar both float over narrow
   // viewports (e.g. the 800×600 default window). Track which surface is raised
   // so opening Mail Assistant while drafting puts it immediately in front, and
@@ -100,17 +93,10 @@ export default function MailWorkspace() {
           raised={!composerOpen || frontSurface === "assistant"}
           onBringToFront={() => setFrontSurface("assistant")}
         />
-      ) : (
-        <FloatingAssistantFab
-          testId="mail-assistant-fab"
-          label="Open Mail Assistant"
-          title="Mail Assistant (⌘J)"
-          working={mailAssistantWorking}
-          onClick={toggleMailSidecar}
-        />
-      )}
+      ) : null}
       <MailActionToast />
       <UndoSendToast />
+      <MailSearchModal />
     </div>
   );
 }

@@ -32,7 +32,7 @@ import {
 import { useMailUndo } from "../../store/mailUndo";
 import { resetStores } from "../../test/resetStores";
 import MailActionToast from "./MailActionToast";
-import MailSidebar from "./MailSidebar";
+import MailSearchModal from "./MailSearchModal";
 import MailThreadList from "./MailThreadList";
 
 const INBOX: Mailbox = {
@@ -198,15 +198,19 @@ describe("MailActionToast & Undo + 3-way Mark-as-Read", () => {
 
     render(
       <>
-        <MailSidebar />
+        <MailSearchModal />
         <MailThreadList />
       </>,
     );
 
-    // Focused search input should NOT trigger undo.
+    // Open search modal via `/` — focused search input should NOT trigger undo.
+    fireEvent.keyDown(window, { key: "/" });
     const searchInput = screen.getByTestId("mail-search-input");
     fireEvent.keyDown(searchInput, { key: "z" });
     expect(run).not.toHaveBeenCalled();
+
+    // Close modal so window keydown z triggers undo.
+    fireEvent.keyDown(screen.getByTestId("mail-search-modal"), { key: "Escape" });
 
     // Window keydown z triggers undo.
     await act(async () => {

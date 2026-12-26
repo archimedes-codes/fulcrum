@@ -110,6 +110,7 @@ export async function mailSearch(params: {
   query: string;
   mailboxId?: string | null;
   remote?: boolean;
+  includeTrashAndSpam?: boolean;
   limit?: number;
 }): Promise<MailThreadSummary[]> {
   return invoke<MailThreadSummary[]>("mail_search", {
@@ -117,6 +118,7 @@ export async function mailSearch(params: {
     query: params.query,
     mailboxId: params.mailboxId ?? null,
     remote: params.remote ?? false,
+    includeTrashAndSpam: params.includeTrashAndSpam ?? true,
     limit: params.limit ?? 50,
   });
 }

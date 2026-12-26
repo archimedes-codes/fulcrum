@@ -43,6 +43,7 @@ import { MenuPanel } from "../MenuPanel";
 import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
 import MailSnoozeMenu from "./MailSnoozeMenu";
+import { openMailSearchModal } from "./MailSearchModal";
 import { SenderAvatar } from "./SenderAvatar";
 import SwipeableThreadRow, {
   type ResolvedSwipeAction,
@@ -83,13 +84,6 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 function buildReplySubject(subject: string): string {
   return /^re:/i.test(subject.trim()) ? subject.trim() : `Re: ${subject}`;
-}
-
-function focusMailSearchInput(): void {
-  const input = document.querySelector<HTMLInputElement>(
-    '[data-testid="mail-search-input"]',
-  );
-  input?.focus();
 }
 
 export default function MailThreadList() {
@@ -140,7 +134,7 @@ export default function MailThreadList() {
       const key = event.key.toLowerCase();
       if ((event.metaKey || event.ctrlKey) && key === "f") {
         event.preventDefault();
-        focusMailSearchInput();
+        openMailSearchModal();
         return;
       }
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key === "z") {
@@ -168,7 +162,7 @@ export default function MailThreadList() {
 
       if (event.key === "/") {
         event.preventDefault();
-        focusMailSearchInput();
+        openMailSearchModal();
         return;
       }
 

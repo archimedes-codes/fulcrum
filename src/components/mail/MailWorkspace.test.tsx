@@ -611,7 +611,8 @@ describe("MailWorkspace + MailSidebar", () => {
       kind: "archive",
     });
 
-    // Search input stands aside for shortcuts
+    // Press `/` to open the Spotlight search modal; input stands aside for shortcuts
+    fireEvent.keyDown(window, { key: "/" });
     const searchInput = screen.getByTestId("mail-search-input");
     fireEvent.focus(searchInput);
     fireEvent.keyDown(searchInput, { key: "c" });
@@ -626,8 +627,10 @@ describe("MailWorkspace + MailSidebar", () => {
     expect(mailSearch).toHaveBeenCalledWith({
       accountId: "acc_1",
       query: "deploy",
-      mailboxId: "mb_inbox",
+      mailboxId: null,
       remote: true,
+      includeTrashAndSpam: false,
+      limit: 25,
     });
   });
 
@@ -855,9 +858,12 @@ describe("MailWorkspace + MailSidebar", () => {
     );
     await flushMicrotasks();
 
-    // Open the Mail Composer first, then open the Mail Assistant side sheet.
+    // Open the Mail Composer first, then open the Mail Assistant side sheet
+    // (the toggle button now lives in the top chrome bar in App.tsx).
     fireEvent.click(screen.getByRole("button", { name: /^Compose$/i }));
-    fireEvent.click(screen.getByTestId("mail-assistant-fab"));
+    act(() => {
+      useAppMode.getState().setMailSidecarOpen(true);
+    });
     await flushMicrotasks();
 
     const sidecar = screen.getByTestId("mail-session-sidecar");
@@ -976,11 +982,26 @@ describe("MailWorkspace + MailSidebar", () => {
 
     const sidebar = screen.getByTestId("mail-sidebar");
 
-    // Search lives in the sidebar and `/` focuses it.
-    const searchInput = screen.getByTestId("mail-search-input");
-    expect(sidebar.contains(searchInput)).toBe(true);
+    // Search trigger lives in the sidebar, and `/` opens the search modal with tips.
+    const searchTrigger = screen.getByTestId("mail-search-trigger");
+    expect(sidebar.contains(searchTrigger)).toBe(true);
     fireEvent.keyDown(window, { key: "/" });
-    expect(document.activeElement).toBe(searchInput);
+    const modal = screen.getByTestId("mail-search-modal");
+    expect(modal).toBeTruthy();
+    expect(within(modal).getByText("from:")).toBeTruthy();
+    expect(screen.getByTestId("mail-search-trash-spam")).toBeTruthy();
+    // Clicking a tip inserts its operator into the modal input.
+    fireEvent.click(within(modal).getByText("from:"));
+    expect(
+      (screen.getByTestId("mail-search-input") as HTMLInputElement).value,
+    ).toBe("from:");
+    // Alt+T toggles Trash and Spam; Esc closes the modal.
+    const trashToggle = screen.getByTestId("mail-search-trash-spam");
+    expect(trashToggle.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.keyDown(modal, { key: "t", altKey: true });
+    expect(trashToggle.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.keyDown(modal, { key: "Escape" });
+    expect(screen.queryByTestId("mail-search-modal")).toBeNull();
 
     // Smart Inbox omits redundant "All Mail" and clicking an active filter toggles back to "all".
     const smartNav = within(sidebar).getByRole("navigation", {

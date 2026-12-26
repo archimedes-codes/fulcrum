@@ -319,6 +319,18 @@ describe("App — the mail client (the only mode)", () => {
       screen.queryByRole("navigation", { name: "Settings sections" }),
     ).toBeNull();
     expect(screen.getByTestId("mail-workspace")).toBeTruthy();
+    expect(screen.queryByTestId("mail-session-sidecar")).toBeNull();
+
+    // Top chrome bar bot icon toggles the Mail Assistant sidecar open and closed.
+    const toggle = screen.getByTestId("mail-assistant-toggle");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("mail-session-sidecar")).toBeTruthy();
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("mail-workspace")).toBeTruthy();
+    expect(screen.queryByTestId("mail-session-sidecar")).toBeNull();
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
   });
 
 });

@@ -1,11 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import {
   Archive,
   Bell,
   Calendar,
   CalendarClock,
   Clock,
-  Cloud,
   FileEdit,
   Inbox,
   Mail,
@@ -19,7 +18,6 @@ import {
   Tag,
   Trash2,
   Users,
-  X,
 } from "lucide-react";
 import type { Mailbox } from "../../lib/tauri";
 import { useAppMode } from "../../store/appMode";
@@ -35,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../ui/select";
+import { openMailSearchModal } from "./MailSearchModal";
 
 interface SmartFilterItem {
   id: Exclude<MailSmartFilter, "all">;
@@ -158,25 +157,15 @@ export default function MailSidebar() {
   const mailboxes = useMail((s) => s.mailboxes);
   const activeMailboxId = useMail((s) => s.activeMailboxId);
   const smartFilter = useMail((s) => s.smartFilter);
-  const searchQuery = useMail((s) => s.searchQuery);
-  const searchResults = useMail((s) => s.searchResults);
   const selectAccount = useMail((s) => s.selectAccount);
   const selectMailbox = useMail((s) => s.selectMailbox);
   const setSmartFilter = useMail((s) => s.setSmartFilter);
-  const runSearch = useMail((s) => s.runSearch);
   const openComposer = useMail((s) => s.openComposer);
   const syncNow = useMail((s) => s.syncNow);
   const snoozes = useMailSnooze((s) => s.snoozes);
   const snoozedViewActive = useMailSnooze((s) => s.snoozedViewActive);
   const loadSnoozes = useMailSnooze((s) => s.loadSnoozes);
   const setSnoozedViewActive = useMailSnooze((s) => s.setSnoozedViewActive);
-
-  const [inputValue, setInputValue] = useState(searchQuery);
-  const [remoteSearch, setRemoteSearch] = useState(false);
-
-  useEffect(() => {
-    setInputValue(searchQuery);
-  }, [searchQuery]);
 
   useEffect(() => {
     setSnoozedViewActive(false);
@@ -192,24 +181,6 @@ export default function MailSidebar() {
     (mb) => mb.role?.toLowerCase() === "inbox",
   );
   const snoozeInsertAfter = inboxIndex >= 0 ? inboxIndex : -1;
-
-  const handleSearchSubmit = (event: React.FormEvent) => {
-    event.preventDefault();
-    void runSearch(inputValue, remoteSearch);
-  };
-
-  const handleToggleRemote = () => {
-    const next = !remoteSearch;
-    setRemoteSearch(next);
-    if (inputValue.trim()) {
-      void runSearch(inputValue, next);
-    }
-  };
-
-  const handleClearSearch = () => {
-    setInputValue("");
-    void runSearch("", remoteSearch);
-  };
 
   if (accounts.length === 0) {
     return (
@@ -272,60 +243,22 @@ export default function MailSidebar() {
       data-testid="mail-sidebar"
       className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2.5 py-2"
     >
-      {/* M3 Expressive Contained Search Bar moved into the sidebar so the
-          thread list keeps maximum vertical room for conversations. */}
-      <form onSubmit={handleSearchSubmit} className="px-0.5 pt-0.5">
-        <div className="relative flex h-9 items-center rounded-full bg-m3-surface-high px-3 transition-[box-shadow,background-color] duration-150 focus-within:ring-2 focus-within:ring-primary/35">
-          <Search className="pointer-events-none mr-2 size-4 shrink-0 text-foreground-subtle" />
-          <input
-            data-testid="mail-search-input"
-            aria-label="Search mail"
-            placeholder="Search mail"
-            value={inputValue}
-            onChange={(e) => {
-              const next = e.target.value;
-              setInputValue(next);
-              if (!next.trim() && searchResults !== null) {
-                void runSearch("", remoteSearch);
-              }
-            }}
-            className="w-full min-w-0 bg-transparent text-ui-sm text-foreground outline-none placeholder:text-foreground-subtlest"
-          />
-          {inputValue ? (
-            <button
-              type="button"
-              aria-label="Clear search"
-              onClick={handleClearSearch}
-              className="ml-1 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
-            >
-              <X className="size-3.5" />
-            </button>
-          ) : (
-            <kbd className="pointer-events-none ml-1 shrink-0 rounded border border-border/70 px-1.5 py-0.5 text-[10px] font-medium leading-none text-foreground-subtlest">
-              /
-            </kbd>
-          )}
-          <button
-            type="button"
-            aria-label="Search server"
-            aria-pressed={remoteSearch}
-            title={
-              remoteSearch
-                ? "Searching server (click for local search)"
-                : "Search server"
-            }
-            onClick={handleToggleRemote}
-            className={cn(
-              "ml-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors",
-              remoteSearch
-                ? "bg-m3-secondary-container text-m3-on-secondary-container"
-                : "text-foreground-subtlest hover:bg-surface-hover hover:text-foreground",
-            )}
-          >
-            <Cloud className="size-3.5" />
-          </button>
-        </div>
-      </form>
+      {/* Search palette trigger — clicking or pressing `/` opens MailSearchModal. */}
+      <div className="px-0.5 pt-0.5">
+        <button
+          type="button"
+          data-testid="mail-search-trigger"
+          aria-label="Search mail"
+          onClick={openMailSearchModal}
+          className="flex h-9 w-full cursor-pointer items-center rounded-full bg-m3-surface-high px-3 text-left text-ui-sm text-foreground-subtlest transition-colors hover:bg-surface-hover hover:text-foreground"
+        >
+          <Search className="mr-2 size-4 shrink-0 text-foreground-subtle" />
+          <span className="min-w-0 flex-1 truncate">Search mail</span>
+          <kbd className="ml-1 shrink-0 rounded border border-border/70 px-1.5 py-0.5 text-[10px] font-medium leading-none text-foreground-subtlest">
+            /
+          </kbd>
+        </button>
+      </div>
 
       {/* COMPOSE, AND THE SYNC BESIDE IT.
           Both arrived here from the chrome bar. Compose keeps its primary weight

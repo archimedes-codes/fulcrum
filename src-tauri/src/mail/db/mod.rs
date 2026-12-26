@@ -11,6 +11,7 @@ mod blobs;
 mod messages;
 mod outbox;
 mod rows;
+mod search_query;
 mod snooze;
 #[cfg(test)]
 mod tests;

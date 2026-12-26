@@ -539,17 +539,41 @@ impl MailService {
         remote: bool,
         limit: u32,
     ) -> Result<Vec<MailThreadSummary>, MailError> {
+        self.search_filtered(
+            account_id,
+            query,
+            mailbox_id,
+            unseen_only,
+            true,
+            remote,
+            limit,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn search_filtered(
+        &self,
+        account_id: &str,
+        query: &str,
+        mailbox_id: Option<&str>,
+        unseen_only: bool,
+        include_trash_and_spam: bool,
+        remote: bool,
+        limit: u32,
+    ) -> Result<Vec<MailThreadSummary>, MailError> {
         let mut results = {
             let account_id = account_id.to_string();
             let query = query.to_string();
             let mailbox_id = mailbox_id.map(str::to_string);
             let db = self.db.clone();
             tauri::async_runtime::spawn_blocking(move || {
-                db.search_fts(
+                db.search_fts_filtered(
                     &account_id,
                     &query,
                     mailbox_id.as_deref(),
                     unseen_only,
+                    include_trash_and_spam,
                     limit,
                 )
             })

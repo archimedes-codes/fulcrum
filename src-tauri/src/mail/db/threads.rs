@@ -145,16 +145,71 @@ impl MailDb {
         unseen_only: bool,
         limit: u32,
     ) -> Result<Vec<MailThreadSummary>, MailError> {
-        let Some(fts_query) = build_fts_query(query) else {
+        self.search_fts_filtered(account_id, query, mailbox_id, unseen_only, true, limit)
+    }
+
+    /// Structured local search over `mail_messages_fts` + `mail_threads`.
+    /// Supports operators (`from:`, `subject:`, `in:`, `has:attachment`,
+    /// `is:unread`, `is:starred`, `after:`, `before:`, `-word`, `OR`) and
+    /// optional Trash/Spam exclusion.
+    pub fn search_fts_filtered(
+        &self,
+        account_id: &str,
+        query: &str,
+        mailbox_id: Option<&str>,
+        unseen_only: bool,
+        include_trash_and_spam: bool,
+        limit: u32,
+    ) -> Result<Vec<MailThreadSummary>, MailError> {
+        let parsed = super::search_query::parse_mail_query(query);
+        if parsed.is_empty() {
             return Ok(Vec::new());
-        };
+        }
+
         let conn = self.lock_conn();
-        let mut stmt = conn
-            .prepare(
+
+        // Resolve `in:<name_or_role>` filters against the account's mailboxes.
+        let mut resolved_in_groups: Vec<Vec<String>> = Vec::new();
+        for target in &parsed.in_mailboxes {
+            let alt_role = match target.as_str() {
+                "spam" => "junk",
+                "junk" => "spam",
+                other => other,
+            };
+            let mut mb_stmt = conn
+                .prepare(
+                    "SELECT id FROM mail_mailboxes
+                     WHERE account_id = ?1
+                       AND (LOWER(name) = ?2
+                            OR LOWER(COALESCE(role, '')) = ?2
+                            OR LOWER(COALESCE(role, '')) = ?3)",
+                )
+                .map_err(db_err)?;
+            let ids: Vec<String> = mb_stmt
+                .query_map(params![account_id, target, alt_role], |r| {
+                    r.get::<_, String>(0)
+                })
+                .map_err(db_err)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(db_err)?;
+            if ids.is_empty() {
+                return Ok(Vec::new());
+            }
+            resolved_in_groups.push(ids);
+        }
+
+        let mut sql = String::new();
+        let mut values: Vec<rusqlite::types::Value> = Vec::new();
+        values.push(rusqlite::types::Value::Text(account_id.to_string()));
+
+        if let Some(fts_match) = &parsed.fts_match {
+            values.push(rusqlite::types::Value::Text(fts_match.clone()));
+            let match_idx = values.len();
+            sql.push_str(&format!(
                 "WITH matched AS MATERIALIZED (
                      SELECT thread_id, bm25(mail_messages_fts) AS score
                      FROM mail_messages_fts
-                     WHERE account_id = ?1 AND mail_messages_fts MATCH ?2
+                     WHERE account_id = ?1 AND mail_messages_fts MATCH ?{match_idx}
                  ),
                  hits AS (
                      SELECT thread_id, MIN(score) AS best_rank
@@ -166,34 +221,107 @@ impl MailDb {
                         t.is_flagged, t.has_attachments, t.smart_category, t.mailbox_ids_json
                  FROM mail_threads t
                  JOIN hits ON hits.thread_id = t.id
-                 WHERE t.account_id = ?1
-                   AND (?3 IS NULL OR EXISTS (
-                       SELECT 1 FROM json_each(t.mailbox_ids_json) WHERE value = ?3
-                   ))
-                   AND (?4 = 0 OR t.unread_count > 0)
-                 ORDER BY hits.best_rank ASC, t.last_received_at DESC
-                 LIMIT ?5",
-            )
-            .map_err(db_err)?;
+                 WHERE t.account_id = ?1"
+            ));
+        } else {
+            sql.push_str(
+                "SELECT t.id, t.account_id, t.subject, t.snippet, t.participants_json,
+                        t.last_received_at, t.message_count, t.unread_count,
+                        t.is_flagged, t.has_attachments, t.smart_category, t.mailbox_ids_json
+                 FROM mail_threads t
+                 WHERE t.account_id = ?1",
+            );
+        }
 
+        if let Some(mb_id) = mailbox_id {
+            values.push(rusqlite::types::Value::Text(mb_id.to_string()));
+            let idx = values.len();
+            sql.push_str(&format!(
+                " AND EXISTS (SELECT 1 FROM json_each(t.mailbox_ids_json) WHERE value = ?{idx})"
+            ));
+        }
+
+        for group in &resolved_in_groups {
+            let mut placeholders = Vec::with_capacity(group.len());
+            for id in group {
+                values.push(rusqlite::types::Value::Text(id.clone()));
+                placeholders.push(format!("?{}", values.len()));
+            }
+            sql.push_str(&format!(
+                " AND EXISTS (SELECT 1 FROM json_each(t.mailbox_ids_json) WHERE value IN ({}))",
+                placeholders.join(", ")
+            ));
+        }
+
+        if !include_trash_and_spam && mailbox_id.is_none() && parsed.in_mailboxes.is_empty() {
+            sql.push_str(
+                " AND NOT EXISTS (
+                     SELECT 1 FROM json_each(t.mailbox_ids_json) je
+                     JOIN mail_mailboxes m ON m.account_id = t.account_id AND m.id = je.value
+                     WHERE LOWER(COALESCE(m.role, '')) IN ('trash', 'junk', 'spam')
+                 )",
+            );
+        }
+
+        if unseen_only || parsed.is_unread == Some(true) {
+            sql.push_str(" AND t.unread_count > 0");
+        } else if parsed.is_unread == Some(false) {
+            sql.push_str(" AND t.unread_count = 0");
+        }
+
+        if parsed.has_attachment {
+            sql.push_str(" AND t.has_attachments != 0");
+        }
+
+        if parsed.is_starred {
+            sql.push_str(" AND t.is_flagged != 0");
+        }
+
+        if let Some(after_ms) = parsed.after_ms {
+            values.push(rusqlite::types::Value::Integer(after_ms));
+            let idx = values.len();
+            sql.push_str(&format!(" AND t.last_received_at >= ?{idx}"));
+        }
+
+        if let Some(before_ms) = parsed.before_ms {
+            values.push(rusqlite::types::Value::Integer(before_ms));
+            let idx = values.len();
+            sql.push_str(&format!(" AND t.last_received_at < ?{idx}"));
+        }
+
+        if let Some(fts_exclude) = &parsed.fts_exclude {
+            values.push(rusqlite::types::Value::Text(fts_exclude.clone()));
+            let idx = values.len();
+            sql.push_str(&format!(
+                " AND NOT EXISTS (
+                     SELECT 1 FROM mail_messages_fts
+                     WHERE account_id = ?1 AND thread_id = t.id AND mail_messages_fts MATCH ?{idx}
+                 )"
+            ));
+        }
+
+        values.push(rusqlite::types::Value::Integer(i64::from(limit)));
+        let limit_idx = values.len();
+        if parsed.fts_match.is_some() {
+            sql.push_str(&format!(
+                " ORDER BY hits.best_rank ASC, t.last_received_at DESC LIMIT ?{limit_idx}"
+            ));
+        } else {
+            sql.push_str(&format!(
+                " ORDER BY t.last_received_at DESC LIMIT ?{limit_idx}"
+            ));
+        }
+
+        let mut stmt = conn.prepare(&sql).map_err(db_err)?;
         let raw_rows = stmt
-            .query_map(
-                params![
-                    account_id,
-                    fts_query,
-                    mailbox_id,
-                    i64::from(unseen_only),
-                    i64::from(limit),
-                ],
-                read_thread_row,
-            )
+            .query_map(rusqlite::params_from_iter(values.iter()), read_thread_row)
             .map_err(db_err)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_err)?;
 
         let mut threads = Vec::with_capacity(raw_rows.len());
-        for parsed in raw_rows {
-            threads.push(parsed?);
+        for parsed_row in raw_rows {
+            threads.push(parsed_row?);
         }
         Ok(threads)
     }
@@ -332,27 +460,4 @@ pub(super) fn rebuild_thread_summary_tx(
     )
     .map_err(db_err)?;
     Ok(())
-}
-
-fn build_fts_query(raw: &str) -> Option<String> {
-    let terms: Vec<String> = raw
-        .split_whitespace()
-        .filter_map(|word| {
-            let cleaned: String = word
-                .chars()
-                .filter(|c| *c != '"' && !c.is_control())
-                .collect();
-            let trimmed = cleaned.trim();
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(format!("\"{trimmed}\"*"))
-            }
-        })
-        .collect();
-    if terms.is_empty() {
-        None
-    } else {
-        Some(terms.join(" "))
-    }
 }

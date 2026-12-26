@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Bot } from "lucide-react";
 import {
   listenInteractiveEvent,
   listenInteractiveRequest,
@@ -18,6 +19,7 @@ import { discardSessionMessages, useSessions } from "./store/sessions";
 import { useSettings } from "./store/settings";
 import { useOnboarding } from "./store/onboarding";
 import { useAppMode } from "./store/appMode";
+import { useMailAi } from "./store/mailAi";
 import { useAppBoot } from "./store/appBoot";
 import { useModelCatalog } from "./store/modelCatalog";
 import { usePermissions } from "./store/permissions";
@@ -507,6 +509,12 @@ function App() {
   // tenant's (ADR 0132), which is exactly why this is the Session's row and not
   // a mode-wide constant.
   const spaceCwd = useActiveSpaceCwd();
+  const mailSidecarOpen = useAppMode((s) => s.mailSidecarOpen);
+  const toggleMailSidecar = useAppMode((s) => s.toggleMailSidecar);
+  const activeMailSessionId = useMailAi((s) => s.activeMailSessionId);
+  const mailAssistantWorking = useSessions((s) =>
+    activeMailSessionId ? Boolean(s.inTurn[activeMailSessionId]) : false,
+  );
 
   return (
     <div
@@ -554,6 +562,32 @@ function App() {
                 switcher's row below it, the side-pane toggle and the window
                 controls. */}
             <div data-testid="mail-chrome-header" className="min-w-0 flex-1" />
+            {view === null ? (
+              <button
+                type="button"
+                data-testid="mail-assistant-toggle"
+                aria-label={
+                  mailSidecarOpen ? "Close Mail Assistant" : "Open Mail Assistant"
+                }
+                aria-pressed={mailSidecarOpen}
+                title="Mail Assistant (⌘J)"
+                onClick={toggleMailSidecar}
+                className={cn(
+                  "relative mr-1 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors",
+                  mailSidecarOpen
+                    ? "bg-m3-tertiary-container text-m3-on-tertiary-container"
+                    : "text-foreground-subtle hover:bg-surface-hover hover:text-foreground",
+                )}
+              >
+                <Bot className="size-4" />
+                {mailAssistantWorking ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute right-1 top-1 size-1.5 rounded-full bg-primary"
+                  />
+                ) : null}
+              </button>
+            ) : null}
           </>
         )}
         <WindowControls />
