@@ -17,6 +17,7 @@ import type {
   MailMutation,
   MailSessionRecord,
   MailSettings,
+  MailSnoozeEntry,
   MailThreadDetail,
   MailThreadSummary,
   Mailbox,
@@ -285,5 +286,37 @@ export async function mailQuickDraftReply(
     threadId,
     instruction,
   });
+}
+
+export async function mailSnoozeThread(
+  accountId: string,
+  threadId: string,
+  untilMs: number,
+  noReply?: boolean,
+): Promise<MailSnoozeEntry> {
+  return invoke<MailSnoozeEntry>("mail_snooze_thread", {
+    accountId,
+    threadId,
+    untilMs,
+    noReply: noReply ?? false,
+  });
+}
+
+export async function mailUnsnoozeThread(
+  accountId: string,
+  threadId: string,
+  restoreToInbox?: boolean,
+): Promise<void> {
+  return invoke("mail_unsnooze_thread", {
+    accountId,
+    threadId,
+    restoreToInbox: restoreToInbox ?? true,
+  });
+}
+
+export async function mailListSnoozes(
+  accountId: string,
+): Promise<MailSnoozeEntry[]> {
+  return invoke<MailSnoozeEntry[]>("mail_list_snoozes", { accountId });
 }
 

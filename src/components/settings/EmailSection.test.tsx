@@ -26,6 +26,11 @@ const DEFAULT_MAIL_SETTINGS: MailSettings = {
   markReadOnView: true,
   remoteImageAllowedDomains: [],
   previewActions: ["archive", "star", "markRead", "junk"],
+  swipeRight: "archive",
+  swipeLeft: "snooze",
+  swipeLeftFull: "trash",
+  swipeMouseEnabled: false,
+  markReadMode: "immediately",
 };
 
 function makeAccount(overrides: Partial<MailAccount> = {}): MailAccount {

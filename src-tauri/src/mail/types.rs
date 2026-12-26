@@ -267,6 +267,9 @@ pub enum MailMutation {
         mailbox_id: String,
     },
     Trash,
+    /// Restore to Inbox while preserving Sent and custom mailbox memberships
+    /// (flat JMAP patch adding Inbox and removing Archive/Trash).
+    RestoreToInbox,
     /// Report spam (`junk: true`) or report not-spam (`junk: false`).
     ///
     /// ONE variant with a bool rather than `Junk`/`NotJunk`, because the wire patch is a
@@ -288,6 +291,41 @@ pub enum MailPreviewAction {
     Star,
     MarkRead,
     Junk,
+}
+
+/// Configurable action triggered by a horizontal swipe gesture on a thread row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MailSwipeAction {
+    None,
+    Archive,
+    Snooze,
+    Trash,
+    MarkRead,
+    Star,
+    Junk,
+}
+
+/// Timing policy for automatically marking an opened thread as read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MailMarkReadMode {
+    Immediately,
+    After2s,
+    Manually,
+}
+
+/// Persisted snooze entry paired with its thread summary for the Snoozed view.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MailSnoozeEntry {
+    pub account_id: String,
+    pub thread_id: String,
+    pub until_ms: i64,
+    pub since_ms: i64,
+    pub no_reply: bool,
+    pub created_at: i64,
+    pub thread: MailThreadSummary,
 }
 
 const DEFAULT_UNDO_SEND_SECS: u32 = 8;
@@ -328,6 +366,22 @@ fn default_preview_actions() -> Vec<MailPreviewAction> {
     ]
 }
 
+fn default_swipe_right() -> MailSwipeAction {
+    MailSwipeAction::Archive
+}
+
+fn default_swipe_left() -> MailSwipeAction {
+    MailSwipeAction::Snooze
+}
+
+fn default_swipe_left_full() -> MailSwipeAction {
+    MailSwipeAction::Trash
+}
+
+fn default_mark_read_mode() -> MailMarkReadMode {
+    MailMarkReadMode::Immediately
+}
+
 /// User-configurable mail behavior and local cache bounds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -359,6 +413,21 @@ pub struct MailSettings {
     /// Quick-action icons shown on the right side of thread preview rows.
     #[serde(default = "default_preview_actions")]
     pub preview_actions: Vec<MailPreviewAction>,
+    /// Action triggered by swiping right on a thread row.
+    #[serde(default = "default_swipe_right")]
+    pub swipe_right: MailSwipeAction,
+    /// Action triggered by a short left swipe on a thread row.
+    #[serde(default = "default_swipe_left")]
+    pub swipe_left: MailSwipeAction,
+    /// Action triggered by a full left swipe on a thread row.
+    #[serde(default = "default_swipe_left_full")]
+    pub swipe_left_full: MailSwipeAction,
+    /// Whether mouse-drag swipe gestures are enabled on desktop pointers.
+    #[serde(default)]
+    pub swipe_mouse_enabled: bool,
+    /// 3-way timing policy for marking an opened conversation as read.
+    #[serde(default = "default_mark_read_mode")]
+    pub mark_read_mode: MailMarkReadMode,
 }
 
 impl Default for MailSettings {
@@ -374,6 +443,11 @@ impl Default for MailSettings {
             mark_read_on_view: true,
             remote_image_allowed_domains: Vec::new(),
             preview_actions: default_preview_actions(),
+            swipe_right: default_swipe_right(),
+            swipe_left: default_swipe_left(),
+            swipe_left_full: default_swipe_left_full(),
+            swipe_mouse_enabled: false,
+            mark_read_mode: default_mark_read_mode(),
         }
     }
 }

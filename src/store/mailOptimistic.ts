@@ -52,6 +52,8 @@ export function describeMutationAction(mutation: MailMutation): string {
       return "Archived conversation";
     case "trash":
       return "Moved to Trash";
+    case "restoreToInbox":
+      return "Moved to Inbox";
     case "moveToMailbox":
       return "Moved conversation";
     case "markSeen":
@@ -75,6 +77,11 @@ export function defaultMailSettings(): MailSettings {
     markReadOnView: true,
     remoteImageAllowedDomains: [],
     previewActions: ["archive", "star", "markRead", "junk"],
+    swipeRight: "archive",
+    swipeLeft: "snooze",
+    swipeLeftFull: "trash",
+    swipeMouseEnabled: false,
+    markReadMode: "immediately",
   };
 }
 
@@ -120,6 +127,8 @@ function removesFromCurrentView(
       return activeRole !== "archive";
     case "trash":
       return activeRole !== "trash";
+    case "restoreToInbox":
+      return activeRole === "archive" || activeRole === "trash";
     case "moveToMailbox":
       return activeMailboxId !== null && mutation.mailboxId !== activeMailboxId;
     case "junk": {

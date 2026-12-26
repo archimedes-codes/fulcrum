@@ -9,9 +9,11 @@ pub mod drafts;
 pub mod error;
 mod fulcrum_sessions;
 pub mod jmap;
+mod local_mutate;
 pub mod provider;
 pub mod sanitize;
 pub mod service;
+pub mod snooze;
 pub mod sync;
 #[cfg(test)]
 mod tests;

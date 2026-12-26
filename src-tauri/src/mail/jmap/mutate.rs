@@ -124,6 +124,21 @@ impl JmapClient {
                 }
                 json!(patch)
             }
+            MailMutation::RestoreToInbox => {
+                let roles = self.roles().await?;
+                let mut patch = serde_json::Map::new();
+                patch.insert(
+                    format!("mailboxIds/{}", Self::role_id(&roles, "inbox")?),
+                    Value::Bool(true),
+                );
+                if let Some(archive) = roles.get("archive") {
+                    patch.insert(format!("mailboxIds/{archive}"), Value::Null);
+                }
+                if let Some(trash) = roles.get("trash") {
+                    patch.insert(format!("mailboxIds/{trash}"), Value::Null);
+                }
+                json!(patch)
+            }
             MailMutation::Junk { junk } => {
                 let roles = self.roles().await?;
                 let junk_id = Self::role_id(&roles, "junk")?;

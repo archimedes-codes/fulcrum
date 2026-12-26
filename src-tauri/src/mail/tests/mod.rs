@@ -7,4 +7,5 @@ mod auth;
 mod new_mail_alert;
 mod resilience;
 mod service;
+mod snooze;
 mod sync;

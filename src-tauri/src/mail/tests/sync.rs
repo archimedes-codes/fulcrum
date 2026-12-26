@@ -533,3 +533,26 @@ fn raw_fixture(id: &str) -> RawMailMessage {
         attachments: Vec::new(),
     }
 }
+
+/// The ingest step used to DROP all three threading headers on the floor: the
+/// provider parsed them, `MailMessage` had nowhere to put them, and every reply
+/// was therefore seeded with the JMAP email id instead of the RFC 5322
+/// Message-ID. `ingest_raw_message` is the only place they can survive.
+#[test]
+fn ingest_raw_message_carries_the_threading_headers() {
+    let mut raw = raw_fixture("e1");
+    raw.is_junk = false;
+    raw.message_id = Some("<m1@fastmail.com>".into());
+    raw.in_reply_to = vec!["<m0@example.com>".into()];
+    raw.references = vec!["<root@example.com>".into(), "<m0@example.com>".into()];
+    let msg = ingest_raw_message("acc1", raw);
+    assert_eq!(msg.message_id.as_deref(), Some("<m1@fastmail.com>"));
+    assert_eq!(msg.in_reply_to, vec!["<m0@example.com>".to_string()]);
+    assert_eq!(
+        msg.references,
+        vec![
+            "<root@example.com>".to_string(),
+            "<m0@example.com>".to_string()
+        ]
+    );
+}

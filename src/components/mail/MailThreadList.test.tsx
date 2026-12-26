@@ -258,6 +258,11 @@ describe("MailThreadList r shortcut on a draft", () => {
         markReadOnView: true,
         remoteImageAllowedDomains: [],
         previewActions: ["archive", "trash", "star", "markRead"],
+        swipeRight: "archive",
+        swipeLeft: "snooze",
+        swipeLeftFull: "trash",
+        swipeMouseEnabled: false,
+        markReadMode: "immediately",
       },
     });
     render(<MailThreadList />);
@@ -414,6 +419,11 @@ describe("MailThreadList junk actions", () => {
     markReadOnView: true,
     remoteImageAllowedDomains: [],
     previewActions: ["archive", "trash", "star", "markRead", "junk"],
+    swipeRight: "archive",
+    swipeLeft: "snooze",
+    swipeLeftFull: "trash",
+    swipeMouseEnabled: false,
+    markReadMode: "immediately",
   };
 
   beforeEach(() => {

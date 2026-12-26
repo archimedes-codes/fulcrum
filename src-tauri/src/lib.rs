@@ -72,12 +72,6 @@ pub type RetentionFactory =
 /// background network loops; `Some(...)` in production (`setup_dirs_with_factory_refresher`).
 pub type MailSyncFactory = fn(Arc<mail::MailService>);
 
-fn production_mail_sync_factory(service: Arc<mail::MailService>) {
-    let handle = tokio::runtime::Handle::try_current()
-        .unwrap_or_else(|_| tauri::async_runtime::handle().inner().clone());
-    mail::sync::start_background_workers(service, handle);
-}
-
 /// The `setup_dirs` seam (the `test_support` pattern — the injectable
 /// `WorkerFactory`): `None` = the production factory (`current_exe()`);
 /// `Some(factory)` = the test factory (the `fake_worker` fixture — the
@@ -114,7 +108,7 @@ pub fn setup_dirs_with_factory_refresher<R: tauri::Runtime>(
         worker_factory,
         Some(provider_auth::production_refresher_factory),
         Some(agent::retention::production_retention_factory),
-        Some(production_mail_sync_factory),
+        Some(mail::sync::production_mail_sync_factory),
     )
 }
 
@@ -816,6 +810,9 @@ pub fn run() {
             commands::mail::ai::mail_translate_message,
             commands::mail::ai::mail_check_phishing,
             commands::mail::ai::mail_quick_draft_reply,
+            commands::mail::snooze::mail_snooze_thread,
+            commands::mail::snooze::mail_unsnooze_thread,
+            commands::mail::snooze::mail_list_snoozes,
         ])
         .setup(|app| {
             // The on-disk dirs are named `fulcrum` (NOT the bundle

@@ -266,6 +266,9 @@ export type {
   OutboxEntry,
   MailMutation,
   MailPreviewAction,
+  MailSwipeAction,
+  MailMarkReadMode,
+  MailSnoozeEntry,
   MailSettings,
   DownloadedAttachment,
   MailNewMailPayload,
@@ -415,6 +418,9 @@ export {
   mailTranslateMessage,
   mailCheckPhishing,
   mailQuickDraftReply,
+  mailSnoozeThread,
+  mailUnsnoozeThread,
+  mailListSnoozes,
 } from "./tauri/commands/mail";
 
 export { getGitSummary } from "./tauri/commands/git";

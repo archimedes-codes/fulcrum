@@ -233,6 +233,7 @@ export type MailMutation =
   | { kind: "archive" }
   | { kind: "moveToMailbox"; mailboxId: string }
   | { kind: "trash" }
+  | { kind: "restoreToInbox" }
   | { kind: "junk"; junk: boolean };
 
 export type MailPreviewAction =
@@ -241,6 +242,27 @@ export type MailPreviewAction =
   | "star"
   | "markRead"
   | "junk";
+
+export type MailSwipeAction =
+  | "none"
+  | "archive"
+  | "snooze"
+  | "trash"
+  | "markRead"
+  | "star"
+  | "junk";
+
+export type MailMarkReadMode = "immediately" | "after2s" | "manually";
+
+export interface MailSnoozeEntry {
+  accountId: string;
+  threadId: string;
+  untilMs: number;
+  sinceMs: number;
+  noReply: boolean;
+  createdAt: number;
+  thread: MailThreadSummary;
+}
 
 export interface MailSettings {
   undoSendSecs: number;
@@ -253,6 +275,11 @@ export interface MailSettings {
   markReadOnView: boolean;
   remoteImageAllowedDomains: string[];
   previewActions: MailPreviewAction[];
+  swipeRight: MailSwipeAction;
+  swipeLeft: MailSwipeAction;
+  swipeLeftFull: MailSwipeAction;
+  swipeMouseEnabled: boolean;
+  markReadMode: MailMarkReadMode;
 }
 
 export interface DownloadedAttachment {

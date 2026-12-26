@@ -47,6 +47,11 @@ const DEFAULT_SETTINGS: MailSettings = {
   markReadOnView: true,
   remoteImageAllowedDomains: [],
   previewActions: ["archive", "star", "markRead", "junk"],
+  swipeRight: "archive",
+  swipeLeft: "snooze",
+  swipeLeftFull: "trash",
+  swipeMouseEnabled: false,
+  markReadMode: "immediately",
 };
 
 const PREVIEW_ACTION_OPTIONS: readonly {
