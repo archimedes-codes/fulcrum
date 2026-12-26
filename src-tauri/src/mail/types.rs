@@ -293,6 +293,58 @@ pub enum MailPreviewAction {
     Junk,
 }
 
+/// Configurable action button shown on new-mail and snooze desktop notifications.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MailNotificationAction {
+    Archive,
+    MarkRead,
+    Trash,
+    Star,
+    Junk,
+}
+
+impl MailNotificationAction {
+    pub const CANONICAL_ORDER: [Self; 5] = [
+        Self::Archive,
+        Self::MarkRead,
+        Self::Trash,
+        Self::Star,
+        Self::Junk,
+    ];
+
+    pub fn wire_id(self) -> &'static str {
+        match self {
+            Self::Archive => "mail:archive",
+            Self::MarkRead => "mail:markRead",
+            Self::Trash => "mail:trash",
+            Self::Star => "mail:star",
+            Self::Junk => "mail:junk",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Archive => "Archive",
+            Self::MarkRead => "Mark as read",
+            Self::Trash => "Delete",
+            Self::Star => "Star",
+            Self::Junk => "Junk",
+        }
+    }
+
+    pub fn from_wire_id(id: &str) -> Option<Self> {
+        match id {
+            "mail:archive" => Some(Self::Archive),
+            "mail:markRead" => Some(Self::MarkRead),
+            "mail:trash" => Some(Self::Trash),
+            "mail:star" => Some(Self::Star),
+            "mail:junk" => Some(Self::Junk),
+            _ => None,
+        }
+    }
+}
+
 /// Configurable action triggered by a horizontal swipe gesture on a thread row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -366,6 +418,13 @@ fn default_preview_actions() -> Vec<MailPreviewAction> {
     ]
 }
 
+fn default_notification_actions() -> Vec<MailNotificationAction> {
+    vec![
+        MailNotificationAction::Archive,
+        MailNotificationAction::MarkRead,
+    ]
+}
+
 fn default_swipe_right() -> MailSwipeAction {
     MailSwipeAction::Archive
 }
@@ -410,6 +469,9 @@ pub struct MailSettings {
     /// Send desktop notifications when delta sync brings in new unread inbox mail.
     #[serde(default = "default_notify_new_mail")]
     pub notify_new_mail: bool,
+    /// Action buttons shown on single-email desktop notifications.
+    #[serde(default = "default_notification_actions")]
+    pub notification_actions: Vec<MailNotificationAction>,
     /// Automatically mark an unread conversation as read when opened.
     #[serde(default = "default_mark_read_on_view")]
     pub mark_read_on_view: bool,
@@ -462,6 +524,7 @@ impl Default for MailSettings {
             blob_cache_mb: DEFAULT_BLOB_CACHE_MB,
             auto_suggest_spaces: false,
             notify_new_mail: true,
+            notification_actions: default_notification_actions(),
             mark_read_on_view: true,
             remote_image_allowed_domains: Vec::new(),
             preview_actions: default_preview_actions(),

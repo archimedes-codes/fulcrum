@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex};
 use tauri::Emitter;
 
 use crate::agent::debuglog;
-use crate::attention::{AlertText, Delivery};
+use crate::attention::{ActionHandler, AlertText, Delivery};
+use crate::mail::types::MailNotificationAction;
 
 use super::Outcome;
 
@@ -157,8 +158,16 @@ pub enum Signal {
 pub enum SignalOutcome {
     /// A body click on an alert WE sent: the token to echo, verbatim.
     Clicked { server_id: u32, token: String },
-    /// An action on one of our alerts that was not the body click. Ignored —
-    /// and the alert STAYS tracked, because its body click is still owed.
+    /// A recognized mail action button on an alert WE sent: dispatch silently
+    /// in Rust without waking or focusing the window.
+    ActionInvoked {
+        server_id: u32,
+        token: String,
+        action: String,
+    },
+    /// An action on one of our alerts that was not the body click or a known
+    /// mail action button. Ignored — and the alert STAYS tracked, because its
+    /// body click is still owed.
     OtherAction { server_id: u32, action: String },
     /// A signal about an alert this process never sent (another app's, or
     /// ours from before a restart — the subscription is a broadcast). Never a
@@ -180,17 +189,27 @@ pub enum SignalOutcome {
 pub fn on_signal(signal: Signal) -> SignalOutcome {
     match signal {
         Signal::ActionInvoked { server_id, action } => {
-            if action != DEFAULT_ACTION {
-                return SignalOutcome::OtherAction { server_id, action };
+            if action == DEFAULT_ACTION {
+                // Removing here (not merely reading) is what stops one banner
+                // from navigating twice: the entry is gone the moment the click
+                // is reported, so a second `ActionInvoked` for the same id —
+                // which a server is free to send — lands as `Untracked`.
+                return match untrack_alert(server_id) {
+                    Some(token) => SignalOutcome::Clicked { server_id, token },
+                    None => SignalOutcome::Untracked { server_id },
+                };
             }
-            // Removing here (not merely reading) is what stops one banner
-            // from navigating twice: the entry is gone the moment the click
-            // is reported, so a second `ActionInvoked` for the same id —
-            // which a server is free to send — lands as `Untracked`.
-            match untrack_alert(server_id) {
-                Some(token) => SignalOutcome::Clicked { server_id, token },
-                None => SignalOutcome::Untracked { server_id },
+            if MailNotificationAction::from_wire_id(&action).is_some() {
+                return match untrack_alert(server_id) {
+                    Some(token) => SignalOutcome::ActionInvoked {
+                        server_id,
+                        token,
+                        action,
+                    },
+                    None => SignalOutcome::Untracked { server_id },
+                };
             }
+            SignalOutcome::OtherAction { server_id, action }
         }
         Signal::NotificationClosed { server_id } => SignalOutcome::Closed {
             server_id,
@@ -254,6 +273,9 @@ pub fn alert_payload(text: &AlertText) -> notify_rust::Notification {
     // spec sends, and on a fresh `Notification` the list starts empty — so
     // this call alone produces the contract's `["default", ""]`.
     notification.action(DEFAULT_ACTION, "");
+    for action in &text.actions {
+        notification.action(&action.id, &action.label);
+    }
     notification
 }
 
@@ -398,6 +420,7 @@ fn connection() -> Option<zbus::blocking::Connection> {
 fn start_signal_thread<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     connection: &zbus::blocking::Connection,
+    action_handler: Option<ActionHandler>,
 ) {
     // `unwrap_or_else(into_inner)` DESPITE the single-shared-resource shape,
     // for the same reason as `connection()`: the guarded value is a `bool`,
@@ -415,7 +438,7 @@ fn start_signal_thread<R: tauri::Runtime>(
         Some(signals) => {
             match std::thread::Builder::new()
                 .name("attention-notifications".into())
-                .spawn(move || watch(signals, app))
+                .spawn(move || watch(signals, app, action_handler))
             {
                 Ok(_) => *started = true,
                 Err(e) => debuglog::log(&format!(
@@ -505,7 +528,11 @@ pub fn dropped_signal_trace(error: &zbus::Error) -> String {
 /// [`Signal`], decided by [`on_signal`], and emitted as an
 /// `attention-alert-clicked` event when — and only when — it was a body click
 /// on an alert this process sent.
-fn watch<R: tauri::Runtime>(signals: zbus::blocking::MessageIterator, app: tauri::AppHandle<R>) {
+fn watch<R: tauri::Runtime>(
+    signals: zbus::blocking::MessageIterator,
+    app: tauri::AppHandle<R>,
+    action_handler: Option<ActionHandler>,
+) {
     // A read error is LOGGED and the loop continues: one bad message (or one
     // interrupted read) must not be able to make the app permanently deaf,
     // and there is no one to retry against. It is NOT silently dropped the
@@ -537,6 +564,19 @@ fn watch<R: tauri::Runtime>(signals: zbus::blocking::MessageIterator, app: tauri
                     "attention-alert-clicked",
                     serde_json::json!({ "token": token }),
                 );
+            }
+            SignalOutcome::ActionInvoked {
+                server_id,
+                token,
+                action,
+            } => {
+                debuglog::log(&format!(
+                    "attention: alert action {action:?} invoked (id={server_id}) — \
+                     dispatching silently"
+                ));
+                if let Some(handler) = action_handler.as_ref() {
+                    handler(&token, &action);
+                }
             }
             SignalOutcome::OtherAction { server_id, action } => {
                 debuglog::log(&format!(
@@ -583,6 +623,15 @@ static SIGNAL_THREAD_STARTED: std::sync::Mutex<bool> = std::sync::Mutex::new(fal
 /// at startup, and the thread keeps that clone for the process lifetime —
 /// which is also why the closure stays `Fn` with no per-alert setup.
 pub fn production<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Delivery {
+    production_with_actions(app, None)
+}
+
+/// The [`Delivery`] for the session-bus desktops, with an optional background
+/// [`ActionHandler`] for interactive notification buttons.
+pub fn production_with_actions<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    action_handler: Option<ActionHandler>,
+) -> Delivery {
     // The thread needs an `AppHandle` it can emit on and that outlives the
     // closure, so it holds a clone of the app's own.
     let app = app.clone();
@@ -594,7 +643,7 @@ pub fn production<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Delivery {
         // click of THIS alert can only arrive after a human reads it, which is
         // later than the line below regardless.
         if let Some(connection) = connection() {
-            start_signal_thread(app.clone(), &connection);
+            start_signal_thread(app.clone(), &connection, action_handler.clone());
         }
         // The cue, on a send that was not refused (ADR 0133): on Linux play it
         // natively in Rust (`sound::play_native`) rather than emitting

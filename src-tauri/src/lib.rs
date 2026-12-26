@@ -294,7 +294,12 @@ fn init_dir_deps_with_mail<R: tauri::Runtime>(
     // alert and held, so there is no per-alert bus name for a desktop to watch
     // vanish (ADR 0103, superseding the per-alert retention ADR 0038 measured) —
     // and macOS/Windows go through the plugin.
-    let deliver = attention::delivery::production(app.handle());
+    let deliver = attention::delivery::production_with_actions(
+        app.handle(),
+        Some(attention::delivery::actions::build_mail_action_handler(
+            mail_service.clone(),
+        )),
+    );
     mail_service.set_notification_delivery(deliver.clone());
     app.manage(std::sync::Arc::new(attention::AttentionTimer::new(
         focus, deliver,

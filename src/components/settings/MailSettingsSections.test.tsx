@@ -271,6 +271,54 @@ describe("NotificationsSection", () => {
       cleanup();
     }
   });
+
+  it("toggles notification action buttons in canonical order and disables them when notifications are off", () => {
+    const { saveSettings } = seedMail({
+      settings: {
+        ...DEFAULT_MAIL_SETTINGS,
+        notifyNewMail: true,
+        notificationActions: ["archive", "markRead"],
+      },
+    });
+    render(
+      <NotificationsSection settings={makeSettings()} onSave={vi.fn()} />,
+    );
+
+    const archiveBtn = screen.getByRole("button", { name: "Archive" });
+    const starBtn = screen.getByRole("button", { name: "Star" });
+    expect(archiveBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(starBtn.getAttribute("aria-pressed")).toBe("false");
+
+    // Enabling Star appends in canonical order.
+    fireEvent.click(starBtn);
+    expect(saveSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        notificationActions: ["archive", "markRead", "star"],
+      }),
+    );
+
+    // Disabling Archive removes it while preserving canonical order.
+    fireEvent.click(archiveBtn);
+    expect(saveSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        notificationActions: ["markRead"],
+      }),
+    );
+
+    cleanup();
+    seedMail({
+      settings: {
+        ...DEFAULT_MAIL_SETTINGS,
+        notifyNewMail: false,
+      },
+    });
+    render(
+      <NotificationsSection settings={makeSettings()} onSave={vi.fn()} />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Archive" }).hasAttribute("disabled"),
+    ).toBe(true);
+  });
 });
 
 describe("GeneralSection — Swipe actions & mail-first onboarding copy", () => {

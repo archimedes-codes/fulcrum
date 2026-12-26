@@ -32,6 +32,7 @@ export const DEFAULT_MAIL_SETTINGS: MailSettings = {
   blobCacheMb: 256,
   autoSuggestSpaces: false,
   notifyNewMail: true,
+  notificationActions: ["archive", "markRead"],
   markReadOnView: true,
   remoteImageAllowedDomains: [],
   previewActions: ["archive", "star", "markRead", "junk"],

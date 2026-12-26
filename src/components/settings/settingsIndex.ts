@@ -229,6 +229,14 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["desktop", "banner", "inbox", "email", "alerts"],
   },
   {
+    id: "notifications.action-buttons",
+    section: "notifications",
+    sectionLabel: "Notifications",
+    label: "Notification action buttons",
+    description: "Quick-action buttons shown on single-email desktop notifications.",
+    keywords: ["archive", "mark as read", "delete", "trash", "star", "junk", "buttons", "actions"],
+  },
+  {
     id: "notifications.attention-alerts",
     section: "notifications",
     sectionLabel: "Notifications",

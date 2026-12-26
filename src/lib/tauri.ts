@@ -266,6 +266,7 @@ export type {
   OutboxEntry,
   MailMutation,
   MailPreviewAction,
+  MailNotificationAction,
   MailSwipeAction,
   MailMarkReadMode,
   MailSnoozeEntry,

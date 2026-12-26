@@ -243,6 +243,13 @@ export type MailPreviewAction =
   | "markRead"
   | "junk";
 
+export type MailNotificationAction =
+  | "archive"
+  | "markRead"
+  | "trash"
+  | "star"
+  | "junk";
+
 export type MailSwipeAction =
   | "none"
   | "archive"
@@ -272,6 +279,7 @@ export interface MailSettings {
   blobCacheMb: number;
   autoSuggestSpaces: boolean;
   notifyNewMail: boolean;
+  notificationActions: MailNotificationAction[];
   markReadOnView: boolean;
   remoteImageAllowedDomains: string[];
   previewActions: MailPreviewAction[];

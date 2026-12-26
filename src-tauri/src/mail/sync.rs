@@ -625,6 +625,12 @@ impl MailService {
                 format!("{sender}: {subject}"),
             )
         };
+        let actions = if new_unread.len() == 1 {
+            let settings = self.db().get_settings().unwrap_or_default();
+            crate::attention::delivery::actions::alert_actions_for_settings(&settings)
+        } else {
+            Vec::new()
+        };
         let alert = AlertText {
             title,
             body,
@@ -653,6 +659,7 @@ impl MailService {
             // keeps the desktop quiet and leaves the one audible cue to the renderer
             // (which is what makes `none` silence, and a preset sound once).
             sound: String::new(),
+            actions,
         };
         deliver(&alert);
     }

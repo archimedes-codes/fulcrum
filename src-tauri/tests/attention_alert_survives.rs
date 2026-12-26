@@ -133,6 +133,7 @@ fn one_alert_on_the_long_lived_connection_survives_three_seconds() {
         // The shipped default, so this check exercises the same hint the app
         // sends in production (`suppress-sound: true`; ADR 0133).
         sound: "pop".into(),
+        actions: Vec::new(),
     };
     let outcome = session_bus_delivery(&alert);
     let id = match outcome {
@@ -245,6 +246,7 @@ fn a_body_click_arrives_as_an_action_invoked_we_act_on() {
         // The shipped default, so this manual check clicks the alert production
         // would actually have shown (same hints, same server-sound suppression).
         sound: "pop".into(),
+        actions: Vec::new(),
     };
 
     // Sent the way production sends it (one connection, `["default", ""]`, the
@@ -354,6 +356,7 @@ fn a_production_alert_leaves_the_notification_server_silent() {
         body: "Watch the sink-input watcher: NO stream should appear for this alert".into(),
         click_token: "manual-server-silence-half".into(),
         sound: "pop".into(),
+        actions: Vec::new(),
     };
     let hints = alert_hints(&alert.sound);
     let outcome = session_bus_delivery(&alert);

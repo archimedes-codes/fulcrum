@@ -602,3 +602,100 @@ fn the_silence_rule_and_a_clip_id_are_distinguishable_at_the_player() {
         );
     }
 }
+
+#[tokio::test]
+async fn single_arrival_carries_configured_actions_and_multi_arrival_summary_has_none() {
+    use crate::attention::AlertAction;
+    use crate::mail::types::{MailNotificationAction, MailSettings};
+
+    let multi_delta = SyncDelta {
+        mailbox_state: "ms3".into(),
+        thread_state: "ts3".into(),
+        email_state: "es3".into(),
+        upserted_mailboxes: vec![Mailbox {
+            id: "mb_inbox".into(),
+            account_id: "acc_1".into(),
+            name: "Inbox".into(),
+            parent_id: None,
+            role: Some("inbox".into()),
+            sort_order: 0,
+            total_emails: 1,
+            unread_emails: 1,
+            total_threads: 1,
+            unread_threads: 1,
+        }],
+        destroyed_mailbox_ids: Vec::new(),
+        upserted_messages: vec![
+            fixture_raw_msg("e_m1", "t_m1", "a@example.com", "First", 1_700_000_200_000),
+            fixture_raw_msg("e_m2", "t_m2", "b@example.com", "Second", 1_700_000_300_000),
+        ],
+        destroyed_email_ids: Vec::new(),
+        thread_email_map: Vec::new(),
+    };
+
+    let (_dir, service, recorded) = harness_with_delivery_for(VecDeque::from([
+        delta_with_one_new_inbox_message("e_seed", 1_700_000_000_000),
+        delta_with_one_new_inbox_message("e_single", 1_700_000_100_000),
+        multi_delta,
+        delta_with_one_new_inbox_message("e_custom", 1_700_000_400_000),
+    ]))
+    .await;
+
+    // Default settings: single arrival carries Archive + Mark as read.
+    let alerts_after_single = recorded.recorded();
+    let single_alert = alerts_after_single
+        .last()
+        .expect("single arrival must deliver an alert");
+    assert_eq!(
+        single_alert.actions,
+        vec![
+            AlertAction {
+                id: "mail:archive".into(),
+                label: "Archive".into(),
+            },
+            AlertAction {
+                id: "mail:markRead".into(),
+                label: "Mark as read".into(),
+            },
+        ]
+    );
+
+    // Multi-arrival collapsed summary ("2 new emails") must carry NO actions.
+    service.sync_account_now("acc_1").await.unwrap();
+    let alerts_after_multi = recorded.recorded();
+    let multi_alert = alerts_after_multi
+        .last()
+        .expect("multi arrival must deliver summary alert");
+    assert_eq!(multi_alert.title, "2 new emails");
+    assert!(
+        multi_alert.actions.is_empty(),
+        "collapsed multi-email summary must not carry per-thread action buttons"
+    );
+
+    // Custom configured actions (Star + Trash) appear in canonical order.
+    service
+        .db()
+        .save_settings(&MailSettings {
+            notification_actions: vec![MailNotificationAction::Star, MailNotificationAction::Trash],
+            ..Default::default()
+        })
+        .unwrap();
+    service.sync_account_now("acc_1").await.unwrap();
+    let alerts_after_custom = recorded.recorded();
+    let custom_alert = alerts_after_custom
+        .last()
+        .expect("custom-settings single arrival must deliver alert");
+    assert_eq!(
+        custom_alert.actions,
+        vec![
+            AlertAction {
+                id: "mail:trash".into(),
+                label: "Delete".into(),
+            },
+            AlertAction {
+                id: "mail:star".into(),
+                label: "Star".into(),
+            },
+        ]
+    );
+}

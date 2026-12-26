@@ -54,13 +54,26 @@ pub mod sound;
 /// legal sound, not a refusal. Which ids name a playable clip is the renderer's
 /// vocabulary; Rust derives exactly one fact from it (see
 /// `delivery::bus::alert_hints`).
+/// One interactive action button attached to a desktop notification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlertAction {
+    pub id: String,
+    pub label: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlertText {
     pub title: String,
     pub body: String,
     pub click_token: String,
     pub sound: String,
+    pub actions: Vec<AlertAction>,
 }
+
+/// Callback invoked when the user activates an interactive action button on a
+/// notification. Receives `(click_token, action_id)` and runs silently in the
+/// background without focusing the window.
+pub type ActionHandler = std::sync::Arc<dyn Fn(&str, &str) + Send + Sync + 'static>;
 
 /// The seam answering "is the main window the focused window?" — a real one
 /// reads the `WebviewWindow`, a test answers from a cell.
@@ -194,6 +207,7 @@ impl AttentionTimer {
                 body,
                 click_token,
                 sound,
+                actions: Vec::new(),
             });
         });
         let old = self
@@ -308,6 +322,7 @@ mod tests {
                 // The cue id rides with its OWN arming unchanged — untrimmed,
                 // uncased, unvalidated, exactly as the renderer sent it.
                 sound: "Chime".into(),
+                actions: Vec::new(),
             }]
         );
 
@@ -419,6 +434,7 @@ mod tests {
                 // replaced.
                 click_token: "tok-B".into(),
                 sound: "pop".into(),
+                actions: Vec::new(),
             }],
             "only the last armed countdown survives"
         );

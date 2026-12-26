@@ -302,6 +302,9 @@ impl MailService {
                         body: subject,
                         click_token: format!("mail:{}:{}", row.account_id, row.thread_id),
                         sound: String::new(),
+                        actions: crate::attention::delivery::actions::alert_actions_for_settings(
+                            &settings,
+                        ),
                     });
                 }
             }

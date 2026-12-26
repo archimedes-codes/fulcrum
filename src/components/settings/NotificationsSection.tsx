@@ -1,6 +1,6 @@
 import { useEffect, type ReactElement } from "react";
 
-import type { AppSettings } from "@/lib/tauri";
+import type { AppSettings, MailNotificationAction } from "@/lib/tauri";
 import { useMail } from "@/store/mail";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,6 +19,17 @@ interface NotificationsSectionProps {
   settings: AppSettings | null;
   onSave: (patch: Partial<AppSettings>) => void;
 }
+
+const NOTIFICATION_ACTION_OPTIONS: {
+  id: MailNotificationAction;
+  label: string;
+}[] = [
+  { id: "archive", label: "Archive" },
+  { id: "markRead", label: "Mark as read" },
+  { id: "trash", label: "Delete" },
+  { id: "star", label: "Star" },
+  { id: "junk", label: "Junk" },
+];
 
 const ATTENTION_DELAYS: number[] = [5, 15, 30, 60];
 
@@ -55,6 +66,22 @@ export default function NotificationsSection({
     });
   };
 
+  const handleToggleNotificationAction = (action: MailNotificationAction) => {
+    const current = new Set(effectiveMailSettings.notificationActions);
+    if (current.has(action)) {
+      current.delete(action);
+    } else {
+      current.add(action);
+    }
+    const ordered = NOTIFICATION_ACTION_OPTIONS.map((opt) => opt.id).filter(
+      (id) => current.has(id),
+    );
+    void saveMailSettings({
+      ...effectiveMailSettings,
+      notificationActions: ordered,
+    });
+  };
+
   return (
     <SettingsGroupCard>
       <SettingsRow
@@ -67,6 +94,34 @@ export default function NotificationsSection({
             checked={effectiveMailSettings.notifyNewMail}
             onCheckedChange={handleToggleNotifyNewMail}
           />
+        }
+      />
+      <SettingsRow
+        settingId="notifications.action-buttons"
+        label="Notification action buttons"
+        description="Choose which quick-action buttons appear on single-email desktop notifications. Clicking a button runs silently in the background."
+        controlLayout="wide"
+        control={
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            {NOTIFICATION_ACTION_OPTIONS.map((opt) => {
+              const enabled = effectiveMailSettings.notificationActions.includes(
+                opt.id,
+              );
+              return (
+                <Button
+                  key={opt.id}
+                  type="button"
+                  variant={enabled ? "secondary" : "outline"}
+                  size="xs"
+                  aria-pressed={enabled}
+                  disabled={!effectiveMailSettings.notifyNewMail}
+                  onClick={() => handleToggleNotificationAction(opt.id)}
+                >
+                  {opt.label}
+                </Button>
+              );
+            })}
+          </div>
         }
       />
 

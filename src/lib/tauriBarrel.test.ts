@@ -299,6 +299,7 @@ const TAURI_PUBLIC_API = [
   "MailMessage",
   "MailMutation",
   "MailNewMailPayload",
+  "MailNotificationAction",
   "MailOutboxUpdatedPayload",
   "MailPreviewAction",
   "MailSessionRecord",

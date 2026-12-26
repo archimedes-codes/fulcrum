@@ -4,6 +4,9 @@ import {
   raiseAttentionWindow,
 } from "../lib/tauri";
 import { raiseAttentionFocus } from "../lib/attentionFocusSignal";
+import { useAppMode } from "../store/appMode";
+import { useMail } from "../store/mail";
+import { useMailSnooze } from "../store/mailSnooze";
 
 /**
  * The APP-SCOPED attention-alert click listener (ADR 0038/0039's client half).
@@ -52,18 +55,37 @@ export function useAttentionAlertClick(): void {
     const unlistenPromise = listenAttentionAlertClicked((payload) => {
       const token = payload.token;
 
-      // Mail desktop notification click (`mail:<accountId>:<threadId>`). The
-      // routing half is gone (see above); the raise is the half that survives.
+      // Mail desktop notification body click (`mail:<accountId>:<threadId>`):
+      // raise the window, leave Settings/Snoozed if open, switch account if
+      // needed, and open the conversation in the Mail workspace.
       if (token.startsWith("mail:")) {
         const rest = token.slice("mail:".length);
         const sep = rest.indexOf(":");
         if (sep > 0 && sep < rest.length - 1) {
+          const accountId = rest.slice(0, sep);
+          const threadId = rest.slice(sep + 1);
           void raiseAttentionWindow().catch((err) => {
             console.warn("attention-alert-clicked: could not raise window:", err);
           });
           // The one-shot "scroll this transcript to the bottom" signal, for the
           // case where the click names the Session the Mail sidecar is showing.
           raiseAttentionFocus(token);
+          useAppMode.getState().requestReturnToWorkspace();
+          useMailSnooze.getState().setSnoozedViewActive(false);
+          void (async () => {
+            try {
+              const mail = useMail.getState();
+              if (mail.activeAccountId !== accountId) {
+                await mail.selectAccount(accountId);
+              }
+              await useMail.getState().selectThread(threadId);
+            } catch (err) {
+              console.warn(
+                "attention-alert-clicked: could not navigate to mail thread:",
+                err,
+              );
+            }
+          })();
         }
         return;
       }
