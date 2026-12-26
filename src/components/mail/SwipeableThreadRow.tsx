@@ -239,7 +239,7 @@ export default function SwipeableThreadRow({
       style={mouseEnabled ? { touchAction: "pan-y" } : undefined}
       {...pointerHandlers}
       className={cn(
-        "relative overflow-hidden rounded-[16px] transition-[max-height,opacity] duration-200",
+        "relative shrink-0 overflow-hidden rounded-[16px] transition-[max-height,opacity] duration-200",
         collapsing ? "max-h-0 opacity-0" : "max-h-48 opacity-100",
       )}
     >
