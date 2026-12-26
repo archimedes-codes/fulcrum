@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Bot, Minus, Plus } from "lucide-react";
+import { ArrowUp, Bot, Plus } from "lucide-react";
 import { useAutoGrowComposer } from "../../hooks/useAutoGrowComposer";
 import { describeIpcError } from "../../lib/ipcError";
 import type { Message } from "../../lib/sessionTypes";
 import type { UserMessage } from "../../lib/transcriptRewind";
 import { rewindTranscriptToUserMessage } from "../../store/transcriptRewind";
-import { useAppMode } from "../../store/appMode";
 import { useMail } from "../../store/mail";
 import { mergeMailTranscript, useMailAi } from "../../store/mailAi";
 import { useSessions } from "../../store/sessions";
@@ -46,7 +45,6 @@ export default function MailSessionSidecar({
   raised = false,
   onBringToFront,
 }: MailSessionSidecarProps = {}) {
-  const setMailSidecarOpen = useAppMode((s) => s.setMailSidecarOpen);
   const activeAccountId = useMail((s) => s.activeAccountId);
   const activeThreadId = useMail((s) => s.activeThreadId);
 
@@ -223,16 +221,6 @@ export default function MailSessionSidecar({
         >
           <Plus className="size-3" />
           New Session
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Minimize Mail Assistant"
-          title="Minimize (⌘J)"
-          onClick={() => setMailSidecarOpen(false)}
-        >
-          <Minus className="size-3.5" />
         </Button>
       </header>
 

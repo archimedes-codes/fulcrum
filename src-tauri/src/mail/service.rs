@@ -27,9 +27,11 @@ use crate::mail::auth::{
 };
 use crate::mail::blobs::sanitize_path_segment;
 pub use crate::mail::blobs::DownloadedAttachment;
+use crate::mail::compose_ai::ComposeAssistCancelRegistry;
 use crate::mail::db::MailDb;
 use crate::mail::error::MailError;
 use crate::mail::jmap::{JmapProvider, FASTMAIL_SESSION_URL};
+use crate::mail::local_mutate::apply_mutation_locally;
 use crate::mail::provider::{ChangeSignal, MailProvider};
 use crate::mail::sync::{current_time_ms, ingest_raw_message};
 use crate::mail::types::{
@@ -83,10 +85,12 @@ pub struct MailService {
     provider_locks: AccountLockMap,
     sync_locks: AccountLockMap,
     sync_cancel: CancellationToken,
+    compose_cancel: ComposeAssistCancelRegistry,
     account_cancels: std::sync::Mutex<HashMap<String, CancellationToken>>,
     inbox_repaired_accounts: std::sync::Mutex<HashSet<String>>,
     sync_tasks: tokio::sync::Mutex<Vec<JoinHandle<()>>>,
     outbox_notify: Arc<tokio::sync::Notify>,
+    snooze_notify: Arc<tokio::sync::Notify>,
     http: reqwest::Client,
     pub(crate) last_blob_access_ms: AtomicI64,
     /// The desktop `Db` handle. Mail Session cleanup on disconnect asks it which
@@ -148,10 +152,12 @@ impl MailService {
             provider_locks: std::sync::Mutex::new(HashMap::new()),
             sync_locks: std::sync::Mutex::new(HashMap::new()),
             sync_cancel: CancellationToken::new(),
+            compose_cancel: ComposeAssistCancelRegistry::new(),
             account_cancels: std::sync::Mutex::new(HashMap::new()),
             inbox_repaired_accounts: std::sync::Mutex::new(HashSet::new()),
             sync_tasks: tokio::sync::Mutex::new(Vec::new()),
             outbox_notify: Arc::new(tokio::sync::Notify::new()),
+            snooze_notify: Arc::new(tokio::sync::Notify::new()),
             http,
             last_blob_access_ms: AtomicI64::new(0),
             fulcrum_db: OnceLock::new(),
@@ -175,6 +181,10 @@ impl MailService {
 
     pub(crate) fn notification_delivery(&self) -> Option<&Delivery> {
         self.notification_delivery.get()
+    }
+
+    pub fn compose_cancel(&self) -> &ComposeAssistCancelRegistry {
+        &self.compose_cancel
     }
 
     #[cfg(test)]
@@ -248,6 +258,10 @@ impl MailService {
 
     pub(crate) fn outbox_notify(&self) -> Arc<tokio::sync::Notify> {
         self.outbox_notify.clone()
+    }
+
+    pub(crate) fn snooze_notify(&self) -> &Arc<tokio::sync::Notify> {
+        &self.snooze_notify
     }
 
     pub(crate) fn track_task(
@@ -525,17 +539,41 @@ impl MailService {
         remote: bool,
         limit: u32,
     ) -> Result<Vec<MailThreadSummary>, MailError> {
+        self.search_filtered(
+            account_id,
+            query,
+            mailbox_id,
+            unseen_only,
+            true,
+            remote,
+            limit,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn search_filtered(
+        &self,
+        account_id: &str,
+        query: &str,
+        mailbox_id: Option<&str>,
+        unseen_only: bool,
+        include_trash_and_spam: bool,
+        remote: bool,
+        limit: u32,
+    ) -> Result<Vec<MailThreadSummary>, MailError> {
         let mut results = {
             let account_id = account_id.to_string();
             let query = query.to_string();
             let mailbox_id = mailbox_id.map(str::to_string);
             let db = self.db.clone();
             tauri::async_runtime::spawn_blocking(move || {
-                db.search_fts(
+                db.search_fts_filtered(
                     &account_id,
                     &query,
                     mailbox_id.as_deref(),
                     unseen_only,
+                    include_trash_and_spam,
                     limit,
                 )
             })
@@ -669,7 +707,15 @@ impl MailService {
     }
 
     pub fn save_settings(&self, settings: &MailSettings) -> Result<(), MailError> {
-        self.db.save_settings(settings)
+        let prev = self.db.get_settings().unwrap_or_default();
+        self.db.save_settings(settings)?;
+        let window_widened = (settings.sync_days == 0 && prev.sync_days != 0)
+            || (prev.sync_days != 0 && settings.sync_days > prev.sync_days)
+            || settings.max_bootstrap_threads > prev.max_bootstrap_threads;
+        if window_widened {
+            self.db.clear_sync_cursors_preserve_watermarks()?;
+        }
+        Ok(())
     }
 
     pub fn mail_sidecar_session_ids(&self) -> Result<HashSet<String>, MailError> {
@@ -690,6 +736,7 @@ impl MailService {
             tok.cancel();
         }
         self.outbox_notify.notify_waiters();
+        self.snooze_notify.notify_waiters();
         let mut tasks = std::mem::take(&mut *self.sync_tasks.lock().await);
         let deadline = tokio::time::Instant::now() + SHUTDOWN_DRAIN_TIMEOUT;
         let mut idx = 0;
@@ -780,64 +827,6 @@ impl MailService {
                 "account": account,
             }),
         );
-    }
-}
-
-fn apply_mutation_locally(msg: &mut MailMessage, mutation: &MailMutation, mailboxes: &[Mailbox]) {
-    let role_id = |role: &str| {
-        mailboxes
-            .iter()
-            .find(|mb| mb.role.as_deref() == Some(role))
-            .map(|mb| mb.id.clone())
-    };
-    match mutation {
-        MailMutation::MarkSeen { seen } => msg.is_seen = *seen,
-        MailMutation::SetFlagged { flagged } => msg.is_flagged = *flagged,
-        MailMutation::MoveToMailbox { mailbox_id } => msg.mailbox_ids = vec![mailbox_id.clone()],
-        MailMutation::Archive => {
-            if let Some(archive_id) = role_id("archive") {
-                msg.mailbox_ids = vec![archive_id];
-            } else if let Some(inbox_id) = role_id("inbox") {
-                msg.mailbox_ids.retain(|id| id != &inbox_id);
-            }
-        }
-        MailMutation::Trash => {
-            if let Some(trash_id) = role_id("trash") {
-                msg.mailbox_ids = vec![trash_id];
-            } else {
-                msg.mailbox_ids.clear();
-            }
-        }
-        MailMutation::Junk { junk } => {
-            if *junk {
-                // A SET DIFFERENCE, not an assignment: the wire patch removes only
-                // INBOX, so replacing `mailbox_ids` wholesale here would disagree
-                // with it for a message in more than one mailbox — the drift the
-                // Archive comment in `mutate.rs` records.
-                if let Some(junk_id) = role_id("junk") {
-                    if let Some(inbox_id) = role_id("inbox") {
-                        msg.mailbox_ids.retain(|id| id != &inbox_id);
-                    }
-                    if !msg.mailbox_ids.contains(&junk_id) {
-                        msg.mailbox_ids.push(junk_id);
-                    }
-                }
-                msg.is_junk = true;
-            } else {
-                // A GUESS — the wire arm's comment says so too: INBOX is the
-                // ecosystem convention, and the pre-junk mailbox is not recorded
-                // anywhere, so it is not recoverable.
-                if let Some(junk_id) = role_id("junk") {
-                    msg.mailbox_ids.retain(|id| id != &junk_id);
-                }
-                if let Some(inbox_id) = role_id("inbox") {
-                    if !msg.mailbox_ids.contains(&inbox_id) {
-                        msg.mailbox_ids.push(inbox_id);
-                    }
-                }
-                msg.is_junk = false;
-            }
-        }
     }
 }
 

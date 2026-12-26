@@ -395,6 +395,66 @@ impl MailDb {
             .map_err(db_err)?;
         Ok(rows)
     }
+
+    pub fn sent_mailbox_ids(&self, account_id: &str) -> Result<HashSet<String>, MailError> {
+        let conn = self.lock_conn();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id FROM mail_mailboxes
+                 WHERE account_id = ?1 AND lower(COALESCE(role, '')) = 'sent'",
+            )
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map(params![account_id], |row| row.get::<_, String>(0))
+            .map_err(db_err)?
+            .collect::<Result<HashSet<_>, _>>()
+            .map_err(db_err)?;
+        Ok(rows)
+    }
+
+    /// Loads up to `limit` most recent non-draft, non-junk messages residing
+    /// in the account's `sent` mailbox(es), ordered newest-first.
+    pub fn list_recent_sent_messages(
+        &self,
+        account_id: &str,
+        limit: u32,
+    ) -> Result<Vec<MailMessage>, MailError> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let sent_ids = self.sent_mailbox_ids(account_id)?;
+        if sent_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock_conn();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, account_id, thread_id, mailbox_ids_json,
+                        from_json, to_json, cc_json, bcc_json, reply_to_json,
+                        subject, received_at, sent_at, preview, text_body,
+                        html_body_sanitized, has_remote_images, is_seen, is_flagged,
+                        is_draft, smart_category, auth_results_json, list_unsubscribe,
+                        message_id, in_reply_to_json, references_json, is_junk
+                 FROM mail_messages
+                 WHERE account_id = ?1 AND is_draft = 0 AND is_junk = 0
+                 ORDER BY received_at DESC",
+            )
+            .map_err(db_err)?;
+
+        let target = limit as usize;
+        let mut out = Vec::with_capacity(target.min(150));
+        let mut rows = stmt.query(params![account_id]).map_err(db_err)?;
+        while let Some(row) = rows.next().map_err(db_err)? {
+            let msg = read_message_row(row).map_err(db_err)??;
+            if msg.mailbox_ids.iter().any(|id| sent_ids.contains(id)) {
+                out.push(msg);
+                if out.len() >= target {
+                    break;
+                }
+            }
+        }
+        Ok(out)
+    }
 }
 
 fn upsert_mailbox_tx(

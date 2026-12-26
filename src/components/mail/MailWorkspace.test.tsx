@@ -47,6 +47,9 @@ vi.mock("../../lib/tauri", async () => {
     mailQueueSend: vi.fn(),
     mailCancelSend: vi.fn(),
     mailListOutbox: vi.fn(),
+    mailListSnoozes: vi.fn().mockResolvedValue([]),
+    mailSnoozeThread: vi.fn(),
+    mailUnsnoozeThread: vi.fn().mockResolvedValue(undefined),
     mailDownloadAttachment: vi.fn(),
     mailSyncNow: vi.fn(),
     externalOpen: vi.fn().mockResolvedValue(undefined),
@@ -281,9 +284,20 @@ const DEFAULT_SETTINGS: MailSettings = {
   blobCacheMb: 256,
   autoSuggestSpaces: false,
   notifyNewMail: true,
+  notificationActions: ["archive", "markRead"],
   markReadOnView: true,
   remoteImageAllowedDomains: [],
   previewActions: ["archive", "star", "markRead"],
+  swipeRight: "archive",
+  swipeLeft: "snooze",
+  swipeLeftFull: "trash",
+  swipeMouseEnabled: false,
+  markReadMode: "immediately",
+  writeLikeMe: false,
+  answerTokenLimit: 10_000,
+  mailAiModel: null,
+  lastTranslateLanguage: null,
+  voiceAcknowledgedHosts: [],
 };
 
 const OUTBOX_1: OutboxEntry = {
@@ -597,7 +611,8 @@ describe("MailWorkspace + MailSidebar", () => {
       kind: "archive",
     });
 
-    // Search input stands aside for shortcuts
+    // Press `/` to open the Spotlight search modal; input stands aside for shortcuts
+    fireEvent.keyDown(window, { key: "/" });
     const searchInput = screen.getByTestId("mail-search-input");
     fireEvent.focus(searchInput);
     fireEvent.keyDown(searchInput, { key: "c" });
@@ -612,8 +627,10 @@ describe("MailWorkspace + MailSidebar", () => {
     expect(mailSearch).toHaveBeenCalledWith({
       accountId: "acc_1",
       query: "deploy",
-      mailboxId: "mb_inbox",
+      mailboxId: null,
       remote: true,
+      includeTrashAndSpam: false,
+      limit: 25,
     });
   });
 
@@ -841,9 +858,12 @@ describe("MailWorkspace + MailSidebar", () => {
     );
     await flushMicrotasks();
 
-    // Open the Mail Composer first, then open the Mail Assistant side sheet.
+    // Open the Mail Composer first, then open the Mail Assistant side sheet
+    // (the toggle button now lives in the top chrome bar in App.tsx).
     fireEvent.click(screen.getByRole("button", { name: /^Compose$/i }));
-    fireEvent.click(screen.getByTestId("mail-assistant-fab"));
+    act(() => {
+      useAppMode.getState().setMailSidecarOpen(true);
+    });
     await flushMicrotasks();
 
     const sidecar = screen.getByTestId("mail-session-sidecar");
@@ -918,6 +938,123 @@ describe("MailWorkspace + MailSidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: /Restore composer/i }));
     expect(screen.getByTestId("mail-composer").className).toContain("z-40");
     expect(screen.getByTestId("mail-session-sidecar").className).toContain("z-30");
+  });
+
+  it("omits redundant All Mail, toggles smart filters, separates custom folders into Labels, and hosts search in MailSidebar", async () => {
+    const billsLabel: Mailbox = {
+      id: "mb_bills",
+      accountId: "acc_1",
+      name: "Bills",
+      parentId: null,
+      role: null,
+      sortOrder: 10,
+      totalEmails: 34,
+      unreadEmails: 34,
+      totalThreads: 34,
+      unreadThreads: 34,
+    };
+    const strataLabel: Mailbox = {
+      id: "mb_strata",
+      accountId: "acc_1",
+      name: "Strata",
+      parentId: null,
+      role: null,
+      sortOrder: 11,
+      totalEmails: 5,
+      unreadEmails: 0,
+      totalThreads: 5,
+      unreadThreads: 0,
+    };
+    vi.mocked(mailListMailboxes).mockResolvedValue([
+      INBOX,
+      SENT,
+      billsLabel,
+      strataLabel,
+    ]);
+
+    render(
+      <div className="flex">
+        <MailSidebar />
+        <MailWorkspace />
+      </div>,
+    );
+    await flushMicrotasks();
+
+    const sidebar = screen.getByTestId("mail-sidebar");
+
+    // Search trigger lives in the sidebar, and `/` opens the search modal with tips.
+    const searchTrigger = screen.getByTestId("mail-search-trigger");
+    expect(sidebar.contains(searchTrigger)).toBe(true);
+    fireEvent.keyDown(window, { key: "/" });
+    const modal = screen.getByTestId("mail-search-modal");
+    expect(modal).toBeTruthy();
+    expect(within(modal).getByText("from:")).toBeTruthy();
+    expect(screen.getByTestId("mail-search-trash-spam")).toBeTruthy();
+    // Clicking a tip inserts its operator into the modal input.
+    fireEvent.click(within(modal).getByText("from:"));
+    expect(
+      (screen.getByTestId("mail-search-input") as HTMLInputElement).value,
+    ).toBe("from:");
+    // Alt+T toggles Trash and Spam; Esc closes the modal.
+    const trashToggle = screen.getByTestId("mail-search-trash-spam");
+    expect(trashToggle.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.keyDown(modal, { key: "t", altKey: true });
+    expect(trashToggle.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.keyDown(modal, { key: "Escape" });
+    expect(screen.queryByTestId("mail-search-modal")).toBeNull();
+
+    // Smart Inbox omits redundant "All Mail" and clicking an active filter toggles back to "all".
+    const smartNav = within(sidebar).getByRole("navigation", {
+      name: "Smart inbox",
+    });
+    expect(within(smartNav).queryByText("All Mail")).toBeNull();
+    const peopleBtn = within(smartNav).getByRole("button", { name: "People" });
+    fireEvent.click(peopleBtn);
+    await flushMicrotasks();
+    expect(useMail.getState().smartFilter).toBe("people");
+    fireEvent.click(peopleBtn);
+    await flushMicrotasks();
+    expect(useMail.getState().smartFilter).toBe("all");
+
+    // System mailboxes stay in Mailboxes (with Snoozed after Inbox), custom folders move to Labels.
+    const mailboxesNav = within(sidebar).getByRole("navigation", {
+      name: "Mailboxes",
+    });
+    const labelsNav = within(sidebar).getByRole("navigation", {
+      name: "Labels",
+    });
+    const mailboxButtons = within(mailboxesNav).getAllByRole("button");
+    expect(mailboxButtons.map((b) => b.textContent)).toEqual([
+      expect.stringContaining("Inbox"),
+      expect.stringContaining("Snoozed"),
+      expect.stringContaining("Sent"),
+    ]);
+    expect(within(mailboxesNav).queryByText("Bills")).toBeNull();
+    expect(within(labelsNav).getByRole("button", { name: /Bills/ })).toBeTruthy();
+    expect(within(labelsNav).getByRole("button", { name: /Strata/ })).toBeTruthy();
+
+    // Sync button animates while syncing and turns red on sync error.
+    const syncBtn = screen.getByTestId("mail-sync-button");
+    expect(syncBtn.getAttribute("data-sync-state")).toBe("idle");
+    act(() => {
+      useMail.setState({
+        accounts: [{ ...ACCOUNT_1, status: "syncing" }],
+      });
+    });
+    expect(syncBtn.getAttribute("data-sync-state")).toBe("syncing");
+    expect(syncBtn.querySelector("svg")?.getAttribute("class")).toContain(
+      "animate-spin",
+    );
+    act(() => {
+      useMail.setState({
+        accounts: [
+          { ...ACCOUNT_1, status: "error", lastError: "Connection timed out" },
+        ],
+      });
+    });
+    expect(syncBtn.getAttribute("data-sync-state")).toBe("error");
+    expect(syncBtn.className).toContain("text-destructive");
+    expect(syncBtn.getAttribute("title")).toContain("Connection timed out");
   });
 
 });

@@ -35,14 +35,17 @@ export function useAppShortcuts(): void {
       // Auto-repeat fires once per repeat and each sequential repeat would toggle
       // the sidecar back; Shift/Alt combinations are not ours to claim.
       if (e.repeat || e.shiftKey || e.altKey) return;
-      // Stand aside ONLY inside an open modal. Radix moves focus INSIDE the
-      // content, so an `<input>` there still matches via `closest`. BOTH roles
-      // are needed: Radix's AlertDialog renders `role="alertdialog"`, which does
-      // NOT match `[role='dialog']`, and the Settings remove-confirmations are
-      // AlertDialogs.
+      // Stand aside inside an open modal OR inside the mail composer (where ⌘J
+      // opens the inline Composer AI flyout instead of toggling the sidecar).
+      // Radix moves focus INSIDE the content, so an `<input>` there still
+      // matches via `closest`. BOTH dialog roles are needed: Radix's AlertDialog
+      // renders `role="alertdialog"`, which does NOT match `[role='dialog']`,
+      // and the Settings remove-confirmations are AlertDialogs.
       if (
         e.target instanceof HTMLElement &&
-        e.target.closest("[role='dialog'], [role='alertdialog']")
+        e.target.closest(
+          "[role='dialog'], [role='alertdialog'], [data-testid='mail-composer']",
+        )
       ) {
         return;
       }

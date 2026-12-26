@@ -1,17 +1,6 @@
 name: CI
 
 on:
-  # The advisory PR workflow calls this file with `advisory: true`. Keeping the
-  # platform checks in a separate workflow is important: `continue-on-error`
-  # does not rescue a job cancelled before a runner is acquired, and a cancelled
-  # reusable-workflow call would otherwise fail the caller's PR checks too.
-  workflow_call:
-    inputs:
-      advisory:
-        description: Run only the advisory GitHub-hosted platform checks.
-        required: false
-        type: boolean
-        default: false
   push:
     # `main` ALONE, and the glob this replaced is a deliberate narrowing, not a
     # regression. A push to a `feature/*` branch that also has an open PR matches
@@ -30,6 +19,10 @@ on:
     # of branch filter.
     branches: [main]
   pull_request:
+    # Default PR lifecycle events only (opened, synchronize, reopened).
+    # Omitting `edited` and `labeled` ensures routine PR description updates or
+    # unrelated labels never cancel and restart an in-flight CI run.
+    types: [opened, synchronize, reopened]
 
 # WHAT THIS BLOCK WAS BUILT FOR, AND WHAT IT MEASURED — the duplicate it was
 # blamed with is now closed above, by the trigger filter, not by anything in here.
@@ -76,27 +69,18 @@ on:
 # Different problems, different answers — and the shape is the only thing the two
 # blocks have in common.
 concurrency:
-  # Normal PR runs cancel superseded commits. Advisory calls deliberately use
-  # a different group and do not cancel in progress: a reusable call inherits
-  # the caller's ref/event, so sharing this group can queue the advisory run
-  # behind the normal PR run (and cancellation must never cross workflows).
-  group: ${{ inputs.advisory && 'ci-advisory-' || 'ci-' }}${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: ${{ !inputs.advisory && github.event_name == 'pull_request' }}
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint-test-build:
     name: Lint, test, and build (${{ matrix.os }})
-    # The normal PR run is the blocking Ubuntu leg. Windows and GitHub-hosted
-    # macOS still run on every PR, but through `pr-platforms.yml` as an advisory
-    # workflow so a runner-acquisition cancellation cannot cancel this run.
-    # Main pushes run all three platforms, including the paid Blacksmith macOS
-    # leg; release.yml independently builds all shipping platforms.
-    #
-    # `#[cfg(target_os = "macos")]` hygiene is the case NO local check proves:
-    # the host strips it and the mingw check sets `unix = false`. A PR's advisory
-    # macOS leg is informational, while the main push and release are the
-    # authoritative macOS compile/package checks. `continue-on-error` is not
-    # used here: it does not rescue a job cancelled before a runner is acquired.
+    # Regular PRs run Linux only (`ubuntu-latest`) for fast, cheap feedback.
+    # Release PRs (branch `release/*` or `release-*`, `release` label, or title
+    # starting with `chore: bump version` / `release:`) and `main` pushes run
+    # the full 3-OS suite on standard GitHub-hosted runners (`ubuntu-latest`,
+    # `windows-latest`, `macos-latest`). `release.yml` independently builds all
+    # shipping platforms on release tags.
     runs-on: ${{ matrix.os }}
     strategy:
       # One platform's red must not cancel the other two: a Windows-only
@@ -104,12 +88,24 @@ jobs:
       # to discover, which is the slowest possible way to read the list.
       fail-fast: false
       matrix:
-        # Normal PRs get the free, blocking Ubuntu leg. The advisory workflow
-        # calls this file with `advisory: true` to run Windows and GitHub-hosted
-        # macOS separately. Main pushes retain all three platforms; release.yml
-        # retains all shipping platforms. Blacksmith macOS is deliberately
-        # main/release-only: it is the paid leg.
-        os: ${{ inputs.advisory && fromJSON('["depot-windows-latest","depot-macos-latest"]') || (github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","windows-latest","blacksmith-6vcpu-macos-26"]')) }}
+        os: >-
+          ${{
+            (
+              github.event_name == 'push'
+              || (
+                github.event_name == 'pull_request'
+                && (
+                  startsWith(github.head_ref, 'release/')
+                  || startsWith(github.head_ref, 'release-')
+                  || contains(github.event.pull_request.labels.*.name, 'release')
+                  || startsWith(github.event.pull_request.title, 'chore: bump version')
+                  || startsWith(github.event.pull_request.title, 'release:')
+                )
+              )
+            )
+            && fromJSON('["ubuntu-latest","windows-latest","macos-latest"]')
+            || fromJSON('["ubuntu-latest"]')
+          }}
 
     steps:
       - name: Checkout
@@ -477,8 +473,6 @@ jobs:
   # one answer.
   scripts:
     name: Shell scripts
-    # The advisory call runs only the platform matrix above.
-    if: ${{ !inputs.advisory }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

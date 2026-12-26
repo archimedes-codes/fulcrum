@@ -22,6 +22,9 @@ vi.mock("@/lib/tauri", async () => {
     mailSearch: vi.fn(),
     mailMutateMessages: vi.fn(),
     mailListSpaceLinks: vi.fn(),
+    mailListSnoozes: vi.fn().mockResolvedValue([]),
+    mailSnoozeThread: vi.fn(),
+    mailUnsnoozeThread: vi.fn().mockResolvedValue(undefined),
     mailDownloadAttachment: vi.fn(),
   };
 });

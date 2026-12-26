@@ -189,11 +189,7 @@ describe("SessionsSection (Settings → Detached sessions)", () => {
     // copy rather than a stale fixture.
     seed({ historySessions: [], archivedSessions: [] });
     render(<SessionsSection />);
-    expect(
-      screen.getByText(
-        "No detached sessions. Every stored session belongs to an open Space.",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText("No stored AI sessions yet.")).toBeTruthy();
     // No jest-dom in this project, so the disabled state is read off the DOM
     // property (the `ModelPicker.test.tsx` precedent).
     expect(

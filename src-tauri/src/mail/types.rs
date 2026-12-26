@@ -267,6 +267,9 @@ pub enum MailMutation {
         mailbox_id: String,
     },
     Trash,
+    /// Restore to Inbox while preserving Sent and custom mailbox memberships
+    /// (flat JMAP patch adding Inbox and removing Archive/Trash).
+    RestoreToInbox,
     /// Report spam (`junk: true`) or report not-spam (`junk: false`).
     ///
     /// ONE variant with a bool rather than `Junk`/`NotJunk`, because the wire patch is a
@@ -288,6 +291,93 @@ pub enum MailPreviewAction {
     Star,
     MarkRead,
     Junk,
+}
+
+/// Configurable action button shown on new-mail and snooze desktop notifications.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MailNotificationAction {
+    Archive,
+    MarkRead,
+    Trash,
+    Star,
+    Junk,
+}
+
+impl MailNotificationAction {
+    pub const CANONICAL_ORDER: [Self; 5] = [
+        Self::Archive,
+        Self::MarkRead,
+        Self::Trash,
+        Self::Star,
+        Self::Junk,
+    ];
+
+    pub fn wire_id(self) -> &'static str {
+        match self {
+            Self::Archive => "mail:archive",
+            Self::MarkRead => "mail:markRead",
+            Self::Trash => "mail:trash",
+            Self::Star => "mail:star",
+            Self::Junk => "mail:junk",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Archive => "Archive",
+            Self::MarkRead => "Mark as read",
+            Self::Trash => "Delete",
+            Self::Star => "Star",
+            Self::Junk => "Junk",
+        }
+    }
+
+    pub fn from_wire_id(id: &str) -> Option<Self> {
+        match id {
+            "mail:archive" => Some(Self::Archive),
+            "mail:markRead" => Some(Self::MarkRead),
+            "mail:trash" => Some(Self::Trash),
+            "mail:star" => Some(Self::Star),
+            "mail:junk" => Some(Self::Junk),
+            _ => None,
+        }
+    }
+}
+
+/// Configurable action triggered by a horizontal swipe gesture on a thread row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MailSwipeAction {
+    None,
+    Archive,
+    Snooze,
+    Trash,
+    MarkRead,
+    Star,
+    Junk,
+}
+
+/// Timing policy for automatically marking an opened thread as read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MailMarkReadMode {
+    Immediately,
+    After2s,
+    Manually,
+}
+
+/// Persisted snooze entry paired with its thread summary for the Snoozed view.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MailSnoozeEntry {
+    pub account_id: String,
+    pub thread_id: String,
+    pub until_ms: i64,
+    pub since_ms: i64,
+    pub no_reply: bool,
+    pub created_at: i64,
+    pub thread: MailThreadSummary,
 }
 
 const DEFAULT_UNDO_SEND_SECS: u32 = 8;
@@ -328,6 +418,35 @@ fn default_preview_actions() -> Vec<MailPreviewAction> {
     ]
 }
 
+fn default_notification_actions() -> Vec<MailNotificationAction> {
+    vec![
+        MailNotificationAction::Archive,
+        MailNotificationAction::MarkRead,
+    ]
+}
+
+fn default_swipe_right() -> MailSwipeAction {
+    MailSwipeAction::Archive
+}
+
+fn default_swipe_left() -> MailSwipeAction {
+    MailSwipeAction::Snooze
+}
+
+fn default_swipe_left_full() -> MailSwipeAction {
+    MailSwipeAction::Trash
+}
+
+pub const DEFAULT_ANSWER_TOKEN_LIMIT: u32 = 10_000;
+
+fn default_mark_read_mode() -> MailMarkReadMode {
+    MailMarkReadMode::Immediately
+}
+
+fn default_answer_token_limit() -> u32 {
+    DEFAULT_ANSWER_TOKEN_LIMIT
+}
+
 /// User-configurable mail behavior and local cache bounds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -350,6 +469,9 @@ pub struct MailSettings {
     /// Send desktop notifications when delta sync brings in new unread inbox mail.
     #[serde(default = "default_notify_new_mail")]
     pub notify_new_mail: bool,
+    /// Action buttons shown on single-email desktop notifications.
+    #[serde(default = "default_notification_actions")]
+    pub notification_actions: Vec<MailNotificationAction>,
     /// Automatically mark an unread conversation as read when opened.
     #[serde(default = "default_mark_read_on_view")]
     pub mark_read_on_view: bool,
@@ -359,6 +481,37 @@ pub struct MailSettings {
     /// Quick-action icons shown on the right side of thread preview rows.
     #[serde(default = "default_preview_actions")]
     pub preview_actions: Vec<MailPreviewAction>,
+    /// Action triggered by swiping right on a thread row.
+    #[serde(default = "default_swipe_right")]
+    pub swipe_right: MailSwipeAction,
+    /// Action triggered by a short left swipe on a thread row.
+    #[serde(default = "default_swipe_left")]
+    pub swipe_left: MailSwipeAction,
+    /// Action triggered by a full left swipe on a thread row.
+    #[serde(default = "default_swipe_left_full")]
+    pub swipe_left_full: MailSwipeAction,
+    /// Whether mouse-drag swipe gestures are enabled on desktop pointers.
+    #[serde(default)]
+    pub swipe_mouse_enabled: bool,
+    /// 3-way timing policy for marking an opened conversation as read.
+    #[serde(default = "default_mark_read_mode")]
+    pub mark_read_mode: MailMarkReadMode,
+    /// Opt-in "Write like me" voice sampling from the user's recent sent mail.
+    #[serde(default)]
+    pub write_like_me: bool,
+    /// Maximum output tokens requested for compose-assist completions.
+    #[serde(default = "default_answer_token_limit")]
+    pub answer_token_limit: u32,
+    /// Optional model override for Mail AI compose assist.
+    #[serde(default)]
+    pub mail_ai_model: Option<String>,
+    /// Last target language selected for inline compose translation.
+    #[serde(default)]
+    pub last_translate_language: Option<String>,
+    /// Remote provider hostnames the user has explicitly acknowledged for
+    /// sending "Write like me" voice excerpts.
+    #[serde(default)]
+    pub voice_acknowledged_hosts: Vec<String>,
 }
 
 impl Default for MailSettings {
@@ -371,9 +524,20 @@ impl Default for MailSettings {
             blob_cache_mb: DEFAULT_BLOB_CACHE_MB,
             auto_suggest_spaces: false,
             notify_new_mail: true,
+            notification_actions: default_notification_actions(),
             mark_read_on_view: true,
             remote_image_allowed_domains: Vec::new(),
             preview_actions: default_preview_actions(),
+            swipe_right: default_swipe_right(),
+            swipe_left: default_swipe_left(),
+            swipe_left_full: default_swipe_left_full(),
+            swipe_mouse_enabled: false,
+            mark_read_mode: default_mark_read_mode(),
+            write_like_me: false,
+            answer_token_limit: DEFAULT_ANSWER_TOKEN_LIMIT,
+            mail_ai_model: None,
+            last_translate_language: None,
+            voice_acknowledged_hosts: Vec::new(),
         }
     }
 }

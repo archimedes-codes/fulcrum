@@ -55,7 +55,11 @@ impl MailService {
         };
 
         let settings = self.db().get_settings()?;
-        let since_ms = current_time_ms().saturating_sub(i64::from(settings.sync_days) * MS_PER_DAY);
+        let since_ms = if settings.sync_days == 0 {
+            0
+        } else {
+            current_time_ms().saturating_sub(i64::from(settings.sync_days) * MS_PER_DAY)
+        };
         let existing_state = self.db().get_sync_state(account_id)?;
 
         let fetch_result = match existing_state {
@@ -275,6 +279,10 @@ impl MailService {
                     .destroy_messages(account_id, &delta.destroyed_email_ids)?;
             }
             self.db().set_sync_state(&new_sync_state)?;
+        }
+
+        if !ingested.is_empty() {
+            self.cancel_answered_snoozes_for_delta(account_id, &ingested);
         }
 
         if !full_resync && settings.notify_new_mail && !ingested.is_empty() {
@@ -621,6 +629,12 @@ impl MailService {
                 format!("{sender}: {subject}"),
             )
         };
+        let actions = if new_unread.len() == 1 {
+            let settings = self.db().get_settings().unwrap_or_default();
+            crate::attention::delivery::actions::alert_actions_for_settings(&settings)
+        } else {
+            Vec::new()
+        };
         let alert = AlertText {
             title,
             body,
@@ -649,6 +663,7 @@ impl MailService {
             // keeps the desktop quiet and leaves the one audible cue to the renderer
             // (which is what makes `none` silence, and a preset sound once).
             sound: String::new(),
+            actions,
         };
         deliver(&alert);
     }
@@ -721,8 +736,15 @@ pub(crate) fn ingest_raw_message(account_id: &str, raw: RawMailMessage) -> MailM
     }
 }
 
-/// Spawns the outbox submission worker and a per-account SSE + safety-poll sync
-/// worker for every currently registered mail account.
+/// Production `MailSyncFactory` entry invoked from `lib.rs` during app setup.
+pub(crate) fn production_mail_sync_factory(service: Arc<MailService>) {
+    let handle = tokio::runtime::Handle::try_current()
+        .unwrap_or_else(|_| tauri::async_runtime::handle().inner().clone());
+    start_background_workers(service, handle);
+}
+
+/// Spawns the outbox submission worker, snooze wakeup worker, and a per-account
+/// SSE + safety-poll sync worker for every currently registered mail account.
 ///
 /// All spawned tasks stop cleanly when [`MailService::shutdown`] cancels the
 /// service's `CancellationToken`.
@@ -734,6 +756,13 @@ pub fn start_background_workers(service: Arc<MailService>, handle: tokio::runtim
         run_outbox_loop(outbox_service, outbox_cancel).await;
     });
     service.track_task(&handle, outbox_handle);
+
+    let snooze_service = service.clone();
+    let snooze_cancel = cancel.clone();
+    let snooze_handle = handle.spawn(async move {
+        crate::mail::snooze::run_snooze_loop(snooze_service, snooze_cancel).await;
+    });
+    service.track_task(&handle, snooze_handle);
 
     if let Ok(accounts) = service.list_accounts() {
         for account in accounts {
@@ -859,64 +888,4 @@ pub(crate) fn current_time_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::mail::types::EmailAddress;
-
-    fn raw(id: &str) -> RawMailMessage {
-        RawMailMessage {
-            id: id.into(),
-            thread_id: "t1".into(),
-            mailbox_ids: vec!["mb_inbox".into()],
-            from: vec![EmailAddress {
-                name: None,
-                email: "a@example.com".into(),
-            }],
-            to: vec![],
-            cc: vec![],
-            bcc: vec![],
-            reply_to: vec![],
-            subject: "S".into(),
-            received_at: 1,
-            sent_at: None,
-            preview: "p".into(),
-            text_body: Some("b".into()),
-            html_body_raw: None,
-            is_seen: false,
-            is_flagged: false,
-            is_draft: false,
-            is_junk: false,
-            auth_results_header: None,
-            list_unsubscribe: None,
-            list_id: None,
-            precedence: None,
-            auto_submitted: None,
-            message_id: Some("<m1@fastmail.com>".into()),
-            in_reply_to: vec!["<m0@example.com>".into()],
-            references: vec!["<root@example.com>".into(), "<m0@example.com>".into()],
-            has_calendar_part: false,
-            attachments: vec![],
-        }
-    }
-
-    /// The ingest step used to DROP all three threading headers on the floor: the
-    /// provider parsed them, `MailMessage` had nowhere to put them, and every reply
-    /// was therefore seeded with the JMAP email id instead of the RFC 5322
-    /// Message-ID. `ingest_raw_message` is the only place they can survive.
-    #[test]
-    fn ingest_raw_message_carries_the_threading_headers() {
-        let msg = ingest_raw_message("acc1", raw("e1"));
-        assert_eq!(msg.message_id.as_deref(), Some("<m1@fastmail.com>"));
-        assert_eq!(msg.in_reply_to, vec!["<m0@example.com>".to_string()]);
-        assert_eq!(
-            msg.references,
-            vec![
-                "<root@example.com>".to_string(),
-                "<m0@example.com>".to_string()
-            ]
-        );
-    }
 }

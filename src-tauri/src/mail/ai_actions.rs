@@ -82,6 +82,44 @@ struct RawPhishingPayload {
     signals: Vec<String>,
 }
 
+/// Strips zero-width, bidi-override, BOM, and Unicode tag characters that can
+/// hide injected instructions from human review.
+pub(crate) fn strip_invisible_unicode(s: &str) -> String {
+    s.chars()
+        .filter(|&c| {
+            !matches!(
+                c,
+                '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{FEFF}'
+                    | '\u{E0000}'..='\u{E007F}'
+            )
+        })
+        .collect()
+}
+
+/// Generates a 16-character lowercase hex nonce for untrusted prompt framing.
+pub(crate) fn random_prompt_nonce() -> String {
+    use rand::RngCore;
+    let mut bytes = [0u8; 8];
+    rand::rng().fill_bytes(&mut bytes);
+    let mut out = String::with_capacity(16);
+    for b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+/// Wraps untrusted content in random-nonce boundary markers after stripping
+/// invisible Unicode and escaping any accidental closing marker.
+pub(crate) fn wrap_untrusted_block(nonce: &str, label: &str, content: &str) -> String {
+    let cleaned = strip_invisible_unicode(content);
+    let needle = format!("<<<END FULCRUM-{nonce}");
+    let escaped = cleaned.replace(&needle, &format!("<<<END_FULCRUM-{nonce}"));
+    format!("<<<FULCRUM-{nonce} {label}>>>\n{escaped}\n<<<END FULCRUM-{nonce} {label}>>>")
+}
+
 /// Escapes any case-insensitive `</untrusted_email_content` substring and wraps
 /// `content` in `<untrusted_email_content>...</untrusted_email_content>`.
 pub fn wrap_untrusted_email(content: &str) -> String {
@@ -190,7 +228,7 @@ fn format_addrs(addrs: &[EmailAddress]) -> String {
         .join(", ")
 }
 
-fn message_plain_body(msg: &MailMessage) -> String {
+pub(crate) fn message_plain_body(msg: &MailMessage) -> String {
     if let Some(text) = msg.text_body.as_deref().filter(|t| !t.trim().is_empty()) {
         return text.to_string();
     }
@@ -208,7 +246,7 @@ fn message_plain_body(msg: &MailMessage) -> String {
     msg.preview.clone()
 }
 
-fn format_thread_for_prompt(detail: &MailThreadDetail) -> String {
+pub(crate) fn format_thread_for_prompt(detail: &MailThreadDetail) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "Subject: {}", detail.summary.subject);
     for (idx, msg) in detail.messages.iter().enumerate() {

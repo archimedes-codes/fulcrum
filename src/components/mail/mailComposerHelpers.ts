@@ -1,3 +1,12 @@
+import {
+  Bold,
+  Code,
+  Italic,
+  Link2,
+  List,
+  ListOrdered,
+  Quote,
+} from "lucide-react";
 import type { DraftAttachment, EmailAddress } from "../../lib/tauri";
 
 export type MailFormatKind =
@@ -8,6 +17,20 @@ export type MailFormatKind =
   | "numbered"
   | "quote"
   | "link";
+
+export const FORMAT_ACTIONS: {
+  kind: MailFormatKind;
+  label: string;
+  icon: typeof Bold;
+}[] = [
+  { kind: "bold", label: "Bold", icon: Bold },
+  { kind: "italic", label: "Italic", icon: Italic },
+  { kind: "code", label: "Inline code", icon: Code },
+  { kind: "bullet", label: "Bullet list", icon: List },
+  { kind: "numbered", label: "Numbered list", icon: ListOrdered },
+  { kind: "quote", label: "Quote", icon: Quote },
+  { kind: "link", label: "Insert link", icon: Link2 },
+];
 
 export function formatAddressesForInput(addresses: EmailAddress[]): string {
   return addresses

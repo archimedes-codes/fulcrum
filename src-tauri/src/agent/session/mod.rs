@@ -76,7 +76,7 @@ mod push_values;
 mod rewind;
 mod router;
 mod scratchpad;
-mod single_turn;
+pub(crate) mod single_turn;
 
 pub use builder::SessionManagerBuilder;
 use config_options::{

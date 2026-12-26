@@ -50,7 +50,7 @@ use fulcrum_lib::attention::delivery::bus::{
     Signal, SignalOutcome,
 };
 use fulcrum_lib::attention::delivery::{delivery_trace, Outcome};
-use fulcrum_lib::attention::AlertText;
+use fulcrum_lib::attention::{AlertAction, AlertText};
 use fulcrum_lib::commands::window_state::raise_trace;
 // `zvariant` is NOT a dependency of this crate (`grep -c zvariant src-tauri/Cargo.toml
 // Cargo.toml` is 0), so the path goes through `zbus`, which re-exports it — a bare
@@ -74,6 +74,7 @@ fn alert(title: &str, body: &str, token: &str, sound: &str) -> AlertText {
         body: body.into(),
         click_token: token.into(),
         sound: sound.into(),
+        actions: Vec::new(),
     }
 }
 
@@ -615,4 +616,102 @@ fn no_trace_line_carries_the_token() {
         let line = delivery_trace(&outcome);
         assert!(!line.contains(token) && !line.contains("ses-"), "{line}");
     }
+}
+
+// ---- interactive mail notification action buttons -------------------------
+
+/// Custom action buttons on an alert are appended AFTER the `["default", ""]`
+/// body-click pair, preserving both body-click routing and button order.
+#[test]
+fn custom_actions_are_appended_after_the_default_action_pair() {
+    let mut text = alert("Boss", "Standup in 5", "mail:acc_1:thr_1", "");
+    text.actions = vec![
+        AlertAction {
+            id: "mail:archive".into(),
+            label: "Archive".into(),
+        },
+        AlertAction {
+            id: "mail:markRead".into(),
+            label: "Mark as read".into(),
+        },
+    ];
+    let notification = alert_payload(&text);
+    assert_eq!(
+        notification.actions,
+        vec![
+            "default".to_string(),
+            String::new(),
+            "mail:archive".to_string(),
+            "Archive".to_string(),
+            "mail:markRead".to_string(),
+            "Mark as read".to_string(),
+        ]
+    );
+}
+
+/// Known mail action wire IDs return `SignalOutcome::ActionInvoked` with the
+/// stored token and untrack the alert so a duplicate signal cannot fire twice.
+#[test]
+fn known_mail_action_invokes_action_outcome_and_untracks_alert() {
+    for (idx, action) in [
+        "mail:archive",
+        "mail:markRead",
+        "mail:trash",
+        "mail:star",
+        "mail:junk",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let id = 910 + idx as u32;
+        let token = format!("mail:acc_1:thr_{idx}");
+        track_alert(id, token.clone());
+
+        let outcome = on_signal(Signal::ActionInvoked {
+            server_id: id,
+            action: (*action).into(),
+        });
+        assert_eq!(
+            outcome,
+            SignalOutcome::ActionInvoked {
+                server_id: id,
+                token,
+                action: (*action).into(),
+            }
+        );
+        assert_eq!(
+            token_of(id),
+            None,
+            "invoking a mail action untracks the alert"
+        );
+        assert_eq!(
+            on_signal(Signal::ActionInvoked {
+                server_id: id,
+                action: (*action).into(),
+            }),
+            SignalOutcome::Untracked { server_id: id }
+        );
+    }
+}
+
+/// Unrecognized `mail:` action IDs still fall through to `OtherAction` and keep
+/// the alert tracked.
+#[test]
+fn unknown_mail_action_stays_other_action_and_keeps_alert_tracked() {
+    let id = 950u32;
+    track_alert(id, "mail:acc_1:thr_950".into());
+
+    let outcome = on_signal(Signal::ActionInvoked {
+        server_id: id,
+        action: "mail:unknown".into(),
+    });
+    assert_eq!(
+        outcome,
+        SignalOutcome::OtherAction {
+            server_id: id,
+            action: "mail:unknown".into(),
+        }
+    );
+    assert_eq!(token_of(id).as_deref(), Some("mail:acc_1:thr_950"));
+    untrack_alert(id);
 }

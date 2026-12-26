@@ -63,6 +63,7 @@ fn alert_text(title: &str, body: &str) -> Result<AlertText, String> {
         // Nor a sound, for the same reason: `"none"` and `""` are legitimate
         // sound values, and this function trims, caps and refuses an empty body.
         sound: String::new(),
+        actions: Vec::new(),
     })
 }
 

@@ -265,6 +265,10 @@ const TAURI_PUBLIC_API = [
   "CompactionReason",
   "CompletionDirDto",
   "CompletionEntryDto",
+  "ComposeAssistAction",
+  "ComposeAssistEvent",
+  "ComposeAssistRequest",
+  "ComposeTone",
   "ContentBlock",
   "DownloadedAttachment",
   "DraftAttachment",
@@ -291,16 +295,20 @@ const TAURI_PUBLIC_API = [
   "MailAttachment",
   "MailDraftReadyPayload",
   "MailIdentity",
+  "MailMarkReadMode",
   "MailMessage",
   "MailMutation",
+  "MailNewMailPayload",
+  "MailNotificationAction",
   "MailOutboxUpdatedPayload",
   "MailPreviewAction",
   "MailSessionRecord",
   "MailSettings",
+  "MailSnoozeEntry",
   "MailSpaceLink",
   "MailSpaceLinkSource",
   "MailSpaceLinkState",
-  "MailNewMailPayload",
+  "MailSwipeAction",
   "MailSyncUpdatedPayload",
   "MailThreadDetail",
   "MailThreadSummary",
@@ -360,6 +368,7 @@ const TAURI_PUBLIC_API = [
   "TaskRow",
   "TaskSessionRow",
   "TeamDto",
+  "TestAiWritingResult",
   "ThreadSummaryResult",
   "ToolCallContent",
   "TranslationResult",
@@ -411,8 +420,10 @@ const TAURI_PUBLIC_API = [
   "listenSubagentSessionStarted",
   "listenWindowState",
   "loadHistory",
+  "mailCancelComposeAssist",
   "mailCancelSend",
   "mailCheckPhishing",
+  "mailComposeAssist",
   "mailConnectApiToken",
   "mailConnectFastmailOauth",
   "mailDeleteDraft",
@@ -426,6 +437,7 @@ const TAURI_PUBLIC_API = [
   "mailListMailboxes",
   "mailListOutbox",
   "mailListSessions",
+  "mailListSnoozes",
   "mailListThreads",
   "mailMutateMessages",
   "mailQueueSend",
@@ -434,10 +446,13 @@ const TAURI_PUBLIC_API = [
   "mailSaveDraft",
   "mailSaveSettings",
   "mailSearch",
+  "mailSnoozeThread",
   "mailStartSession",
   "mailSummarizeThread",
   "mailSyncNow",
+  "mailTestAiWriting",
   "mailTranslateMessage",
+  "mailUnsnoozeThread",
   "mailUploadAttachment",
   "playAlertSound",
   "providerLoginOauth",
@@ -522,8 +537,10 @@ const TAURI_RUNTIME_API = [
   "listenSubagentSessionStarted",
   "listenWindowState",
   "loadHistory",
+  "mailCancelComposeAssist",
   "mailCancelSend",
   "mailCheckPhishing",
+  "mailComposeAssist",
   "mailConnectApiToken",
   "mailConnectFastmailOauth",
   "mailDeleteDraft",
@@ -537,6 +554,7 @@ const TAURI_RUNTIME_API = [
   "mailListMailboxes",
   "mailListOutbox",
   "mailListSessions",
+  "mailListSnoozes",
   "mailListThreads",
   "mailMutateMessages",
   "mailQueueSend",
@@ -545,10 +563,13 @@ const TAURI_RUNTIME_API = [
   "mailSaveDraft",
   "mailSaveSettings",
   "mailSearch",
+  "mailSnoozeThread",
   "mailStartSession",
   "mailSummarizeThread",
   "mailSyncNow",
+  "mailTestAiWriting",
   "mailTranslateMessage",
+  "mailUnsnoozeThread",
   "mailUploadAttachment",
   "playAlertSound",
   "providerLoginOauth",
@@ -1222,12 +1243,21 @@ describe("the scanner actually reads the tree", () => {
     // IS THE BARREL CONSUMER. It drives `listenMailNewMail` (to emit an arrival)
     // and `mailNotifyNewMail` (to pin that a failed banner still plays the cue),
     // and a `vi.mock` of a subpath would not reach either.
-    expect(mockers).toHaveLength(52);
+    // And 52 → 54 for Mail Snooze + Undo Toast / 3-way Mark-as-Read:
+    // `src/components/mail/MailActionToast.test.tsx` and
+    // `src/components/mail/MailSnooze.test.tsx` both mock `@/lib/tauri` with
+    // `vi.importActual` to exercise the real stores over stubbed mail IPC.
+    // And 54 → 56 for Composer AI flyout & Mail AI settings:
+    // `src/components/mail/MailComposeAi.test.tsx` and
+    // `src/components/settings/MailAiSettingsCard.test.tsx` both mock
+    // `@/lib/tauri` with `vi.importActual` to drive streaming compose assist
+    // and the Mail AI writing settings card over stubbed IPC.
+    expect(mockers).toHaveLength(56);
     expect(
       mockers.filter((f) =>
         /vi\.importActual/.test(sweep.listed(f) ?? ""),
       ).length,
-    ).toBe(50);
+    ).toBe(54);
   });
 });
 

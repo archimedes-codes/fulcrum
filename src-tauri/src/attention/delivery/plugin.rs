@@ -20,10 +20,11 @@ use tauri::Emitter;
 // methods, and a per-fn import would leave the other half unable to compile.
 // (This is exactly what the `x86_64-pc-windows-gnu` check caught: on Linux the
 // whole module is `cfg`'d out, so no Linux gate can see it.)
-use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_notification::{Action, ActionType, NotificationExt};
 
 use crate::agent::debuglog;
-use crate::attention::{AlertText, Delivery};
+use crate::attention::{ActionHandler, AlertText, Delivery};
+use crate::mail::types::MailNotificationAction;
 
 use super::Outcome;
 
@@ -39,7 +40,7 @@ const BODY_CLICK_ACTION: &str = "tap";
 /// (`tauri-plugin-notification` 2.6.0, `desktop.rs`), so whether anything
 /// reached the screen is unknowable from here.
 fn plugin_delivery<R: tauri::Runtime>(app: &tauri::AppHandle<R>, text: &AlertText) -> Outcome {
-    match app
+    let mut builder = app
         .notification()
         .builder()
         .title(&text.title)
@@ -49,9 +50,30 @@ fn plugin_delivery<R: tauri::Runtime>(app: &tauri::AppHandle<R>, text: &AlertTex
         // from "this notification was clicked" to "and it was raised by
         // this". It is passed through verbatim: no cap, no trim, and the
         // alert's own text caps are not on this path.
-        .extra(TOKEN_EXTRA_KEY, text.click_token.clone())
-        .show()
-    {
+        .extra(TOKEN_EXTRA_KEY, text.click_token.clone());
+
+    if !text.actions.is_empty() {
+        let action_type_id = format!(
+            "mail-actions:{}",
+            text.actions
+                .iter()
+                .map(|a| a.id.as_str())
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let actions: Vec<Action> = text
+            .actions
+            .iter()
+            .map(|a| Action::builder(&a.id, &a.label).build())
+            .collect();
+        let action_type = ActionType::builder(&action_type_id)
+            .actions(actions)
+            .build();
+        let _ = app.notification().register_action_types(vec![action_type]);
+        builder = builder.action_type_id(action_type_id);
+    }
+
+    match builder.show() {
         Ok(()) => Outcome::HandedOff,
         Err(e) => Outcome::Refused(e.to_string()),
     }
@@ -64,13 +86,23 @@ fn plugin_delivery<R: tauri::Runtime>(app: &tauri::AppHandle<R>, text: &AlertTex
 /// handler a second chance to emit on the tenth alert's click — a click
 /// multiplied by the number of alerts sent.
 pub fn production<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Delivery {
+    production_with_actions(app, None)
+}
+
+/// The [`Delivery`] for the platforms that keep the plugin, with an optional
+/// background [`ActionHandler`] for interactive notification buttons.
+pub fn production_with_actions<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    action_handler: Option<ActionHandler>,
+) -> Delivery {
     let app = app.clone();
     let listener = app.clone();
     if let Err(e) = app.notification().on_action(
         move |performed: &tauri_plugin_notification::ActionPerformed| {
-            // A body click only. A notification's own action buttons (and
-            // a `dismiss` report on iOS) are not "take me there".
-            if performed.action_id() != BODY_CLICK_ACTION {
+            let action_id = performed.action_id();
+            let is_body_click = action_id == BODY_CLICK_ACTION;
+            let is_mail_action = MailNotificationAction::from_wire_id(action_id).is_some();
+            if !is_body_click && !is_mail_action {
                 return;
             }
             // The token comes back on the notification the plugin names.
@@ -88,12 +120,19 @@ pub fn production<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Delivery {
                 );
                 return;
             };
-            debuglog::log("attention: alert CLICKED — emitting attention-alert-clicked");
-            // The token verbatim, as on every other transport (ADR 0039).
-            let _ = listener.emit(
-                "attention-alert-clicked",
-                serde_json::json!({ "token": token }),
-            );
+            if is_body_click {
+                debuglog::log("attention: alert CLICKED — emitting attention-alert-clicked");
+                // The token verbatim, as on every other transport (ADR 0039).
+                let _ = listener.emit(
+                    "attention-alert-clicked",
+                    serde_json::json!({ "token": token }),
+                );
+            } else if let Some(handler) = action_handler.as_ref() {
+                debuglog::log(&format!(
+                    "attention: alert action {action_id:?} invoked — dispatching silently"
+                ));
+                handler(token, action_id);
+            }
         },
     ) {
         // A listener that never registered means clicks do nothing on this

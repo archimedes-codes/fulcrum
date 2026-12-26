@@ -11,12 +11,15 @@ mod blobs;
 mod messages;
 mod outbox;
 mod rows;
+mod search_query;
+mod snooze;
 #[cfg(test)]
 mod tests;
 mod threads;
 
 pub use accounts::MailSyncState;
 pub use blobs::{MailBlobRecord, MailSessionRecord};
+pub use snooze::SnoozeRow;
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
@@ -197,14 +200,29 @@ CREATE TABLE IF NOT EXISTS mail_blobs (
     FOREIGN KEY (account_id) REFERENCES mail_accounts(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS mail_snoozes (
+    account_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    until_ms INTEGER NOT NULL,
+    since_ms INTEGER NOT NULL,
+    no_reply INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (account_id, thread_id),
+    FOREIGN KEY (account_id) REFERENCES mail_accounts(id) ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_mail_messages_thread
     ON mail_messages(account_id, thread_id, received_at);
+CREATE INDEX IF NOT EXISTS idx_mail_messages_account_received
+    ON mail_messages(account_id, received_at DESC);
 CREATE INDEX IF NOT EXISTS idx_mail_threads_received
     ON mail_threads(account_id, last_received_at DESC);
 CREATE INDEX IF NOT EXISTS idx_mail_outbox_status_send_at
     ON mail_outbox(status, send_at_ms);
 CREATE INDEX IF NOT EXISTS idx_mail_blobs_lru
     ON mail_blobs(last_accessed_ms ASC);
+CREATE INDEX IF NOT EXISTS idx_mail_snoozes_due
+    ON mail_snoozes(until_ms);
 "#;
 
 /// Local-first SQLite store for all Mail mode data (`mail.db`).

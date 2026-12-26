@@ -4,6 +4,7 @@ import {
   Archive,
   ChevronDown,
   ChevronRight,
+  Clock,
   Download,
   Forward,
   Info,
@@ -21,12 +22,11 @@ import {
 import {
   externalOpen,
   mailDownloadAttachment,
-  type AuthHeaderResult,
-  type EmailAddress,
   type MailAttachment,
   type MailMessage,
 } from "../../lib/tauri";
 import { useMail, draftSeedFromMessage } from "../../store/mail";
+import { useMailSnooze } from "../../store/mailSnooze";
 import { senderDomainOf } from "../../store/mailOptimistic";
 import { replyThreadHeaders } from "../../lib/replyThreadHeaders";
 import {
@@ -47,56 +47,16 @@ import {
   EmailLinksInspector,
 } from "./EmailLinkSafetyBar";
 import MailAiBar from "./MailAiBar";
+import MailSnoozeMenu from "./MailSnoozeMenu";
 import SafeEmailHtml from "./SafeEmailHtml";
 import { SenderAvatar } from "./SenderAvatar";
-
-function formatAddress(addr: EmailAddress): string {
-  return addr.name?.trim() ? `${addr.name.trim()} <${addr.email}>` : addr.email;
-}
-
-function formatAddressList(list: EmailAddress[]): string {
-  return list.map(formatAddress).join(", ");
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function buildReplySubject(subject: string): string {
-  return /^re:/i.test(subject.trim()) ? subject.trim() : `Re: ${subject}`;
-}
-
-function buildForwardSubject(subject: string): string {
-  return /^fwd?:/i.test(subject.trim()) ? subject.trim() : `Fwd: ${subject}`;
-}
-
-/**
- * Whether this message's authentication verdict ties its `From:` header to the
- * claimed sender domain via RFC 7489 DMARC alignment.
- *
- * THE INVARIANT: `From:` is attacker-chosen. It is a display string, not evidence
- * of who sent the message, so nothing that grants a sender a privilege may key on
- * it alone. That is why the remembered-domain remote-image opt-in (a per-DOMAIN
- * decision the user made for a genuine message from that domain) is gated on
- * `dmarc=pass` — the ONLY verdict in `AuthHeaderResult` that guarantees alignment
- * with the visible `From:` domain.
- *
- * Both SPF and bare DKIM are deliberately excluded: SPF checks the envelope
- * sender, and an unaligned `dkim=pass` only proves *some* domain (such as the
- * attacker's own `d=attacker.com`) signed the message while forging
- * `From: alerts@github.com`.
- *
- * `AuthHeaderResult` carries raw RFC 8601 header fragments, and nothing upstream
- * normalizes their case (`formatAuthSummary` above prints them verbatim), so the
- * comparison is case-insensitive. A missing or non-pass DMARC verdict returns
- * `false`, leaving the manual "Load remote images" prompt standing.
- */
-function headerAuthenticityConfirmed(auth: AuthHeaderResult | null): boolean {
-  if (!auth) return false;
-  return auth.dmarc?.trim().toLowerCase() === "pass";
-}
+import {
+  buildForwardSubject,
+  buildReplySubject,
+  formatAddressList,
+  formatFileSize,
+  headerAuthenticityConfirmed,
+} from "./mailReadingHelpers";
 
 function PlainTextBody({
   text,
@@ -448,12 +408,16 @@ function MessageCard({
 }
 
 export default function MailReadingPane() {
+  const activeAccountId = useMail((s) => s.activeAccountId);
   const activeThread = useMail((s) => s.activeThread);
   const accounts = useMail((s) => s.accounts);
   const error = useMail((s) => s.error);
   const mutateSelected = useMail((s) => s.mutateSelected);
   const openComposer = useMail((s) => s.openComposer);
   const editDraft = useMail((s) => s.editDraft);
+  const snoozes = useMailSnooze((s) => s.snoozes);
+  const snoozeThread = useMailSnooze((s) => s.snoozeThread);
+  const unsnoozeThread = useMailSnooze((s) => s.unsnoozeThread);
 
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
@@ -507,6 +471,7 @@ export default function MailReadingPane() {
   }
 
   const { summary, messages } = activeThread;
+  const isSnoozed = snoozes.some((entry) => entry.threadId === summary.id);
   const allMessageIds = messages.map((m) => m.id);
   const allSeen = messages.every((m) => m.isSeen);
   // ANY-junk, not all-junk: a conversation mixing a junk message with the
@@ -576,6 +541,43 @@ export default function MailReadingPane() {
             <Archive className="size-3.5" />
             Archive
           </Button>
+          {isSnoozed ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="mail-reading-unsnooze"
+              onClick={() => {
+                if (activeAccountId) {
+                  void unsnoozeThread(activeAccountId, summary.id, true);
+                }
+              }}
+              className="text-warning hover:text-warning"
+            >
+              <Clock className="size-3.5" />
+              Unsnooze
+            </Button>
+          ) : (
+            <MailSnoozeMenu
+              onSelect={(untilMs, noReply) => {
+                if (activeAccountId) {
+                  void snoozeThread(activeAccountId, summary, untilMs, noReply);
+                }
+              }}
+              trigger={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-testid="mail-reading-snooze"
+                  className="text-foreground-subtle hover:text-foreground"
+                >
+                  <Clock className="size-3.5" />
+                  Snooze
+                </Button>
+              }
+            />
+          )}
           <Button
             type="button"
             variant="ghost"

@@ -6,9 +6,11 @@
  * stays strictly balanced in both directions.
  */
 
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import type { SessionInfo } from "../types";
 import type {
+  ComposeAssistEvent,
+  ComposeAssistRequest,
   DownloadedAttachment,
   DraftAttachment,
   DraftInput,
@@ -17,6 +19,7 @@ import type {
   MailMutation,
   MailSessionRecord,
   MailSettings,
+  MailSnoozeEntry,
   MailThreadDetail,
   MailThreadSummary,
   Mailbox,
@@ -25,6 +28,7 @@ import type {
   QuickDraftResult,
   SavedDraft,
   SmartCategory,
+  TestAiWritingResult,
   ThreadSummaryResult,
   TranslationResult,
 } from "../mailTypes";
@@ -106,6 +110,7 @@ export async function mailSearch(params: {
   query: string;
   mailboxId?: string | null;
   remote?: boolean;
+  includeTrashAndSpam?: boolean;
   limit?: number;
 }): Promise<MailThreadSummary[]> {
   return invoke<MailThreadSummary[]>("mail_search", {
@@ -113,6 +118,7 @@ export async function mailSearch(params: {
     query: params.query,
     mailboxId: params.mailboxId ?? null,
     remote: params.remote ?? false,
+    includeTrashAndSpam: params.includeTrashAndSpam ?? true,
     limit: params.limit ?? 50,
   });
 }
@@ -284,6 +290,61 @@ export async function mailQuickDraftReply(
     accountId,
     threadId,
     instruction,
+  });
+}
+
+export async function mailSnoozeThread(
+  accountId: string,
+  threadId: string,
+  untilMs: number,
+  noReply?: boolean,
+): Promise<MailSnoozeEntry> {
+  return invoke<MailSnoozeEntry>("mail_snooze_thread", {
+    accountId,
+    threadId,
+    untilMs,
+    noReply: noReply ?? false,
+  });
+}
+
+export async function mailUnsnoozeThread(
+  accountId: string,
+  threadId: string,
+  restoreToInbox?: boolean,
+): Promise<void> {
+  return invoke("mail_unsnooze_thread", {
+    accountId,
+    threadId,
+    restoreToInbox: restoreToInbox ?? true,
+  });
+}
+
+export async function mailListSnoozes(
+  accountId: string,
+): Promise<MailSnoozeEntry[]> {
+  return invoke<MailSnoozeEntry[]>("mail_list_snoozes", { accountId });
+}
+
+export async function mailComposeAssist(
+  request: ComposeAssistRequest,
+  onEvent: (event: ComposeAssistEvent) => void,
+): Promise<void> {
+  const channel = new Channel<ComposeAssistEvent>();
+  channel.onmessage = onEvent;
+  return invoke("mail_compose_assist", { request, onEvent: channel });
+}
+
+export async function mailCancelComposeAssist(
+  requestId: string,
+): Promise<void> {
+  return invoke("mail_cancel_compose_assist", { requestId });
+}
+
+export async function mailTestAiWriting(
+  modelOverride?: string | null,
+): Promise<TestAiWritingResult> {
+  return invoke<TestAiWritingResult>("mail_test_ai_writing", {
+    modelOverride: modelOverride ?? null,
   });
 }
 

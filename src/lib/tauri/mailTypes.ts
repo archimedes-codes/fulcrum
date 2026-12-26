@@ -233,6 +233,7 @@ export type MailMutation =
   | { kind: "archive" }
   | { kind: "moveToMailbox"; mailboxId: string }
   | { kind: "trash" }
+  | { kind: "restoreToInbox" }
   | { kind: "junk"; junk: boolean };
 
 export type MailPreviewAction =
@@ -242,6 +243,34 @@ export type MailPreviewAction =
   | "markRead"
   | "junk";
 
+export type MailNotificationAction =
+  | "archive"
+  | "markRead"
+  | "trash"
+  | "star"
+  | "junk";
+
+export type MailSwipeAction =
+  | "none"
+  | "archive"
+  | "snooze"
+  | "trash"
+  | "markRead"
+  | "star"
+  | "junk";
+
+export type MailMarkReadMode = "immediately" | "after2s" | "manually";
+
+export interface MailSnoozeEntry {
+  accountId: string;
+  threadId: string;
+  untilMs: number;
+  sinceMs: number;
+  noReply: boolean;
+  createdAt: number;
+  thread: MailThreadSummary;
+}
+
 export interface MailSettings {
   undoSendSecs: number;
   translationModel: string | null;
@@ -250,9 +279,20 @@ export interface MailSettings {
   blobCacheMb: number;
   autoSuggestSpaces: boolean;
   notifyNewMail: boolean;
+  notificationActions: MailNotificationAction[];
   markReadOnView: boolean;
   remoteImageAllowedDomains: string[];
   previewActions: MailPreviewAction[];
+  swipeRight: MailSwipeAction;
+  swipeLeft: MailSwipeAction;
+  swipeLeftFull: MailSwipeAction;
+  swipeMouseEnabled: boolean;
+  markReadMode: MailMarkReadMode;
+  writeLikeMe: boolean;
+  answerTokenLimit: number;
+  mailAiModel: string | null;
+  lastTranslateLanguage: string | null;
+  voiceAcknowledgedHosts: string[];
 }
 
 export interface DownloadedAttachment {
@@ -351,4 +391,45 @@ export interface QuickDraftResult {
 export interface OpenSpaceSessionResult {
   session: SessionInfo;
   seedPrompt: string;
+}
+
+export type ComposeTone =
+  | "friendlier"
+  | "moreFormal"
+  | "moreDirect"
+  | "moreConfident";
+
+export type ComposeAssistAction =
+  | { kind: "reply"; instruction?: string | null }
+  | { kind: "write"; instruction: string }
+  | { kind: "improve" }
+  | { kind: "fixGrammar" }
+  | { kind: "shorten" }
+  | { kind: "expand" }
+  | { kind: "changeTone"; tone: ComposeTone }
+  | { kind: "translate"; language: string }
+  | { kind: "ask"; instruction: string };
+
+export interface ComposeAssistRequest {
+  requestId: string;
+  accountId: string;
+  threadId?: string | null;
+  subject?: string | null;
+  to: string[];
+  draftText: string;
+  selectedText?: string | null;
+  action: ComposeAssistAction;
+  modelOverride?: string | null;
+}
+
+export type ComposeAssistEvent =
+  | { kind: "voiceUsed"; count: number }
+  | { kind: "delta"; text: string }
+  | { kind: "done"; text: string; cut: boolean; modelUsed: string }
+  | { kind: "error"; message: string };
+
+export interface TestAiWritingResult {
+  fixedText: string;
+  modelUsed: string;
+  cut: boolean;
 }

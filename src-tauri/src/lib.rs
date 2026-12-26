@@ -72,12 +72,6 @@ pub type RetentionFactory =
 /// background network loops; `Some(...)` in production (`setup_dirs_with_factory_refresher`).
 pub type MailSyncFactory = fn(Arc<mail::MailService>);
 
-fn production_mail_sync_factory(service: Arc<mail::MailService>) {
-    let handle = tokio::runtime::Handle::try_current()
-        .unwrap_or_else(|_| tauri::async_runtime::handle().inner().clone());
-    mail::sync::start_background_workers(service, handle);
-}
-
 /// The `setup_dirs` seam (the `test_support` pattern — the injectable
 /// `WorkerFactory`): `None` = the production factory (`current_exe()`);
 /// `Some(factory)` = the test factory (the `fake_worker` fixture — the
@@ -114,7 +108,7 @@ pub fn setup_dirs_with_factory_refresher<R: tauri::Runtime>(
         worker_factory,
         Some(provider_auth::production_refresher_factory),
         Some(agent::retention::production_retention_factory),
-        Some(production_mail_sync_factory),
+        Some(mail::sync::production_mail_sync_factory),
     )
 }
 
@@ -300,7 +294,12 @@ fn init_dir_deps_with_mail<R: tauri::Runtime>(
     // alert and held, so there is no per-alert bus name for a desktop to watch
     // vanish (ADR 0103, superseding the per-alert retention ADR 0038 measured) —
     // and macOS/Windows go through the plugin.
-    let deliver = attention::delivery::production(app.handle());
+    let deliver = attention::delivery::production_with_actions(
+        app.handle(),
+        Some(attention::delivery::actions::build_mail_action_handler(
+            mail_service.clone(),
+        )),
+    );
     mail_service.set_notification_delivery(deliver.clone());
     app.manage(std::sync::Arc::new(attention::AttentionTimer::new(
         focus, deliver,
@@ -816,6 +815,12 @@ pub fn run() {
             commands::mail::ai::mail_translate_message,
             commands::mail::ai::mail_check_phishing,
             commands::mail::ai::mail_quick_draft_reply,
+            commands::mail::compose_ai::mail_compose_assist,
+            commands::mail::compose_ai::mail_cancel_compose_assist,
+            commands::mail::compose_ai::mail_test_ai_writing,
+            commands::mail::snooze::mail_snooze_thread,
+            commands::mail::snooze::mail_unsnooze_thread,
+            commands::mail::snooze::mail_list_snoozes,
         ])
         .setup(|app| {
             // The on-disk dirs are named `fulcrum` (NOT the bundle
@@ -887,7 +892,7 @@ pub fn run() {
             // refresher (`setup_dirs_with_factory` is the test-facing entry
             // and starts NO loop — see the seam's docs).
             setup_dirs_with_factory_refresher(app, config_dir, app_data_dir, None)?;
-            sync_main_window_title(app);
+            commands::window_state::sync_main_window_title(app);
 
             #[cfg(target_os = "linux")]
             commands::window_state::install_gtk_bridge(app);
@@ -934,27 +939,6 @@ pub fn run() {
     // current-thread runtime drives it (a short-lived, bounded block —
     // the process is exiting anyway).
     app.run(run_event_callback);
-}
-
-/// Returns the configured `productName` when present and non-blank.
-fn resolved_product_name(config: &tauri::Config) -> Option<&str> {
-    config
-        .product_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-}
-
-/// Syncs the `"main"` window title from `productName` so a `--config` overlay
-/// (e.g. `make dev` setting `"productName": "FulcrumDev"`) updates the
-/// native window title without having to duplicate the `app.windows` array in
-/// the overlay (RFC 7396 merge replaces arrays wholesale).
-fn sync_main_window_title<R: tauri::Runtime>(app: &tauri::App<R>) {
-    if let Some(name) = resolved_product_name(app.config()) {
-        if let Some(main_win) = app.get_webview_window("main") {
-            let _ = main_win.set_title(name);
-        }
-    }
 }
 
 /// The `app.run` callback, EXTRACTED from `run` so the `Exit` arm is reachable
@@ -1585,40 +1569,6 @@ mod tests {
         super::shutdown_mail_service(svc.clone());
 
         assert!(svc.sync_cancel().is_cancelled());
-    }
-
-    #[test]
-    fn resolved_product_name_returns_non_blank_override_and_ignores_empty() {
-        let mut ctx: tauri::Context<tauri::test::MockRuntime> =
-            tauri::test::mock_context(tauri::test::noop_assets());
-        ctx.config_mut().product_name = Some("FulcrumDev".into());
-        assert_eq!(
-            super::resolved_product_name(ctx.config()),
-            Some("FulcrumDev")
-        );
-
-        ctx.config_mut().product_name = Some("   ".into());
-        assert_eq!(super::resolved_product_name(ctx.config()), None);
-
-        ctx.config_mut().product_name = None;
-        assert_eq!(super::resolved_product_name(ctx.config()), None);
-    }
-
-    #[test]
-    fn sync_main_window_title_tolerates_missing_or_present_main_window() {
-        let mut ctx = tauri::test::mock_context(tauri::test::noop_assets());
-        ctx.config_mut().product_name = Some("FulcrumDev".into());
-        let app = tauri::test::mock_builder()
-            .build(ctx)
-            .expect("mock app should build");
-        // No "main" window yet — must be a safe no-op.
-        super::sync_main_window_title(&app);
-
-        let _win = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .title("Fulcrum")
-            .build()
-            .expect("main window should build");
-        super::sync_main_window_title(&app);
     }
 
     // ── The macOS Dock door (`RunEvent::Reopen`) ────────────────────────────

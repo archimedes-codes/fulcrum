@@ -3,6 +3,7 @@ import {
   mailGetThread,
   mailListMailboxes,
   mailMutateMessages,
+  type MailMarkReadMode,
   type MailMutation,
   type MailSettings,
   type MailThreadDetail,
@@ -16,11 +17,25 @@ import {
   threadPageState,
   type MailSmartFilter,
 } from "../lib/mailPaging";
+import { useMailUndo } from "./mailUndo";
+import {
+  createActionNotice,
+  defaultMailSettings,
+  describeMutationAction,
+  normalizeDomain,
+  resetActionNoticeId,
+  senderDomainOf,
+  type MailActionNotice,
+} from "./mailDefaults";
 
-export interface MailActionNotice {
-  id: number;
-  message: string;
-}
+export {
+  createActionNotice,
+  defaultMailSettings,
+  describeMutationAction,
+  normalizeDomain,
+  senderDomainOf,
+  type MailActionNotice,
+};
 
 export interface MailOptimisticSnapshot {
   threads: MailThreadSummary[];
@@ -38,57 +53,6 @@ export interface MailOptimisticPatch {
   activeThread: MailThreadDetail | null;
   noticeMessage: string;
   removedActive: boolean;
-}
-
-let nextNoticeId = 1;
-
-export function createActionNotice(message: string): MailActionNotice {
-  return { id: nextNoticeId++, message };
-}
-
-export function describeMutationAction(mutation: MailMutation): string {
-  switch (mutation.kind) {
-    case "archive":
-      return "Archived conversation";
-    case "trash":
-      return "Moved to Trash";
-    case "moveToMailbox":
-      return "Moved conversation";
-    case "markSeen":
-      return mutation.seen ? "Marked as read" : "Marked as unread";
-    case "setFlagged":
-      return mutation.flagged ? "Starred" : "Removed star";
-    case "junk":
-      return mutation.junk ? "Reported as junk" : "Reported as not junk";
-  }
-}
-
-export function defaultMailSettings(): MailSettings {
-  return {
-    undoSendSecs: 8,
-    translationModel: null,
-    syncDays: 90,
-    maxBootstrapThreads: 500,
-    blobCacheMb: 256,
-    autoSuggestSpaces: false,
-    notifyNewMail: true,
-    markReadOnView: true,
-    remoteImageAllowedDomains: [],
-    previewActions: ["archive", "star", "markRead", "junk"],
-  };
-}
-
-export function normalizeDomain(raw: string): string | null {
-  const trimmed = raw.trim().toLowerCase().replace(/^@+/, "");
-  if (!trimmed || !trimmed.includes(".") || /\s/.test(trimmed)) return null;
-  return trimmed;
-}
-
-export function senderDomainOf(email?: string | null): string | null {
-  if (!email) return null;
-  const at = email.lastIndexOf("@");
-  if (at < 0) return null;
-  return normalizeDomain(email.slice(at + 1));
 }
 
 /**
@@ -120,6 +84,8 @@ function removesFromCurrentView(
       return activeRole !== "archive";
     case "trash":
       return activeRole !== "trash";
+    case "restoreToInbox":
+      return activeRole === "archive" || activeRole === "trash";
     case "moveToMailbox":
       return activeMailboxId !== null && mutation.mailboxId !== activeMailboxId;
     case "junk": {
@@ -345,6 +311,29 @@ export interface OptimisticMutationStoreState extends MailOptimisticSnapshot {
  * failed write is reconciled by the next sync, and surfacing an error banner for
  * it would report a failure the user cannot see or act on.
  */
+let pendingMarkReadTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function cancelPendingMarkReadOnView(): void {
+  if (pendingMarkReadTimer !== null) {
+    clearTimeout(pendingMarkReadTimer);
+    pendingMarkReadTimer = null;
+  }
+}
+
+function resolveMarkReadMode(settings: MailSettings | null): MailMarkReadMode {
+  if (!settings) return "immediately";
+  // Preserve compatibility with callers/settings that toggle `markReadOnView: false`
+  // without explicitly updating `markReadMode`.
+  if (settings.markReadOnView === false && settings.markReadMode === "immediately") {
+    return "manually";
+  }
+  const mode = settings.markReadMode;
+  if (mode === "immediately" || mode === "after2s" || mode === "manually") {
+    return mode;
+  }
+  return settings.markReadOnView ? "immediately" : "manually";
+}
+
 export function markThreadReadOnView(
   get: () => OptimisticMutationStoreState,
   set: (patch: Partial<OptimisticMutationStoreState>) => void,
@@ -352,40 +341,68 @@ export function markThreadReadOnView(
   threadId: string,
   detail: MailThreadDetail | null,
 ): void {
-  const markReadOnView = get().settings?.markReadOnView ?? true;
+  cancelPendingMarkReadOnView();
+
+  const mode = resolveMarkReadMode(get().settings);
   const unreadIds =
-    markReadOnView && detail
+    mode !== "manually" && detail
       ? detail.messages.filter((m) => !m.isSeen && !m.isDraft).map((m) => m.id)
       : [];
   if (!detail || unreadIds.length === 0) {
     set({ activeThread: detail });
     return;
   }
-  const cur = get();
-  const patch = applyOptimisticMutation(
-    {
-      threads: cur.threads,
-      searchResults: cur.searchResults,
-      mailboxes: cur.mailboxes,
-      activeMailboxId: cur.activeMailboxId,
-      activeThreadId: threadId,
-      activeThread: detail,
-    },
-    threadId,
-    { kind: "markSeen", seen: true },
-  );
-  set({
-    threads: patch.threads,
-    searchResults: patch.searchResults,
-    mailboxes: patch.mailboxes,
-    activeThread: patch.activeThread,
-  });
-  void mailMutateMessages(accountId, unreadIds, {
-    kind: "markSeen",
-    seen: true,
-  }).catch(() => {
-    // Best-effort server sync for mark-read-on-view; next sync reconciles.
-  });
+
+  const applyMarkReadNow = () => {
+    const cur = get();
+    const activeDetail =
+      cur.activeThread?.summary.id === threadId ? cur.activeThread : detail;
+    const patch = applyOptimisticMutation(
+      {
+        threads: cur.threads,
+        searchResults: cur.searchResults,
+        mailboxes: cur.mailboxes,
+        activeMailboxId: cur.activeMailboxId,
+        activeThreadId: threadId,
+        activeThread: activeDetail,
+      },
+      threadId,
+      { kind: "markSeen", seen: true },
+    );
+    set({
+      threads: patch.threads,
+      searchResults: patch.searchResults,
+      mailboxes: patch.mailboxes,
+      activeThread: patch.activeThread,
+    });
+    void mailMutateMessages(accountId, unreadIds, {
+      kind: "markSeen",
+      seen: true,
+    }).catch(() => {
+      // Best-effort server sync for mark-read-on-view; next sync reconciles.
+    });
+  };
+
+  if (mode === "immediately") {
+    applyMarkReadNow();
+    return;
+  }
+
+  // "after2s": display immediately as unread, then mark read after 2000ms if still viewing.
+  set({ activeThread: detail });
+  const initialMailboxId = get().activeMailboxId;
+  pendingMarkReadTimer = setTimeout(() => {
+    pendingMarkReadTimer = null;
+    const cur = get();
+    if (
+      cur.activeAccountId !== accountId ||
+      cur.activeThreadId !== threadId ||
+      cur.activeMailboxId !== initialMailboxId
+    ) {
+      return;
+    }
+    applyMarkReadNow();
+  }, 2000);
 }
 
 interface PendingOptimisticOp {
@@ -417,9 +434,10 @@ const pendingByView = new Map<string, ViewPendingState>();
  * Called from `resetStores()` so in-flight ledgers never leak across cases.
  */
 export function resetMailOptimisticState(): void {
+  cancelPendingMarkReadOnView();
   pendingByView.clear();
   nextOpId = 1;
-  nextNoticeId = 1;
+  resetActionNoticeId();
 }
 
 function viewKeyOf(
@@ -481,6 +499,10 @@ export async function executeOptimisticMutation(
   const { activeAccountId } = state;
   if (!activeAccountId) return;
 
+  if (params.mutation.kind === "markSeen" && !params.mutation.seen) {
+    cancelPendingMarkReadOnView();
+  }
+
   const vKey = viewKeyOf(
     activeAccountId,
     state.activeMailboxId,
@@ -531,6 +553,64 @@ export async function executeOptimisticMutation(
   );
   const expectedActiveThreadId = patch.activeThreadId;
   const notice = createActionNotice(patch.noticeMessage);
+
+  const inverseMutation: MailMutation | null =
+    params.mutation.kind === "archive" || params.mutation.kind === "trash"
+      ? { kind: "restoreToInbox" }
+      : params.mutation.kind === "junk"
+        ? { kind: "junk", junk: !params.mutation.junk }
+        : null;
+
+  let resolvedEmailIds: string[] = [];
+  let resolveForwardOp: (succeeded: boolean) => void = () => {};
+  const forwardOpDone = new Promise<boolean>((resolve) => {
+    resolveForwardOp = resolve;
+  });
+
+  if (inverseMutation) {
+    useMailUndo.getState().setPending({
+      noticeId: notice.id,
+      label: notice.message,
+      run: async () => {
+        const succeeded = await forwardOpDone;
+        if (!succeeded) return;
+        const ids =
+          resolvedEmailIds.length > 0
+            ? resolvedEmailIds
+            : await params.resolveEmailIds(activeAccountId);
+        if (ids.length === 0) return;
+        await mailMutateMessages(activeAccountId, ids, inverseMutation);
+        const cur = get();
+        if (cur.activeAccountId !== activeAccountId) return;
+        const refreshLimit = loadedRangeLimit(cur.threadOffset);
+        const [mailboxes, threads] = await Promise.all([
+          mailListMailboxes(activeAccountId),
+          fetchThreadPage(
+            activeAccountId,
+            cur.activeMailboxId,
+            cur.smartFilter,
+            0,
+            refreshLimit,
+          ),
+        ]);
+        const latest = get();
+        if (
+          latest.activeAccountId === activeAccountId &&
+          latest.activeMailboxId === cur.activeMailboxId &&
+          latest.smartFilter === cur.smartFilter
+        ) {
+          set({
+            mailboxes,
+            threads,
+            ...threadPageState(threads, 0, refreshLimit),
+            listVersion: latest.listVersion + 1,
+          });
+        }
+      },
+    });
+  } else {
+    useMailUndo.getState().clear();
+  }
 
   set({
     error: null,
@@ -618,6 +698,9 @@ export async function executeOptimisticMutation(
   };
 
   const rollbackOp = async (errorMessage: string | null): Promise<void> => {
+    if (useMailUndo.getState().pending?.noticeId === notice.id) {
+      useMailUndo.getState().clear();
+    }
     const idx = entry.ops.findIndex((item) => item.opId === op.opId);
     if (idx >= 0) entry.ops.splice(idx, 1);
 
@@ -677,12 +760,16 @@ export async function executeOptimisticMutation(
 
   try {
     const emailIds = await params.resolveEmailIds(activeAccountId);
+    resolvedEmailIds = emailIds;
     if (emailIds.length === 0) {
+      resolveForwardOp(false);
       await rollbackOp(null);
       return;
     }
     await mailMutateMessages(activeAccountId, emailIds, params.mutation);
+    resolveForwardOp(true);
   } catch (err) {
+    resolveForwardOp(false);
     await rollbackOp(describeIpcError(err));
     return;
   }

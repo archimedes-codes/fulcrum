@@ -197,9 +197,20 @@ const DEFAULT_SETTINGS: MailSettings = {
   blobCacheMb: 256,
   autoSuggestSpaces: false,
   notifyNewMail: true,
+  notificationActions: ["archive", "markRead"],
   markReadOnView: true,
   remoteImageAllowedDomains: [],
   previewActions: ["archive", "star", "markRead"],
+  swipeRight: "archive",
+  swipeLeft: "snooze",
+  swipeLeftFull: "trash",
+  swipeMouseEnabled: false,
+  markReadMode: "immediately",
+  writeLikeMe: false,
+  answerTokenLimit: 10_000,
+  mailAiModel: null,
+  lastTranslateLanguage: null,
+  voiceAcknowledgedHosts: [],
 };
 
 const OUTBOX_1: OutboxEntry = {

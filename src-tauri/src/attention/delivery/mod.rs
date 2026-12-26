@@ -41,6 +41,8 @@
 // `notify-rust` to build where it cannot). The SAME expression gates the
 // `notify-rust`/`zbus` dependencies in `Cargo.toml`, and the two must stay
 // equal: the code may not name those crates on a target that does not have them.
+pub mod actions;
+
 #[cfg(all(
     unix,
     not(any(target_os = "macos", target_os = "android", target_os = "ios"))
@@ -61,13 +63,13 @@ pub mod plugin;
     unix,
     not(any(target_os = "macos", target_os = "android", target_os = "ios"))
 ))]
-pub use bus::{production, session_bus_delivery};
+pub use bus::{production, production_with_actions, session_bus_delivery};
 
 #[cfg(not(all(
     unix,
     not(any(target_os = "macos", target_os = "android", target_os = "ios"))
 )))]
-pub use plugin::production;
+pub use plugin::{production, production_with_actions};
 
 /// What one delivery attempt learned about the alert it sent.
 ///

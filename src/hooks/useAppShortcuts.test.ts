@@ -175,4 +175,19 @@ describe("useAppShortcuts (the ⌘J chord, app-wide)", () => {
     expect(fireEvent.keyDown(target, { key: "j", ctrlKey: true })).toBe(false);
     expect(useAppMode.getState().mailSidecarOpen).toBe(false);
   });
+
+  it('⌘J inside [data-testid="mail-composer"] stands aside for Composer AI', () => {
+    renderHost(
+      createElement(
+        "section",
+        { "data-testid": "mail-composer" },
+        createElement("textarea", { "data-testid": TARGET }),
+      ),
+    );
+    const body = screen.getByTestId(TARGET);
+    body.focus();
+    expect(fireEvent.keyDown(body, { key: "j", metaKey: true })).toBe(true);
+    expect(fireEvent.keyDown(body, { key: "j", ctrlKey: true })).toBe(true);
+    expect(useAppMode.getState().mailSidecarOpen).toBe(false);
+  });
 });

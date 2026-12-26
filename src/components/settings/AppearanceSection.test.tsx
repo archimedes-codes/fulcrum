@@ -1,8 +1,18 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { AppSettings } from "@/lib/tauri";
 import { PALETTES } from "@/lib/palettes";
+import { useMail } from "@/store/mail";
 import AppearanceSection from "./AppearanceSection";
+
+beforeEach(() => {
+  useMail.setState({
+    ...useMail.getInitialState(),
+    loadedOnce: true,
+    loadInitial: vi.fn().mockResolvedValue(undefined),
+    saveSettings: vi.fn().mockResolvedValue(undefined),
+  });
+});
 
 afterEach(() => {
   cleanup();
@@ -161,6 +171,12 @@ describe("AppearanceSection — other rows are unchanged", () => {
     expect(screen.getByRole("combobox", { name: "Theme" })).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "Palette" })).toBeNull();
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("omits Empty-session animation and exposes Thread list quick actions", () => {
+    renderSection();
+    expect(screen.queryByText("Empty-session animation")).toBeNull();
+    expect(screen.getByText("Thread list quick actions")).toBeTruthy();
   });
 
   it("renders nothing while settings are not loaded", () => {

@@ -266,6 +266,10 @@ export type {
   OutboxEntry,
   MailMutation,
   MailPreviewAction,
+  MailNotificationAction,
+  MailSwipeAction,
+  MailMarkReadMode,
+  MailSnoozeEntry,
   MailSettings,
   DownloadedAttachment,
   MailNewMailPayload,
@@ -279,6 +283,11 @@ export type {
   PhishingCheckResult,
   QuickDraftResult,
   OpenSpaceSessionResult,
+  ComposeTone,
+  ComposeAssistAction,
+  ComposeAssistRequest,
+  ComposeAssistEvent,
+  TestAiWritingResult,
 } from "./tauri/mailTypes";
 
 export {
@@ -415,6 +424,12 @@ export {
   mailTranslateMessage,
   mailCheckPhishing,
   mailQuickDraftReply,
+  mailComposeAssist,
+  mailCancelComposeAssist,
+  mailTestAiWriting,
+  mailSnoozeThread,
+  mailUnsnoozeThread,
+  mailListSnoozes,
 } from "./tauri/commands/mail";
 
 export { getGitSummary } from "./tauri/commands/git";

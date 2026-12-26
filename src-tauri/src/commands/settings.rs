@@ -987,11 +987,7 @@ mod tests {
         let providers = list_known_providers()
             .await
             .expect("the catalog is built-in");
-        assert_eq!(
-            providers.len(),
-            20,
-            "the ZCode builtin catalog has 20 templates"
-        );
+        assert_eq!(providers.len(), 23, "the builtin catalog has 23 templates");
         // Every `api` is a harness wire API (ADR 0024).
         for p in &providers {
             assert!(
@@ -1004,8 +1000,8 @@ mod tests {
                 p.id
             );
             assert!(
-                p.base_url.starts_with("https://"),
-                "a builtin template is https: {:?}",
+                p.base_url.starts_with("https://") || p.base_url.starts_with("http://localhost:"),
+                "a builtin template is https or local loopback: {:?}",
                 p.base_url
             );
             assert!(

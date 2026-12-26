@@ -1,16 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Bold,
-  Code,
-  Italic,
-  Link2,
-  List,
-  ListOrdered,
   Maximize2,
-  Minimize2,
-  Minus,
   Paperclip,
-  Quote,
   Send,
   Sparkles,
   Trash2,
@@ -27,10 +18,8 @@ import { useAppMode } from "../../store/appMode";
 import { useMail } from "../../store/mail";
 import { IpcErrorLine } from "../IpcErrorLine";
 import { cn } from "../lib/utils";
-import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { M3LoadingIndicator } from "../ui/M3LoadingIndicator";
 import {
   Select,
   SelectContent,
@@ -40,27 +29,20 @@ import {
 } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import {
+  FORMAT_ACTIONS,
   applyMarkdownFormat,
   formatAddressesForInput,
-  formatAttachmentSize,
   parseAddressInput,
   seedAttachmentsFromDraft,
   type MailFormatKind,
 } from "./mailComposerHelpers";
-
-const FORMAT_ACTIONS: {
-  kind: MailFormatKind;
-  label: string;
-  icon: typeof Bold;
-}[] = [
-  { kind: "bold", label: "Bold", icon: Bold },
-  { kind: "italic", label: "Italic", icon: Italic },
-  { kind: "code", label: "Inline code", icon: Code },
-  { kind: "bullet", label: "Bullet list", icon: List },
-  { kind: "numbered", label: "Numbered list", icon: ListOrdered },
-  { kind: "quote", label: "Quote", icon: Quote },
-  { kind: "link", label: "Insert link", icon: Link2 },
-];
+import {
+  MailComposerAttachments,
+  MailComposerHeader,
+} from "./MailComposerAttachments";
+import { MailComposeAiCard } from "./MailComposeAiCard";
+import { MailComposeAiMenu } from "./MailComposeAiMenu";
+import { useComposeAi } from "./useComposeAi";
 
 export interface MailComposerProps {
   /** Below `xl:`, brings the non-expanded composer above an overlay `MailSessionSidecar`. */
@@ -197,12 +179,24 @@ export default function MailComposer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [identityId, toText, ccText, bccText, subject, body, attachments]);
 
-  if (!composerDraft) return null;
-
   const markDirty = () => {
     dirtyRef.current = true;
     setSaveState("idle");
   };
+
+  const composeAi = useComposeAi({
+    accountId: composerDraft?.accountId ?? "",
+    threadId: composerDraft?.threadId ?? null,
+    subject,
+    to: parseAddressInput(toText).map((addr) => addr.email),
+    body,
+    draftKey,
+    bodyRef,
+    setBody,
+    markDirty,
+  });
+
+  if (!composerDraft) return null;
 
   const hasServerDraft = Boolean(composerDraft.draftId);
   const headerTitle =
@@ -374,6 +368,19 @@ export default function MailComposer({
       aria-label="Email composer"
       onPointerDown={onBringToFront}
       onFocusCapture={onBringToFront}
+      onKeyDown={(e) => {
+        if (
+          (e.metaKey || e.ctrlKey) &&
+          !e.shiftKey &&
+          !e.altKey &&
+          !e.repeat &&
+          e.key.toLowerCase() === "j"
+        ) {
+          if (!composerDraft.accountId) return;
+          e.preventDefault();
+          composeAi.openMenu();
+        }
+      }}
       onDragEnter={(e) => {
         if (!e.dataTransfer?.types.includes("Files")) return;
         e.preventDefault();
@@ -408,56 +415,14 @@ export default function MailComposer({
             : "right-22 w-[min(clamp(560px,50vw,680px),calc(100vw-6.5rem))]"),
       )}
     >
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-m3-outline-variant/70 px-5 py-3">
-        <span className="min-w-0 truncate m3-title-medium-emph text-foreground">
-          {composerDraft.inReplyTo ? "Reply" : "New Message"}
-        </span>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {saveState === "saving" ? (
-            <MutedCaption className="rounded-full bg-m3-surface-high px-2.5 py-0.5">
-              Saving draft…
-            </MutedCaption>
-          ) : saveState === "saved" ? (
-            <MutedCaption className="rounded-full bg-m3-surface-high px-2.5 py-0.5">
-              Draft saved
-            </MutedCaption>
-          ) : null}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Minimize composer"
-            title="Minimize"
-            onClick={() => setMinimized(true)}
-          >
-            <Minus className="size-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={expanded ? "Restore composer size" : "Expand composer"}
-            title={expanded ? "Restore size" : "Expand"}
-            onClick={() => setExpanded((v) => !v)}
-          >
-            {expanded ? (
-              <Minimize2 className="size-3.5" />
-            ) : (
-              <Maximize2 className="size-3.5" />
-            )}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Close composer"
-            title="Close (keep draft)"
-            onClick={closeComposer}
-          >
-            <X className="size-3.5" />
-          </Button>
-        </div>
-      </header>
+      <MailComposerHeader
+        isReply={Boolean(composerDraft.inReplyTo)}
+        saveState={saveState}
+        expanded={expanded}
+        onMinimize={() => setMinimized(true)}
+        onToggleExpand={() => setExpanded((v) => !v)}
+        onClose={closeComposer}
+      />
 
       {draftAgentNotice ? (
         <div
@@ -581,6 +546,30 @@ export default function MailComposer({
       </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col px-5 py-3.5">
+        {composeAi.card ? (
+          <MailComposeAiCard
+            card={composeAi.card}
+            isBodyEmpty={body.trim().length === 0}
+            onSubmitWords={composeAi.submitWords}
+            onConfirmConsent={composeAi.confirmConsent}
+            onStop={composeAi.stop}
+            onRetry={composeAi.retry}
+            onApply={composeAi.apply}
+            onDiscard={composeAi.discard}
+          />
+        ) : composeAi.lastUndo ? (
+          <div className="mb-2 flex shrink-0 items-center justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              data-testid="mail-compose-ai-undo"
+              onClick={composeAi.undoLastApply}
+            >
+              Undo AI edit
+            </Button>
+          </div>
+        ) : null}
         <Textarea
           ref={bodyRef}
           id="mail-composer-body"
@@ -617,44 +606,11 @@ export default function MailComposer({
         </div>
       ) : null}
 
-      {attachments.length > 0 || uploadingCount > 0 ? (
-        <div
-          data-testid="mail-composer-attachments"
-          className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-m3-outline-variant/60 px-5 py-2.5"
-        >
-          {attachments.map((att) => (
-            <span
-              key={att.blobId}
-              className="inline-flex max-w-64 items-center gap-1.5 rounded-[8px] border border-m3-outline-variant bg-m3-surface-low px-2.5 py-1 text-ui-xs text-foreground"
-            >
-              <Paperclip className="size-3 shrink-0 text-foreground-subtle" />
-              <span className="truncate">{att.name}</span>
-              {att.size > 0 ? (
-                <span className="shrink-0 text-foreground-subtlest m3-tabular">
-                  {formatAttachmentSize(att.size)}
-                </span>
-              ) : null}
-              <button
-                type="button"
-                aria-label={`Remove attachment ${att.name}`}
-                onClick={() => removeAttachment(att.blobId)}
-                className="shrink-0 rounded-full p-0.5 text-foreground-subtle hover:bg-hover hover:text-foreground"
-              >
-                <X className="size-3" />
-              </button>
-            </span>
-          ))}
-          {uploadingCount > 0 ? (
-            <span className="inline-flex items-center gap-1.5 rounded-[8px] border border-m3-outline-variant/60 bg-m3-surface-low/60 px-2.5 py-1 text-ui-xs text-foreground-subtle">
-              <M3LoadingIndicator size="sm" label="Uploading files" />
-              <span>
-                Uploading {uploadingCount}{" "}
-                {uploadingCount === 1 ? "file…" : "files…"}
-              </span>
-            </span>
-          ) : null}
-        </div>
-      ) : null}
+      <MailComposerAttachments
+        attachments={attachments}
+        uploadingCount={uploadingCount}
+        onRemove={removeAttachment}
+      />
 
       <input
         ref={fileInputRef}
@@ -672,6 +628,18 @@ export default function MailComposer({
 
       <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-m3-outline-variant/70 px-4 py-2.5">
         <div className="flex items-center gap-0.5 rounded-full border border-m3-outline-variant/55 bg-m3-surface-low/80 p-0.5">
+          <MailComposeAiMenu
+            open={composeAi.menuOpen}
+            onOpenChange={composeAi.setMenuOpen}
+            isReplying={Boolean(composerDraft.inReplyTo)}
+            disabled={!composerDraft.accountId}
+            onOpenWords={composeAi.openWords}
+            onRunAction={(action) => composeAi.runAction(action)}
+          />
+          <span
+            aria-hidden="true"
+            className="mx-1 h-4 w-px bg-m3-outline-variant"
+          />
           <Button
             type="button"
             variant="ghost"

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Bot } from "lucide-react";
 import {
   listenInteractiveEvent,
   listenInteractiveRequest,
@@ -18,6 +19,7 @@ import { discardSessionMessages, useSessions } from "./store/sessions";
 import { useSettings } from "./store/settings";
 import { useOnboarding } from "./store/onboarding";
 import { useAppMode } from "./store/appMode";
+import { useMailAi } from "./store/mailAi";
 import { useAppBoot } from "./store/appBoot";
 import { useModelCatalog } from "./store/modelCatalog";
 import { usePermissions } from "./store/permissions";
@@ -31,10 +33,13 @@ import MailEventBridge from "./components/mail/MailEventBridge";
 import MailWorkspace from "./components/mail/MailWorkspace";
 import WindowControls from "./components/WindowControls";
 import { SubagentModals } from "./components/SubagentModals";
-import SettingsPage from "./components/settings/SettingsPage";
+import SettingsPage, {
+  type HighlightedSetting,
+} from "./components/settings/SettingsPage";
 import SettingsSidebar, {
   type SettingsSection,
 } from "./components/settings/SettingsSidebar";
+import { getAppInfo } from "./lib/version";
 import OnboardingFlow from "./components/onboarding/OnboardingFlow";
 import { cn } from "./components/lib/utils";
 import type { AppView } from "./lib/appView";
@@ -354,9 +359,30 @@ function App() {
   const [view, setView] = useState<AppView | null>(null);
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection>("general");
+  const [platform, setPlatform] = useState<string | null>(null);
+  const [highlightedSetting, setHighlightedSetting] =
+    useState<HighlightedSetting | null>(null);
+
+  useEffect(() => {
+    void getAppInfo()
+      .then((info) => setPlatform(info.platform))
+      .catch(() => setPlatform(null));
+  }, []);
+
+  const handleJumpToSetting = (
+    targetSection: SettingsSection,
+    settingId: string,
+  ) => {
+    setSettingsSection(targetSection);
+    setHighlightedSetting((prev) => ({
+      id: settingId,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  };
   // The Attention-alert CLICK listener (ADR 0038/0039's client half). It takes
-  // NO view setter any more — with the mode switcher and the workspace pane
-  // gone, a click has no navigation left to perform; see the hook's own header.
+  // no view setter — a `mail:<accountId>:<threadId>` click returns to the mail
+  // workspace via `useAppMode.requestReturnToWorkspace()`, switches account if
+  // needed, and selects the thread; see the hook's own header.
   useAttentionAlertClick();
   // The background update check's preference (ADR 0121), read through the shared
   // store so a toggle in Settings starts or stops the timer live. The check runs
@@ -483,6 +509,12 @@ function App() {
   // tenant's (ADR 0132), which is exactly why this is the Session's row and not
   // a mode-wide constant.
   const spaceCwd = useActiveSpaceCwd();
+  const mailSidecarOpen = useAppMode((s) => s.mailSidecarOpen);
+  const toggleMailSidecar = useAppMode((s) => s.toggleMailSidecar);
+  const activeMailSessionId = useMailAi((s) => s.activeMailSessionId);
+  const mailAssistantWorking = useSessions((s) =>
+    activeMailSessionId ? Boolean(s.inTurn[activeMailSessionId]) : false,
+  );
 
   return (
     <div
@@ -530,6 +562,32 @@ function App() {
                 switcher's row below it, the side-pane toggle and the window
                 controls. */}
             <div data-testid="mail-chrome-header" className="min-w-0 flex-1" />
+            {view === null ? (
+              <button
+                type="button"
+                data-testid="mail-assistant-toggle"
+                aria-label={
+                  mailSidecarOpen ? "Close Mail Assistant" : "Open Mail Assistant"
+                }
+                aria-pressed={mailSidecarOpen}
+                title="Mail Assistant (⌘J)"
+                onClick={toggleMailSidecar}
+                className={cn(
+                  "relative mr-1 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors",
+                  mailSidecarOpen
+                    ? "bg-m3-tertiary-container text-m3-on-tertiary-container"
+                    : "text-foreground-subtle hover:bg-surface-hover hover:text-foreground",
+                )}
+              >
+                <Bot className="size-4" />
+                {mailAssistantWorking ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute right-1 top-1 size-1.5 rounded-full bg-primary"
+                  />
+                ) : null}
+              </button>
+            ) : null}
           </>
         )}
         <WindowControls />
@@ -578,6 +636,8 @@ function App() {
                   <SettingsSidebar
                     section={settingsSection}
                     onSelectSection={setSettingsSection}
+                    platform={platform}
+                    onJumpToSetting={handleJumpToSetting}
                   />
                 ) : (
                   <MailSidebar />
@@ -588,6 +648,8 @@ function App() {
                   embedded
                   section={settingsSection}
                   onSelectSection={setSettingsSection}
+                  platform={platform}
+                  highlightedSetting={highlightedSetting}
                   onReturnToWorkspace={() => setView(null)}
                 />
               ) : (

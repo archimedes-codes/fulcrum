@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Archive,
-  Cloud,
+  Clock,
   Mail,
   MailOpen,
   Paperclip,
-  Search,
   ShieldAlert,
   Star,
   Trash2,
@@ -15,6 +14,7 @@ import { replyThreadHeaders } from "../../lib/replyThreadHeaders";
 import type {
   EmailAddress,
   MailPreviewAction,
+  MailSnoozeEntry,
   MailThreadSummary,
 } from "../../lib/tauri";
 import {
@@ -22,6 +22,8 @@ import {
   draftSeedFromMessage,
   type MailSmartFilter,
 } from "../../store/mail";
+import { formatSnoozeUntil, useMailSnooze } from "../../store/mailSnooze";
+import { useMailUndo } from "../../store/mailUndo";
 
 const DEFAULT_PREVIEW_ACTIONS: readonly MailPreviewAction[] = [
   "archive",
@@ -40,8 +42,12 @@ import { cn } from "../lib/utils";
 import { MenuPanel } from "../MenuPanel";
 import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
-import { Chip } from "../ui/chip";
+import MailSnoozeMenu from "./MailSnoozeMenu";
+import { openMailSearchModal } from "./MailSearchModal";
 import { SenderAvatar } from "./SenderAvatar";
+import SwipeableThreadRow, {
+  type ResolvedSwipeAction,
+} from "./SwipeableThreadRow";
 
 function formatRelativeTime(timestampMs: number): string {
   const diffMs = Math.max(0, Date.now() - timestampMs);
@@ -81,6 +87,9 @@ function buildReplySubject(subject: string): string {
 }
 
 export default function MailThreadList() {
+  const activeAccountId = useMail((s) => s.activeAccountId);
+  const mailboxes = useMail((s) => s.mailboxes);
+  const activeMailboxId = useMail((s) => s.activeMailboxId);
   const threads = useMail((s) => s.threads);
   const searchResults = useMail((s) => s.searchResults);
   const searchQuery = useMail((s) => s.searchQuery);
@@ -94,25 +103,47 @@ export default function MailThreadList() {
   const runSearch = useMail((s) => s.runSearch);
   const smartFilter = useMail((s) => s.smartFilter);
   const setSmartFilter = useMail((s) => s.setSmartFilter);
-  const configuredPreviewActions = useMail((s) => s.settings?.previewActions);
-  const previewActions = configuredPreviewActions ?? DEFAULT_PREVIEW_ACTIONS;
+  const settings = useMail((s) => s.settings);
+  const previewActions = settings?.previewActions ?? DEFAULT_PREVIEW_ACTIONS;
+  const swipeRight = settings?.swipeRight ?? "archive";
+  const swipeLeft = settings?.swipeLeft ?? "snooze";
+  const swipeLeftFull = settings?.swipeLeftFull ?? "trash";
+  const swipeMouseEnabled = settings?.swipeMouseEnabled ?? false;
 
-  const [inputValue, setInputValue] = useState(searchQuery);
-  const [remoteSearch, setRemoteSearch] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const snoozes = useMailSnooze((s) => s.snoozes);
+  const snoozedViewActive = useMailSnooze((s) => s.snoozedViewActive);
+  const snoozeThread = useMailSnooze((s) => s.snoozeThread);
+  const unsnoozeThread = useMailSnooze((s) => s.unsnoozeThread);
 
-  useEffect(() => {
-    setInputValue(searchQuery);
-  }, [searchQuery]);
+  const [snoozeTargetThread, setSnoozeTargetThread] =
+    useState<MailThreadSummary | null>(null);
 
-  const displayedThreads: MailThreadSummary[] = searchResults ?? threads;
+  const showingSnoozed = snoozedViewActive && searchResults === null;
+  const snoozeByThreadId = new Map<string, MailSnoozeEntry>(
+    snoozes.map((entry) => [entry.threadId, entry]),
+  );
+  const displayedThreads: MailThreadSummary[] = showingSnoozed
+    ? snoozes.map((entry) => entry.thread)
+    : (searchResults ?? threads);
+
+  const activeMailboxRole =
+    mailboxes.find((mb) => mb.id === activeMailboxId)?.role ?? null;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
       if ((event.metaKey || event.ctrlKey) && key === "f") {
         event.preventDefault();
-        searchInputRef.current?.focus();
+        openMailSearchModal();
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key === "z") {
+        if (isEditableTarget(event.target)) return;
+        if (useMail.getState().composerDraft !== null) return;
+        if (useMailUndo.getState().pending) {
+          event.preventDefault();
+          void useMailUndo.getState().runUndo();
+        }
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -121,13 +152,25 @@ export default function MailThreadList() {
       const state = useMail.getState();
       if (state.composerDraft !== null) return;
 
-      if (event.key === "/") {
-        event.preventDefault();
-        searchInputRef.current?.focus();
+      if (key === "z") {
+        if (useMailUndo.getState().pending) {
+          event.preventDefault();
+          void useMailUndo.getState().runUndo();
+        }
         return;
       }
 
-      const list = state.searchResults ?? state.threads;
+      if (event.key === "/") {
+        event.preventDefault();
+        openMailSearchModal();
+        return;
+      }
+
+      const snoozeState = useMailSnooze.getState();
+      const list =
+        snoozeState.snoozedViewActive && state.searchResults === null
+          ? snoozeState.snoozes.map((e) => e.thread)
+          : (state.searchResults ?? state.threads);
       if (key === "j" || key === "k") {
         if (list.length === 0) return;
         event.preventDefault();
@@ -159,6 +202,12 @@ export default function MailThreadList() {
       if (key === "e") {
         event.preventDefault();
         void state.mutateSelected(emailIds, { kind: "archive" });
+        return;
+      }
+
+      if (key === "h") {
+        event.preventDefault();
+        setSnoozeTargetThread(active.summary);
         return;
       }
 
@@ -210,22 +259,17 @@ export default function MailThreadList() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const handleSubmit = (event: React.FormEvent) => {
-    event.preventDefault();
-    void runSearch(inputValue, remoteSearch);
-  };
-
-  const handleToggleRemote = () => {
-    const next = !remoteSearch;
-    setRemoteSearch(next);
-    if (inputValue.trim()) {
-      void runSearch(inputValue, next);
+  const handleExecuteSwipe = (
+    thread: MailThreadSummary,
+    action: ResolvedSwipeAction,
+  ) => {
+    if (action.isSnooze) {
+      setSnoozeTargetThread(thread);
+      return;
     }
-  };
-
-  const handleClearSearch = () => {
-    setInputValue("");
-    void runSearch("", remoteSearch);
+    if (action.mutation) {
+      void mutateThread(thread, action.mutation);
+    }
   };
 
   return (
@@ -234,73 +278,43 @@ export default function MailThreadList() {
         data-testid="mail-thread-list"
         className="flex min-h-0 flex-1 flex-col overflow-hidden"
       >
-        <form
-          onSubmit={handleSubmit}
-          className="flex shrink-0 flex-col gap-2.5 px-3 pb-2.5 pt-3"
-        >
-          {/* M3 Expressive Contained Search Bar: full pill fill that gently
-              expands its horizontal prominence on focus. */}
-          <div className="relative flex h-10 items-center rounded-full bg-m3-surface-high px-3.5 transition-[box-shadow,background-color] duration-150 focus-within:ring-2 focus-within:ring-primary/35">
-            <Search className="pointer-events-none mr-2.5 size-4 shrink-0 text-foreground-subtle" />
-            <input
-              ref={searchInputRef}
-              data-testid="mail-search-input"
-              aria-label="Search mail"
-              placeholder="Search mail (/)"
-              value={inputValue}
-              onChange={(e) => {
-                const next = e.target.value;
-                setInputValue(next);
-                if (!next.trim() && searchResults !== null) {
-                  void runSearch("", remoteSearch);
-                }
-              }}
-              className="w-full min-w-0 bg-transparent text-ui-base text-foreground outline-none placeholder:text-foreground-subtlest"
-            />
-            {inputValue ? (
+        <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-3">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <MutedCaption className="m3-tabular m3-label-medium">
+              {searchResults !== null
+                ? `${searchResults.length} result${searchResults.length === 1 ? "" : "s"}`
+                : showingSnoozed
+                  ? `${displayedThreads.length} snoozed`
+                  : `${displayedThreads.length} thread${displayedThreads.length === 1 ? "" : "s"}`}
+            </MutedCaption>
+            {searchResults !== null && searchQuery.trim() ? (
               <button
                 type="button"
-                aria-label="Clear search"
-                onClick={handleClearSearch}
-                className="ml-1.5 flex size-6 shrink-0 items-center justify-center rounded-full text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+                data-testid="mail-active-search-pill"
+                onClick={() => void runSearch("", false)}
+                aria-label="Clear search filter"
+                className="inline-flex h-6 max-w-[180px] cursor-pointer items-center gap-1 rounded-[8px] bg-m3-secondary-container px-2 text-[11px] font-semibold text-m3-on-secondary-container transition-colors hover:brightness-105"
               >
-                <X className="size-3.5" />
+                <span className="truncate">{searchQuery}</span>
+                <X className="size-3 shrink-0" />
+              </button>
+            ) : null}
+            {searchResults === null && !showingSnoozed && smartFilter !== "all" ? (
+              <button
+                type="button"
+                data-testid="mail-active-smart-filter"
+                onClick={() => void setSmartFilter("all")}
+                aria-label={`Clear ${SMART_FILTER_LABELS[smartFilter]} filter`}
+                className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-[8px] bg-m3-secondary-container px-2 text-[11px] font-semibold text-m3-on-secondary-container transition-colors hover:brightness-105"
+              >
+                <span>{SMART_FILTER_LABELS[smartFilter]}</span>
+                <X className="size-3" />
               </button>
             ) : null}
           </div>
-          <div className="flex items-center justify-between gap-2 px-1">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <MutedCaption className="m3-tabular m3-label-medium">
-                {searchResults !== null
-                  ? `${searchResults.length} result${searchResults.length === 1 ? "" : "s"}`
-                  : `${displayedThreads.length} thread${displayedThreads.length === 1 ? "" : "s"}`}
-              </MutedCaption>
-              {searchResults === null && smartFilter !== "all" ? (
-                <button
-                  type="button"
-                  data-testid="mail-active-smart-filter"
-                  onClick={() => void setSmartFilter("all")}
-                  aria-label={`Clear ${SMART_FILTER_LABELS[smartFilter]} filter`}
-                  className="inline-flex h-6 items-center gap-1 rounded-[8px] bg-m3-secondary-container px-2 text-[11px] font-semibold text-m3-on-secondary-container transition-colors hover:brightness-105"
-                >
-                  <span>{SMART_FILTER_LABELS[smartFilter]}</span>
-                  <X className="size-3" />
-                </button>
-              ) : null}
-            </div>
-            <Chip
-              variant="filter"
-              selected={remoteSearch}
-              icon={<Cloud className="size-3.5" />}
-              onClick={handleToggleRemote}
-              className="h-7 px-2.5 text-ui-xs"
-            >
-              Search server
-            </Chip>
-          </div>
-        </form>
+        </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-3 pt-0.5">
+        <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-x-none px-2 pb-3 pt-0.5">
           {accounts.length === 0 ? (
             <div className="flex flex-1 items-center justify-center p-6 text-center">
               <MutedCaption as="p">No mail account connected.</MutedCaption>
@@ -314,7 +328,9 @@ export default function MailThreadList() {
               <MutedCaption as="p">
                 {searchResults !== null
                   ? "No matching messages."
-                  : "No conversations in this view."}
+                  : showingSnoozed
+                    ? "No snoozed conversations."
+                    : "No conversations in this view."}
               </MutedCaption>
             </div>
           ) : (
@@ -322,9 +338,9 @@ export default function MailThreadList() {
               const selected = thread.id === activeThreadId;
               const unread = thread.unreadCount > 0;
               const primarySender = thread.participants[0];
-              return (
+              const snoozeEntry = snoozeByThreadId.get(thread.id);
+              const rowContent = (
                 <div
-                  key={thread.id}
                   role="button"
                   tabIndex={0}
                   data-testid={`mail-thread-row-${thread.id}`}
@@ -443,6 +459,33 @@ export default function MailThreadList() {
                     <MutedCaption as="p" className="line-clamp-2 text-[12px] leading-4">
                       {thread.snippet}
                     </MutedCaption>
+
+                    {showingSnoozed && snoozeEntry ? (
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        <span
+                          data-testid={`mail-snooze-pill-${thread.id}`}
+                          className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning"
+                        >
+                          <Clock className="size-3 shrink-0" />
+                          <span>Until {formatSnoozeUntil(snoozeEntry.untilMs)}</span>
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          data-testid={`mail-unsnooze-row-${thread.id}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (activeAccountId) {
+                              void unsnoozeThread(activeAccountId, thread.id, true);
+                            }
+                          }}
+                          className="h-6 px-2 text-ui-xs text-foreground-subtle hover:text-foreground"
+                        >
+                          Unsnooze
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
 
                   {(() => {
@@ -558,6 +601,28 @@ export default function MailThreadList() {
                   })()}
                 </div>
               );
+
+              if (showingSnoozed) {
+                return <div key={thread.id}>{rowContent}</div>;
+              }
+
+              return (
+                <SwipeableThreadRow
+                  key={thread.id}
+                  threadId={thread.id}
+                  enabled={true}
+                  mouseEnabled={swipeMouseEnabled}
+                  swipeRight={swipeRight}
+                  swipeLeft={swipeLeft}
+                  swipeLeftFull={swipeLeftFull}
+                  activeMailboxRole={activeMailboxRole}
+                  unread={unread}
+                  isFlagged={thread.isFlagged}
+                  onExecuteAction={(action) => handleExecuteSwipe(thread, action)}
+                >
+                  {rowContent}
+                </SwipeableThreadRow>
+              );
             })
           )}
 
@@ -568,7 +633,7 @@ export default function MailThreadList() {
             cannot be double-clicked into two appends, and hidden in search mode
             because a search result set is not a paged mailbox view.
           */}
-          {searchResults === null && threadsHasMore && !loading ? (
+          {searchResults === null && !showingSnoozed && threadsHasMore && !loading ? (
             <Button
               type="button"
               variant="ghost"
@@ -581,6 +646,23 @@ export default function MailThreadList() {
             </Button>
           ) : null}
         </div>
+
+        {snoozeTargetThread ? (
+          <MailSnoozeMenu
+            open={true}
+            onOpenChange={(open) => {
+              if (!open) setSnoozeTargetThread(null);
+            }}
+            onSelect={(untilMs, noReply) => {
+              const target = snoozeTargetThread;
+              setSnoozeTargetThread(null);
+              if (activeAccountId && target) {
+                void snoozeThread(activeAccountId, target, untilMs, noReply);
+              }
+            }}
+            anchor={<span className="pointer-events-none fixed left-1/2 top-1/3 size-1" />}
+          />
+        ) : null}
       </div>
     </MenuPanel>
   );
