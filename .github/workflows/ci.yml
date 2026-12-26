@@ -19,10 +19,10 @@ on:
     # of branch filter.
     branches: [main]
   pull_request:
-    # Include `labeled` and `edited` so adding the `release` label or editing
-    # the PR title to a version bump (`chore: bump version ...`) immediately
-    # promotes the run from Linux-only to the full 3-OS suite.
-    types: [opened, synchronize, reopened, labeled, edited]
+    # Default PR lifecycle events only (opened, synchronize, reopened).
+    # Omitting `edited` and `labeled` ensures routine PR description updates or
+    # unrelated labels never cancel and restart an in-flight CI run.
+    types: [opened, synchronize, reopened]
 
 # WHAT THIS BLOCK WAS BUILT FOR, AND WHAT IT MEASURED — the duplicate it was
 # blamed with is now closed above, by the trigger filter, not by anything in here.
