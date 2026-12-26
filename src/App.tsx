@@ -378,8 +378,9 @@ function App() {
     }));
   };
   // The Attention-alert CLICK listener (ADR 0038/0039's client half). It takes
-  // NO view setter any more — with the mode switcher and the workspace pane
-  // gone, a click has no navigation left to perform; see the hook's own header.
+  // no view setter — a `mail:<accountId>:<threadId>` click returns to the mail
+  // workspace via `useAppMode.requestReturnToWorkspace()`, switches account if
+  // needed, and selects the thread; see the hook's own header.
   useAttentionAlertClick();
   // The background update check's preference (ADR 0121), read through the shared
   // store so a toggle in Settings starts or stops the timer live. The check runs

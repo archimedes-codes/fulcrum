@@ -147,6 +147,7 @@ describe("useAttentionAlertClick (the app-scoped attention-alert click listener)
   it("switches account before selecting the thread when activeAccountId differs", async () => {
     const order: string[] = [];
     selectAccountMock.mockImplementation(async (id: string) => {
+      useMail.setState({ activeAccountId: id });
       order.push(`account:${id}`);
     });
     selectThreadMock.mockImplementation(async (id: string) => {
@@ -164,6 +165,84 @@ describe("useAttentionAlertClick (the app-scoped attention-alert click listener)
     });
 
     expect(order).toEqual(["account:acct-2", "thread:thread-42"]);
+  });
+
+  it("cancels a stale cross-account click when a second notification is clicked while selectAccount is in flight", async () => {
+    let resolveFirst!: () => void;
+    let resolveSecond!: () => void;
+    const firstSwitch = new Promise<void>((r) => {
+      resolveFirst = r;
+    });
+    const secondSwitch = new Promise<void>((r) => {
+      resolveSecond = r;
+    });
+
+    selectAccountMock.mockImplementation(async (id: string) => {
+      useMail.setState({ activeAccountId: id });
+      if (id === "acct-2") {
+        await firstSwitch;
+      } else if (id === "acct-3") {
+        await secondSwitch;
+      }
+    });
+
+    useMail.setState({ activeAccountId: "acct-1" });
+    renderHost();
+
+    act(() => {
+      clickCallback()({ token: "mail:acct-2:thread-stale" });
+      clickCallback()({ token: "mail:acct-3:thread-fresh" });
+    });
+
+    // Second switch finishes first, then the stale first switch resolves later.
+    await act(async () => {
+      resolveSecond();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      resolveFirst();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(useMail.getState().activeAccountId).toBe("acct-3");
+    expect(selectThreadMock).toHaveBeenCalledTimes(1);
+    expect(selectThreadMock).toHaveBeenCalledWith("thread-fresh");
+  });
+
+  it("is a safe no-op for a disconnected account when loadedOnce is true", async () => {
+    useMail.setState({
+      loadedOnce: true,
+      activeAccountId: "acct-1",
+      accounts: [
+        {
+          id: "acct-1",
+          provider: "fastmailJmap",
+          authKind: "oauth",
+          email: "one@example.com",
+          displayName: "One",
+          jmapAccountId: "jmap-1",
+          status: "idle",
+          lastError: null,
+          lastSyncedAt: null,
+          credentialBackend: "keyring",
+        },
+      ],
+    });
+    renderHost();
+
+    act(() => {
+      clickCallback()({ token: "mail:acct-disconnected:thread-99" });
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(selectAccountMock).not.toHaveBeenCalled();
+    expect(selectThreadMock).not.toHaveBeenCalled();
+    expect(useMail.getState().activeAccountId).toBe("acct-1");
   });
 
   it("swallows a stale/deleted thread selection error with console.warn", async () => {
