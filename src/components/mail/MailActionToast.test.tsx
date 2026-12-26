@@ -32,6 +32,7 @@ import {
 import { useMailUndo } from "../../store/mailUndo";
 import { resetStores } from "../../test/resetStores";
 import MailActionToast from "./MailActionToast";
+import MailSidebar from "./MailSidebar";
 import MailThreadList from "./MailThreadList";
 
 const INBOX: Mailbox = {
@@ -195,7 +196,12 @@ describe("MailActionToast & Undo + 3-way Mark-as-Read", () => {
       run,
     });
 
-    render(<MailThreadList />);
+    render(
+      <>
+        <MailSidebar />
+        <MailThreadList />
+      </>,
+    );
 
     // Focused search input should NOT trigger undo.
     const searchInput = screen.getByTestId("mail-search-input");

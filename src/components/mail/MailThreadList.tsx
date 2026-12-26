@@ -1,12 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Archive,
   Clock,
-  Cloud,
   Mail,
   MailOpen,
   Paperclip,
-  Search,
   ShieldAlert,
   Star,
   Trash2,
@@ -44,7 +42,6 @@ import { cn } from "../lib/utils";
 import { MenuPanel } from "../MenuPanel";
 import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
-import { Chip } from "../ui/chip";
 import MailSnoozeMenu from "./MailSnoozeMenu";
 import { SenderAvatar } from "./SenderAvatar";
 import SwipeableThreadRow, {
@@ -88,6 +85,13 @@ function buildReplySubject(subject: string): string {
   return /^re:/i.test(subject.trim()) ? subject.trim() : `Re: ${subject}`;
 }
 
+function focusMailSearchInput(): void {
+  const input = document.querySelector<HTMLInputElement>(
+    '[data-testid="mail-search-input"]',
+  );
+  input?.focus();
+}
+
 export default function MailThreadList() {
   const activeAccountId = useMail((s) => s.activeAccountId);
   const mailboxes = useMail((s) => s.mailboxes);
@@ -117,15 +121,8 @@ export default function MailThreadList() {
   const snoozeThread = useMailSnooze((s) => s.snoozeThread);
   const unsnoozeThread = useMailSnooze((s) => s.unsnoozeThread);
 
-  const [inputValue, setInputValue] = useState(searchQuery);
-  const [remoteSearch, setRemoteSearch] = useState(false);
   const [snoozeTargetThread, setSnoozeTargetThread] =
     useState<MailThreadSummary | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    setInputValue(searchQuery);
-  }, [searchQuery]);
 
   const showingSnoozed = snoozedViewActive && searchResults === null;
   const snoozeByThreadId = new Map<string, MailSnoozeEntry>(
@@ -143,7 +140,7 @@ export default function MailThreadList() {
       const key = event.key.toLowerCase();
       if ((event.metaKey || event.ctrlKey) && key === "f") {
         event.preventDefault();
-        searchInputRef.current?.focus();
+        focusMailSearchInput();
         return;
       }
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key === "z") {
@@ -171,7 +168,7 @@ export default function MailThreadList() {
 
       if (event.key === "/") {
         event.preventDefault();
-        searchInputRef.current?.focus();
+        focusMailSearchInput();
         return;
       }
 
@@ -268,24 +265,6 @@ export default function MailThreadList() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const handleSubmit = (event: React.FormEvent) => {
-    event.preventDefault();
-    void runSearch(inputValue, remoteSearch);
-  };
-
-  const handleToggleRemote = () => {
-    const next = !remoteSearch;
-    setRemoteSearch(next);
-    if (inputValue.trim()) {
-      void runSearch(inputValue, next);
-    }
-  };
-
-  const handleClearSearch = () => {
-    setInputValue("");
-    void runSearch("", remoteSearch);
-  };
-
   const handleExecuteSwipe = (
     thread: MailThreadSummary,
     action: ResolvedSwipeAction,
@@ -305,73 +284,41 @@ export default function MailThreadList() {
         data-testid="mail-thread-list"
         className="flex min-h-0 flex-1 flex-col overflow-hidden"
       >
-        <form
-          onSubmit={handleSubmit}
-          className="flex shrink-0 flex-col gap-2.5 px-3 pb-2.5 pt-3"
-        >
-          {/* M3 Expressive Contained Search Bar: full pill fill that gently
-              expands its horizontal prominence on focus. */}
-          <div className="relative flex h-10 items-center rounded-full bg-m3-surface-high px-3.5 transition-[box-shadow,background-color] duration-150 focus-within:ring-2 focus-within:ring-primary/35">
-            <Search className="pointer-events-none mr-2.5 size-4 shrink-0 text-foreground-subtle" />
-            <input
-              ref={searchInputRef}
-              data-testid="mail-search-input"
-              aria-label="Search mail"
-              placeholder="Search mail (/)"
-              value={inputValue}
-              onChange={(e) => {
-                const next = e.target.value;
-                setInputValue(next);
-                if (!next.trim() && searchResults !== null) {
-                  void runSearch("", remoteSearch);
-                }
-              }}
-              className="w-full min-w-0 bg-transparent text-ui-base text-foreground outline-none placeholder:text-foreground-subtlest"
-            />
-            {inputValue ? (
+        <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-3">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <MutedCaption className="m3-tabular m3-label-medium">
+              {searchResults !== null
+                ? `${searchResults.length} result${searchResults.length === 1 ? "" : "s"}`
+                : showingSnoozed
+                  ? `${displayedThreads.length} snoozed`
+                  : `${displayedThreads.length} thread${displayedThreads.length === 1 ? "" : "s"}`}
+            </MutedCaption>
+            {searchResults !== null && searchQuery.trim() ? (
               <button
                 type="button"
-                aria-label="Clear search"
-                onClick={handleClearSearch}
-                className="ml-1.5 flex size-6 shrink-0 items-center justify-center rounded-full text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+                data-testid="mail-active-search-pill"
+                onClick={() => void runSearch("", false)}
+                aria-label="Clear search filter"
+                className="inline-flex h-6 max-w-[180px] cursor-pointer items-center gap-1 rounded-[8px] bg-m3-secondary-container px-2 text-[11px] font-semibold text-m3-on-secondary-container transition-colors hover:brightness-105"
               >
-                <X className="size-3.5" />
+                <span className="truncate">{searchQuery}</span>
+                <X className="size-3 shrink-0" />
+              </button>
+            ) : null}
+            {searchResults === null && !showingSnoozed && smartFilter !== "all" ? (
+              <button
+                type="button"
+                data-testid="mail-active-smart-filter"
+                onClick={() => void setSmartFilter("all")}
+                aria-label={`Clear ${SMART_FILTER_LABELS[smartFilter]} filter`}
+                className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-[8px] bg-m3-secondary-container px-2 text-[11px] font-semibold text-m3-on-secondary-container transition-colors hover:brightness-105"
+              >
+                <span>{SMART_FILTER_LABELS[smartFilter]}</span>
+                <X className="size-3" />
               </button>
             ) : null}
           </div>
-          <div className="flex items-center justify-between gap-2 px-1">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <MutedCaption className="m3-tabular m3-label-medium">
-                {searchResults !== null
-                  ? `${searchResults.length} result${searchResults.length === 1 ? "" : "s"}`
-                  : showingSnoozed
-                    ? `${displayedThreads.length} snoozed`
-                    : `${displayedThreads.length} thread${displayedThreads.length === 1 ? "" : "s"}`}
-              </MutedCaption>
-              {searchResults === null && !showingSnoozed && smartFilter !== "all" ? (
-                <button
-                  type="button"
-                  data-testid="mail-active-smart-filter"
-                  onClick={() => void setSmartFilter("all")}
-                  aria-label={`Clear ${SMART_FILTER_LABELS[smartFilter]} filter`}
-                  className="inline-flex h-6 items-center gap-1 rounded-[8px] bg-m3-secondary-container px-2 text-[11px] font-semibold text-m3-on-secondary-container transition-colors hover:brightness-105"
-                >
-                  <span>{SMART_FILTER_LABELS[smartFilter]}</span>
-                  <X className="size-3" />
-                </button>
-              ) : null}
-            </div>
-            <Chip
-              variant="filter"
-              selected={remoteSearch}
-              icon={<Cloud className="size-3.5" />}
-              onClick={handleToggleRemote}
-              className="h-7 px-2.5 text-ui-xs"
-            >
-              Search server
-            </Chip>
-          </div>
-        </form>
+        </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-x-none px-2 pb-3 pt-0.5">
           {accounts.length === 0 ? (

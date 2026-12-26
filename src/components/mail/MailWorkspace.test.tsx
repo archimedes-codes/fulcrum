@@ -934,4 +934,83 @@ describe("MailWorkspace + MailSidebar", () => {
     expect(screen.getByTestId("mail-session-sidecar").className).toContain("z-30");
   });
 
+  it("omits redundant All Mail, toggles smart filters, separates custom folders into Labels, and hosts search in MailSidebar", async () => {
+    const billsLabel: Mailbox = {
+      id: "mb_bills",
+      accountId: "acc_1",
+      name: "Bills",
+      parentId: null,
+      role: null,
+      sortOrder: 10,
+      totalEmails: 34,
+      unreadEmails: 34,
+      totalThreads: 34,
+      unreadThreads: 34,
+    };
+    const strataLabel: Mailbox = {
+      id: "mb_strata",
+      accountId: "acc_1",
+      name: "Strata",
+      parentId: null,
+      role: null,
+      sortOrder: 11,
+      totalEmails: 5,
+      unreadEmails: 0,
+      totalThreads: 5,
+      unreadThreads: 0,
+    };
+    vi.mocked(mailListMailboxes).mockResolvedValue([
+      INBOX,
+      SENT,
+      billsLabel,
+      strataLabel,
+    ]);
+
+    render(
+      <div className="flex">
+        <MailSidebar />
+        <MailWorkspace />
+      </div>,
+    );
+    await flushMicrotasks();
+
+    const sidebar = screen.getByTestId("mail-sidebar");
+
+    // Search lives in the sidebar and `/` focuses it.
+    const searchInput = screen.getByTestId("mail-search-input");
+    expect(sidebar.contains(searchInput)).toBe(true);
+    fireEvent.keyDown(window, { key: "/" });
+    expect(document.activeElement).toBe(searchInput);
+
+    // Smart Inbox omits redundant "All Mail" and clicking an active filter toggles back to "all".
+    const smartNav = within(sidebar).getByRole("navigation", {
+      name: "Smart inbox",
+    });
+    expect(within(smartNav).queryByText("All Mail")).toBeNull();
+    const peopleBtn = within(smartNav).getByRole("button", { name: "People" });
+    fireEvent.click(peopleBtn);
+    await flushMicrotasks();
+    expect(useMail.getState().smartFilter).toBe("people");
+    fireEvent.click(peopleBtn);
+    await flushMicrotasks();
+    expect(useMail.getState().smartFilter).toBe("all");
+
+    // System mailboxes stay in Mailboxes (with Snoozed after Inbox), custom folders move to Labels.
+    const mailboxesNav = within(sidebar).getByRole("navigation", {
+      name: "Mailboxes",
+    });
+    const labelsNav = within(sidebar).getByRole("navigation", {
+      name: "Labels",
+    });
+    const mailboxButtons = within(mailboxesNav).getAllByRole("button");
+    expect(mailboxButtons.map((b) => b.textContent)).toEqual([
+      expect.stringContaining("Inbox"),
+      expect.stringContaining("Snoozed"),
+      expect.stringContaining("Sent"),
+    ]);
+    expect(within(mailboxesNav).queryByText("Bills")).toBeNull();
+    expect(within(labelsNav).getByRole("button", { name: /Bills/ })).toBeTruthy();
+    expect(within(labelsNav).getByRole("button", { name: /Strata/ })).toBeTruthy();
+  });
+
 });
