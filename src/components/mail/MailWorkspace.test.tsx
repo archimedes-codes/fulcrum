@@ -1032,6 +1032,29 @@ describe("MailWorkspace + MailSidebar", () => {
     expect(within(mailboxesNav).queryByText("Bills")).toBeNull();
     expect(within(labelsNav).getByRole("button", { name: /Bills/ })).toBeTruthy();
     expect(within(labelsNav).getByRole("button", { name: /Strata/ })).toBeTruthy();
+
+    // Sync button animates while syncing and turns red on sync error.
+    const syncBtn = screen.getByTestId("mail-sync-button");
+    expect(syncBtn.getAttribute("data-sync-state")).toBe("idle");
+    act(() => {
+      useMail.setState({
+        accounts: [{ ...ACCOUNT_1, status: "syncing" }],
+      });
+    });
+    expect(syncBtn.getAttribute("data-sync-state")).toBe("syncing");
+    expect(syncBtn.querySelector("svg")?.getAttribute("class")).toContain(
+      "animate-spin",
+    );
+    act(() => {
+      useMail.setState({
+        accounts: [
+          { ...ACCOUNT_1, status: "error", lastError: "Connection timed out" },
+        ],
+      });
+    });
+    expect(syncBtn.getAttribute("data-sync-state")).toBe("error");
+    expect(syncBtn.className).toContain("text-destructive");
+    expect(syncBtn.getAttribute("title")).toContain("Connection timed out");
   });
 
 });

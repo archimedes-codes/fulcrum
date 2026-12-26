@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Archive,
   Bell,
@@ -154,6 +154,7 @@ const ROW_IDLE =
 export default function MailSidebar() {
   const accounts = useMail((s) => s.accounts);
   const activeAccountId = useMail((s) => s.activeAccountId);
+  const mailError = useMail((s) => s.error);
   const mailboxes = useMail((s) => s.mailboxes);
   const activeMailboxId = useMail((s) => s.activeMailboxId);
   const smartFilter = useMail((s) => s.smartFilter);
@@ -166,6 +167,7 @@ export default function MailSidebar() {
   const snoozedViewActive = useMailSnooze((s) => s.snoozedViewActive);
   const loadSnoozes = useMailSnooze((s) => s.loadSnoozes);
   const setSnoozedViewActive = useMailSnooze((s) => s.setSnoozedViewActive);
+  const [manualSyncing, setManualSyncing] = useState(false);
 
   useEffect(() => {
     setSnoozedViewActive(false);
@@ -175,6 +177,28 @@ export default function MailSidebar() {
     }
     void loadSnoozes(activeAccountId);
   }, [activeAccountId, loadSnoozes, setSnoozedViewActive]);
+
+  const activeAccount =
+    accounts.find((acc) => acc.id === activeAccountId) ?? null;
+  const isSyncing = manualSyncing || activeAccount?.status === "syncing";
+  const syncError =
+    mailError ??
+    (activeAccount &&
+    (activeAccount.status === "error" ||
+      activeAccount.status === "authRequired" ||
+      activeAccount.status === "tempLocked")
+      ? (activeAccount.lastError ?? "Sync failed")
+      : null);
+
+  const handleSyncClick = async () => {
+    if (!activeAccountId || manualSyncing) return;
+    setManualSyncing(true);
+    try {
+      await syncNow();
+    } finally {
+      setManualSyncing(false);
+    }
+  };
 
   const { systemMailboxes, labelMailboxes } = partitionMailboxes(mailboxes);
   const inboxIndex = systemMailboxes.findIndex(
@@ -285,13 +309,29 @@ export default function MailSidebar() {
           type="button"
           variant="ghost"
           size="lg"
+          data-testid="mail-sync-button"
+          data-sync-state={isSyncing ? "syncing" : syncError ? "error" : "idle"}
           aria-label="Sync now"
-          title="Sync now"
+          aria-busy={isSyncing}
+          title={
+            isSyncing
+              ? "Syncing…"
+              : syncError
+                ? `Sync error: ${syncError} — click to retry`
+                : "Sync now"
+          }
           disabled={!activeAccountId}
-          onClick={() => void syncNow()}
-          className="size-11 shrink-0 rounded-full bg-surface/65 px-0 text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+          onClick={() => void handleSyncClick()}
+          className={cn(
+            "relative size-11 shrink-0 rounded-full px-0 transition-colors",
+            isSyncing
+              ? "bg-m3-secondary-container/70 text-m3-on-secondary-container"
+              : syncError
+                ? "bg-destructive/15 text-destructive ring-1 ring-destructive/40 hover:bg-destructive/25 hover:text-destructive"
+                : "bg-surface/65 text-foreground-subtle hover:bg-surface-hover hover:text-foreground",
+          )}
         >
-          <RefreshCw className="size-4" />
+          <RefreshCw className={cn("size-4", isSyncing && "animate-spin")} />
         </Button>
       </div>
 
