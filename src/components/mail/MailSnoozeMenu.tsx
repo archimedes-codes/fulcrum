@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Calendar, Clock } from "lucide-react";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
@@ -173,6 +173,12 @@ export default function MailSnoozeMenu({
   const [noReply, setNoReply] = useState(false);
   const [customDate, setCustomDate] = useState(() => defaultCustomDate(now));
   const [customTime, setCustomTime] = useState("09:00");
+
+  useEffect(() => {
+    if (resolvedOpen) {
+      setCustomDate(defaultCustomDate(new Date()));
+    }
+  }, [resolvedOpen]);
 
   const customUntilMs = useMemo(() => {
     if (!customDate || !customTime) return null;

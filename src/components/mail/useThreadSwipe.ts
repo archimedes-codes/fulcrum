@@ -92,6 +92,7 @@ export function useThreadSwipe(
   optsRef.current = options;
 
   const animStopRef = useRef<(() => void) | null>(null);
+  const collapseTimerRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
   const openSideRef = useRef<SwipeSide>(null);
   openSideRef.current = openSide;
@@ -99,7 +100,13 @@ export function useThreadSwipe(
   const stopActiveAnimation = useCallback(() => {
     animStopRef.current?.();
     animStopRef.current = null;
+    if (collapseTimerRef.current !== null) {
+      window.clearTimeout(collapseTimerRef.current);
+      collapseTimerRef.current = null;
+    }
   }, []);
+
+  useEffect(() => () => stopActiveAnimation(), [stopActiveAnimation]);
 
   const settleTo = useCallback(
     (targetX: number, nextOpen: SwipeSide) => {
@@ -166,7 +173,8 @@ export function useThreadSwipe(
         ease: [0.22, 1, 0.36, 1],
         onComplete: () => {
           setCollapsing(true);
-          window.setTimeout(() => {
+          collapseTimerRef.current = window.setTimeout(() => {
+            collapseTimerRef.current = null;
             setCollapsing(false);
             setIsAnimating(false);
             setFullSwipeSide(null);
@@ -243,10 +251,12 @@ export function useThreadSwipe(
     }
   }, []);
 
+  const hasActions = rightSwipePillCount > 0 || leftSwipePillCount > 0;
+
   // Non-passive wheel gesture handler for trackpad horizontal swiping.
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || !enabled) return;
+    if (!el || !enabled || !hasActions) return;
 
     let locked: "none" | "horizontal" | "vertical" = "none";
     let accumDx = 0;
@@ -375,6 +385,7 @@ export function useThreadSwipe(
     };
   }, [
     enabled,
+    hasActions,
     evaluateRelease,
     stopActiveAnimation,
     updateFullSwipeIndicator,

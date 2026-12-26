@@ -24,7 +24,7 @@ const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: ["e"], label: "Archive conversation" },
       { keys: ["h"], label: "Snooze conversation" },
       { keys: ["s"], label: "Star / unstar conversation" },
-      { keys: ["n", "u"], label: "Mark read / unread" },
+      { keys: ["n", "u"], label: "Report as junk / Not junk" },
       { keys: ["r"], label: "Reply to conversation" },
       { keys: ["c"], label: "Compose new email" },
       { keys: ["/"], label: "Focus mail search" },

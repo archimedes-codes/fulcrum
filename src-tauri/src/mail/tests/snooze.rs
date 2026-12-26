@@ -522,8 +522,10 @@ async fn wake_cancels_no_reply_snooze_silently_when_reply_arrived() {
 #[tokio::test]
 async fn sync_delta_auto_cancels_snooze_on_incoming_reply_even_when_notifications_off() {
     let (_dir, service, provider, _sink) = setup_service().await;
-    let mut settings = MailSettings::default();
-    settings.notify_new_mail = false;
+    let settings = MailSettings {
+        notify_new_mail: false,
+        ..Default::default()
+    };
     service.save_settings(&settings).unwrap();
 
     service
@@ -632,4 +634,28 @@ async fn unsnooze_with_restore_to_inbox_preserves_sent_and_without_restore_leave
 
     let t2 = service.get_thread("acc1", "t2").unwrap().unwrap();
     assert_eq!(t2.summary.mailbox_ids, vec!["mb_archive".to_string()]);
+}
+
+#[tokio::test]
+async fn unsnooze_preserves_snooze_row_when_provider_restore_fails() {
+    let (_dir, service, provider, _sink) = setup_service().await;
+    service
+        .db()
+        .upsert_messages_and_rebuild_threads(
+            "acc1",
+            &[sample_message("m1", "t1", vec!["mb_archive"], 1_000)],
+        )
+        .unwrap();
+    service
+        .db()
+        .upsert_snooze("acc1", "t1", 5_000, 1_000, false, 1_100)
+        .unwrap();
+
+    provider.set_fail_mutations(true);
+    let result = service.unsnooze_thread("acc1", "t1", true).await;
+    assert!(result.is_err());
+
+    let remaining = service.list_snoozes("acc1").unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].thread_id, "t1");
 }

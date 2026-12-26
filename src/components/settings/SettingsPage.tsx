@@ -218,15 +218,20 @@ export default function SettingsPage({
       .catch(() => {});
   }, [controlledPlatform]);
 
+  const lastAppliedHighlightNonceRef = useRef<number | null>(null);
+
   // Transient row highlight + scroll + focus when jumping from Settings Search.
   useEffect(() => {
     if (!activeHighlight) return;
+    if (activeHighlight.nonce === lastAppliedHighlightNonceRef.current) return;
     const root = contentRef.current;
     if (!root) return;
     const target = root.querySelector<HTMLElement>(
       `[data-setting-id="${escapeAttrValue(activeHighlight.id)}"]`,
     );
     if (!target) return;
+
+    lastAppliedHighlightNonceRef.current = activeHighlight.nonce;
 
     target.scrollIntoView?.({ behavior: "smooth", block: "center" });
     target.setAttribute("data-highlighted", "true");

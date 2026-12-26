@@ -237,12 +237,6 @@ export default function SwipeableThreadRow({
       ref={containerRef}
       data-testid={`mail-swipe-row-${threadId}`}
       style={mouseEnabled ? { touchAction: "pan-y" } : undefined}
-      onClickCapture={(e) => {
-        if (consumeSuppressedClick()) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-      }}
       {...pointerHandlers}
       className={cn(
         "relative overflow-hidden rounded-[16px] transition-[max-height,opacity] duration-200",
@@ -331,6 +325,12 @@ export default function SwipeableThreadRow({
 
       {/* Foreground row */}
       <motion.div
+        onClickCapture={(e) => {
+          if (consumeSuppressedClick()) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
         style={{
           x,
           willChange: isAnimating ? "transform" : "auto",

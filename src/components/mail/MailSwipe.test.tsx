@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import SwipeableThreadRow, { resolveSwipeAction } from "./SwipeableThreadRow";
 
 describe("Thread-List Swipe Actions", () => {
@@ -127,6 +127,80 @@ describe("Thread-List Swipe Actions", () => {
       });
       row.dispatchEvent(horizEvent);
       expect(horizEvent.defaultPrevented).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fires revealed action pill click when parked open at Stage 1 without swallowing it", () => {
+    vi.useFakeTimers();
+    try {
+      const onExecute = vi.fn();
+      const onRowClick = vi.fn();
+      render(
+        <SwipeableThreadRow
+          threadId="t-3"
+          enabled={true}
+          mouseEnabled={false}
+          swipeRight="archive"
+          swipeLeft="snooze"
+          swipeLeftFull="trash"
+          activeMailboxRole="inbox"
+          unread={false}
+          isFlagged={false}
+          onExecuteAction={onExecute}
+        >
+          <button
+            type="button"
+            data-testid="mail-row-body-t-3"
+            onClick={onRowClick}
+          >
+            Row 3
+          </button>
+        </SwipeableThreadRow>,
+      );
+
+      const row = screen.getByTestId("mail-swipe-row-t-3");
+
+      // Swipe right via trackpad wheel to park open at Stage 1 (dx = -deltaX = +100).
+      act(() => {
+        row.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaX: -100,
+            deltaY: 0,
+            deltaMode: 0,
+            cancelable: true,
+          }),
+        );
+        vi.advanceTimersByTime(150);
+      });
+
+      // Clicking the revealed action pill must fire onExecute (not be swallowed by onClickCapture).
+      fireEvent.click(screen.getByTestId("mail-swipe-right-action-t-3"));
+      expect(onExecute).toHaveBeenCalledTimes(1);
+      expect(onExecute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "archive",
+          mutation: { kind: "archive" },
+        }),
+      );
+
+      // Re-open Stage 1 and verify clicking the foreground row still suppresses selection and closes.
+      act(() => {
+        vi.advanceTimersByTime(600);
+        row.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaX: -100,
+            deltaY: 0,
+            deltaMode: 0,
+            cancelable: true,
+          }),
+        );
+        vi.advanceTimersByTime(150);
+      });
+
+      fireEvent.click(screen.getByTestId("mail-row-body-t-3"));
+      expect(onRowClick).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

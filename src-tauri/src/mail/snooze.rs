@@ -100,7 +100,6 @@ impl MailService {
         thread_id: &str,
         restore_to_inbox: bool,
     ) -> Result<(), MailError> {
-        self.db().delete_snooze(account_id, thread_id)?;
         if restore_to_inbox {
             if let Some(detail) = self.db().get_thread(account_id, thread_id)? {
                 let email_ids: Vec<String> = detail
@@ -115,6 +114,7 @@ impl MailService {
                 }
             }
         }
+        self.db().delete_snooze(account_id, thread_id)?;
         self.snooze_notify().notify_waiters();
         self.sink().emit(
             EVENT_SYNC_UPDATED,
@@ -349,6 +349,7 @@ pub async fn run_snooze_loop(service: Arc<MailService>, cancel: CancellationToke
 
         let notified = service.snooze_notify().notified();
         tokio::pin!(notified);
+        notified.as_mut().enable();
         let next_due = service.db().next_snooze_due_ms();
         let sleep_dur = next_snooze_sleep(outcome, next_due, current_time_ms());
 

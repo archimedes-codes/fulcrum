@@ -607,8 +607,8 @@ export async function executeOptimisticMutation(
         : null;
 
   let resolvedEmailIds: string[] = [];
-  let resolveForwardOp: () => void = () => {};
-  const forwardOpDone = new Promise<void>((resolve) => {
+  let resolveForwardOp: (succeeded: boolean) => void = () => {};
+  const forwardOpDone = new Promise<boolean>((resolve) => {
     resolveForwardOp = resolve;
   });
 
@@ -617,7 +617,8 @@ export async function executeOptimisticMutation(
       noticeId: notice.id,
       label: notice.message,
       run: async () => {
-        await forwardOpDone;
+        const succeeded = await forwardOpDone;
+        if (!succeeded) return;
         const ids =
           resolvedEmailIds.length > 0
             ? resolvedEmailIds
@@ -806,14 +807,14 @@ export async function executeOptimisticMutation(
     const emailIds = await params.resolveEmailIds(activeAccountId);
     resolvedEmailIds = emailIds;
     if (emailIds.length === 0) {
-      resolveForwardOp();
+      resolveForwardOp(false);
       await rollbackOp(null);
       return;
     }
     await mailMutateMessages(activeAccountId, emailIds, params.mutation);
-    resolveForwardOp();
+    resolveForwardOp(true);
   } catch (err) {
-    resolveForwardOp();
+    resolveForwardOp(false);
     await rollbackOp(describeIpcError(err));
     return;
   }

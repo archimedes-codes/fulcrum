@@ -292,4 +292,44 @@ describe("MailActionToast & Undo + 3-way Mark-as-Read", () => {
     });
     expect(mailMutateMessages).not.toHaveBeenCalled();
   });
+
+  it("does not fire inverse mutation when Undo is clicked while forward mutation fails", async () => {
+    const detail = makeThreadDetail("t-fail", false);
+    useMail.setState({
+      activeAccountId: "acc-1",
+      activeMailboxId: "mb-inbox",
+      activeThreadId: "t-fail",
+      activeThread: detail,
+      mailboxes: [INBOX],
+      threads: [detail.summary],
+    });
+
+    let rejectForward!: (err: Error) => void;
+    vi.mocked(mailMutateMessages).mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectForward = reject;
+        }),
+    );
+
+    const forwardPromise = useMail
+      .getState()
+      .mutateThread(detail.summary, { kind: "archive" });
+
+    // Trigger Undo while the forward archive mutation is still in flight.
+    const undoPromise = useMailUndo.getState().runUndo();
+
+    // Flush microtasks so resolveEmailIds completes and mailMutateMessages is invoked.
+    await Promise.resolve();
+    await Promise.resolve();
+
+    rejectForward(new Error("offline"));
+    await Promise.all([forwardPromise, undoPromise]);
+
+    // Only the failed forward archive call was made; no inverse restoreToInbox was sent.
+    expect(mailMutateMessages).toHaveBeenCalledTimes(1);
+    expect(mailMutateMessages).toHaveBeenCalledWith("acc-1", ["m-t-fail"], {
+      kind: "archive",
+    });
+  });
 });
