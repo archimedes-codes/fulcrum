@@ -205,6 +205,7 @@ fn settings_with_remote_images_enabled_by_default_survives_db_reopen() {
         "remote_images_enabled_by_default must still be true after close/reopen"
     );
     assert_eq!(reloaded, custom);
+}
 
 #[test]
 fn mail_sessions_and_blob_lru_eviction() {
