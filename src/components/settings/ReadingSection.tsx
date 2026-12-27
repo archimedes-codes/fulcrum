@@ -155,7 +155,7 @@ export default function ReadingSection(): ReactElement {
       <SettingsRow
         settingId="reading.remote-images-default"
         label="Load remote images by default"
-        description="When enabled, remote content and tracking pixels from every sender are loaded automatically when you open an email. Leave off to load them only when you click Load remote images."
+        description="When enabled, remote content and tracking pixels from every sender are loaded automatically when you open an email. Leave off to keep automatic loading limited to allowed domains with passing DMARC; other senders require Load remote images."
         control={
           <Switch
             checked={effectiveSettings.remoteImagesEnabledByDefault}
