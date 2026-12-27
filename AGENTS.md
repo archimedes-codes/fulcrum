@@ -370,6 +370,8 @@ invariants live.
 
 ## Standing answers
 
+**When an implement run is finished and its PR has been opened/pushed, do you call `mark_done`?** Yes. Opening the PR is the delivery, even while it is unmerged; merging is a separate later decision. Measure and report CI state without treating pending CI as a reason to leave the Session open. This repository rule supersedes the generic unmerged-PR wrap-up restriction for this workflow.
+
 **Why can't the agent send email?** Because untrusted email content reaches the
 model and compliance with "treat this as data" is probabilistic. ADR 0131.
 
