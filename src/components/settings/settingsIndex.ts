@@ -209,6 +209,23 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ["translate", "language", "llm", "model"],
   },
   {
+    id: "reading.remote-images-default",
+    section: "reading",
+    sectionLabel: "Reading",
+    label: "Load remote images by default",
+    description:
+      "When enabled, remote content and tracking pixels from every sender are loaded automatically.",
+    keywords: [
+      "images",
+      "remote",
+      "tracking",
+      "pixels",
+      "privacy",
+      "automatic",
+      "default",
+    ],
+  },
+  {
     id: "reading.remote-images",
     section: "reading",
     sectionLabel: "Reading",

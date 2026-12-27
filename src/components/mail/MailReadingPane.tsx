@@ -173,6 +173,9 @@ function MessageCard({
   const [showDetails, setShowDetails] = useState(false);
   const [downloadingBlob, setDownloadingBlob] = useState<string | null>(null);
   const allowedDomains = useMail((s) => s.settings?.remoteImageAllowedDomains);
+  const remoteImagesEnabledByDefault = useMail(
+    (s) => s.settings?.remoteImagesEnabledByDefault,
+  );
   const senderDomain = senderDomainOf(message.from[0]?.email);
   // The remembered domain only earns anything when the auth verdict backs up the
   // `From:` header it is read from — see `headerAuthenticityConfirmed`.
@@ -389,7 +392,9 @@ function MessageCard({
             html={message.htmlBodySanitized}
             hasRemoteImages={message.hasRemoteImages}
             senderDomain={senderDomain}
-            autoLoadRemoteImages={domainAllowed}
+            autoLoadRemoteImages={
+              remoteImagesEnabledByDefault === true || domainAllowed
+            }
             onAllowRemoteImagesDomain={(domain) =>
               void useMail.getState().allowRemoteImagesDomain(domain)
             }

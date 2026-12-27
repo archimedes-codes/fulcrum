@@ -200,6 +200,7 @@ const DEFAULT_SETTINGS: MailSettings = {
   notificationActions: ["archive", "markRead"],
   markReadOnView: true,
   remoteImageAllowedDomains: [],
+  remoteImagesEnabledByDefault: false,
   previewActions: ["archive", "star", "markRead"],
   swipeRight: "archive",
   swipeLeft: "snooze",

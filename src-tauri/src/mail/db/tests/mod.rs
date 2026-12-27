@@ -166,14 +166,45 @@ fn account_identity_sync_state_and_settings_round_trip() {
         sync_days: 30,
         max_bootstrap_threads: 200,
         blob_cache_mb: 128,
+        remote_images_enabled_by_default: true,
         ..MailSettings::default()
     };
     db.save_settings(&custom).unwrap();
     assert_eq!(db.get_settings().unwrap(), custom);
+    assert!(
+        db.get_settings().unwrap().remote_images_enabled_by_default,
+        "the true-valued field must survive the in-memory save/reload round trip"
+    );
 
     assert!(db.delete_account("acc_1").unwrap());
     assert_eq!(db.get_account("acc_1").unwrap(), None);
     assert_eq!(db.get_sync_state("acc_1").unwrap(), None);
+}
+
+/// Settings persistence across a database close/reopen: `save_settings` must
+/// durably write to `mail.db`, not just to the live connection, or a restart
+/// would silently revert the user's remote-images preference to the default.
+#[test]
+fn settings_with_remote_images_enabled_by_default_survives_db_reopen() {
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("mail.db");
+
+    let custom = MailSettings {
+        remote_images_enabled_by_default: true,
+        ..MailSettings::default()
+    };
+    {
+        let db = MailDb::open(&path).expect("open mail.db");
+        db.save_settings(&custom).unwrap();
+    } // first MailDb dropped — connection closed
+
+    let reopened = MailDb::open(&path).expect("reopen mail.db");
+    let reloaded = reopened.get_settings().unwrap();
+    assert!(
+        reloaded.remote_images_enabled_by_default,
+        "remote_images_enabled_by_default must still be true after close/reopen"
+    );
+    assert_eq!(reloaded, custom);
 }
 
 #[test]

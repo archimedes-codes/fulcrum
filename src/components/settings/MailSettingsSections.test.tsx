@@ -192,6 +192,46 @@ describe("ReadingSection", () => {
     );
   });
 
+  it("loads remote images off by default, renders stored-on, and saves on/off preserving other settings", () => {
+    // Default-off: switch renders unchecked.
+    const { saveSettings } = seedMail();
+    render(<ReadingSection />);
+    const switchEl = screen.getByRole("switch", {
+      name: "Load remote images by default",
+    });
+    expect(switchEl.getAttribute("aria-checked")).toBe("false");
+
+    // Toggling on saves true while preserving the rest of the settings object.
+    fireEvent.click(switchEl);
+    expect(saveSettings).toHaveBeenLastCalledWith({
+      ...DEFAULT_MAIL_SETTINGS,
+      remoteImagesEnabledByDefault: true,
+    });
+    cleanup();
+
+    // Stored-on: switch renders checked; toggling off saves false.
+    const customSettings = {
+      ...DEFAULT_MAIL_SETTINGS,
+      remoteImagesEnabledByDefault: true,
+      markReadMode: "manually" as const,
+      translationModel: "openai/gpt-4o-mini",
+    };
+    const { saveSettings: saveSettings2 } = seedMail({
+      settings: customSettings,
+    });
+    render(<ReadingSection />);
+    const switchEl2 = screen.getByRole("switch", {
+      name: "Load remote images by default",
+    });
+    expect(switchEl2.getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(switchEl2);
+    expect(saveSettings2).toHaveBeenLastCalledWith({
+      ...customSettings,
+      remoteImagesEnabledByDefault: false,
+    });
+  });
+
   it("removes allowed remote-image domains", () => {
     const { saveSettings } = seedMail({
       settings: {

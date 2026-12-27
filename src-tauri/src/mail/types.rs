@@ -478,6 +478,10 @@ pub struct MailSettings {
     /// Lowercased sender domains whose remote images are allowed automatically.
     #[serde(default)]
     pub remote_image_allowed_domains: Vec<String>,
+    /// Whether remote images load by default for senders not on the allowlist.
+    /// Defaults to `false` so remote content stays opt-in per message.
+    #[serde(default)]
+    pub remote_images_enabled_by_default: bool,
     /// Quick-action icons shown on the right side of thread preview rows.
     #[serde(default = "default_preview_actions")]
     pub preview_actions: Vec<MailPreviewAction>,
@@ -527,6 +531,7 @@ impl Default for MailSettings {
             notification_actions: default_notification_actions(),
             mark_read_on_view: true,
             remote_image_allowed_domains: Vec::new(),
+            remote_images_enabled_by_default: false,
             preview_actions: default_preview_actions(),
             swipe_right: default_swipe_right(),
             swipe_left: default_swipe_left(),
@@ -645,6 +650,10 @@ mod tests {
         assert_eq!(defaults.sync_days, 90);
         assert_eq!(defaults.max_bootstrap_threads, 500);
         assert_eq!(defaults.blob_cache_mb, 256);
+        assert!(
+            !defaults.remote_images_enabled_by_default,
+            "remote images must be opt-in by default"
+        );
 
         let value = serde_json::to_value(&defaults).expect("serialize MailSettings");
         assert_eq!(value["undoSendSecs"], 8);
@@ -652,10 +661,18 @@ mod tests {
         assert_eq!(value["syncDays"], 90);
         assert_eq!(value["maxBootstrapThreads"], 500);
         assert_eq!(value["blobCacheMb"], 256);
+        assert_eq!(
+            value["remoteImagesEnabledByDefault"], false,
+            "default serialization must use camelCase remoteImagesEnabledByDefault"
+        );
 
         let from_empty: MailSettings =
             serde_json::from_str("{}").expect("empty object deserializes with defaults");
         assert_eq!(from_empty, defaults);
+        assert!(
+            !from_empty.remote_images_enabled_by_default,
+            "a missing JSON field must deserialize to false"
+        );
     }
 
     #[test]
