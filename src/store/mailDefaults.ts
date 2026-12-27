@@ -46,6 +46,7 @@ export function defaultMailSettings(): MailSettings {
     notificationActions: ["archive", "markRead"],
     markReadOnView: true,
     remoteImageAllowedDomains: [],
+    remoteImagesEnabledByDefault: false,
     previewActions: ["archive", "star", "markRead", "junk"],
     swipeRight: "archive",
     swipeLeft: "snooze",
