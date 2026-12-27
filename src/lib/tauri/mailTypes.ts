@@ -282,6 +282,7 @@ export interface MailSettings {
   notificationActions: MailNotificationAction[];
   markReadOnView: boolean;
   remoteImageAllowedDomains: string[];
+  remoteImagesEnabledByDefault: boolean;
   previewActions: MailPreviewAction[];
   swipeRight: MailSwipeAction;
   swipeLeft: MailSwipeAction;
