@@ -73,6 +73,16 @@ describe("searchSettings — 4-tier ranking & platform filtering", () => {
     );
   });
 
+  it("finds reading.remote-images-default via privacy/tracking queries", () => {
+    for (const query of ["privacy", "tracking", "tracking pixels", "remote images"]) {
+      const hits = searchSettings(query);
+      expect(
+        hits.some((h) => h.id === "reading.remote-images-default"),
+        `query "${query}" should find reading.remote-images-default`,
+      ).toBe(true);
+    }
+  });
+
   it("filters Linux-only settings by platform", () => {
     const linuxHits = searchSettings("wayland", { platform: "linux" });
     expect(linuxHits.some((h) => h.id === "general.linux-compat")).toBe(true);

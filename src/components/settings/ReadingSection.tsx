@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import {
   SettingsGroupCard,
   SettingsRow,
@@ -78,6 +79,13 @@ export default function ReadingSection(): ReactElement {
     });
   };
 
+  const handleRemoteImagesDefaultChange = (checked: boolean) => {
+    void saveSettings({
+      ...effectiveSettings,
+      remoteImagesEnabledByDefault: checked,
+    });
+  };
+
   const handleRemoveAllowedDomain = (domain: string) => {
     void saveSettings({
       ...effectiveSettings,
@@ -141,6 +149,19 @@ export default function ReadingSection(): ReactElement {
               </SelectContent>
             </Select>
           </div>
+        }
+      />
+
+      <SettingsRow
+        settingId="reading.remote-images-default"
+        label="Load remote images by default"
+        description="When enabled, remote content and tracking pixels from every sender are loaded automatically when you open an email. Leave off to load them only when you click Load remote images."
+        control={
+          <Switch
+            checked={effectiveSettings.remoteImagesEnabledByDefault}
+            aria-label="Load remote images by default"
+            onCheckedChange={handleRemoteImagesDefaultChange}
+          />
         }
       />
 
