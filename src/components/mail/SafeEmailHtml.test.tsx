@@ -63,6 +63,46 @@ describe("SafeEmailHtml", () => {
     expect(screen.queryByText(/Remote images blocked/i)).toBeNull();
   });
 
+  it("autoLoadRemoteImages restores every deferred source scheme-agnostically and relaxes the CSP to HTTPS-only", () => {
+    const onOpenLink = vi.fn();
+    const html = [
+      '<p>Newsletter</p>',
+      '<img alt="Https" data-remote-src="https://cdn.example.com/https.png">',
+      '<img alt="Http" data-remote-src="http://cdn.example.com/http.png">',
+      '<img alt="ProtocolRelative" data-remote-src="//cdn.example.com/proto.png">',
+    ].join("");
+
+    render(
+      <SafeEmailHtml
+        html={html}
+        hasRemoteImages={true}
+        autoLoadRemoteImages={true}
+        onOpenLink={onOpenLink}
+      />,
+    );
+
+    const iframe = screen.getByTitle("Email message") as HTMLIFrameElement;
+    const srcDoc = iframe.getAttribute("srcdoc") ?? "";
+
+    // Markup restoration is scheme-agnostic: all three deferred attributes
+    // become plain src attributes, with no data-remote-src left behind.
+    expect(srcDoc).toContain('src="https://cdn.example.com/https.png"');
+    expect(srcDoc).toContain('src="http://cdn.example.com/http.png"');
+    expect(srcDoc).toContain('src="//cdn.example.com/proto.png"');
+    expect(srcDoc).not.toContain("data-remote-src=");
+
+    // The remote-enabled CSP is exactly the HTTPS-only img-src directive.
+    // This constrains what the browser may fetch; it does NOT by itself prove
+    // that http:// or protocol-relative requests are blocked — the positive
+    // guarantee tested here is deferred HTTPS restoration in the markup.
+    expect(srcDoc).toContain(
+      "default-src 'none'; style-src 'unsafe-inline'; img-src data: https:;",
+    );
+    expect(srcDoc).not.toContain("img-src data:;");
+
+    expect(screen.queryByText(/Remote images blocked/i)).toBeNull();
+  });
+
   it("resets remote image opt-in when switching to a different HTML message", () => {
     const onOpenLink = vi.fn();
     const { rerender } = render(
