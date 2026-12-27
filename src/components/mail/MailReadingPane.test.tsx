@@ -425,9 +425,10 @@ describe("MailReadingPane drafts are editable", () => {
  * on the strength of the visible `From:` alone lets a forged header claiming a
  * remembered domain switch on remote tracking pixels without any click. The auth
  * verdict is the only thing in the record that ties that header to a signer, so
- * the remembered-domain shortcut is gated on it: DMARC or DKIM `pass` (SPF is
- * deliberately excluded — it passes on forwarders and on unaligned third-party
- * senders, so it does not vouch for `From:`), and NO verdict at all means no
+ * the remembered-domain shortcut is gated on it: DMARC `pass` only (SPF and DKIM
+ * are deliberately excluded — SPF passes on forwarders and on unaligned
+ * third-party senders, and an unaligned DKIM `pass` does not vouch for `From:`,
+ * so neither does vouch for the visible header), and NO verdict at all means no
  * shortcut, which leaves the manual "Load remote images" prompt standing.
  *
  * The verdicts arrive as raw header strings (`AuthHeaderResult`), so the
@@ -529,6 +530,75 @@ describe("MailReadingPane remote-image auto-load is gated on authentication", ()
       raw: null,
     });
     expect(srcDoc).not.toContain("img-src data: https:");
+    expect(screen.getByText(/Remote images blocked/i)).toBeTruthy();
+  });
+});
+
+/**
+ * The global `remoteImagesEnabledByDefault` setting ORs with the per-domain
+ * decision: when the user opted in globally, EVERY message auto-loads its
+ * deferred images — even from an unlisted sender with no DMARC verdict — and
+ * the blocked banner is suppressed. With the field false the existing
+ * domain/DMARC gate is unchanged.
+ */
+describe("MailReadingPane remote-images globally enabled by default", () => {
+  const REMOTE_HTML =
+    '<p>Hello</p><img alt="Pixel" data-remote-src="https://cdn.tracker.example/p.png">';
+
+  function renderFromUnlistedSender(globalEnabled: boolean) {
+    resetStores();
+    useMail.setState({
+      accounts: [
+        {
+          id: "acc_1",
+          provider: "fastmailJmap",
+          authKind: "oauth",
+          email: "alice@fastmail.com",
+          displayName: "Alice",
+          jmapAccountId: "u1",
+          status: "idle",
+          lastError: null,
+          lastSyncedAt: 1_700_000_000_000,
+          credentialBackend: "keyring",
+        },
+      ],
+      activeAccountId: "acc_1",
+      settings: {
+        ...defaultMailSettings(),
+        remoteImagesEnabledByDefault: globalEnabled,
+        // The sender's domain is deliberately NOT in the allowlist.
+        remoteImageAllowedDomains: ["github.com"],
+      },
+      activeThread: makeThread([
+        makeMessage({
+          htmlBodySanitized: REMOTE_HTML,
+          hasRemoteImages: true,
+          from: [{ name: "Tracker", email: "px@tracker.example" }],
+          // Missing DMARC verdict: no authentication evidence at all.
+          authResults: null,
+        }),
+      ]),
+    });
+    render(<MailReadingPane />);
+    return (screen.getByTitle("Email message") as HTMLIFrameElement).getAttribute(
+      "srcdoc",
+    ) ?? "";
+  }
+
+  it("auto-loads deferred HTTPS images for an unlisted, unauthenticated sender", () => {
+    const srcDoc = renderFromUnlistedSender(true);
+    expect(srcDoc).toContain('src="https://cdn.tracker.example/p.png"');
+    expect(srcDoc).toContain("img-src data: https:");
+    expect(srcDoc).not.toContain("data-remote-src=");
+    expect(screen.queryByText(/Remote images blocked/i)).toBeNull();
+  });
+
+  it("keeps the same sender blocked when the global field is false", () => {
+    const srcDoc = renderFromUnlistedSender(false);
+    expect(srcDoc).not.toContain("img-src data: https:");
+    expect(srcDoc).toContain(
+      'data-remote-src="https://cdn.tracker.example/p.png"',
+    );
     expect(screen.getByText(/Remote images blocked/i)).toBeTruthy();
   });
 });
