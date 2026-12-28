@@ -24,8 +24,10 @@ on:
     # unrelated labels never cancel and restart an in-flight CI run.
     types: [opened, synchronize, reopened]
   pull_request_review:
-    # A submitted review starts only the approved macOS leg. The other jobs
-    # explicitly skip review events so they do not duplicate their normal runs.
+    # A submitted review starts only the macOS leg when it is a Comment review
+    # whose body is exactly /run-macos. Ordinary conversation comments do not
+    # trigger it. The other jobs explicitly skip review events so they do not
+    # duplicate their normal runs.
     types: [submitted]
 
 # WHAT THIS BLOCK WAS BUILT FOR, AND WHAT IT MEASURED — the duplicate it was
@@ -85,8 +87,10 @@ jobs:
     # builds all shipping platforms on release tags.
     # Keep `matrix.os` as the logical name: required checks and artifact names
     # use it. Linux and Windows retain their existing labels.
-    # Review events are handled only by the approved macOS leg below; skipping
-    # them here prevents duplicate Ubuntu/Windows jobs.
+    # Review events are handled only by the macOS leg below when a reviewer
+    # submits a Comment review with the exact body /run-macos; skipping them
+    # here prevents duplicate Ubuntu/Windows jobs. Ordinary conversation
+    # comments do not trigger either leg.
     if: github.event_name != 'pull_request_review'
     runs-on: ${{ matrix.os }}
     strategy:
@@ -450,8 +454,10 @@ jobs:
     name: Lint, test, and build (macos-latest)
     runs-on: blacksmith-6vcpu-macos-26
     # Run on main-branch pushes, when a PR is first opened, and when a reviewer
-    # approves the current PR head. Other PR lifecycle actions, unapproved
-    # reviews, and reviews of an older commit do not run this job. The former
+    # submits a PR review as Comment with the exact body /run-macos for the
+    # current PR head. Ordinary conversation comments, other PR lifecycle
+    # actions, unapproved or non-comment reviews, reviews of an older commit,
+    # outside contributors, and fork PRs do not run this job. The former
     # environment approval gate is no longer used.
     if: >-
       ${{
@@ -463,8 +469,15 @@ jobs:
         || (
           github.event_name == 'pull_request_review'
           && github.event.action == 'submitted'
-          && github.event.review.state == 'approved'
+          && github.event.review.state == 'commented'
+          && github.event.review.body == '/run-macos'
           && github.event.review.commit_id == github.event.pull_request.head.sha
+          && (
+            github.event.review.author_association == 'OWNER'
+            || github.event.review.author_association == 'MEMBER'
+            || github.event.review.author_association == 'COLLABORATOR'
+          )
+          && github.event.pull_request.head.repo.full_name == github.repository
         )
       }}
     strategy:
@@ -493,8 +506,9 @@ jobs:
   # one answer.
   scripts:
     name: Shell scripts
-    # Review events run only the approved macOS leg, so do not duplicate these
-    # shell checks there.
+    # Review events run only the macOS leg when a reviewer submits a Comment
+    # review with the exact body /run-macos, so do not duplicate these shell
+    # checks there. Ordinary conversation comments do not trigger this job.
     if: github.event_name != 'pull_request_review'
     runs-on: ubuntu-latest
     steps:
