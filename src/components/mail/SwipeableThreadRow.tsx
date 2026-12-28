@@ -11,6 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { motion } from "motion/react";
+import type { MailboxActionContext } from "../../lib/mailActions";
 import type { MailMutation, MailSwipeAction } from "../../lib/tauri";
 import { cn } from "../lib/utils";
 import { useThreadSwipe } from "./useThreadSwipe";
@@ -30,12 +31,17 @@ export function resolveSwipeAction(
   activeMailboxRole: string | null,
   unread: boolean,
   isFlagged: boolean,
+  mailboxContext?: MailboxActionContext,
 ): ResolvedSwipeAction | null {
-  const role = activeMailboxRole?.toLowerCase() ?? null;
+  const role = mailboxContext
+    ? mailboxContext.role?.toLowerCase() ?? null
+    : activeMailboxRole?.toLowerCase() ?? null;
+  const ambiguous = mailboxContext?.ambiguous === true;
   switch (action) {
     case "none":
       return null;
     case "archive":
+      if (ambiguous) return null;
       if (role === "archive" || role === "trash") {
         return {
           id: "archive",
@@ -66,7 +72,7 @@ export function resolveSwipeAction(
       };
     case "trash":
       // Fulcrum has no permanent Destroy; omit Trash when already in Trash.
-      if (role === "trash") return null;
+      if (ambiguous || role === "trash") return null;
       return {
         id: "trash",
         label: "Trash",
@@ -111,6 +117,7 @@ export function resolveSwipeAction(
         ),
       };
     case "junk": {
+      if (ambiguous) return null;
       const inJunk = role === "junk" || role === "spam";
       return {
         id: "junk",
@@ -149,6 +156,7 @@ export interface SwipeableThreadRowProps {
   swipeLeft: MailSwipeAction;
   swipeLeftFull: MailSwipeAction;
   activeMailboxRole: string | null;
+  mailboxContext?: MailboxActionContext;
   unread: boolean;
   isFlagged: boolean;
   onExecuteAction: (action: ResolvedSwipeAction) => void;
@@ -163,6 +171,7 @@ export default function SwipeableThreadRow({
   swipeLeft,
   swipeLeftFull,
   activeMailboxRole,
+  mailboxContext,
   unread,
   isFlagged,
   onExecuteAction,
@@ -173,18 +182,21 @@ export default function SwipeableThreadRow({
     activeMailboxRole,
     unread,
     isFlagged,
+    mailboxContext,
   );
   const leftPrimary = resolveSwipeAction(
     swipeLeft,
     activeMailboxRole,
     unread,
     isFlagged,
+    mailboxContext,
   );
   const leftFull = resolveSwipeAction(
     swipeLeftFull,
     activeMailboxRole,
     unread,
     isFlagged,
+    mailboxContext,
   );
 
   // Deduplicate when swipeLeft === swipeLeftFull.
@@ -194,7 +206,14 @@ export default function SwipeableThreadRow({
     leftActions.push(leftFull);
   }
 
-  const effectiveLeftFull = leftFull ?? leftPrimary;
+  // An ambiguous folder context cannot safely choose the configured full-swipe
+  // action. Do not substitute the primary action: a full swipe must perform the
+  // action the user configured, not a different one. Normal contexts keep the
+  // existing fallback (including Trash), while ambiguous contexts use only the
+  // explicitly resolved full action.
+  const effectiveLeftFull = mailboxContext?.ambiguous
+    ? leftFull
+    : (leftFull ?? leftPrimary);
 
   const {
     containerRef,

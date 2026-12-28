@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   externalOpen,
   type AuthHeaderResult,
   type MailMessage,
+  type Mailbox,
   type MailThreadDetail,
 } from "../../lib/tauri";
 
@@ -30,6 +31,7 @@ vi.mock("@/lib/tauri", async () => {
 });
 
 import { useMail } from "../../store/mail";
+import { useMailSnooze } from "../../store/mailSnooze";
 import { defaultMailSettings } from "../../store/mailOptimistic";
 import { resetStores } from "../../test/resetStores";
 import MailReadingPane from "./MailReadingPane";
@@ -83,6 +85,21 @@ function makeMessage(over: Partial<MailMessage> = {}): MailMessage {
   };
 }
 
+const MAILBOXES: Mailbox[] = ["inbox", "archive", "trash", "junk"].map(
+  (role, index) => ({
+    id: `mb_${role}`,
+    accountId: "acc_1",
+    name: role,
+    parentId: null,
+    role,
+    sortOrder: index,
+    totalEmails: 1,
+    unreadEmails: 0,
+    totalThreads: 1,
+    unreadThreads: 0,
+  }),
+);
+
 function makeThread(messages: MailMessage[]): MailThreadDetail {
   return {
     summary: {
@@ -97,7 +114,9 @@ function makeThread(messages: MailMessage[]): MailThreadDetail {
       isFlagged: false,
       hasAttachments: false,
       smartCategory: "people",
-      mailboxIds: ["mb_inbox"],
+      mailboxIds: Array.from(
+        new Set(messages.flatMap((message) => message.mailboxIds)),
+      ),
       spaceLinks: [],
     },
     messages,
@@ -630,11 +649,159 @@ describe("MailReadingPane triage action bar", () => {
         },
       ],
       activeAccountId: "acc_1",
+      mailboxes: MAILBOXES,
     });
   });
 
   afterEach(() => {
     cleanup();
+  });
+
+  it("keeps the open folder authoritative for a mixed-role scoped search", () => {
+    const thread = makeThread([
+      makeMessage({ mailboxIds: ["mb_inbox", "mb_trash"], isJunk: false }),
+    ]);
+    useMail.setState({
+      activeAccountId: "acc_1",
+      activeMailboxId: "mb_inbox",
+      searchResults: [thread.summary],
+      activeThread: thread,
+    });
+
+    render(<MailReadingPane />);
+
+    const readingPane = within(screen.getByTestId("mail-reading-pane"));
+    expect(readingPane.getByRole("button", { name: "Archive" })).toBeTruthy();
+    expect(readingPane.queryByRole("button", { name: "Inbox" })).toBeNull();
+    expect(readingPane.getByRole("button", { name: "Trash" })).toBeTruthy();
+    expect(readingPane.getByRole("button", { name: "Junk" })).toBeTruthy();
+  });
+
+  it("keeps a single-known-role search result contextual", () => {
+    const thread = makeThread([
+      makeMessage({ mailboxIds: ["mb_archive"], isJunk: false }),
+    ]);
+    useMail.setState({
+      activeAccountId: "acc_1",
+      activeMailboxId: null,
+      searchResults: [thread.summary],
+      activeThread: thread,
+    });
+
+    render(<MailReadingPane />);
+
+    const readingPane = within(screen.getByTestId("mail-reading-pane"));
+    expect(readingPane.getByRole("button", { name: "Inbox" })).toBeTruthy();
+    expect(readingPane.queryByRole("button", { name: "Archive" })).toBeNull();
+  });
+
+  it("keeps Archive and Trash available in an opened custom label reading view", () => {
+    const customMailboxes = MAILBOXES.map((mailbox) =>
+      mailbox.id === "mb_inbox"
+        ? { ...mailbox, id: "mb_label", name: "Receipts", role: null }
+        : mailbox,
+    );
+    const thread = makeThread([
+      makeMessage({
+        mailboxIds: ["mb_label", "mb_archive", "mb_trash"],
+        isJunk: false,
+      }),
+    ]);
+    useMail.setState({
+      mailboxes: customMailboxes,
+      activeAccountId: "acc_1",
+      activeMailboxId: "mb_label",
+      activeThread: thread,
+    });
+
+    render(<MailReadingPane />);
+
+    const readingPane = within(screen.getByTestId("mail-reading-pane"));
+    expect(readingPane.getByRole("button", { name: "Archive" })).toBeTruthy();
+    expect(readingPane.getByRole("button", { name: "Trash" })).toBeTruthy();
+    expect(readingPane.getByRole("button", { name: "Junk" })).toBeTruthy();
+  });
+
+  it("offers Inbox and restores an archived conversation", () => {
+    const mutateSelected = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mutateSelected,
+      activeMailboxId: "mb_archive",
+      activeThread: makeThread([
+        makeMessage({ mailboxIds: ["mb_archive"] }),
+      ]),
+    });
+
+    render(<MailReadingPane />);
+
+    fireEvent.click(
+      within(screen.getByTestId("mail-reading-pane")).getByRole("button", {
+        name: "Inbox",
+      }),
+    );
+    expect(mutateSelected).toHaveBeenCalledWith(["M500"], {
+      kind: "restoreToInbox",
+    });
+  });
+
+  it("offers Not junk for a conversation in Junk", () => {
+    const mutateSelected = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mutateSelected,
+      activeMailboxId: "mb_junk",
+      activeThread: makeThread([
+        makeMessage({ mailboxIds: ["mb_junk"], isJunk: true }),
+      ]),
+    });
+
+    render(<MailReadingPane />);
+
+    const readingPane = within(screen.getByTestId("mail-reading-pane"));
+    const notJunk = readingPane.getByRole("button", { name: "Not junk" });
+    expect(notJunk).toBeTruthy();
+    fireEvent.click(notJunk);
+    expect(mutateSelected).toHaveBeenCalledWith(["M500"], {
+      kind: "junk",
+      junk: false,
+    });
+  });
+
+  it("omits Trash for a conversation in Trash", () => {
+    useMail.setState({
+      activeMailboxId: "mb_trash",
+      activeThread: makeThread([
+        makeMessage({ mailboxIds: ["mb_trash"] }),
+      ]),
+    });
+
+    render(<MailReadingPane />);
+
+    const readingPane = within(screen.getByTestId("mail-reading-pane"));
+    expect(readingPane.queryByRole("button", { name: "Trash" })).toBeNull();
+    expect(readingPane.getByRole("button", { name: "Inbox" })).toBeTruthy();
+  });
+
+  it("omits the archive slot when it duplicates the dedicated Not junk mutation", () => {
+    const mutateSelected = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mutateSelected,
+      activeMailboxId: "mb_junk",
+      activeThread: makeThread([
+        makeMessage({ mailboxIds: ["mb_junk"], isJunk: true }),
+      ]),
+    });
+
+    render(<MailReadingPane />);
+
+    const readingPane = within(screen.getByTestId("mail-reading-pane"));
+    const notJunk = readingPane.getByRole("button", { name: "Not junk" });
+    expect(notJunk).toBeTruthy();
+    expect(readingPane.queryByRole("button", { name: "Archive" })).toBeNull();
+    fireEvent.click(notJunk);
+    expect(mutateSelected).toHaveBeenCalledWith(["M500"], {
+      kind: "junk",
+      junk: false,
+    });
   });
 
   it("offers Junk for a thread whose messages are not junk", () => {
@@ -646,6 +813,73 @@ describe("MailReadingPane triage action bar", () => {
 
     expect(screen.getByRole("button", { name: "Junk" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Not junk" })).toBeNull();
+  });
+
+  it("keeps context actions out of the active snoozed view and offers Unsnooze", () => {
+    const thread = makeThread([makeMessage()]).summary;
+    useMail.setState({
+      activeAccountId: "acc_1",
+      activeMailboxId: "mb_inbox",
+      activeThread: { summary: thread, messages: [makeMessage()] },
+    });
+    useMailSnooze.setState({
+      snoozedViewActive: true,
+      snoozes: [
+        {
+          accountId: "acc_1",
+          threadId: thread.id,
+          untilMs: 1_700_000_000_000,
+          sinceMs: 1_700_000_000_000,
+          noReply: false,
+          createdAt: 1_700_000_000_000,
+          thread,
+        },
+      ],
+    });
+
+    render(<MailReadingPane />);
+
+    const readingPane = within(screen.getByTestId("mail-reading-pane"));
+    expect(
+      readingPane.getByRole("button", { name: "Unsnooze" }),
+    ).toBeTruthy();
+    expect(
+      readingPane.queryByRole("button", { name: "Archive" }),
+    ).toBeNull();
+    expect(readingPane.queryByRole("button", { name: "Trash" })).toBeNull();
+  });
+
+  it("uses message junk state, not a junk folder, while the snoozed view is active", () => {
+    const thread = makeThread([
+      makeMessage({ mailboxIds: ["mb_junk"], isJunk: false }),
+    ]);
+    useMail.setState({
+      activeAccountId: "acc_1",
+      activeMailboxId: "mb_junk",
+      activeThread: thread,
+    });
+    useMailSnooze.setState({
+      snoozedViewActive: true,
+      snoozes: [
+        {
+          accountId: "acc_1",
+          threadId: thread.summary.id,
+          untilMs: 1_700_000_000_000,
+          sinceMs: 1_700_000_000_000,
+          noReply: false,
+          createdAt: 1_700_000_000_000,
+          thread: thread.summary,
+        },
+      ],
+    });
+
+    render(<MailReadingPane />);
+
+    const readingPane = within(screen.getByTestId("mail-reading-pane"));
+    expect(readingPane.getByRole("button", { name: "Junk" })).toBeTruthy();
+    expect(readingPane.queryByRole("button", { name: "Not junk" })).toBeNull();
+    expect(readingPane.queryByRole("button", { name: "Archive" })).toBeNull();
+    expect(readingPane.queryByRole("button", { name: "Trash" })).toBeNull();
   });
 
   it("offers Not junk when every message in the thread is junk", () => {

@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type {
   MailAccount,
   MailMessage,
   MailSettings,
   MailThreadDetail,
   MailThreadSummary,
+  Mailbox,
 } from "../../lib/tauri";
 
 vi.mock("@/lib/tauri", async () => {
@@ -23,6 +24,7 @@ vi.mock("@/lib/tauri", async () => {
 
 import { mailListThreads } from "@/lib/tauri";
 import { useMail } from "../../store/mail";
+import { useMailSnooze } from "../../store/mailSnooze";
 import { resetStores } from "../../test/resetStores";
 import MailThreadList from "./MailThreadList";
 
@@ -38,6 +40,21 @@ const ACCOUNT_1: MailAccount = {
   lastSyncedAt: 1_700_000_000_000,
   credentialBackend: "keyring",
 };
+
+const MAILBOXES: Mailbox[] = ["inbox", "archive", "trash", "junk"].map(
+  (role, index) => ({
+    id: `mb_${role}`,
+    accountId: "acc_1",
+    name: role,
+    parentId: null,
+    role,
+    sortOrder: index,
+    totalEmails: 1,
+    unreadEmails: 0,
+    totalThreads: 1,
+    unreadThreads: 0,
+  }),
+);
 
 function makeThread(id: string): MailThreadSummary {
   return {
@@ -315,6 +332,32 @@ describe("MailThreadList r shortcut on a draft", () => {
    * the button's key alone, and the button must then do its own job without
    * selecting the row.
    */
+  it("restores an archived active conversation with the e shortcut", () => {
+    const mutateSelected = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mailboxes: MAILBOXES,
+      activeMailboxId: "mb_archive",
+      mutateSelected,
+      activeThreadId: "t1",
+      activeThread: {
+        summary: { ...makeThread("t1"), mailboxIds: ["mb_archive"] },
+        messages: [
+          {
+            ...makeMessage({ id: "M_ARCHIVE" }),
+            mailboxIds: ["mb_archive"],
+          },
+        ],
+      },
+    });
+    render(<MailThreadList />);
+
+    fireEvent.keyDown(window, { key: "e" });
+
+    expect(mutateSelected).toHaveBeenCalledWith(["M_ARCHIVE"], {
+      kind: "restoreToInbox",
+    });
+  });
+
   it("lets the keyboard activate the Archive quick action without selecting the row", () => {
     const mutateThread = vi.fn().mockResolvedValue(undefined);
     const selectThread = vi.fn().mockResolvedValue(undefined);
@@ -455,7 +498,292 @@ describe("MailThreadList junk actions", () => {
     cleanup();
   });
 
-  it("renders a Report as junk hover button that mutates without selecting the thread", () => {
+  it("offers Inbox for an archived row and restores it", () => {
+    const mutateThread = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mailboxes: MAILBOXES,
+      activeMailboxId: "mb_archive",
+      threads: [{ ...makeThread("t1"), mailboxIds: ["mb_archive"] }],
+      mutateThread,
+    });
+    render(<MailThreadList />);
+
+    fireEvent.click(
+      within(screen.getByTestId("mail-thread-actions-t1")).getByRole("button", {
+        name: "Inbox",
+      }),
+    );
+    expect(mutateThread).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "t1" }),
+      { kind: "restoreToInbox" },
+    );
+  });
+
+  it("offers Not junk for a junk row", () => {
+    const mutateThread = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mailboxes: MAILBOXES,
+      activeMailboxId: "mb_junk",
+      threads: [{ ...makeThread("t1"), mailboxIds: ["mb_junk"] }],
+      mutateThread,
+      settings: {
+        ...useMail.getState().settings!,
+        previewActions: ["archive", "junk"],
+      },
+    });
+    render(<MailThreadList />);
+
+    const hoverActions = within(screen.getByTestId("mail-thread-actions-t1"));
+    expect(hoverActions.queryByRole("button", { name: "Report as junk" })).toBeNull();
+    const notJunk = hoverActions.getByRole("button", { name: "Not junk" });
+    expect(notJunk).toBeTruthy();
+    fireEvent.click(notJunk);
+    expect(mutateThread).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "t1" }),
+      { kind: "junk", junk: false },
+    );
+  });
+
+  it("keeps Archive and Trash available in an opened custom label view", () => {
+    const customMailboxes = MAILBOXES.map((mailbox) =>
+      mailbox.id === "mb_inbox"
+        ? { ...mailbox, id: "mb_label", name: "Receipts", role: null }
+        : mailbox,
+    );
+    const mutateThread = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mailboxes: customMailboxes,
+      activeAccountId: "acc_1",
+      activeMailboxId: "mb_label",
+      threads: [
+        {
+          ...makeThread("t1"),
+          mailboxIds: ["mb_label", "mb_archive", "mb_trash"],
+        },
+      ],
+      mutateThread,
+      settings: {
+        ...useMail.getState().settings!,
+        previewActions: ["archive", "trash", "junk"],
+      },
+    });
+    render(<MailThreadList />);
+
+    const hoverActions = within(screen.getByTestId("mail-thread-actions-t1"));
+    expect(hoverActions.getByRole("button", { name: "Archive" })).toBeTruthy();
+    expect(hoverActions.getByRole("button", { name: "Trash" })).toBeTruthy();
+    expect(hoverActions.getByRole("button", { name: "Junk" })).toBeTruthy();
+
+    fireEvent.click(hoverActions.getByRole("button", { name: "Archive" }));
+    expect(mutateThread).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "t1" }),
+      { kind: "archive" },
+    );
+
+    fireEvent.click(hoverActions.getByRole("button", { name: "Trash" }));
+    expect(mutateThread).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "t1" }),
+      { kind: "trash" },
+    );
+  });
+
+  it("uses a search result's own folder instead of the sidebar folder", () => {
+    const mutateThread = vi.fn().mockResolvedValue(undefined);
+    useMail.setState({
+      mailboxes: MAILBOXES,
+      activeMailboxId: "mb_inbox",
+      searchResults: [{ ...makeThread("t_archive"), mailboxIds: ["mb_archive"] }],
+      mutateThread,
+    });
+    render(<MailThreadList />);
+
+    fireEvent.click(
+      within(screen.getByTestId("mail-thread-actions-t_archive")).getByRole("button", {
+        name: "Inbox",
+      }),
+    );
+    expect(mutateThread).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "t_archive" }),
+      { kind: "restoreToInbox" },
+    );
+  });
+
+  it("omits Trash for a row already in Trash", () => {
+    useMail.setState({
+      mailboxes: MAILBOXES,
+      activeMailboxId: "mb_trash",
+      threads: [{ ...makeThread("t1"), mailboxIds: ["mb_trash"] }],
+      settings: {
+        ...useMail.getState().settings!,
+        previewActions: ["archive", "trash"],
+      },
+    });
+    render(<MailThreadList />);
+
+    const hoverActions = within(screen.getByTestId("mail-thread-actions-t1"));
+    expect(hoverActions.queryByRole("button", { name: "Trash" })).toBeNull();
+    expect(hoverActions.getByRole("button", { name: "Inbox" })).toBeTruthy();
+  });
+
+  it("uses the open folder for a mixed-role scoped search result", () => {
+    useMail.setState({
+      mailboxes: MAILBOXES,
+      activeAccountId: "acc_1",
+      activeMailboxId: "mb_inbox",
+      searchResults: [
+        {
+          ...makeThread("t_mixed_search"),
+          mailboxIds: ["mb_inbox", "mb_trash"],
+        },
+      ],
+      settings: {
+        ...useMail.getState().settings!,
+        previewActions: ["archive", "trash", "junk"],
+      },
+    });
+    render(<MailThreadList />);
+
+    const hoverActions = within(
+      screen.getByTestId("mail-thread-actions-t_mixed_search"),
+    );
+    expect(hoverActions.getByRole("button", { name: "Archive" })).toBeTruthy();
+    expect(hoverActions.getByRole("button", { name: "Trash" })).toBeTruthy();
+    expect(hoverActions.getByRole("button", { name: "Junk" })).toBeTruthy();
+  });
+
+  it("omits the entire hover container for a mixed-role search result", () => {
+    useMail.setState({
+      mailboxes: MAILBOXES,
+      activeAccountId: "acc_1",
+      activeMailboxId: null,
+      searchResults: [
+        {
+          ...makeThread("t_mixed"),
+          mailboxIds: ["mb_inbox", "mb_archive"],
+        },
+      ],
+      settings: {
+        ...useMail.getState().settings!,
+        previewActions: ["archive", "trash", "junk"],
+      },
+    });
+    render(<MailThreadList />);
+
+    expect(
+      screen.queryByTestId("mail-thread-actions-t_mixed"),
+    ).toBeNull();
+  });
+
+  it("omits the entire hover container when every configured action resolves to null", () => {
+    useMail.setState({
+      mailboxes: MAILBOXES,
+      activeAccountId: "acc_1",
+      activeMailboxId: null,
+      threads: [
+        {
+          ...makeThread("t_custom"),
+          mailboxIds: ["mb_inbox", "mb_archive"],
+        },
+      ],
+      settings: {
+        ...useMail.getState().settings!,
+        previewActions: ["archive", "trash", "junk", "star"],
+      },
+    });
+    render(<MailThreadList />);
+
+    expect(
+      screen.queryByTestId("mail-thread-actions-t_custom"),
+    ).toBeNull();
+    expect(screen.getByRole("button", { name: "Star" })).toBeTruthy();
+  });
+
+  it("keeps the e shortcut scoped to the open folder in a mixed-role search", () => {
+    const mutateSelected = vi.fn().mockResolvedValue(undefined);
+    const thread = {
+      ...makeThread("t1"),
+      mailboxIds: ["mb_inbox", "mb_trash"],
+    };
+    useMail.setState({
+      mailboxes: MAILBOXES,
+      activeAccountId: "acc_1",
+      activeMailboxId: "mb_inbox",
+      searchResults: [thread],
+      mutateSelected,
+      activeThreadId: "t1",
+      activeThread: { summary: thread, messages: [makeMessage()] },
+    });
+    render(<MailThreadList />);
+
+    fireEvent.keyDown(window, { key: "e" });
+
+    expect(mutateSelected).toHaveBeenCalledWith(["M_JUNK"], {
+      kind: "archive",
+    });
+  });
+
+  it("does not use the stale mailbox context for the e shortcut in the snoozed view", () => {
+    const mutateSelected = vi.fn().mockResolvedValue(undefined);
+    const thread = makeThread("t1");
+    useMail.setState({
+      mailboxes: MAILBOXES,
+      activeMailboxId: "mb_inbox",
+      mutateSelected,
+      activeThreadId: "t1",
+      activeThread: { summary: thread, messages: [makeMessage()] },
+    });
+    useMailSnooze.setState({
+      snoozedViewActive: true,
+      snoozes: [
+        {
+          accountId: "acc_1",
+          threadId: "t1",
+          untilMs: 1_700_000_000_000,
+          sinceMs: 1_700_000_000_000,
+          noReply: false,
+          createdAt: 1_700_000_000_000,
+          thread,
+        },
+      ],
+    });
+    render(<MailThreadList />);
+
+    fireEvent.keyDown(window, { key: "e" });
+
+    expect(mutateSelected).not.toHaveBeenCalled();
+  });
+
+  it("renders only the dedicated Unsnooze control in the snoozed view", () => {
+    const thread = makeThread("t1");
+    useMail.setState({
+      mailboxes: MAILBOXES,
+      activeMailboxId: "mb_inbox",
+      settings: {
+        ...useMail.getState().settings!,
+        previewActions: ["archive", "trash", "junk"],
+      },
+    });
+    useMailSnooze.setState({
+      snoozedViewActive: true,
+      snoozes: [
+        {
+          accountId: "acc_1",
+          threadId: "t1",
+          untilMs: 1_700_000_000_000,
+          sinceMs: 1_700_000_000_000,
+          noReply: false,
+          createdAt: 1_700_000_000_000,
+          thread,
+        },
+      ],
+    });
+    render(<MailThreadList />);
+
+    expect(screen.getByTestId("mail-unsnooze-row-t1")).toBeTruthy();
+    expect(screen.queryByTestId("mail-thread-actions-t1")).toBeNull();
+  });
+
+  it("renders a Junk hover button that mutates without selecting the thread", () => {
     const mutateThread = vi.fn().mockResolvedValue(undefined);
     const selectThread = vi.fn().mockResolvedValue(undefined);
     useMail.setState({
@@ -465,7 +793,7 @@ describe("MailThreadList junk actions", () => {
     });
     render(<MailThreadList />);
 
-    const junk = screen.getByRole("button", { name: "Report as junk" });
+    const junk = screen.getByRole("button", { name: "Junk" });
     expect(junk).toBeTruthy();
 
     fireEvent.click(junk);

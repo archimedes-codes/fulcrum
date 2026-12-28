@@ -32,6 +32,7 @@ import {
   normalizeDomain,
   senderDomainOf,
 } from "./mailOptimistic";
+import { updateSearchSummary } from "./mailSearchSummary";
 
 const INBOX: Mailbox = {
   id: "mb_inbox",
@@ -178,6 +179,186 @@ describe("mailOptimistic", () => {
     expect(read.threads[0]!.unreadCount).toBe(0);
     expect(read.mailboxes[0]!.unreadThreads).toBe(0);
     expect(read.noticeMessage).toBe("Marked as read");
+  });
+
+  it("updates search-result membership after restore without changing the message-level patch", () => {
+    const trash: Mailbox = {
+      ...ARCHIVE,
+      id: "mb_trash",
+      name: "Trash",
+      role: "trash",
+    };
+    const sent: Mailbox = {
+      ...INBOX,
+      id: "mb_sent",
+      name: "Sent",
+      role: "sent",
+    };
+    const result = thread("t1", {
+      mailboxIds: ["mb_archive", "mb_trash", "mb_sent"],
+      unreadCount: 0,
+    });
+    const active = {
+      summary: result,
+      messages: [
+        makeMessage({
+          id: "m_t1",
+          threadId: "t1",
+          mailboxIds: ["mb_archive", "mb_trash"],
+        }),
+      ],
+    };
+
+    const patch = applyOptimisticMutation(
+      {
+        threads: [],
+        searchResults: [result],
+        mailboxes: [INBOX, ARCHIVE, trash, sent],
+        activeMailboxId: "mb_inbox",
+        activeThreadId: "t1",
+        activeThread: active,
+      },
+      "t1",
+      { kind: "restoreToInbox" },
+    );
+
+    expect(patch.searchResults?.[0]?.mailboxIds).toEqual([
+      "mb_sent",
+      "mb_inbox",
+    ]);
+    expect(patch.activeThread?.summary.mailboxIds).toEqual([
+      "mb_sent",
+      "mb_inbox",
+    ]);
+    // This fix is intentionally summary-only; the existing message mapper and
+    // Undo behavior are unchanged.
+    expect(patch.activeThread?.messages[0]?.mailboxIds).toEqual([
+      "mb_archive",
+      "mb_trash",
+    ]);
+  });
+
+  it("preserves other memberships when archiving or trashing a mixed-folder result", () => {
+    const trash: Mailbox = {
+      ...ARCHIVE,
+      id: "mb_trash",
+      name: "Trash",
+      role: "trash",
+    };
+    const custom: Mailbox = {
+      ...INBOX,
+      id: "mb_custom",
+      name: "Receipts",
+      role: null,
+    };
+    const result = thread("t1", {
+      mailboxIds: ["mb_inbox", "mb_custom"],
+      unreadCount: 0,
+    });
+    const mailboxes = [INBOX, ARCHIVE, trash, custom];
+
+    const archived = applyOptimisticMutation(
+      {
+        threads: [],
+        searchResults: [result],
+        mailboxes,
+        activeMailboxId: "mb_archive",
+        activeThreadId: null,
+        activeThread: null,
+      },
+      "t1",
+      { kind: "archive" },
+    );
+    expect(archived.searchResults?.[0]?.mailboxIds).toEqual([
+      "mb_custom",
+      "mb_archive",
+    ]);
+
+    const trashed = applyOptimisticMutation(
+      {
+        threads: [],
+        searchResults: [result],
+        mailboxes,
+        activeMailboxId: "mb_trash",
+        activeThreadId: null,
+        activeThread: null,
+      },
+      "t1",
+      { kind: "trash" },
+    );
+    expect(trashed.searchResults?.[0]?.mailboxIds).toEqual([
+      "mb_custom",
+      "mb_trash",
+    ]);
+  });
+
+  it("updates search-result membership after Not junk and preserves other folders", () => {
+    const custom: Mailbox = {
+      ...INBOX,
+      id: "mb_custom",
+      name: "Receipts",
+      role: null,
+    };
+    const result = thread("t1", {
+      mailboxIds: ["mb_junk", "mb_custom"],
+      unreadCount: 0,
+    });
+
+    const patch = applyOptimisticMutation(
+      {
+        threads: [],
+        searchResults: [result],
+        mailboxes: [INBOX, ARCHIVE, JUNK, custom],
+        activeMailboxId: "mb_inbox",
+        activeThreadId: null,
+        activeThread: null,
+      },
+      "t1",
+      { kind: "junk", junk: false },
+    );
+
+    expect(patch.searchResults?.[0]?.mailboxIds).toEqual([
+      "mb_custom",
+      "mb_inbox",
+    ]);
+  });
+
+  it("does not use another account's mailbox IDs for summary membership", () => {
+    const foreignArchive = { ...ARCHIVE, accountId: "acc_2" };
+    const foreignInbox = { ...INBOX, accountId: "acc_2" };
+    const result = thread("t1", {
+      mailboxIds: ["mb_archive", "mb_custom"],
+      unreadCount: 0,
+    });
+
+    const patch = applyOptimisticMutation(
+      {
+        threads: [],
+        searchResults: [result],
+        mailboxes: [foreignArchive, foreignInbox],
+        activeMailboxId: null,
+        activeThreadId: null,
+        activeThread: null,
+      },
+      "t1",
+      { kind: "restoreToInbox" },
+    );
+
+    expect(patch.searchResults?.[0]?.mailboxIds).toEqual([
+      "mb_archive",
+      "mb_custom",
+    ]);
+  });
+
+  it("leaves membership unchanged when no same-account mailbox metadata is available", () => {
+    const result = thread("t1", {
+      mailboxIds: ["mb_custom", "mb_archive"],
+      unreadCount: 0,
+    });
+
+    const updated = updateSearchSummary(result, { kind: "trash" }, []);
+
+    expect(updated.mailboxIds).toEqual(["mb_custom", "mb_archive"]);
   });
 
   it("reports junk optimistically: the notice names the action and the active thread's messages flip in place", () => {

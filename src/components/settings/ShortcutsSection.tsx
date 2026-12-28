@@ -21,7 +21,7 @@ const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     description: "Navigate and act on conversations from the keyboard.",
     items: [
       { keys: ["j", "k"], label: "Next / previous conversation" },
-      { keys: ["e"], label: "Archive conversation" },
+      { keys: ["e"], label: "Archive / restore / Not junk (context-sensitive)" },
       { keys: ["h"], label: "Snooze conversation" },
       { keys: ["s"], label: "Star / unstar conversation" },
       { keys: ["n", "u"], label: "Report as junk / Not junk" },
