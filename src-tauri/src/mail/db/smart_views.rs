@@ -3,12 +3,16 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+use crate::mail::db::reminders::effective_waiting_reminder_days;
 use crate::mail::db::rows::read_thread_row;
-use crate::mail::db::search_query::{parse_mail_query_branches, ParsedMailQuery};
+use crate::mail::db::search_query::{
+    parse_mail_query_branches_with_default_waiting, ParsedMailQuery,
+};
 use crate::mail::db::{db_err, now_ms, smart_category_to_str, MailDb};
 use crate::mail::error::MailError;
 use crate::mail::smart_views::{
-    SmartView, SmartViewInput, SmartViewThreadItem, SmartViewWithCount, ThreadReminderInfo,
+    SmartView, SmartViewInput, SmartViewQueryPreview, SmartViewThreadItem, SmartViewWithCount,
+    ThreadReminderInfo,
 };
 
 const MS_PER_DAY: i64 = 86_400_000;
@@ -462,9 +466,11 @@ impl MailDb {
     ) -> Result<Vec<SmartViewWithCount>, MailError> {
         let views = self.list_smart_views(account_id)?;
         let conn = self.lock_conn();
+        let default_waiting = effective_waiting_reminder_days(&conn);
         let mut out = Vec::with_capacity(views.len());
         for view in views {
-            let branches = parse_mail_query_branches(&view.query);
+            let branches =
+                parse_mail_query_branches_with_default_waiting(&view.query, default_waiting);
             let mut values = vec![rusqlite::types::Value::Text(account_id.to_string())];
             let badge_count =
                 match build_branches_where(&conn, account_id, &branches, now_ms, &mut values)? {
@@ -492,6 +498,68 @@ impl MailDb {
         Ok(out)
     }
 
+    pub fn preview_smart_view_query(
+        &self,
+        account_id: &str,
+        query: &str,
+        limit: u32,
+        now_ms: i64,
+    ) -> Result<SmartViewQueryPreview, MailError> {
+        let conn = self.lock_conn();
+        let default_waiting = effective_waiting_reminder_days(&conn);
+        let branches = parse_mail_query_branches_with_default_waiting(query, default_waiting);
+        let mut count_values = vec![rusqlite::types::Value::Text(account_id.to_string())];
+        let Some(where_expr) =
+            build_branches_where(&conn, account_id, &branches, now_ms, &mut count_values)?
+        else {
+            return Ok(SmartViewQueryPreview {
+                total_count: 0,
+                sample_threads: Vec::new(),
+            });
+        };
+
+        let count_sql =
+            format!("SELECT COUNT(*) FROM mail_threads t WHERE t.account_id = ?1 AND {where_expr}");
+        let total: i64 = conn
+            .query_row(
+                &count_sql,
+                rusqlite::params_from_iter(count_values.iter()),
+                |r| r.get(0),
+            )
+            .map_err(db_err)?;
+
+        let capped_limit = limit.clamp(1, 20);
+        let mut sample_values = count_values;
+        sample_values.push(rusqlite::types::Value::Integer(i64::from(capped_limit)));
+        let limit_idx = sample_values.len();
+        let sample_sql = format!(
+            "SELECT t.id, t.account_id, t.subject, t.snippet, t.participants_json,
+                    t.last_received_at, t.message_count, t.unread_count,
+                    t.is_flagged, t.has_attachments, t.smart_category, t.mailbox_ids_json
+             FROM mail_threads t
+             WHERE t.account_id = ?1 AND {where_expr}
+             ORDER BY t.last_received_at DESC, t.id ASC
+             LIMIT ?{limit_idx}"
+        );
+        let mut stmt = conn.prepare(&sample_sql).map_err(db_err)?;
+        let raw_rows = stmt
+            .query_map(
+                rusqlite::params_from_iter(sample_values.iter()),
+                read_thread_row,
+            )
+            .map_err(db_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_err)?;
+        let mut sample_threads = Vec::with_capacity(raw_rows.len());
+        for parsed in raw_rows {
+            sample_threads.push(parsed?);
+        }
+        Ok(SmartViewQueryPreview {
+            total_count: u32::try_from(total).unwrap_or(u32::MAX),
+            sample_threads,
+        })
+    }
+
     pub fn list_smart_view_threads(
         &self,
         account_id: &str,
@@ -505,8 +573,9 @@ impl MailDb {
                 "smart view `{view_id}` not found"
             )));
         };
-        let branches = parse_mail_query_branches(&view.query);
         let conn = self.lock_conn();
+        let default_waiting = effective_waiting_reminder_days(&conn);
+        let branches = parse_mail_query_branches_with_default_waiting(&view.query, default_waiting);
         let mut values = vec![rusqlite::types::Value::Text(account_id.to_string())];
         let Some(where_expr) =
             build_branches_where(&conn, account_id, &branches, now_ms, &mut values)?

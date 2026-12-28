@@ -4,10 +4,15 @@ use std::sync::Arc;
 
 use tauri::State;
 
+use crate::agent::SessionManager;
 use crate::mail::error::MailError;
 use crate::mail::smart_views::{
-    ClassificationRule, ClassificationRuleInput, SmartView, SmartViewInput, SmartViewThreadItem,
-    SmartViewWithCount,
+    ClassificationRule, ClassificationRuleInput, SmartView, SmartViewInput, SmartViewQueryPreview,
+    SmartViewThreadItem, SmartViewWithCount,
+};
+use crate::mail::smart_views_ai::{
+    generate_smart_view_from_prompt, suggest_classification_rules, GeneratedSmartView,
+    RuleSuggestion,
 };
 use crate::mail::types::{MailThreadSummary, SmartCategory};
 use crate::mail::MailService;
@@ -190,6 +195,53 @@ pub async fn mail_dismiss_thread_reminder(
 ) -> Result<bool, String> {
     run_blocking(service, move |s| {
         mail_dismiss_thread_reminder_inner(s, &account_id, &thread_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn mail_preview_smart_view_query(
+    service: State<'_, Arc<MailService>>,
+    account_id: String,
+    query: String,
+    limit: Option<u32>,
+) -> Result<SmartViewQueryPreview, String> {
+    let lim = limit.unwrap_or(5);
+    run_blocking(service, move |s| {
+        s.preview_smart_view_query(&account_id, &query, lim)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn mail_generate_smart_view(
+    sessions: State<'_, Arc<SessionManager>>,
+    service: State<'_, Arc<MailService>>,
+    prompt: String,
+) -> Result<GeneratedSmartView, String> {
+    generate_smart_view_from_prompt(&sessions, &service, &prompt)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn mail_suggest_classification_rules(
+    sessions: State<'_, Arc<SessionManager>>,
+    service: State<'_, Arc<MailService>>,
+    account_id: String,
+) -> Result<Vec<RuleSuggestion>, String> {
+    suggest_classification_rules(&sessions, &service, &account_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn mail_reapply_classification_rules(
+    service: State<'_, Arc<MailService>>,
+    account_id: String,
+) -> Result<usize, String> {
+    run_blocking(service, move |s| {
+        s.reapply_classification_rules(&account_id)
     })
     .await
 }

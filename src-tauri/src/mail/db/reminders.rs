@@ -3,11 +3,11 @@
 
 use std::collections::HashSet;
 
-use rusqlite::{params, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
-use crate::mail::db::{db_err, MailDb};
+use crate::mail::db::{db_err, now_ms, MailDb};
 use crate::mail::error::MailError;
-use crate::mail::types::SmartCategory;
+use crate::mail::types::{MailSettings, SmartCategory, DEFAULT_WAITING_REMINDER_DAYS};
 
 /// Short closing replies that should not trigger `waiting_for_reply` reminders
 /// when the message is brief and contains no question mark.
@@ -238,6 +238,62 @@ fn upsert_reminder_tx(
     Ok(())
 }
 
+/// Reads `waiting_reminder_days` from `mail_settings`, clamped to `1..=30`,
+/// falling back to [`DEFAULT_WAITING_REMINDER_DAYS`] (3) when absent.
+pub(crate) fn effective_waiting_reminder_days(conn: &Connection) -> u32 {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM mail_settings WHERE key = 'settings'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    raw.and_then(|json| serde_json::from_str::<MailSettings>(&json).ok())
+        .map(|s| s.waiting_reminder_days.clamp(1, 30))
+        .unwrap_or(DEFAULT_WAITING_REMINDER_DAYS)
+}
+
+/// Applies Learn-Once AI reminder enrichment to an existing `needs_action` row:
+/// - When `needs_action` is `false` (pure FYI), marks the reminder dismissed
+///   for `last_message_id` so it clears from Reminders until a newer reply arrives.
+/// - When `needs_action` is `true` and `summary` is non-empty, stores the short
+///   AI action hint on the reminder row.
+pub(crate) fn upsert_ai_reminder_enrichment_tx(
+    tx: &Transaction<'_>,
+    account_id: &str,
+    thread_id: &str,
+    last_message_id: &str,
+    needs_action: bool,
+    summary: Option<&str>,
+) -> Result<(), MailError> {
+    if !needs_action {
+        tx.execute(
+            "UPDATE mail_thread_reminders
+             SET dismissed_at_ms = COALESCE(dismissed_at_ms, ?4)
+             WHERE account_id = ?1
+               AND thread_id = ?2
+               AND last_message_id = ?3
+               AND kind = 'needs_action'",
+            params![account_id, thread_id, last_message_id, now_ms()],
+        )
+        .map_err(db_err)?;
+    } else if let Some(hint) = summary.map(str::trim).filter(|s| !s.is_empty()) {
+        tx.execute(
+            "UPDATE mail_thread_reminders
+             SET summary = ?4
+             WHERE account_id = ?1
+               AND thread_id = ?2
+               AND last_message_id = ?3
+               AND kind = 'needs_action'",
+            params![account_id, thread_id, last_message_id, hint],
+        )
+        .map_err(db_err)?;
+    }
+    Ok(())
+}
+
 impl MailDb {
     pub fn dismiss_thread_reminder(
         &self,
@@ -255,5 +311,27 @@ impl MailDb {
             )
             .map_err(db_err)?;
         Ok(affected > 0)
+    }
+
+    pub fn apply_ai_reminder_enrichment(
+        &self,
+        account_id: &str,
+        thread_id: &str,
+        last_message_id: &str,
+        needs_action: bool,
+        summary: Option<&str>,
+    ) -> Result<(), MailError> {
+        let mut conn = self.lock_conn();
+        let tx = conn.transaction().map_err(db_err)?;
+        upsert_ai_reminder_enrichment_tx(
+            &tx,
+            account_id,
+            thread_id,
+            last_message_id,
+            needs_action,
+            summary,
+        )?;
+        tx.commit().map_err(db_err)?;
+        Ok(())
     }
 }

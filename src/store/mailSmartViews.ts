@@ -1,16 +1,20 @@
 import { create } from "zustand";
 import { describeIpcError } from "@/lib/ipcError";
 import {
+  mailDeleteClassificationRule,
   mailDeleteSmartView,
   mailDismissThreadReminder,
+  mailListClassificationRules,
   mailListSmartViewThreads,
   mailListSmartViews,
+  mailReapplyClassificationRules,
   mailReclassifyThread,
   mailSaveClassificationRule,
   mailSaveSmartView,
   type ClassificationRule,
   type ClassificationRuleInput,
   type MailThreadSummary,
+  type RuleSuggestion,
   type SmartCategory,
   type SmartView,
   type SmartViewInput,
@@ -25,6 +29,8 @@ const PAGE_SIZE = 50;
 
 export interface MailSmartViewsState {
   views: SmartViewWithCount[];
+  rules: ClassificationRule[];
+  rulesLoading: boolean;
   activeSmartViewId: string | null;
   threads: SmartViewThreadItem[];
   threadOffset: number;
@@ -32,6 +38,7 @@ export interface MailSmartViewsState {
   loading: boolean;
   error: string | null;
   loadViews: (accountId: string) => Promise<void>;
+  loadRules: (accountId?: string | null) => Promise<void>;
   selectSmartView: (accountId: string, viewId: string) => Promise<void>;
   loadMoreSmartViewThreads: () => Promise<void>;
   clearSmartView: () => void;
@@ -46,6 +53,13 @@ export interface MailSmartViewsState {
   saveClassificationRule: (
     input: ClassificationRuleInput,
   ) => Promise<ClassificationRule | null>;
+  toggleRule: (rule: ClassificationRule, enabled: boolean) => Promise<boolean>;
+  deleteRule: (ruleId: string) => Promise<boolean>;
+  reapplyRules: (accountId: string) => Promise<number>;
+  applyRuleSuggestions: (
+    accountId: string | null,
+    suggestions: RuleSuggestion[],
+  ) => Promise<number>;
   dismissReminder: (accountId: string, threadId: string) => Promise<boolean>;
 }
 
@@ -58,6 +72,8 @@ const CATEGORY_LABELS: Record<SmartCategory, string> = {
 
 export const useMailSmartViews = create<MailSmartViewsState>((set, get) => ({
   views: [],
+  rules: [],
+  rulesLoading: false,
   activeSmartViewId: null,
   threads: [],
   threadOffset: 0,
@@ -296,6 +312,7 @@ export const useMailSmartViews = create<MailSmartViewsState>((set, get) => ({
     try {
       const rule = await mailSaveClassificationRule(input);
       const accountId = useMail.getState().activeAccountId;
+      await get().loadRules(accountId);
       if (accountId) {
         await get().refreshForAccount(accountId);
       }
@@ -309,6 +326,120 @@ export const useMailSmartViews = create<MailSmartViewsState>((set, get) => ({
       const message = describeIpcError(err);
       set({ error: message });
       return null;
+    }
+  },
+
+  loadRules: async (accountId) => {
+    set({ rulesLoading: true, error: null });
+    try {
+      const rules = await mailListClassificationRules(accountId ?? null);
+      set({ rules, rulesLoading: false });
+    } catch (err) {
+      set({ error: describeIpcError(err), rulesLoading: false });
+    }
+  },
+
+  toggleRule: async (rule, enabled) => {
+    set({ error: null });
+    try {
+      const updated = await mailSaveClassificationRule({
+        id: rule.id,
+        accountId: rule.accountId,
+        matchType: rule.matchType,
+        matchValue: rule.matchValue,
+        targetCategory: rule.targetCategory,
+        source: rule.source,
+        reason: rule.reason,
+        enabled,
+      });
+      set((state) => ({
+        rules: state.rules.map((r) => (r.id === updated.id ? updated : r)),
+      }));
+      const accountId = useMail.getState().activeAccountId;
+      if (accountId) {
+        await get().refreshForAccount(accountId);
+      }
+      return true;
+    } catch (err) {
+      set({ error: describeIpcError(err) });
+      return false;
+    }
+  },
+
+  deleteRule: async (ruleId) => {
+    set({ error: null });
+    try {
+      const deleted = await mailDeleteClassificationRule(ruleId);
+      if (deleted) {
+        set((state) => ({
+          rules: state.rules.filter((r) => r.id !== ruleId),
+        }));
+        const accountId = useMail.getState().activeAccountId;
+        if (accountId) {
+          await get().refreshForAccount(accountId);
+        }
+        useMail.setState({
+          actionNotice: createActionNotice("Classification rule deleted"),
+        });
+      }
+      return deleted;
+    } catch (err) {
+      set({ error: describeIpcError(err) });
+      return false;
+    }
+  },
+
+  reapplyRules: async (accountId) => {
+    set({ error: null });
+    try {
+      const count = await mailReapplyClassificationRules(accountId);
+      await get().refreshForAccount(accountId);
+      useMail.setState({
+        actionNotice: createActionNotice(
+          count > 0
+            ? `Re-evaluated rules (${count} message${count === 1 ? "" : "s"} updated)`
+            : "All messages already match current rules",
+        ),
+      });
+      return count;
+    } catch (err) {
+      set({ error: describeIpcError(err) });
+      return 0;
+    }
+  },
+
+  applyRuleSuggestions: async (accountId, suggestions) => {
+    set({ error: null });
+    let savedCount = 0;
+    try {
+      for (const s of suggestions) {
+        await mailSaveClassificationRule({
+          accountId,
+          matchType: s.matchType,
+          matchValue: s.matchValue,
+          targetCategory: s.targetCategory,
+          source: "agent_approved",
+          reason: s.reason,
+          enabled: true,
+        });
+        savedCount += 1;
+      }
+      const activeAccountId = accountId ?? useMail.getState().activeAccountId;
+      await get().loadRules(activeAccountId);
+      if (activeAccountId) {
+        await get().refreshForAccount(activeAccountId);
+      }
+      if (savedCount > 0) {
+        useMail.setState({
+          actionNotice: createActionNotice(
+            `Saved ${savedCount} classification rule${savedCount === 1 ? "" : "s"}`,
+          ),
+        });
+      }
+      return savedCount;
+    } catch (err) {
+      set({ error: describeIpcError(err) });
+      return savedCount;
     }
   },
 

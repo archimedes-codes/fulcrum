@@ -34,6 +34,7 @@ import AppearanceSection from "./AppearanceSection";
 import ReadingSection from "./ReadingSection";
 import ComposingSection from "./ComposingSection";
 import NotificationsSection from "./NotificationsSection";
+import SmartViewsRulesSection from "./SmartViewsRulesSection";
 import PrivacySection from "./PrivacySection";
 import ShortcutsSection from "./ShortcutsSection";
 import ProviderSection from "./ProviderSection";
@@ -97,6 +98,10 @@ const SECTION_HEADERS: Record<
   notifications: {
     title: "Notifications",
     subtitle: "New mail notifications and AI attention alerts.",
+  },
+  "smart-views": {
+    title: "Rules & Smart Views",
+    subtitle: "Dynamic Smart Views, Reminders window, learned rules, and opt-in Learn-Once AI classification.",
   },
   privacy: {
     title: "Privacy & Safety",
@@ -384,6 +389,7 @@ export default function SettingsPage({
     notifications: (
       <NotificationsSection settings={settings} onSave={update} />
     ),
+    "smart-views": <SmartViewsRulesSection />,
     privacy: (
       <PrivacySection
         settings={settings}

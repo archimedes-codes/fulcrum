@@ -5,13 +5,21 @@ import {
   Calendar,
   Filter,
   Inbox,
+  Loader2,
   Newspaper,
   Sparkles,
   Star,
   Tag,
   Trash2,
 } from "lucide-react";
-import type { SmartView } from "../../lib/tauri";
+import { describeIpcError } from "@/lib/ipcError";
+import {
+  mailGenerateSmartView,
+  mailPreviewSmartViewQuery,
+  type SmartView,
+  type SmartViewQueryPreview,
+} from "../../lib/tauri";
+import { useMail } from "../../store/mail";
 import { useMailSmartViews } from "../../store/mailSmartViews";
 import { cn } from "../lib/utils";
 import { MutedCaption } from "../MutedCaption";
@@ -83,11 +91,17 @@ export default function SmartViewModal({
   onOpenChange,
   editingView,
 }: SmartViewModalProps) {
+  const activeAccountId = useMail((s) => s.activeAccountId);
   const saveSmartView = useMailSmartViews((s) => s.saveSmartView);
   const deleteSmartView = useMailSmartViews((s) => s.deleteSmartView);
   const [name, setName] = useState("");
   const [icon, setIcon] = useState("sparkles");
   const [query, setQuery] = useState("");
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [aiExplanation, setAiExplanation] = useState<string | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [preview, setPreview] = useState<SmartViewQueryPreview | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -102,8 +116,56 @@ export default function SmartViewModal({
       setIcon("sparkles");
       setQuery("in:inbox category:direct");
     }
+    setAiPrompt("");
+    setAiExplanation(null);
+    setPreview(null);
     setLocalError(null);
   }, [open, editingView]);
+
+  useEffect(() => {
+    if (!open || !activeAccountId || !query.trim()) {
+      setPreview(null);
+      setPreviewLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setPreviewLoading(true);
+    const timer = setTimeout(() => {
+      void mailPreviewSmartViewQuery(activeAccountId, query.trim(), 5)
+        .then((res) => {
+          if (cancelled) return;
+          setPreview(res);
+          setPreviewLoading(false);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setPreview(null);
+          setPreviewLoading(false);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, activeAccountId, query]);
+
+  const handleGenerateWithAi = async () => {
+    const trimmed = aiPrompt.trim();
+    if (!trimmed || generating) return;
+    setGenerating(true);
+    setLocalError(null);
+    try {
+      const generated = await mailGenerateSmartView(trimmed);
+      setName(generated.name);
+      setIcon(generated.icon || "sparkles");
+      setQuery(generated.query);
+      setAiExplanation(generated.explanation || null);
+    } catch (err) {
+      setLocalError(describeIpcError(err));
+    } finally {
+      setGenerating(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,6 +224,52 @@ export default function SmartViewModal({
         </DialogHeader>
 
         <form onSubmit={(e) => void handleSave(e)} className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1.5 rounded-xl border border-m3-outline-variant/70 bg-m3-surface-low/60 p-2.5">
+            <label
+              htmlFor="smart-view-ai-prompt"
+              className="flex items-center gap-1.5 text-ui-xs font-medium text-foreground-subtle"
+            >
+              <Sparkles className="size-3.5 text-primary" />
+              Describe with AI
+            </label>
+            <div className="flex items-center gap-1.5">
+              <input
+                id="smart-view-ai-prompt"
+                data-testid="smart-view-ai-prompt-input"
+                type="text"
+                value={aiPrompt}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleGenerateWithAi();
+                  }
+                }}
+                placeholder="e.g. Unread GitHub or Stripe emails with attachments"
+                className="h-8 min-w-0 flex-1 rounded-lg border border-m3-outline-variant bg-background px-2.5 text-ui-xs text-foreground outline-none focus:border-primary"
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                data-testid="smart-view-ai-generate-btn"
+                disabled={generating || !aiPrompt.trim()}
+                onClick={() => void handleGenerateWithAi()}
+                className="h-8 shrink-0 px-2.5 text-ui-xs"
+              >
+                {generating ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="size-3.5" />
+                )}
+                Generate
+              </Button>
+            </div>
+            {aiExplanation ? (
+              <MutedCaption as="p">{aiExplanation}</MutedCaption>
+            ) : null}
+          </div>
+
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="smart-view-name"
@@ -232,6 +340,36 @@ export default function SmartViewModal({
               <code className="font-mono">OR</code>
             </MutedCaption>
           </div>
+
+          {activeAccountId && query.trim() ? (
+            <div
+              data-testid="smart-view-preview"
+              className="flex flex-col gap-1 rounded-xl border border-border bg-m3-surface-low px-3 py-2"
+            >
+              <div className="flex items-center justify-between text-[11px] font-medium text-foreground-subtle">
+                <span>Live preview</span>
+                {previewLoading ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : preview ? (
+                  <span>
+                    {preview.totalCount}{" "}
+                    {preview.totalCount === 1 ? "matching thread" : "matching threads"}
+                  </span>
+                ) : null}
+              </div>
+              {preview && preview.sampleThreads.length > 0 ? (
+                <ul className="flex flex-col gap-0.5 text-ui-xs text-foreground">
+                  {preview.sampleThreads.map((t) => (
+                    <li key={t.id} className="truncate">
+                      {t.subject || "(no subject)"}
+                    </li>
+                  ))}
+                </ul>
+              ) : !previewLoading && preview ? (
+                <MutedCaption as="p">No matching threads in this account.</MutedCaption>
+              ) : null}
+            </div>
+          ) : null}
 
           {localError ? (
             <p className="text-ui-xs text-destructive">{localError}</p>

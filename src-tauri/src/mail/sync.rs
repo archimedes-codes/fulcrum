@@ -238,7 +238,10 @@ impl MailService {
             delta.upserted_messages,
         );
         let ingested: Vec<MailMessage> = ingested_pairs.iter().map(|(m, _)| m.clone()).collect();
-        let existing_ids = if !full_resync && settings.notify_new_mail && !ingested.is_empty() {
+        let existing_ids = if !full_resync
+            && (settings.notify_new_mail || settings.learn_once_ai_classifier)
+            && !ingested.is_empty()
+        {
             let ids: Vec<String> = ingested.iter().map(|m| m.id.clone()).collect();
             self.db().existing_message_ids(account_id, &ids)?
         } else {
@@ -290,6 +293,9 @@ impl MailService {
 
         if !full_resync && settings.notify_new_mail && !ingested.is_empty() {
             self.notify_new_inbox_messages(account_id, &ingested, &existing_ids);
+        }
+        if !full_resync && settings.learn_once_ai_classifier && !ingested.is_empty() {
+            self.maybe_spawn_learn_once_classification(account_id, &ingested, &existing_ids);
         }
 
         Ok((upserted_count, destroyed_count, synced_at))

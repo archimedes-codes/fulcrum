@@ -98,6 +98,26 @@ pub struct SmartViewThreadItem {
     pub reminder: Option<ThreadReminderInfo>,
 }
 
+/// Live preview result for an unsaved Smart View query in the modal editor.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmartViewQueryPreview {
+    pub total_count: u32,
+    pub sample_threads: Vec<MailThreadSummary>,
+}
+
+/// Recent Inbox sender not yet matched by any enabled Layer 1 classification rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UncoveredSenderCandidate {
+    pub sender_email: String,
+    pub sender_name: Option<String>,
+    pub sender_domain: String,
+    pub message_count: u32,
+    pub sample_subject: String,
+    pub sample_snippet: String,
+    pub current_category: SmartCategory,
+}
+
 /// Rule-aware ingest helper used by `sync.rs` so `sync.rs` stays under its
 /// file-size baseline while persisting `ClassificationSignals` into `headers_json`.
 pub(crate) fn ingest_raw_messages_with_rules(
@@ -279,7 +299,7 @@ impl MailService {
         Ok(dismissed)
     }
 
-    fn emit_smart_views_updated(&self, account_id: &str) {
+    pub(crate) fn emit_smart_views_updated(&self, account_id: &str) {
         self.sink().emit(
             EVENT_SYNC_UPDATED,
             json!({

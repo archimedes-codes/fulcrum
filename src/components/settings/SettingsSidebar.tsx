@@ -21,6 +21,7 @@ import {
   ServerIcon,
   Settings2Icon,
   ShieldCheckIcon,
+  SparklesIcon,
   XIcon,
 } from "lucide-react";
 
@@ -45,6 +46,7 @@ export type SettingsSection =
   | "reading"
   | "composing"
   | "notifications"
+  | "smart-views"
   | "privacy"
   | "shortcuts"
   | "models"
@@ -59,6 +61,7 @@ const SETTINGS_SECTION_IDS: ReadonlySet<string> = new Set<SettingsSection>([
   "reading",
   "composing",
   "notifications",
+  "smart-views",
   "privacy",
   "shortcuts",
   "models",
@@ -99,6 +102,7 @@ export const SIDEBAR_GROUPS: readonly SidebarGroup[] = [
       { id: "reading", label: "Reading", icon: BookOpenIcon },
       { id: "composing", label: "Composing", icon: PenLineIcon },
       { id: "notifications", label: "Notifications", icon: BellIcon },
+      { id: "smart-views", label: "Rules & Smart Views", icon: SparklesIcon },
     ],
   },
   {

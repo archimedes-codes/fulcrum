@@ -14,6 +14,7 @@ import {
   Send,
   Settings,
   ShieldAlert,
+  Sparkles,
   Tag,
   Trash2,
 } from "lucide-react";
@@ -33,6 +34,7 @@ import {
   SelectValue,
 } from "../ui/select";
 import { openMailSearchModal } from "./MailSearchModal";
+import RuleAuditModal from "./RuleAuditModal";
 import SmartViewModal, { renderSmartViewIcon } from "./SmartViewModal";
 
 const ROLE_ORDER: Record<string, number> = {
@@ -148,6 +150,7 @@ export default function MailSidebar() {
   const [manualSyncing, setManualSyncing] = useState(false);
   const [viewModalOpen, setViewModalOpen] = useState(false);
   const [editingView, setEditingView] = useState<SmartView | null>(null);
+  const [auditModalOpen, setAuditModalOpen] = useState(false);
 
   useEffect(() => {
     setSnoozedViewActive(false);
@@ -349,21 +352,35 @@ export default function MailSidebar() {
           <MutedCaption className="m3-label-medium text-foreground-subtlest">
             Smart Views
           </MutedCaption>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            data-testid="mail-new-smart-view-btn"
-            aria-label="New Smart View"
-            title="New Smart View"
-            onClick={() => {
-              setEditingView(null);
-              setViewModalOpen(true);
-            }}
-            className="size-5 text-foreground-subtlest hover:text-foreground"
-          >
-            <Plus className="size-3.5" />
-          </Button>
+          <div className="flex items-center gap-0.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              data-testid="mail-audit-inbox-btn"
+              aria-label="Audit Inbox & Suggest Rules"
+              title="Audit Inbox & Suggest Rules"
+              onClick={() => setAuditModalOpen(true)}
+              className="size-5 text-foreground-subtlest hover:text-foreground"
+            >
+              <Sparkles className="size-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              data-testid="mail-new-smart-view-btn"
+              aria-label="New Smart View"
+              title="New Smart View"
+              onClick={() => {
+                setEditingView(null);
+                setViewModalOpen(true);
+              }}
+              className="size-5 text-foreground-subtlest hover:text-foreground"
+            >
+              <Plus className="size-3.5" />
+            </Button>
+          </div>
         </div>
         {smartViews.map((view) => {
           const active = !snoozedViewActive && activeSmartViewId === view.id;
@@ -513,6 +530,10 @@ export default function MailSidebar() {
         open={viewModalOpen}
         onOpenChange={setViewModalOpen}
         editingView={editingView}
+      />
+      <RuleAuditModal
+        open={auditModalOpen}
+        onOpenChange={setAuditModalOpen}
       />
     </div>
   );

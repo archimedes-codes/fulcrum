@@ -1,16 +1,18 @@
 //! Storage layer for Learned Classification Rules, thread category overrides,
 //! and offline rule re-evaluation against persisted `headers_json` signals.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 
 use crate::mail::classify::{classify_with_rules, ClassificationSignals};
 use crate::mail::db::rows::read_thread_row;
 use crate::mail::db::threads::rebuild_thread_summary_tx;
 use crate::mail::db::{db_err, now_ms, smart_category_from_str, smart_category_to_str, MailDb};
 use crate::mail::error::MailError;
-use crate::mail::smart_views::{ClassificationRule, ClassificationRuleInput};
+use crate::mail::smart_views::{
+    ClassificationRule, ClassificationRuleInput, UncoveredSenderCandidate,
+};
 use crate::mail::types::{EmailAddress, MailThreadSummary, SmartCategory};
 
 fn read_rule_row(
@@ -280,5 +282,148 @@ impl MailDb {
         }
         tx.commit().map_err(db_err)?;
         Ok(updated_count)
+    }
+
+    /// Groups recent Inbox messages not matched by any enabled Layer 1 rule by
+    /// normalized sender email, returning display name, email, domain, count,
+    /// sample subject, and short snippet for Inbox Audit rule proposals.
+    pub fn list_uncovered_recent_inbox_senders(
+        &self,
+        account_id: &str,
+        limit: usize,
+    ) -> Result<Vec<UncoveredSenderCandidate>, MailError> {
+        let rules = self.list_classification_rules(Some(account_id))?;
+        let conn = self.lock_conn();
+
+        let mut own_emails: HashSet<String> = HashSet::new();
+        if let Some(acc_email) = conn
+            .query_row(
+                "SELECT email FROM mail_accounts WHERE id = ?1",
+                params![account_id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(db_err)?
+        {
+            let norm = acc_email.trim().to_ascii_lowercase();
+            if !norm.is_empty() {
+                own_emails.insert(norm);
+            }
+        }
+        {
+            let mut id_stmt = conn
+                .prepare("SELECT email FROM mail_identities WHERE account_id = ?1")
+                .map_err(db_err)?;
+            let id_rows = id_stmt
+                .query_map(params![account_id], |r| r.get::<_, String>(0))
+                .map_err(db_err)?;
+            for row in id_rows {
+                let norm = row.map_err(db_err)?.trim().to_ascii_lowercase();
+                if !norm.is_empty() {
+                    own_emails.insert(norm);
+                }
+            }
+        }
+
+        let mut stmt = conn
+            .prepare(
+                "SELECT m.from_json, m.subject, m.preview, m.smart_category,
+                        m.list_unsubscribe, m.headers_json
+                 FROM mail_messages m
+                 WHERE m.account_id = ?1
+                   AND m.is_draft = 0
+                   AND m.is_junk = 0
+                   AND EXISTS (
+                       SELECT 1 FROM json_each(m.mailbox_ids_json) je
+                       JOIN mail_mailboxes mb
+                         ON mb.account_id = m.account_id AND mb.id = je.value
+                       WHERE LOWER(COALESCE(mb.role, '')) = 'inbox'
+                   )
+                 ORDER BY m.received_at DESC
+                 LIMIT 250",
+            )
+            .map_err(db_err)?;
+
+        struct RawInboxRow {
+            from_json: String,
+            subject: String,
+            preview: String,
+            smart_category: String,
+            list_unsub: Option<String>,
+            headers_json: String,
+        }
+
+        let rows = stmt
+            .query_map(params![account_id], |r| {
+                Ok(RawInboxRow {
+                    from_json: r.get(0)?,
+                    subject: r.get(1)?,
+                    preview: r.get(2)?,
+                    smart_category: r.get(3)?,
+                    list_unsub: r.get(4)?,
+                    headers_json: r.get(5)?,
+                })
+            })
+            .map_err(db_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_err)?;
+
+        let mut by_sender: HashMap<String, UncoveredSenderCandidate> = HashMap::new();
+        for row in rows {
+            let from_addrs: Vec<EmailAddress> =
+                serde_json::from_str(&row.from_json).unwrap_or_default();
+            let Some(first) = from_addrs.first() else {
+                continue;
+            };
+            let email = first.email.trim().to_ascii_lowercase();
+            if email.is_empty() || own_emails.contains(&email) {
+                continue;
+            }
+            let Some((_, domain)) = email.rsplit_once('@') else {
+                continue;
+            };
+            let signals: ClassificationSignals =
+                serde_json::from_str(&row.headers_json).unwrap_or_default();
+            let headers = signals.to_headers(row.list_unsub.as_deref());
+            let (_, matched_rule) = classify_with_rules(
+                &email,
+                &row.subject,
+                &headers,
+                signals.has_calendar_part,
+                &rules,
+            );
+            if matched_rule.is_some() {
+                continue;
+            }
+            let current_category =
+                smart_category_from_str(&row.smart_category).unwrap_or(SmartCategory::People);
+            let entry =
+                by_sender
+                    .entry(email.clone())
+                    .or_insert_with(|| UncoveredSenderCandidate {
+                        sender_email: email.clone(),
+                        sender_name: first
+                            .name
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|n| !n.is_empty())
+                            .map(str::to_string),
+                        sender_domain: domain.to_string(),
+                        message_count: 0,
+                        sample_subject: row.subject.clone(),
+                        sample_snippet: row.preview.chars().take(180).collect(),
+                        current_category,
+                    });
+            entry.message_count = entry.message_count.saturating_add(1);
+        }
+
+        let mut list: Vec<UncoveredSenderCandidate> = by_sender.into_values().collect();
+        list.sort_by(|a, b| {
+            b.message_count
+                .cmp(&a.message_count)
+                .then_with(|| a.sender_email.cmp(&b.sender_email))
+        });
+        list.truncate(limit);
+        Ok(list)
     }
 }

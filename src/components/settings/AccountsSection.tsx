@@ -77,6 +77,8 @@ export const DEFAULT_MAIL_SETTINGS: MailSettings = {
   mailAiModel: null,
   lastTranslateLanguage: null,
   voiceAcknowledgedHosts: [],
+  learnOnceAiClassifier: false,
+  waitingReminderDays: 3,
 };
 
 /** Merge a potentially null or partial `MailSettings` over complete defaults. */

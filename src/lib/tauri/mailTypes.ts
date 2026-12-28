@@ -294,6 +294,8 @@ export interface MailSettings {
   mailAiModel: string | null;
   lastTranslateLanguage: string | null;
   voiceAcknowledgedHosts: string[];
+  learnOnceAiClassifier: boolean;
+  waitingReminderDays: number;
 }
 
 export interface DownloadedAttachment {
@@ -497,4 +499,25 @@ export interface ThreadReminderInfo {
 export interface SmartViewThreadItem {
   thread: MailThreadSummary;
   reminder: ThreadReminderInfo | null;
+}
+
+export interface SmartViewQueryPreview {
+  totalCount: number;
+  sampleThreads: MailThreadSummary[];
+}
+
+export interface GeneratedSmartView {
+  name: string;
+  icon: string;
+  query: string;
+  explanation: string;
+}
+
+export interface RuleSuggestion {
+  matchType: string;
+  matchValue: string;
+  targetCategory: SmartCategory;
+  reason: string;
+  sampleSubject: string;
+  messageCount: number;
 }

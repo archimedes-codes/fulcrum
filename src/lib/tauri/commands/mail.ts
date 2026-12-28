@@ -16,6 +16,7 @@ import type {
   DownloadedAttachment,
   DraftAttachment,
   DraftInput,
+  GeneratedSmartView,
   MailAccount,
   MailIdentity,
   MailMutation,
@@ -28,10 +29,12 @@ import type {
   OutboxEntry,
   PhishingCheckResult,
   QuickDraftResult,
+  RuleSuggestion,
   SavedDraft,
   SmartCategory,
   SmartView,
   SmartViewInput,
+  SmartViewQueryPreview,
   SmartViewThreadItem,
   SmartViewWithCount,
   TestAiWritingResult,
@@ -424,5 +427,37 @@ export async function mailDismissThreadReminder(
     accountId,
     threadId,
   });
+}
+
+export async function mailPreviewSmartViewQuery(
+  accountId: string,
+  query: string,
+  limit?: number,
+): Promise<SmartViewQueryPreview> {
+  return invoke<SmartViewQueryPreview>("mail_preview_smart_view_query", {
+    accountId,
+    query,
+    limit: limit ?? 5,
+  });
+}
+
+export async function mailGenerateSmartView(
+  prompt: string,
+): Promise<GeneratedSmartView> {
+  return invoke<GeneratedSmartView>("mail_generate_smart_view", { prompt });
+}
+
+export async function mailSuggestClassificationRules(
+  accountId: string,
+): Promise<RuleSuggestion[]> {
+  return invoke<RuleSuggestion[]>("mail_suggest_classification_rules", {
+    accountId,
+  });
+}
+
+export async function mailReapplyClassificationRules(
+  accountId: string,
+): Promise<number> {
+  return invoke<number>("mail_reapply_classification_rules", { accountId });
 }
 

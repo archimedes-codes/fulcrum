@@ -251,7 +251,7 @@ fn parse_date_ms(spec: &str) -> Option<i64> {
 
 pub fn parse_mail_query(raw: &str) -> ParsedMailQuery {
     let tokens = tokenize(raw);
-    parse_tokens(&tokens)
+    parse_tokens_with_default_waiting(&tokens, DEFAULT_WAITING_DAYS)
 }
 
 /// Splits a query on top-level `OR` when any branch contains structured
@@ -261,7 +261,17 @@ pub fn parse_mail_query(raw: &str) -> ParsedMailQuery {
 ///
 /// When all branches are pure FTS terms (`invoice OR receipt`), delegates to
 /// [`parse_mail_query`] so FTS5 `OR` + BM25 ranking behavior is unchanged.
+#[cfg(test)]
 pub fn parse_mail_query_branches(raw: &str) -> Vec<ParsedMailQuery> {
+    parse_mail_query_branches_with_default_waiting(raw, DEFAULT_WAITING_DAYS)
+}
+
+/// Like [`parse_mail_query_branches`], but uses `default_waiting_days` whenever
+/// `is:waiting` is written without an explicit `waiting:<N>d` override.
+pub fn parse_mail_query_branches_with_default_waiting(
+    raw: &str,
+    default_waiting_days: u32,
+) -> Vec<ParsedMailQuery> {
     let tokens = tokenize(raw);
     if tokens.is_empty() {
         return Vec::new();
@@ -283,7 +293,7 @@ pub fn parse_mail_query_branches(raw: &str) -> Vec<ParsedMailQuery> {
     }
 
     if groups.len() <= 1 {
-        let single = parse_tokens(&tokens);
+        let single = parse_tokens_with_default_waiting(&tokens, default_waiting_days);
         return if single.is_empty() {
             Vec::new()
         } else {
@@ -293,14 +303,14 @@ pub fn parse_mail_query_branches(raw: &str) -> Vec<ParsedMailQuery> {
 
     let parsed_groups: Vec<ParsedMailQuery> = groups
         .iter()
-        .map(|g| parse_tokens(g))
+        .map(|g| parse_tokens_with_default_waiting(g, default_waiting_days))
         .filter(|q| !q.is_empty())
         .collect();
 
     if parsed_groups.iter().any(|q| q.has_structured_filters()) {
         parsed_groups
     } else {
-        let single = parse_tokens(&tokens);
+        let single = parse_tokens_with_default_waiting(&tokens, default_waiting_days);
         if single.is_empty() {
             Vec::new()
         } else {
@@ -309,7 +319,10 @@ pub fn parse_mail_query_branches(raw: &str) -> Vec<ParsedMailQuery> {
     }
 }
 
-fn parse_tokens(tokens: &[RawToken]) -> ParsedMailQuery {
+fn parse_tokens_with_default_waiting(
+    tokens: &[RawToken],
+    default_waiting_days: u32,
+) -> ParsedMailQuery {
     let mut parsed = ParsedMailQuery::default();
 
     // Positive FTS expression pieces: either an atom or "OR".
@@ -453,7 +466,7 @@ fn parse_tokens(tokens: &[RawToken]) -> ParsedMailQuery {
                                 "read" => parsed.is_unread = Some(false),
                                 "starred" | "flagged" => parsed.is_starred = true,
                                 "waiting" => {
-                                    parsed.waiting_days = Some(DEFAULT_WAITING_DAYS);
+                                    parsed.waiting_days = Some(default_waiting_days);
                                 }
                                 _ => {}
                             }

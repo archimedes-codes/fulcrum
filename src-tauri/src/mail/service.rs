@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicI64;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use futures_util::stream::BoxStream;
@@ -101,6 +101,7 @@ pub struct MailService {
     /// use it live in the sibling subject module [`crate::mail::fulcrum_sessions`],
     /// and a private field is not reachable from a sibling.
     pub(crate) fulcrum_db: OnceLock<Arc<Db>>,
+    pub(crate) session_manager: OnceLock<Weak<crate::agent::SessionManager>>,
     notification_delivery: OnceLock<Delivery>,
     #[cfg(test)]
     pub(crate) blob_cache_cap_override: Option<u64>,
@@ -161,6 +162,7 @@ impl MailService {
             http,
             last_blob_access_ms: AtomicI64::new(0),
             fulcrum_db: OnceLock::new(),
+            session_manager: OnceLock::new(),
             notification_delivery: OnceLock::new(),
             #[cfg(test)]
             blob_cache_cap_override: None,
