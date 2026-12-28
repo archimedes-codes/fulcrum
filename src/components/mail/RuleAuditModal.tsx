@@ -97,7 +97,7 @@ export default function RuleAuditModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="rule-audit-modal"
-        className="sm:max-w-lg"
+        className="overflow-hidden sm:max-w-lg"
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -110,7 +110,7 @@ export default function RuleAuditModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex max-h-80 flex-col gap-2 overflow-y-auto py-1">
+        <div className="flex max-h-80 min-w-0 flex-col gap-2 overflow-x-hidden overflow-y-auto py-1">
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-8 text-ui-sm text-foreground-subtle">
               <Loader2 className="size-4 animate-spin" />

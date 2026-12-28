@@ -212,7 +212,7 @@ export default function SmartViewModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="smart-view-modal"
-        className="sm:max-w-md"
+        className="overflow-hidden sm:max-w-lg"
       >
         <DialogHeader>
           <DialogTitle>
@@ -223,8 +223,11 @@ export default function SmartViewModal({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={(e) => void handleSave(e)} className="flex flex-col gap-3.5">
-          <div className="flex flex-col gap-1.5 rounded-xl border border-m3-outline-variant/70 bg-m3-surface-low/60 p-2.5">
+        <form
+          onSubmit={(e) => void handleSave(e)}
+          className="flex min-w-0 flex-col gap-3.5"
+        >
+          <div className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-m3-outline-variant/70 bg-m3-surface-low/60 p-2.5">
             <label
               htmlFor="smart-view-ai-prompt"
               className="flex items-center gap-1.5 text-ui-xs font-medium text-foreground-subtle"
@@ -314,7 +317,7 @@ export default function SmartViewModal({
             </div>
           </div>
 
-          <div className="flex flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-1.5">
             <label
               htmlFor="smart-view-query"
               className="text-ui-xs font-medium text-foreground-subtle"
@@ -328,11 +331,11 @@ export default function SmartViewModal({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="in:inbox category:direct"
-              className="h-9 rounded-xl border border-m3-outline-variant bg-m3-surface-low px-3 font-mono text-ui-xs text-foreground outline-none focus:border-primary"
+              className="h-9 min-w-0 rounded-xl border border-m3-outline-variant bg-m3-surface-low px-3 font-mono text-ui-xs text-foreground outline-none focus:border-primary"
             />
-            <MutedCaption>
+            <MutedCaption className="break-words">
               Operators: <code className="font-mono">in:inbox</code>,{" "}
-              <code className="font-mono">category:direct|notifications|newsletters|invitations</code>,{" "}
+              <code className="font-mono break-all">category:direct|notifications|newsletters|invitations</code>,{" "}
               <code className="font-mono">needs:action</code>,{" "}
               <code className="font-mono">is:waiting</code>,{" "}
               <code className="font-mono">waiting:2d</code>,{" "}
@@ -344,23 +347,23 @@ export default function SmartViewModal({
           {activeAccountId && query.trim() ? (
             <div
               data-testid="smart-view-preview"
-              className="flex flex-col gap-1 rounded-xl border border-border bg-m3-surface-low px-3 py-2"
+              className="flex min-w-0 flex-col gap-1 overflow-hidden rounded-xl border border-border bg-m3-surface-low px-3 py-2"
             >
-              <div className="flex items-center justify-between text-[11px] font-medium text-foreground-subtle">
-                <span>Live preview</span>
+              <div className="flex min-w-0 items-center justify-between gap-2 text-[11px] font-medium text-foreground-subtle">
+                <span className="shrink-0">Live preview</span>
                 {previewLoading ? (
-                  <Loader2 className="size-3 animate-spin" />
+                  <Loader2 className="size-3 shrink-0 animate-spin" />
                 ) : preview ? (
-                  <span>
+                  <span className="truncate">
                     {preview.totalCount}{" "}
                     {preview.totalCount === 1 ? "matching thread" : "matching threads"}
                   </span>
                 ) : null}
               </div>
               {preview && preview.sampleThreads.length > 0 ? (
-                <ul className="flex flex-col gap-0.5 text-ui-xs text-foreground">
+                <ul className="flex min-w-0 flex-col gap-0.5 text-ui-xs text-foreground">
                   {preview.sampleThreads.map((t) => (
-                    <li key={t.id} className="truncate">
+                    <li key={t.id} className="min-w-0 truncate">
                       {t.subject || "(no subject)"}
                     </li>
                   ))}
