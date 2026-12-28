@@ -8,8 +8,10 @@
 
 mod accounts;
 mod blobs;
+mod classification_rules;
 mod messages;
 mod outbox;
+pub(crate) mod reminders;
 mod rows;
 mod search_query;
 pub(crate) mod smart_views;

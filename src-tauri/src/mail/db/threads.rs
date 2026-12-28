@@ -380,7 +380,7 @@ pub(super) fn rebuild_thread_summary_tx(
         return Ok(());
     }
 
-    let own_emails = super::smart_views::load_own_emails_tx(tx, account_id)?;
+    let own_emails = super::reminders::load_own_emails_tx(tx, account_id)?;
     let existing_override: Option<String> = tx
         .query_row(
             "SELECT smart_category_override FROM mail_threads WHERE account_id = ?1 AND id = ?2",
@@ -401,7 +401,7 @@ pub(super) fn rebuild_thread_summary_tx(
     let mut seen_emails = HashSet::new();
     let mut participants: Vec<EmailAddress> = Vec::new();
     let mut mailbox_set = BTreeSet::new();
-    let mut latest_msg_info: Option<super::smart_views::LatestMessageReminderInput> = None;
+    let mut latest_msg_info: Option<super::reminders::LatestMessageReminderInput> = None;
 
     for (
         msg_id,
@@ -451,7 +451,7 @@ pub(super) fn rebuild_thread_summary_tx(
         }
 
         if *is_draft == 0 {
-            latest_msg_info = Some(super::smart_views::LatestMessageReminderInput {
+            latest_msg_info = Some(super::reminders::LatestMessageReminderInput {
                 message_id: msg_id.clone(),
                 received_at: *received_at,
                 is_self,
@@ -521,7 +521,7 @@ pub(super) fn rebuild_thread_summary_tx(
     )
     .map_err(db_err)?;
 
-    super::smart_views::refresh_thread_reminder_tx(
+    super::reminders::refresh_thread_reminder_tx(
         tx,
         account_id,
         thread_id,
