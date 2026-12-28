@@ -89,11 +89,13 @@ workspace with `cargo`. A branch is ready to merge when all of these are green:
 
 ### Manually running the paid macOS CI leg
 
-Ubuntu and Windows run on normal PR events. macOS runs automatically when a PR is
-opened and on main pushes; later PR commits skip it. To start macOS manually, open
-the PR's **Files changed** tab, choose **Review changes → Comment**, enter exactly
-`/run-macos`, and submit the review. Do not use **Approve** or an ordinary
-conversation comment.
+Ubuntu and Windows run on normal PR events. The dedicated
+`.github/workflows/macos-ci.yml` workflow runs macOS automatically when a PR is
+opened and on main pushes; later PR commits skip it. The new workflow must reach
+main before its `pull_request_review` trigger is dependable. To start macOS
+manually, open the PR's **Files changed** tab, choose **Review changes → Comment**,
+enter exactly `/run-macos`, and submit the review. Do not use **Approve** or an
+ordinary conversation comment.
 
 The workflow runs only for an `OWNER`, `MEMBER`, or `COLLABORATOR` reviewing the
 current PR head in the same repository. An approval, an old-head review, a fork PR,

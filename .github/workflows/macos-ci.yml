@@ -1,0 +1,148 @@
+name: CI (macOS)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+  pull_request_review:
+    types: [submitted]
+
+jobs:
+  lint-test-build-macos:
+    name: Lint, test, and build (macos-latest)
+    runs-on: blacksmith-6vcpu-macos-26
+    # Run on main-branch pushes, when a PR is first opened, and when a reviewer
+    # submits a PR review as Comment with the exact body /run-macos for the
+    # current PR head in the same repository. Ordinary conversation comments,
+    # other PR lifecycle actions, non-comment reviews, old-head reviews, outside
+    # contributors, and fork PRs do not run this job.
+    if: >-
+      ${{
+        github.event_name == 'push'
+        || (
+          github.event_name == 'pull_request'
+          && github.event.action == 'opened'
+        )
+        || (
+          github.event_name == 'pull_request_review'
+          && github.event.action == 'submitted'
+          && github.event.review.state == 'commented'
+          && github.event.review.body == '/run-macos'
+          && github.event.review.commit_id == github.event.pull_request.head.sha
+          && (
+            github.event.review.author_association == 'OWNER'
+            || github.event.review.author_association == 'MEMBER'
+            || github.event.review.author_association == 'COLLABORATOR'
+          )
+          && github.event.pull_request.head.repo.full_name == github.repository
+        )
+      }}
+    strategy:
+      # Keep the macOS leg independent of the Ubuntu/Windows legs.
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install
+          rustup default "$(rustup show active-toolchain | cut -d' ' -f1)"
+          rustc --version
+
+      - name: Cache the Rust dependencies
+        uses: Swatinem/rust-cache@v2 # latest major; current release v2.9.2
+        with:
+          workspaces: .
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: cargo fmt
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Prove the temp-dir census guard can fail
+        if: runner.os != 'windows'
+        shell: bash
+        run: bash scripts/check-temp-dir-census.sh --self-test
+
+      - name: Snapshot the temp dir before cargo test
+        id: census_snapshot
+        if: runner.os != 'windows'
+        shell: bash
+        run: |
+          bash scripts/check-temp-dir-census.sh snapshot --state "$RUNNER_TEMP/fulcrum-temp-census.txt"
+          echo "FULCRUM_TEST_CENSUS_BASE=$(bash scripts/check-temp-dir-census.sh base)" >> "$GITHUB_ENV"
+
+      - name: cargo test
+        if: runner.os == 'linux'
+        timeout-minutes: 15
+        env:
+          XDG_DATA_HOME: ${{ runner.temp }}/fulcrum-test-data
+          FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/fulcrum-test-data
+        run: cargo test
+
+      - name: cargo test (data dir redirected via HOME)
+        if: runner.os == 'macos'
+        timeout-minutes: 15
+        env:
+          HOME: ${{ runner.temp }}/fulcrum-test-data
+          FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/fulcrum-test-data
+        run: cargo test
+
+      - name: cargo test (no data-dir redirect exists on Windows)
+        if: runner.os == 'windows'
+        timeout-minutes: 30
+        run: cargo test
+
+      - name: Check the test suite wrote no crash log
+        if: runner.os != 'windows'
+        env:
+          FULCRUM_TEST_DATA_DIR: ${{ runner.temp }}/fulcrum-test-data
+        run: bash scripts/check-test-data-dir.sh "$FULCRUM_TEST_DATA_DIR"
+
+      - name: Check the test suite left no temp directories
+        if: steps.census_snapshot.outcome == 'success' && !cancelled()
+        shell: bash
+        run: bash scripts/check-temp-dir-census.sh verify --state "$RUNNER_TEMP/fulcrum-temp-census.txt"
+
+      - name: pnpm test
+        run: pnpm test --reporter=default --reporter=junit --outputFile=vitest-results.xml
+
+      - name: Upload the vitest junit report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vitest-results-${{ matrix.os }}
+          path: vitest-results.xml
+          retention-days: 7
+
+      - name: pnpm build
+        run: pnpm build
