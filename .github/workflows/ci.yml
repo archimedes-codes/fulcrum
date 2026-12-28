@@ -78,10 +78,13 @@ jobs:
     # Regular PRs run Linux only (`ubuntu-latest`) for fast, cheap feedback.
     # Release PRs (branch `release/*` or `release-*`, `release` label, or title
     # starting with `chore: bump version` / `release:`) and `main` pushes run
-    # the full 3-OS suite on standard GitHub-hosted runners (`ubuntu-latest`,
-    # `windows-latest`, `macos-latest`). `release.yml` independently builds all
-    # shipping platforms on release tags.
-    runs-on: ${{ matrix.os }}
+    # the full 3-OS suite using the logical names `ubuntu-latest`,
+    # `windows-latest`, and `macos-latest`. `release.yml` independently builds
+    # all shipping platforms on release tags.
+    # Keep `matrix.os` as the logical name: required checks and artifact names
+    # use it. Only the physical macOS runner changes; Linux and Windows retain
+    # their existing labels. There is no second provider or fallback leg.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'blacksmith-6vcpu-macos-26' || matrix.os }}
     strategy:
       # One platform's red must not cancel the other two: a Windows-only
       # compile error hiding a macOS-only one costs a second full round-trip

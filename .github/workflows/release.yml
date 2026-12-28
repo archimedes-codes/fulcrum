@@ -103,7 +103,10 @@ jobs:
     name: Build (${{ matrix.os }})
     needs: create-release
     if: always() && (github.event_name == 'workflow_dispatch' || needs.create-release.result == 'success')
-    runs-on: ${{ matrix.os }}
+    # Keep `matrix.os` as the logical name for job/display names. Only the
+    # physical macOS runner changes; Linux and Windows retain their labels.
+    # There is no second provider or automatic fallback leg.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'blacksmith-6vcpu-macos-26' || matrix.os }}
     # MEASURED, on two green releases: 20.5 / 15.9 min on Windows (the long pole
     # here), 14.3 / 15.7 on ubuntu, and only 0.6 / 1.6 on macOS — this repo has no
     # universal cross-arch build, so its macOS leg is not `archimedes`'s 27-minute
@@ -182,7 +185,7 @@ jobs:
           # (e) `--no-sign` in dispatch mode applies to this row too, so a
           #     rehearsal proves the universal COMPILE and not the signature; on
           #     the tag path nothing is appended and signing stays on.
-          - os: blacksmith-6vcpu-macos-26
+          - os: macos-latest
             args: "--target universal-apple-darwin"
           # ----------------------------------------------------------------
     env:
