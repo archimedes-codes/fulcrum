@@ -359,8 +359,12 @@ export async function mailTestAiWriting(
 
 export async function mailListSmartViews(
   accountId: string,
+  includeHidden?: boolean,
 ): Promise<SmartViewWithCount[]> {
-  return invoke<SmartViewWithCount[]>("mail_list_smart_views", { accountId });
+  return invoke<SmartViewWithCount[]>("mail_list_smart_views", {
+    accountId,
+    ...(includeHidden !== undefined ? { includeHidden } : {}),
+  });
 }
 
 export async function mailSaveSmartView(

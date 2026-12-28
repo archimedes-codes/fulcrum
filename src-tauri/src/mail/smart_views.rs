@@ -195,9 +195,13 @@ pub(crate) fn ingest_single_with_rules(
 }
 
 impl MailService {
-    pub fn list_smart_views(&self, account_id: &str) -> Result<Vec<SmartViewWithCount>, MailError> {
+    pub fn list_smart_views(
+        &self,
+        account_id: &str,
+        include_hidden: bool,
+    ) -> Result<Vec<SmartViewWithCount>, MailError> {
         self.db()
-            .list_smart_views_with_counts(account_id, current_time_ms())
+            .list_smart_views_with_counts(account_id, current_time_ms(), include_hidden)
     }
 
     pub fn save_smart_view(&self, input: &SmartViewInput) -> Result<SmartView, MailError> {

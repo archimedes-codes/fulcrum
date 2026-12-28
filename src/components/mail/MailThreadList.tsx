@@ -156,6 +156,7 @@ export default function MailThreadList() {
         searching: searchResults !== null,
         snoozedViewActive,
         snoozes,
+        smartViewActive: activeSmartViewId !== null,
       },
     );
     return context;
@@ -251,6 +252,7 @@ export default function MailThreadList() {
             searching: state.searchResults !== null,
             snoozedViewActive: useMailSnooze.getState().snoozedViewActive,
             snoozes: useMailSnooze.getState().snoozes,
+            smartViewActive: svState.activeSmartViewId !== null,
           },
         );
         const archiveAction = resolveSwipeAction(
@@ -578,42 +580,53 @@ export default function MailThreadList() {
                     ) : null}
 
                     {showingSmartView && reminderInfo ? (
-                      <div className="mt-1 flex items-center justify-between gap-2">
-                        <span
-                          data-testid={`mail-reminder-pill-${thread.id}`}
-                          className={cn(
-                            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
-                            reminderInfo.kind === "waiting_for_reply"
-                              ? "bg-warning/15 text-warning"
-                              : "bg-m3-primary-container/80 text-m3-on-primary-container",
-                          )}
-                        >
-                          {reminderInfo.kind === "waiting_for_reply" ? (
-                            <Clock className="size-3 shrink-0" />
-                          ) : (
-                            <Bell className="size-3 shrink-0" />
-                          )}
-                          <span>
-                            {reminderInfo.kind === "waiting_for_reply"
-                              ? `Waiting ${reminderInfo.waitingDays ?? 3}d`
-                              : "Needs reply"}
+                      <div className="mt-1 flex flex-col gap-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            data-testid={`mail-reminder-pill-${thread.id}`}
+                            className={cn(
+                              "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                              reminderInfo.kind === "waiting_for_reply"
+                                ? "bg-warning/15 text-warning"
+                                : "bg-m3-primary-container/80 text-m3-on-primary-container",
+                            )}
+                          >
+                            {reminderInfo.kind === "waiting_for_reply" ? (
+                              <Clock className="size-3 shrink-0" />
+                            ) : (
+                              <Bell className="size-3 shrink-0" />
+                            )}
+                            <span>
+                              {reminderInfo.kind === "waiting_for_reply"
+                                ? `Waiting ${reminderInfo.waitingDays ?? 3}d`
+                                : "Needs reply"}
+                            </span>
                           </span>
-                        </span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          data-testid={`mail-dismiss-reminder-${thread.id}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (activeAccountId) {
-                              void dismissReminder(activeAccountId, thread.id);
-                            }
-                          }}
-                          className="h-6 px-2 text-ui-xs text-foreground-subtle hover:text-foreground"
-                        >
-                          Dismiss
-                        </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            data-testid={`mail-dismiss-reminder-${thread.id}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (activeAccountId) {
+                                void dismissReminder(activeAccountId, thread.id);
+                              }
+                            }}
+                            className="h-6 px-2 text-ui-xs text-foreground-subtle hover:text-foreground"
+                          >
+                            Dismiss
+                          </Button>
+                        </div>
+                        {reminderInfo.summary?.trim() ? (
+                          <span
+                            data-testid={`mail-reminder-summary-${thread.id}`}
+                            className="truncate text-[11px] text-foreground-subtle"
+                            title={reminderInfo.summary.trim()}
+                          >
+                            {reminderInfo.summary.trim()}
+                          </span>
+                        ) : null}
                       </div>
                     ) : null}
                   </div>

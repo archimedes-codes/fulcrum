@@ -418,6 +418,7 @@ export default function MailReadingPane() {
   const mailboxes = useMail((s) => s.mailboxes);
   const activeMailboxId = useMail((s) => s.activeMailboxId);
   const accounts = useMail((s) => s.accounts);
+  const identities = useMail((s) => s.identities);
   const error = useMail((s) => s.error);
   const mutateSelected = useMail((s) => s.mutateSelected);
   const openComposer = useMail((s) => s.openComposer);
@@ -426,6 +427,7 @@ export default function MailReadingPane() {
   const snoozedViewActive = useMailSnooze((s) => s.snoozedViewActive);
   const snoozeThread = useMailSnooze((s) => s.snoozeThread);
   const unsnoozeThread = useMailSnooze((s) => s.unsnoozeThread);
+  const activeSmartViewId = useMailSmartViews((s) => s.activeSmartViewId);
   const smartViewThreads = useMailSmartViews((s) => s.threads);
   const dismissReminder = useMailSmartViews((s) => s.dismissReminder);
 
@@ -490,7 +492,27 @@ export default function MailReadingPane() {
     searching: searchResults !== null,
     snoozes,
     snoozedViewActive,
+    smartViewActive: activeSmartViewId !== null,
   });
+  const ownEmails = new Set<string>();
+  const activeAccount = accounts.find((a) => a.id === summary.accountId);
+  if (activeAccount?.email) {
+    ownEmails.add(activeAccount.email.trim().toLowerCase());
+  }
+  for (const identity of identities) {
+    if (identity.accountId === summary.accountId && identity.email) {
+      ownEmails.add(identity.email.trim().toLowerCase());
+    }
+  }
+  const latestNonSelfSender = [...messages]
+    .reverse()
+    .map((m) => m.from[0]?.email?.trim())
+    .find((email) => email && !ownEmails.has(email.toLowerCase()));
+  const categorySenderEmail =
+    latestNonSelfSender ??
+    messages[0]?.from[0]?.email ??
+    summary.participants[0]?.email ??
+    null;
   const { latest, isDraftThread } = actions;
   // A thread whose newest message is a draft IS a draft the user wrote, not a
   // message they received. `MailMessage.isDraft` has been on the wire since the
@@ -627,11 +649,7 @@ export default function MailReadingPane() {
                 accountId={summary.accountId}
                 threadId={summary.id}
                 category={summary.smartCategory}
-                senderEmail={
-                  messages.find((m) => m.from[0]?.email)?.from[0]?.email ??
-                  summary.participants[0]?.email ??
-                  null
-                }
+                senderEmail={categorySenderEmail}
               />
               {smartViewThreads.find((i) => i.thread.id === summary.id)
                 ?.reminder ? (

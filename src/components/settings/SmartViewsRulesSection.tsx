@@ -68,9 +68,9 @@ export default function SmartViewsRulesSection(): ReactElement {
   const saveSettings = useMail((s) => s.saveSettings);
   const activeAccountId = useMail((s) => s.activeAccountId);
 
-  const views = useMailSmartViews((s) => s.views);
+  const views = useMailSmartViews((s) => s.allViews);
   const rules = useMailSmartViews((s) => s.rules);
-  const loadViews = useMailSmartViews((s) => s.loadViews);
+  const loadAllViews = useMailSmartViews((s) => s.loadAllViews);
   const loadRules = useMailSmartViews((s) => s.loadRules);
   const saveSmartView = useMailSmartViews((s) => s.saveSmartView);
   const deleteSmartView = useMailSmartViews((s) => s.deleteSmartView);
@@ -91,10 +91,10 @@ export default function SmartViewsRulesSection(): ReactElement {
 
   useEffect(() => {
     if (activeAccountId) {
-      void loadViews(activeAccountId);
+      void loadAllViews(activeAccountId);
     }
     void loadRules(activeAccountId);
-  }, [activeAccountId, loadViews, loadRules]);
+  }, [activeAccountId, loadAllViews, loadRules]);
 
   const effectiveSettings = mergeMailSettings(settings);
 
@@ -114,13 +114,16 @@ export default function SmartViewsRulesSection(): ReactElement {
     ];
   }, [rules]);
 
-  const handleWaitingDaysChange = (val: string) => {
+  const handleWaitingDaysChange = async (val: string) => {
     const parsed = Number.parseInt(val, 10);
     if (!Number.isFinite(parsed)) return;
-    void saveSettings({
+    await saveSettings({
       ...effectiveSettings,
       waitingReminderDays: Math.min(30, Math.max(1, parsed)),
     });
+    if (activeAccountId) {
+      void useMailSmartViews.getState().refreshForAccount(activeAccountId);
+    }
   };
 
   const handleLearnOnceChange = (checked: boolean) => {
@@ -166,7 +169,7 @@ export default function SmartViewsRulesSection(): ReactElement {
                 WAITING_DAY_VALUES,
                 "3",
               )}
-              onValueChange={handleWaitingDaysChange}
+              onValueChange={(val) => void handleWaitingDaysChange(val)}
             >
               <SelectTrigger aria-label="Waiting for reply window" className="w-40">
                 <SelectValue />
@@ -290,16 +293,18 @@ export default function SmartViewsRulesSection(): ReactElement {
                 >
                   <PencilIcon className="size-3.5" />
                 </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Delete ${view.name}`}
-                  onClick={() => void deleteSmartView(view.id)}
-                  className="text-destructive hover:text-destructive"
-                >
-                  <Trash2Icon className="size-3.5" />
-                </Button>
+                {!view.isBuiltin ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Delete ${view.name}`}
+                    onClick={() => void deleteSmartView(view.id)}
+                    className="text-destructive hover:text-destructive"
+                  >
+                    <Trash2Icon className="size-3.5" />
+                  </Button>
+                ) : null}
               </div>
             </SettingsDataRow>
           ))

@@ -33,11 +33,10 @@ use crate::mail::error::MailError;
 use crate::mail::jmap::{JmapProvider, FASTMAIL_SESSION_URL};
 use crate::mail::local_mutate::apply_mutation_locally;
 use crate::mail::provider::{ChangeSignal, MailProvider};
-use crate::mail::sync::{current_time_ms, ingest_raw_message};
+use crate::mail::sync::current_time_ms;
 use crate::mail::types::{
-    AccountSyncStatus, AuthKind, DraftInput, MailAccount, MailIdentity, MailMessage, MailMutation,
-    MailSettings, MailThreadDetail, MailThreadSummary, Mailbox, ProviderKind, SavedDraft,
-    SmartCategory,
+    AccountSyncStatus, AuthKind, DraftInput, MailAccount, MailIdentity, MailMutation, MailSettings,
+    MailThreadDetail, MailThreadSummary, Mailbox, ProviderKind, SavedDraft, SmartCategory,
 };
 use crate::storage::Db;
 
@@ -602,13 +601,12 @@ impl MailService {
                 continue;
             }
             let raw_msgs = provider.fetch_thread(&hit.thread_id).await?;
-            let ingested: Vec<MailMessage> = raw_msgs
-                .into_iter()
-                .map(|raw| ingest_raw_message(account_id, raw))
-                .collect();
+            let ingested = crate::mail::smart_views::ingest_raw_messages_with_rules(
+                &self.db, account_id, raw_msgs,
+            );
             if !ingested.is_empty() {
                 self.db
-                    .upsert_messages_and_rebuild_threads(account_id, &ingested)?;
+                    .upsert_messages_with_signals_and_rebuild_threads(account_id, &ingested)?;
                 if let Some(detail) = self.db.get_thread(account_id, &hit.thread_id)? {
                     if !unseen_only || detail.summary.unread_count > 0 {
                         results.push(detail.summary);

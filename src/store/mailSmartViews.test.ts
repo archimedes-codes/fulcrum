@@ -34,7 +34,10 @@ vi.mock("@/lib/tauri", async () => {
 });
 
 import { useMail } from "./mail";
-import { useMailSmartViews } from "./mailSmartViews";
+import {
+  applySmartViewOptimisticPatch,
+  useMailSmartViews,
+} from "./mailSmartViews";
 import { useMailSnooze } from "./mailSnooze";
 
 function makeThread(id: string): MailThreadSummary {
@@ -87,6 +90,7 @@ describe("useMailSmartViews", () => {
     vi.clearAllMocks();
     useMail.setState({
       activeAccountId: "acc_1",
+      activeMailboxId: "mb_archive",
       threads: [makeThread("t1")],
       activeThread: null,
       activeThreadId: null,
@@ -132,6 +136,7 @@ describe("useMailSmartViews", () => {
       .getState()
       .selectSmartView("acc_1", "builtin:reminders");
     expect(useMailSnooze.getState().snoozedViewActive).toBe(false);
+    expect(useMail.getState().activeMailboxId).toBeNull();
     expect(useMailSmartViews.getState().activeSmartViewId).toBe(
       "builtin:reminders",
     );
@@ -242,5 +247,37 @@ describe("useMailSmartViews", () => {
     const deleted = await useMailSmartViews.getState().deleteSmartView("sv_1");
     expect(deleted).toBe(true);
     expect(useMailSmartViews.getState().activeSmartViewId).toBeNull();
+  });
+
+  it("applies optimistic star/read updates and archive removal with replacement inside Smart Views", () => {
+    useMailSmartViews.setState({
+      views: BUILTIN_VIEWS,
+      activeSmartViewId: "builtin:reminders",
+      threads: [
+        { thread: makeThread("t1"), reminder: null },
+        { thread: makeThread("t2"), reminder: null },
+      ],
+    });
+
+    const starPatch = applySmartViewOptimisticPatch(
+      "t1",
+      { kind: "setFlagged", flagged: true },
+      "t1",
+      [],
+    );
+    expect(starPatch?.removed).toBe(false);
+    expect(useMailSmartViews.getState().threads[0]?.thread.isFlagged).toBe(true);
+
+    const archivePatch = applySmartViewOptimisticPatch(
+      "t1",
+      { kind: "archive" },
+      "t1",
+      [],
+    );
+    expect(archivePatch?.removed).toBe(true);
+    expect(archivePatch?.replacementThreadId).toBe("t2");
+    expect(
+      useMailSmartViews.getState().threads.map((i) => i.thread.id),
+    ).toEqual(["t2"]);
   });
 });

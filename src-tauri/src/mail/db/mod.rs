@@ -24,6 +24,7 @@ pub use accounts::MailSyncState;
 pub use blobs::{MailBlobRecord, MailSessionRecord};
 pub use snooze::SnoozeRow;
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -274,6 +275,7 @@ CREATE INDEX IF NOT EXISTS idx_mail_thread_reminders_active
 /// Local-first SQLite store for all Mail mode data (`mail.db`).
 pub struct MailDb {
     conn: Mutex<Connection>,
+    pub(super) backfilled_reminder_accounts: Mutex<HashSet<String>>,
 }
 
 impl MailDb {
@@ -289,6 +291,7 @@ impl MailDb {
         init_schema(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            backfilled_reminder_accounts: Mutex::new(HashSet::new()),
         })
     }
 
@@ -299,6 +302,7 @@ impl MailDb {
         init_schema(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            backfilled_reminder_accounts: Mutex::new(HashSet::new()),
         })
     }
 

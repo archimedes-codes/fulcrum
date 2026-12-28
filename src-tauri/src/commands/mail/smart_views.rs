@@ -20,8 +20,9 @@ use crate::mail::MailService;
 pub(crate) fn mail_list_smart_views_inner(
     service: &MailService,
     account_id: &str,
+    include_hidden: bool,
 ) -> Result<Vec<SmartViewWithCount>, MailError> {
-    service.list_smart_views(account_id)
+    service.list_smart_views(account_id, include_hidden)
 }
 
 pub(crate) fn mail_save_smart_view_inner(
@@ -102,9 +103,11 @@ where
 pub async fn mail_list_smart_views(
     service: State<'_, Arc<MailService>>,
     account_id: String,
+    include_hidden: Option<bool>,
 ) -> Result<Vec<SmartViewWithCount>, String> {
+    let show_hidden = include_hidden.unwrap_or(false);
     run_blocking(service, move |s| {
-        mail_list_smart_views_inner(s, &account_id)
+        mail_list_smart_views_inner(s, &account_id, show_hidden)
     })
     .await
 }

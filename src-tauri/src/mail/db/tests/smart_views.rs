@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::mail::classify::ClassificationSignals;
+use crate::mail::error::MailError;
 use crate::mail::smart_views::{ClassificationRuleInput, SmartViewInput};
 
 const DAY_MS: i64 = 86_400_000;
@@ -219,7 +220,9 @@ fn reminders_detect_needs_action_and_waiting_for_reply_skip_closers_and_support_
     );
 
     // Badge count on Reminders counts total active reminders (including read waiting thread)
-    let views = db.list_smart_views_with_counts("acc_1", now).unwrap();
+    let views = db
+        .list_smart_views_with_counts("acc_1", now, false)
+        .unwrap();
     let rem_view = views
         .iter()
         .find(|v| v.view.id == "builtin:reminders")
@@ -311,4 +314,181 @@ fn reclassify_thread_and_offline_rule_reapply_work_with_persisted_signals() {
     assert_eq!(t2.summary.smart_category, SmartCategory::Newsletters);
     let t1 = db.get_thread("acc_1", "t1").unwrap().unwrap();
     assert_eq!(t1.summary.smart_category, SmartCategory::Notifications);
+}
+
+#[test]
+fn include_hidden_returns_hidden_builtin_views_and_rejects_query_match_type() {
+    let db = MailDb::open_in_memory().expect("db");
+    seed_account(&db, "acc_1");
+
+    assert!(db.delete_smart_view("builtin:invitations").unwrap());
+    let visible = db
+        .list_smart_views_with_counts("acc_1", 100 * DAY_MS, false)
+        .unwrap();
+    assert!(!visible.iter().any(|v| v.view.id == "builtin:invitations"));
+
+    let all = db
+        .list_smart_views_with_counts("acc_1", 100 * DAY_MS, true)
+        .unwrap();
+    let inv = all
+        .iter()
+        .find(|v| v.view.id == "builtin:invitations")
+        .expect("hidden built-in view should appear when include_hidden is true");
+    assert!(inv.view.is_hidden);
+
+    // Unsupported "query" match_type is rejected
+    let err = db
+        .save_classification_rule(&ClassificationRuleInput {
+            id: None,
+            account_id: Some("acc_1".into()),
+            match_type: "query".into(),
+            match_value: "in:inbox".into(),
+            target_category: SmartCategory::Newsletters,
+            source: Some("user".into()),
+            reason: None,
+            enabled: Some(true),
+        })
+        .expect_err("query match_type must be rejected");
+    assert!(matches!(err, MailError::InvalidInput(_)));
+}
+
+#[test]
+fn reminders_backfill_on_upgrade_and_reapply_and_exclude_snoozed_threads() {
+    let db = MailDb::open_in_memory().expect("db");
+    seed_account(&db, "acc_1");
+    seed_mailboxes(&db, "acc_1");
+
+    let now = 100 * DAY_MS;
+    let mut incoming = sample_msg("m1", "t1", now - DAY_MS, "Action needed", "Please confirm");
+    incoming.smart_category = SmartCategory::People;
+    db.upsert_messages_and_rebuild_threads("acc_1", &[incoming])
+        .unwrap();
+
+    // Simulate a pre-upgrade DB where mail_threads exists but mail_thread_reminders is empty.
+    {
+        let conn = db.lock_conn();
+        conn.execute(
+            "DELETE FROM mail_thread_reminders WHERE account_id = 'acc_1'",
+            [],
+        )
+        .unwrap();
+    }
+    db.backfilled_reminder_accounts
+        .lock()
+        .unwrap()
+        .remove("acc_1");
+
+    // First load automatically backfills reminders
+    let items = db
+        .list_smart_view_threads("acc_1", "builtin:reminders", 50, 0, now)
+        .unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].thread.id, "t1");
+
+    // Simulate missing reminders again and verify reapply_classification_rules rebuilds all threads
+    // even when 0 message categories change.
+    {
+        let conn = db.lock_conn();
+        conn.execute(
+            "DELETE FROM mail_thread_reminders WHERE account_id = 'acc_1'",
+            [],
+        )
+        .unwrap();
+    }
+    let changed = db.reapply_classification_rules("acc_1").unwrap();
+    assert_eq!(changed, 0);
+    let after_reapply = db
+        .list_smart_view_threads("acc_1", "builtin:reminders", 50, 0, now)
+        .unwrap();
+    assert_eq!(after_reapply.len(), 1);
+
+    // Snoozing the thread hides it from Reminders while snoozed
+    db.upsert_snooze("acc_1", "t1", now + DAY_MS, now, false, now)
+        .unwrap();
+    let while_snoozed = db
+        .list_smart_view_threads("acc_1", "builtin:reminders", 50, 0, now)
+        .unwrap();
+    assert!(
+        while_snoozed.is_empty(),
+        "snoozed thread must be excluded from needs:action reminders"
+    );
+}
+
+#[test]
+fn search_fts_filtered_honors_category_domain_to_and_needs_action() {
+    let db = MailDb::open_in_memory().expect("db");
+    seed_account(&db, "acc_1");
+    seed_mailboxes(&db, "acc_1");
+
+    let now = crate::mail::db::now_ms();
+    let mut direct = sample_msg(
+        "m_dir",
+        "t_dir",
+        now - DAY_MS,
+        "Project check-in",
+        "Can you review?",
+    );
+    direct.from = vec![EmailAddress {
+        name: Some("Alice".into()),
+        email: "alice@partner.io".into(),
+    }];
+    direct.to = vec![EmailAddress {
+        name: Some("Bob".into()),
+        email: "bob@company.example".into(),
+    }];
+    direct.smart_category = SmartCategory::People;
+
+    let mut news = sample_msg(
+        "m_news",
+        "t_news",
+        now - 2 * DAY_MS,
+        "Weekly News",
+        "Top stories",
+    );
+    news.from = vec![EmailAddress {
+        name: Some("Digest".into()),
+        email: "news@github.com".into(),
+    }];
+    news.smart_category = SmartCategory::Newsletters;
+
+    db.upsert_messages_and_rebuild_threads("acc_1", &[direct, news])
+        .unwrap();
+
+    let newsletters = db
+        .search_fts_filtered("acc_1", "category:newsletters", None, false, false, 20)
+        .unwrap();
+    assert_eq!(
+        newsletters
+            .iter()
+            .map(|t| t.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["t_news"]
+    );
+
+    let needs_action = db
+        .search_fts_filtered("acc_1", "needs:action", None, false, false, 20)
+        .unwrap();
+    assert_eq!(
+        needs_action
+            .iter()
+            .map(|t| t.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["t_dir"]
+    );
+
+    let by_domain = db
+        .search_fts_filtered("acc_1", "domain:github.com", None, false, false, 20)
+        .unwrap();
+    assert_eq!(
+        by_domain.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+        vec!["t_news"]
+    );
+
+    let by_to = db
+        .search_fts_filtered("acc_1", "to:bob@company.example", None, false, false, 20)
+        .unwrap();
+    assert_eq!(
+        by_to.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+        vec!["t_dir"]
+    );
 }

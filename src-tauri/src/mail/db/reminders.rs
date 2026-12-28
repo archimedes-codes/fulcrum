@@ -295,6 +295,61 @@ pub(crate) fn upsert_ai_reminder_enrichment_tx(
 }
 
 impl MailDb {
+    /// One-time upgrade backfill: if an already-synced account has rows in
+    /// `mail_threads` but zero rows in `mail_thread_reminders`, rebuilds all
+    /// thread summaries and reminders once so `Reminders` is populated on first load.
+    pub(super) fn ensure_reminders_backfilled(&self, account_id: &str) -> Result<(), MailError> {
+        if self
+            .backfilled_reminder_accounts
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(account_id)
+        {
+            return Ok(());
+        }
+        let mut conn = self.lock_conn();
+        let has_threads: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM mail_threads WHERE account_id = ?1)",
+                params![account_id],
+                |r| Ok(r.get::<_, i64>(0)? != 0),
+            )
+            .map_err(db_err)?;
+        if !has_threads {
+            return Ok(());
+        }
+        let has_reminders: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM mail_thread_reminders WHERE account_id = ?1)",
+                params![account_id],
+                |r| Ok(r.get::<_, i64>(0)? != 0),
+            )
+            .map_err(db_err)?;
+        if !has_reminders {
+            let tx = conn.transaction().map_err(db_err)?;
+            let thread_ids: Vec<String> = {
+                let mut stmt = tx
+                    .prepare("SELECT id FROM mail_threads WHERE account_id = ?1")
+                    .map_err(db_err)?;
+                let collected = stmt
+                    .query_map(params![account_id], |r| r.get::<_, String>(0))
+                    .map_err(db_err)?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(db_err)?;
+                collected
+            };
+            for thread_id in &thread_ids {
+                crate::mail::db::threads::rebuild_thread_summary_tx(&tx, account_id, thread_id)?;
+            }
+            tx.commit().map_err(db_err)?;
+        }
+        self.backfilled_reminder_accounts
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(account_id.to_string());
+        Ok(())
+    }
+
     pub fn dismiss_thread_reminder(
         &self,
         account_id: &str,

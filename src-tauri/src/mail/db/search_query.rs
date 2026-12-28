@@ -19,6 +19,7 @@
 use crate::mail::types::SmartCategory;
 
 /// Default wait window in days for `is:waiting`.
+#[cfg(test)]
 pub const DEFAULT_WAITING_DAYS: u32 = 3;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -249,6 +250,7 @@ fn parse_date_ms(spec: &str) -> Option<i64> {
     None
 }
 
+#[cfg(test)]
 pub fn parse_mail_query(raw: &str) -> ParsedMailQuery {
     let tokens = tokenize(raw);
     parse_tokens_with_default_waiting(&tokens, DEFAULT_WAITING_DAYS)

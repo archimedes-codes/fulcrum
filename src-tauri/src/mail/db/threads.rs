@@ -149,9 +149,10 @@ impl MailDb {
     }
 
     /// Structured local search over `mail_messages_fts` + `mail_threads`.
-    /// Supports operators (`from:`, `subject:`, `in:`, `has:attachment`,
-    /// `is:unread`, `is:starred`, `after:`, `before:`, `-word`, `OR`) and
-    /// optional Trash/Spam exclusion.
+    /// Supports operators (`from:`, `subject:`, `in:`, `category:`, `-category:`,
+    /// `to:`, `domain:`, `needs:action`, `is:waiting`, `waiting:<N>d`,
+    /// `has:attachment`, `is:unread`, `is:starred`, `after:`, `before:`, `-word`,
+    /// `OR`) and optional Trash/Spam exclusion.
     pub fn search_fts_filtered(
         &self,
         account_id: &str,
@@ -161,48 +162,25 @@ impl MailDb {
         include_trash_and_spam: bool,
         limit: u32,
     ) -> Result<Vec<MailThreadSummary>, MailError> {
-        let parsed = super::search_query::parse_mail_query(query);
-        if parsed.is_empty() {
+        let conn = self.lock_conn();
+        let default_waiting = super::reminders::effective_waiting_reminder_days(&conn);
+        let branches = super::search_query::parse_mail_query_branches_with_default_waiting(
+            query,
+            default_waiting,
+        );
+        if branches.is_empty() {
             return Ok(Vec::new());
         }
 
-        let conn = self.lock_conn();
-
-        // Resolve `in:<name_or_role>` filters against the account's mailboxes.
-        let mut resolved_in_groups: Vec<Vec<String>> = Vec::new();
-        for target in &parsed.in_mailboxes {
-            let alt_role = match target.as_str() {
-                "spam" => "junk",
-                "junk" => "spam",
-                other => other,
-            };
-            let mut mb_stmt = conn
-                .prepare(
-                    "SELECT id FROM mail_mailboxes
-                     WHERE account_id = ?1
-                       AND (LOWER(name) = ?2
-                            OR LOWER(COALESCE(role, '')) = ?2
-                            OR LOWER(COALESCE(role, '')) = ?3)",
-                )
-                .map_err(db_err)?;
-            let ids: Vec<String> = mb_stmt
-                .query_map(params![account_id, target, alt_role], |r| {
-                    r.get::<_, String>(0)
-                })
-                .map_err(db_err)?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(db_err)?;
-            if ids.is_empty() {
-                return Ok(Vec::new());
-            }
-            resolved_in_groups.push(ids);
-        }
-
+        let now = super::now_ms();
+        let exclude_trash = !include_trash_and_spam && mailbox_id.is_none();
         let mut sql = String::new();
-        let mut values: Vec<rusqlite::types::Value> = Vec::new();
-        values.push(rusqlite::types::Value::Text(account_id.to_string()));
+        let mut values: Vec<rusqlite::types::Value> =
+            vec![rusqlite::types::Value::Text(account_id.to_string())];
+        let ranked_fts = branches.len() == 1 && branches[0].fts_match.is_some();
 
-        if let Some(fts_match) = &parsed.fts_match {
+        if ranked_fts {
+            let fts_match = branches[0].fts_match.as_ref().unwrap();
             values.push(rusqlite::types::Value::Text(fts_match.clone()));
             let match_idx = values.len();
             sql.push_str(&format!(
@@ -223,6 +201,16 @@ impl MailDb {
                  JOIN hits ON hits.thread_id = t.id
                  WHERE t.account_id = ?1"
             ));
+            let pred = super::smart_views::build_branch_predicate(
+                &conn,
+                account_id,
+                &branches[0],
+                now,
+                false,
+                exclude_trash,
+                &mut values,
+            )?;
+            sql.push_str(&format!(" AND {pred}"));
         } else {
             sql.push_str(
                 "SELECT t.id, t.account_id, t.subject, t.snippet, t.participants_json,
@@ -231,6 +219,18 @@ impl MailDb {
                  FROM mail_threads t
                  WHERE t.account_id = ?1",
             );
+            let Some(where_expr) = super::smart_views::build_branches_where(
+                &conn,
+                account_id,
+                &branches,
+                now,
+                exclude_trash,
+                &mut values,
+            )?
+            else {
+                return Ok(Vec::new());
+            };
+            sql.push_str(&format!(" AND {where_expr}"));
         }
 
         if let Some(mb_id) = mailbox_id {
@@ -241,68 +241,13 @@ impl MailDb {
             ));
         }
 
-        for group in &resolved_in_groups {
-            let mut placeholders = Vec::with_capacity(group.len());
-            for id in group {
-                values.push(rusqlite::types::Value::Text(id.clone()));
-                placeholders.push(format!("?{}", values.len()));
-            }
-            sql.push_str(&format!(
-                " AND EXISTS (SELECT 1 FROM json_each(t.mailbox_ids_json) WHERE value IN ({}))",
-                placeholders.join(", ")
-            ));
-        }
-
-        if !include_trash_and_spam && mailbox_id.is_none() && parsed.in_mailboxes.is_empty() {
-            sql.push_str(
-                " AND NOT EXISTS (
-                     SELECT 1 FROM json_each(t.mailbox_ids_json) je
-                     JOIN mail_mailboxes m ON m.account_id = t.account_id AND m.id = je.value
-                     WHERE LOWER(COALESCE(m.role, '')) IN ('trash', 'junk', 'spam')
-                 )",
-            );
-        }
-
-        if unseen_only || parsed.is_unread == Some(true) {
+        if unseen_only {
             sql.push_str(" AND t.unread_count > 0");
-        } else if parsed.is_unread == Some(false) {
-            sql.push_str(" AND t.unread_count = 0");
-        }
-
-        if parsed.has_attachment {
-            sql.push_str(" AND t.has_attachments != 0");
-        }
-
-        if parsed.is_starred {
-            sql.push_str(" AND t.is_flagged != 0");
-        }
-
-        if let Some(after_ms) = parsed.after_ms {
-            values.push(rusqlite::types::Value::Integer(after_ms));
-            let idx = values.len();
-            sql.push_str(&format!(" AND t.last_received_at >= ?{idx}"));
-        }
-
-        if let Some(before_ms) = parsed.before_ms {
-            values.push(rusqlite::types::Value::Integer(before_ms));
-            let idx = values.len();
-            sql.push_str(&format!(" AND t.last_received_at < ?{idx}"));
-        }
-
-        if let Some(fts_exclude) = &parsed.fts_exclude {
-            values.push(rusqlite::types::Value::Text(fts_exclude.clone()));
-            let idx = values.len();
-            sql.push_str(&format!(
-                " AND NOT EXISTS (
-                     SELECT 1 FROM mail_messages_fts
-                     WHERE account_id = ?1 AND thread_id = t.id AND mail_messages_fts MATCH ?{idx}
-                 )"
-            ));
         }
 
         values.push(rusqlite::types::Value::Integer(i64::from(limit)));
         let limit_idx = values.len();
-        if parsed.fts_match.is_some() {
+        if ranked_fts {
             sql.push_str(&format!(
                 " ORDER BY hits.best_rank ASC, t.last_received_at DESC LIMIT ?{limit_idx}"
             ));

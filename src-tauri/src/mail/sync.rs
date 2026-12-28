@@ -1,7 +1,7 @@
 //! Background sync workers (SSE push + 5-minute safety poll + outbox delivery),
 //! `MailService` sync/outbox execution, and raw-message ingest pipeline.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -224,14 +224,6 @@ impl MailService {
         full_resync: bool,
         settings: &MailSettings,
     ) -> Result<(usize, usize, i64), MailError> {
-        let mut thread_list_ids: HashMap<String, Vec<String>> = HashMap::new();
-        for raw in &delta.upserted_messages {
-            let entry = thread_list_ids.entry(raw.thread_id.clone()).or_default();
-            if let Some(list_id) = raw.list_id.as_ref().filter(|s| !s.trim().is_empty()) {
-                entry.push(list_id.clone());
-            }
-        }
-
         let ingested_pairs = crate::mail::smart_views::ingest_raw_messages_with_rules(
             self.db(),
             account_id,

@@ -880,7 +880,7 @@ describe("MailThreadList Smart View & Reminders", () => {
           thread: makeThread("t_need"),
           reminder: {
             kind: "needs_action",
-            summary: null,
+            summary: "Confirm Thursday meeting time",
             dueAtMs: null,
             lastMessageId: "m1",
             updatedAtMs: 1000,
@@ -907,6 +907,9 @@ describe("MailThreadList Smart View & Reminders", () => {
     expect(screen.getByTestId("mail-reminder-pill-t_need").textContent).toContain(
       "Needs reply",
     );
+    expect(
+      screen.getByTestId("mail-reminder-summary-t_need").textContent,
+    ).toContain("Confirm Thursday meeting time");
     expect(screen.getByTestId("mail-reminder-pill-t_wait").textContent).toContain(
       "Waiting 4d",
     );

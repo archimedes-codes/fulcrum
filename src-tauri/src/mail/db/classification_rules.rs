@@ -71,7 +71,7 @@ impl MailDb {
         let match_type = input.match_type.trim();
         if !matches!(
             match_type,
-            "sender_email" | "sender_domain" | "list_id" | "subject_contains" | "query"
+            "sender_email" | "sender_domain" | "list_id" | "subject_contains"
         ) {
             return Err(MailError::InvalidInput(format!(
                 "unsupported rule match_type `{match_type}`"
@@ -204,8 +204,10 @@ impl MailDb {
     }
 
     /// Re-evaluates all locally stored messages for `account_id` against the
-    /// current rule set + persisted `headers_json` signals and rebuilds any
-    /// thread whose category changed. Returns the number of updated messages.
+    /// current rule set + persisted `headers_json` signals and rebuilds all
+    /// thread summaries and reminders for the account so legacy rollups and
+    /// `mail_thread_reminders` are always repaired. Returns the number of
+    /// messages whose category changed.
     pub fn reapply_classification_rules(&self, account_id: &str) -> Result<usize, MailError> {
         let rules = self.list_classification_rules(Some(account_id))?;
         let mut conn = self.lock_conn();
@@ -248,9 +250,10 @@ impl MailDb {
             collected
         };
 
-        let mut affected_threads = BTreeSet::new();
+        let mut all_threads = BTreeSet::new();
         let mut updated_count = 0usize;
         for row in rows {
+            all_threads.insert(row.thread_id.clone());
             let from_addrs: Vec<EmailAddress> =
                 serde_json::from_str(&row.from_json).unwrap_or_default();
             let from_email = from_addrs.first().map(|a| a.email.as_str()).unwrap_or("");
@@ -272,12 +275,11 @@ impl MailDb {
                     params![account_id, &row.id, new_cat_str],
                 )
                 .map_err(db_err)?;
-                affected_threads.insert(row.thread_id);
                 updated_count += 1;
             }
         }
 
-        for thread_id in &affected_threads {
+        for thread_id in &all_threads {
             rebuild_thread_summary_tx(&tx, account_id, thread_id)?;
         }
         tx.commit().map_err(db_err)?;

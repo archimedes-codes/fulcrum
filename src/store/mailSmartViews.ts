@@ -13,6 +13,8 @@ import {
   mailSaveSmartView,
   type ClassificationRule,
   type ClassificationRuleInput,
+  type Mailbox,
+  type MailMutation,
   type MailThreadSummary,
   type RuleSuggestion,
   type SmartCategory,
@@ -22,13 +24,15 @@ import {
   type SmartViewWithCount,
 } from "../lib/tauri";
 import { useMail } from "./mail";
-import { createActionNotice } from "./mailOptimistic";
+import { createActionNotice } from "./mailDefaults";
+import { updateSummary } from "./mailSearchSummary";
 import { useMailSnooze } from "./mailSnooze";
 
 const PAGE_SIZE = 50;
 
 export interface MailSmartViewsState {
   views: SmartViewWithCount[];
+  allViews: SmartViewWithCount[];
   rules: ClassificationRule[];
   rulesLoading: boolean;
   activeSmartViewId: string | null;
@@ -38,6 +42,7 @@ export interface MailSmartViewsState {
   loading: boolean;
   error: string | null;
   loadViews: (accountId: string) => Promise<void>;
+  loadAllViews: (accountId: string) => Promise<void>;
   loadRules: (accountId?: string | null) => Promise<void>;
   selectSmartView: (accountId: string, viewId: string) => Promise<void>;
   loadMoreSmartViewThreads: () => Promise<void>;
@@ -72,6 +77,7 @@ const CATEGORY_LABELS: Record<SmartCategory, string> = {
 
 export const useMailSmartViews = create<MailSmartViewsState>((set, get) => ({
   views: [],
+  allViews: [],
   rules: [],
   rulesLoading: false,
   activeSmartViewId: null,
@@ -106,12 +112,25 @@ export const useMailSmartViews = create<MailSmartViewsState>((set, get) => ({
     }
   },
 
+  loadAllViews: async (accountId) => {
+    try {
+      const allViews = await mailListSmartViews(accountId, true);
+      if (useMail.getState().activeAccountId !== accountId) return;
+      set({ allViews });
+    } catch (err) {
+      set({ error: describeIpcError(err) });
+    }
+  },
+
   selectSmartView: async (accountId, viewId) => {
     useMailSnooze.getState().setSnoozedViewActive(false);
-    // Clear any active search results so the Smart View renders immediately.
-    if (useMail.getState().searchResults !== null) {
-      useMail.setState({ searchResults: null, searchQuery: "" });
-    }
+    // Clear any stale folder selection and search results so Smart View triage
+    // and search isolation are never scoped to a previous mailbox.
+    useMail.setState({
+      activeMailboxId: null,
+      searchResults: null,
+      searchQuery: "",
+    });
     set({
       activeSmartViewId: viewId,
       loading: true,
@@ -223,6 +242,9 @@ export const useMailSmartViews = create<MailSmartViewsState>((set, get) => ({
       const accountId = useMail.getState().activeAccountId;
       if (accountId) {
         await get().loadViews(accountId);
+        if (get().allViews.length > 0) {
+          await get().loadAllViews(accountId);
+        }
         if (get().activeSmartViewId === saved.id) {
           await get().selectSmartView(accountId, saved.id);
         }
@@ -249,6 +271,9 @@ export const useMailSmartViews = create<MailSmartViewsState>((set, get) => ({
         const accountId = useMail.getState().activeAccountId;
         if (accountId) {
           await get().loadViews(accountId);
+          if (get().allViews.length > 0) {
+            await get().loadAllViews(accountId);
+          }
         }
         useMail.setState({
           actionNotice: createActionNotice("Smart View removed"),
@@ -464,3 +489,64 @@ export const useMailSmartViews = create<MailSmartViewsState>((set, get) => ({
     }
   },
 }));
+
+export interface SmartViewOptimisticResult {
+  viewId: string;
+  removed: boolean;
+  replacementThreadId: string | null;
+  prevThreads: SmartViewThreadItem[];
+}
+
+export function applySmartViewOptimisticPatch(
+  targetThreadId: string,
+  mutation: MailMutation,
+  activeThreadId: string | null,
+  mailboxes: readonly Mailbox[],
+): SmartViewOptimisticResult | null {
+  const svState = useMailSmartViews.getState();
+  if (svState.activeSmartViewId === null) return null;
+  const prevThreads = svState.threads;
+  const removes =
+    mutation.kind === "archive" ||
+    mutation.kind === "trash" ||
+    (mutation.kind === "junk" && mutation.junk) ||
+    (mutation.kind === "moveToMailbox" &&
+      mailboxes.some(
+        (mb) =>
+          mb.id === mutation.mailboxId &&
+          ["trash", "junk", "spam"].includes(mb.role?.toLowerCase() ?? ""),
+      ));
+
+  if (removes) {
+    const oldIdx = prevThreads.findIndex((i) => i.thread.id === targetThreadId);
+    const nextThreads = prevThreads.filter(
+      (i) => i.thread.id !== targetThreadId,
+    );
+    const replacement =
+      activeThreadId === targetThreadId
+        ? oldIdx >= 0
+          ? (nextThreads[oldIdx] ?? nextThreads[oldIdx - 1] ?? null)
+          : (nextThreads[0] ?? null)
+        : null;
+    useMailSmartViews.setState({ threads: nextThreads });
+    return {
+      viewId: svState.activeSmartViewId,
+      removed: true,
+      replacementThreadId: replacement?.thread.id ?? null,
+      prevThreads,
+    };
+  }
+
+  const nextThreads = prevThreads.map((item) =>
+    item.thread.id === targetThreadId
+      ? { ...item, thread: updateSummary(item.thread, mutation) }
+      : item,
+  );
+  useMailSmartViews.setState({ threads: nextThreads });
+  return {
+    viewId: svState.activeSmartViewId,
+    removed: false,
+    replacementThreadId: null,
+    prevThreads,
+  };
+}

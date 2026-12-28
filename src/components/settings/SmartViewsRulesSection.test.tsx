@@ -83,6 +83,8 @@ function seedStores(overrides: {
 } = {}) {
   const saveSettings = vi.fn().mockResolvedValue(undefined);
   const loadViews = vi.fn().mockResolvedValue(undefined);
+  const loadAllViews = vi.fn().mockResolvedValue(undefined);
+  const refreshForAccount = vi.fn().mockResolvedValue(undefined);
   const loadRules = vi.fn().mockResolvedValue(undefined);
   const saveSmartView = vi.fn().mockResolvedValue(null);
   const deleteSmartView = vi.fn().mockResolvedValue(true);
@@ -99,11 +101,15 @@ function seedStores(overrides: {
     saveSettings,
   });
 
+  const seededViews = overrides.views ?? [VIEW_REMINDERS, VIEW_CUSTOM];
   useMailSmartViews.setState({
     ...useMailSmartViews.getInitialState(),
-    views: overrides.views ?? [VIEW_REMINDERS, VIEW_CUSTOM],
+    views: seededViews.filter((v) => !v.isHidden),
+    allViews: seededViews,
     rules: overrides.rules ?? [RULE_USER, RULE_APPROVED, RULE_LEARNED],
     loadViews,
+    loadAllViews,
+    refreshForAccount,
     loadRules,
     saveSmartView,
     deleteSmartView,
@@ -115,6 +121,8 @@ function seedStores(overrides: {
   return {
     saveSettings,
     loadViews,
+    loadAllViews,
+    refreshForAccount,
     loadRules,
     saveSmartView,
     deleteSmartView,
@@ -133,9 +141,12 @@ afterEach(() => {
 });
 
 describe("SmartViewsRulesSection", () => {
-  it("renders all indexed data-setting-id anchors and updates waiting window, learn-once switch, and reapply", () => {
-    const { saveSettings, reapplyRules } = seedStores();
+  it("renders all indexed data-setting-id anchors and updates waiting window, learn-once switch, and reapply", async () => {
+    const { saveSettings, reapplyRules, refreshForAccount, loadAllViews } =
+      seedStores();
     render(<SmartViewsRulesSection />);
+
+    expect(loadAllViews).toHaveBeenCalledWith("acc-1");
 
     for (const id of [
       "smart-views.waiting-days",
@@ -157,6 +168,8 @@ describe("SmartViewsRulesSection", () => {
     expect(saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({ waitingReminderDays: 5 }),
     );
+    await Promise.resolve();
+    expect(refreshForAccount).toHaveBeenCalledWith("acc-1");
 
     const learnSwitch = screen.getByRole("switch", {
       name: "Learn-once AI classifier",
@@ -171,11 +184,25 @@ describe("SmartViewsRulesSection", () => {
     expect(reapplyRules).toHaveBeenCalledWith("acc-1");
   });
 
-  it("renders Smart Views and grouped Learned Rules with toggle and delete actions", () => {
-    const { deleteSmartView, toggleRule, deleteRule } = seedStores();
+  it("renders Smart Views (hiding Delete on built-ins and showing hidden built-ins) and grouped Learned Rules", () => {
+    const hiddenBuiltin: SmartViewWithCount = {
+      ...VIEW_REMINDERS,
+      id: "builtin:invitations",
+      name: "Invitations",
+      isHidden: true,
+    };
+    const { deleteSmartView, toggleRule, deleteRule } = seedStores({
+      views: [VIEW_REMINDERS, hiddenBuiltin, VIEW_CUSTOM],
+    });
     render(<SmartViewsRulesSection />);
 
     expect(screen.getByText("Reminders")).toBeTruthy();
+    expect(screen.getByText("Invitations")).toBeTruthy();
+    expect(
+      screen.getByRole("switch", { name: "Show Invitations" }).getAttribute("aria-checked"),
+    ).toBe("false");
+    expect(screen.queryByRole("button", { name: "Delete Reminders" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete Invitations" })).toBeNull();
     expect(screen.getByText("GitHub")).toBeTruthy();
     expect(screen.getByText("Your rules (1)")).toBeTruthy();
     expect(screen.getByText("AI-approved (1)")).toBeTruthy();
