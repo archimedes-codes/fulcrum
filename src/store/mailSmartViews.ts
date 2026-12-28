@@ -498,11 +498,12 @@ export interface SmartViewOptimisticResult {
 }
 
 export function applySmartViewOptimisticPatch(
-  targetThreadId: string,
+  targetThreadId: string | null | undefined,
   mutation: MailMutation,
   activeThreadId: string | null,
   mailboxes: readonly Mailbox[],
 ): SmartViewOptimisticResult | null {
+  if (!targetThreadId) return null;
   const svState = useMailSmartViews.getState();
   if (svState.activeSmartViewId === null) return null;
   const prevThreads = svState.threads;
@@ -549,4 +550,17 @@ export function applySmartViewOptimisticPatch(
     replacementThreadId: null,
     prevThreads,
   };
+}
+
+export function refreshActiveSmartViewIfOpen(accountId: string): void {
+  const sv = useMailSmartViews.getState();
+  if (sv.activeSmartViewId !== null) void sv.refreshForAccount(accountId);
+}
+
+export function rollbackSmartViewPatch(
+  svPatch: SmartViewOptimisticResult | null,
+): void {
+  if (svPatch && useMailSmartViews.getState().activeSmartViewId === svPatch.viewId) {
+    useMailSmartViews.setState({ threads: svPatch.prevThreads });
+  }
 }

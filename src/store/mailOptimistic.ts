@@ -18,10 +18,7 @@ import {
   type MailSmartFilter,
 } from "../lib/mailPaging";
 import { useMailUndo } from "./mailUndo";
-import {
-  applySmartViewOptimisticPatch,
-  useMailSmartViews,
-} from "./mailSmartViews";
+import { applySmartViewOptimisticPatch, refreshActiveSmartViewIfOpen, rollbackSmartViewPatch } from "./mailSmartViews";
 import {
   updateSearchSummary,
   updateSummary,
@@ -369,14 +366,7 @@ export function markThreadReadOnView(
       mailboxes: patch.mailboxes,
       activeThread: patch.activeThread,
     });
-    if (useMailSmartViews.getState().activeSmartViewId !== null) {
-      applySmartViewOptimisticPatch(
-        threadId,
-        { kind: "markSeen", seen: true },
-        threadId,
-        cur.mailboxes,
-      );
-    }
+    applySmartViewOptimisticPatch(threadId, { kind: "markSeen", seen: true }, threadId, cur.mailboxes);
     void mailMutateMessages(accountId, unreadIds, {
       kind: "markSeen",
       seen: true,
@@ -553,15 +543,7 @@ export async function executeOptimisticMutation(
     params.targetThreadId,
     params.mutation,
   );
-  const svPatch =
-    state.searchResults === null && params.targetThreadId
-      ? applySmartViewOptimisticPatch(
-          params.targetThreadId,
-          params.mutation,
-          state.activeThreadId,
-          state.mailboxes,
-        )
-      : null;
+  const svPatch = state.searchResults === null ? applySmartViewOptimisticPatch(params.targetThreadId, params.mutation, state.activeThreadId, state.mailboxes) : null;
   if (svPatch?.removed && state.activeThreadId === params.targetThreadId) {
     patch.activeThreadId = svPatch.replacementThreadId;
     patch.activeThread = null;
@@ -622,9 +604,7 @@ export async function executeOptimisticMutation(
             listVersion: latest.listVersion + 1,
           });
         }
-        if (useMailSmartViews.getState().activeSmartViewId !== null) {
-          void useMailSmartViews.getState().refreshForAccount(activeAccountId);
-        }
+        refreshActiveSmartViewIfOpen(activeAccountId);
       },
     });
   } else {
@@ -714,18 +694,11 @@ export async function executeOptimisticMutation(
         refreshedThread,
       );
     }
-    if (useMailSmartViews.getState().activeSmartViewId !== null) {
-      void useMailSmartViews.getState().refreshForAccount(activeAccountId);
-    }
+    refreshActiveSmartViewIfOpen(activeAccountId);
   };
 
   const rollbackOp = async (errorMessage: string | null): Promise<void> => {
-    if (
-      svPatch &&
-      useMailSmartViews.getState().activeSmartViewId === svPatch.viewId
-    ) {
-      useMailSmartViews.setState({ threads: svPatch.prevThreads });
-    }
+    rollbackSmartViewPatch(svPatch);
     if (useMailUndo.getState().pending?.noticeId === notice.id) {
       useMailUndo.getState().clear();
     }
