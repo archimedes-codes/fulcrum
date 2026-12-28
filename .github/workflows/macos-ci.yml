@@ -9,6 +9,26 @@ on:
     types: [submitted]
 
 jobs:
+  review-payload-diagnostic:
+    name: Review payload diagnostic
+    if: github.event_name == 'pull_request_review'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Print the review payload fields
+        env:
+          EVENT_JSON: ${{ toJSON(github.event) }}
+        run: |
+          printf '%s\n' "$EVENT_JSON" | jq '{
+            action: .action,
+            review: .review,
+            pull_request: {
+              head_sha: .pull_request.head.sha,
+              head_repo: .pull_request.head.repo.full_name,
+              base_repo: .pull_request.base.repo.full_name
+            },
+            repository: .repository.full_name
+          }'
+
   lint-test-build-macos:
     name: Lint, test, and build (macos-latest)
     runs-on: blacksmith-6vcpu-macos-26
