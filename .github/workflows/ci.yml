@@ -23,6 +23,10 @@ on:
     # Omitting `edited` and `labeled` ensures routine PR description updates or
     # unrelated labels never cancel and restart an in-flight CI run.
     types: [opened, synchronize, reopened]
+  pull_request_review:
+    # A submitted review starts only the approved macOS leg. The other jobs
+    # explicitly skip review events so they do not duplicate their normal runs.
+    types: [submitted]
 
 # WHAT THIS BLOCK WAS BUILT FOR, AND WHAT IT MEASURED — the duplicate it was
 # blamed with is now closed above, by the trigger filter, not by anything in here.
@@ -78,17 +82,20 @@ jobs:
     # Regular PRs run Linux only (`ubuntu-latest`) for fast, cheap feedback.
     # Release PRs (branch `release/*` or `release-*`, `release` label, or title
     # starting with `chore: bump version` / `release:`) and `main` pushes run
-    # the full 3-OS suite using the logical names `ubuntu-latest`,
-    # `windows-latest`, and `macos-latest`. `release.yml` independently builds
-    # all shipping platforms on release tags.
+    # the full Ubuntu/Windows suite using the logical names `ubuntu-latest` and
+    # `windows-latest`. The macOS leg is the separate `lint-test-build-macos` job
+    # below. `release.yml` independently builds all shipping platforms on release
+    # tags.
     # Keep `matrix.os` as the logical name: required checks and artifact names
-    # use it. Only the physical macOS runner changes; Linux and Windows retain
-    # their existing labels. There is no second provider or fallback leg.
-    runs-on: ${{ matrix.os == 'macos-latest' && 'blacksmith-6vcpu-macos-26' || matrix.os }}
+    # use it. Linux and Windows retain their existing labels.
+    # Review events are handled only by the approved macOS leg below; skipping
+    # them here prevents duplicate Ubuntu/Windows jobs.
+    if: github.event_name != 'pull_request_review'
+    runs-on: ${{ matrix.os }}
     strategy:
-      # One platform's red must not cancel the other two: a Windows-only
-      # compile error hiding a macOS-only one costs a second full round-trip
-      # to discover, which is the slowest possible way to read the list.
+      # One platform's red must not cancel the other: a Windows-only compile
+      # error hiding an Ubuntu-only one costs a second full round-trip to discover,
+      # which is the slowest possible way to read the list.
       fail-fast: false
       matrix:
         os: >-
@@ -106,11 +113,11 @@ jobs:
                 )
               )
             )
-            && fromJSON('["ubuntu-latest","windows-latest","macos-latest"]')
+            && fromJSON('["ubuntu-latest","windows-latest"]')
             || fromJSON('["ubuntu-latest"]')
           }}
 
-    steps:
+    steps: &ci-platform-steps
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -459,6 +466,36 @@ jobs:
       - name: pnpm build
         run: pnpm build
 
+  lint-test-build-macos:
+    name: Lint, test, and build (macos-latest)
+    runs-on: blacksmith-6vcpu-macos-26
+    # Run on main-branch pushes, when a PR is first opened, and when a reviewer
+    # approves the current PR head. Other PR lifecycle actions, unapproved
+    # reviews, and reviews of an older commit do not run this job. The former
+    # environment approval gate is no longer used.
+    if: >-
+      ${{
+        github.event_name == 'push'
+        || (
+          github.event_name == 'pull_request'
+          && github.event.action == 'opened'
+        )
+        || (
+          github.event_name == 'pull_request_review'
+          && github.event.action == 'submitted'
+          && github.event.review.state == 'approved'
+          && github.event.review.commit_id == github.event.pull_request.head.sha
+        )
+      }}
+    strategy:
+      # Keep the macOS leg independent of the Ubuntu/Windows legs.
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+    # The anchored sequence is intentionally shared verbatim: per-step
+    # `timeout-minutes`, `failure()`, and `steps.*` behavior stay unchanged.
+    steps: *ci-platform-steps
+
   # The version lives in three files (package.json, src-tauri/Cargo.toml,
   # src-tauri/tauri.conf.json) and no build step ties them together, so the
   # disagreement this job catches would otherwise surface as a shipped bundle
@@ -468,14 +505,17 @@ jobs:
   #
   # THE PREMISE CHANGED once, and honestly: the rquickjs allocator guard below
   # does need cargo, so this job now installs the pinned toolchain — scoped to
-  # that one step group rather than moved into the matrix job, because the guard
+  # that one step group rather than moved into either CI build job, because the guard
   # is still a shell script whose proof-of-failure is a fixture, and the version
-  # steps above keep their original cost. The guard could not go in
-  # `lint-test-build` instead: that job runs on three OSes, and a dependency-graph
+  # steps above keep their original cost. The guard could not go in either build job
+  # instead: together they run on three OSes, and a dependency-graph
   # fact is the same on all three, so it would pay three cold compiles to learn
   # one answer.
   scripts:
     name: Shell scripts
+    # Review events run only the approved macOS leg, so do not duplicate these
+    # shell checks there.
+    if: github.event_name != 'pull_request_review'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -488,13 +528,10 @@ jobs:
       # A red build gets fixed; a name that never appears gets noticed by nobody.
       #
       # WHAT IT IS: an assertion on the SHAPE of the emitted name — the job-name
-      # template `lint-test-build` carries, which expands to the macOS leg's
-      # required-check name. It is NOT the per-OS static-name guard. GitHub has no
-      # per-matrix-entry job `name`, so truly static names need three explicit
-      # jobs sharing a composite action — a refactor of a 370-line step list. That
-      # refactor was DECLINED, not escalated, and this is the shape it was declined
-      # in favour of: race-free, needs no token, no `permissions:` grant and no
-      # `needs:`.
+      # template in `lint-test-build`, whose per-OS matrix names provide the
+      # Ubuntu/Windows required-check names. The separate macOS job has the
+      # static name `Lint, test, and build (macos-latest)`. The static-name part
+      # of this guard is intentionally unchanged by the review-trigger behavior.
       #
       # Static on purpose. A live `gh run view` / `check-runs` query cannot do this
       # job: after a green matrix the name is trivially present (vacuous), and
@@ -560,11 +597,11 @@ jobs:
       # `docs/features/macos-cfg-known-gaps.md` §7 and are re-run by hand before
       # any change to the assertion.
       #
-      # WHAT IT STILL DOES NOT CATCH: a rename of the MATRIX VALUE moves the
-      # required context string too, and this guard only pins the template. Nor
-      # does it catch a mutation that moves the job name off the four-space
-      # `name:` position, where the anchors cannot see it. It is a shape guard over
-      # one line of one file.
+      # WHAT IT STILL DOES NOT CATCH: a rename of the non-macOS MATRIX VALUE moves
+      # its required context string too, and the separate static macOS name is not
+      # asserted by this template guard. Nor does it catch a mutation that moves
+      # a job name off the four-space `name:` position, where the anchors cannot
+      # see it. It is a shape guard over one line of one file.
       - name: The required status check's name is still emitted
         run: |
           set -euo pipefail
