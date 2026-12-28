@@ -821,6 +821,15 @@ pub fn run() {
             commands::mail::snooze::mail_snooze_thread,
             commands::mail::snooze::mail_unsnooze_thread,
             commands::mail::snooze::mail_list_snoozes,
+            commands::mail::smart_views::mail_list_smart_views,
+            commands::mail::smart_views::mail_save_smart_view,
+            commands::mail::smart_views::mail_delete_smart_view,
+            commands::mail::smart_views::mail_list_smart_view_threads,
+            commands::mail::smart_views::mail_list_classification_rules,
+            commands::mail::smart_views::mail_save_classification_rule,
+            commands::mail::smart_views::mail_delete_classification_rule,
+            commands::mail::smart_views::mail_reclassify_thread,
+            commands::mail::smart_views::mail_dismiss_thread_reminder,
         ])
         .setup(|app| {
             // The on-disk dirs are named `fulcrum` (NOT the bundle

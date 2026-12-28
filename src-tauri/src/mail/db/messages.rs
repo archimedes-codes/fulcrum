@@ -4,6 +4,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use rusqlite::{params, OptionalExtension, Transaction};
 
+use crate::mail::classify::ClassificationSignals;
 use crate::mail::db::accounts::MailSyncState;
 use crate::mail::db::rows::{load_message_attachments, read_message_row};
 use crate::mail::db::threads::rebuild_thread_summary_tx;
@@ -102,11 +103,33 @@ impl MailDb {
         account_id: &str,
         messages: &[MailMessage],
     ) -> Result<(), MailError> {
+        let items: Vec<(&MailMessage, Option<&ClassificationSignals>)> =
+            messages.iter().map(|m| (m, None)).collect();
+        self.upsert_messages_with_signals_inner(account_id, &items)
+    }
+
+    /// Transactionally upserts `(message, signals)` pairs so `headers_json`
+    /// retains classification signals for offline rule re-evaluation.
+    pub fn upsert_messages_with_signals_and_rebuild_threads(
+        &self,
+        account_id: &str,
+        items: &[(MailMessage, ClassificationSignals)],
+    ) -> Result<(), MailError> {
+        let refs: Vec<(&MailMessage, Option<&ClassificationSignals>)> =
+            items.iter().map(|(m, s)| (m, Some(s))).collect();
+        self.upsert_messages_with_signals_inner(account_id, &refs)
+    }
+
+    fn upsert_messages_with_signals_inner(
+        &self,
+        account_id: &str,
+        items: &[(&MailMessage, Option<&ClassificationSignals>)],
+    ) -> Result<(), MailError> {
         let mut conn = self.lock_conn();
         let tx = conn.transaction().map_err(db_err)?;
         let mut affected_threads = BTreeSet::new();
 
-        for msg in messages {
+        for (msg, signals) in items {
             let prev_thread: Option<String> = tx
                 .query_row(
                     "SELECT thread_id FROM mail_messages WHERE account_id = ?1 AND id = ?2",
@@ -119,7 +142,7 @@ impl MailDb {
                 affected_threads.insert(old_tid);
             }
             affected_threads.insert(msg.thread_id.clone());
-            upsert_message_tx(&tx, account_id, msg)?;
+            upsert_message_with_signals_tx(&tx, account_id, msg, *signals)?;
         }
 
         for thread_id in &affected_threads {
@@ -226,6 +249,30 @@ impl MailDb {
         messages: &[MailMessage],
         sync_state: &MailSyncState,
     ) -> Result<(), MailError> {
+        let items: Vec<(&MailMessage, Option<&ClassificationSignals>)> =
+            messages.iter().map(|m| (m, None)).collect();
+        self.replace_account_sync_cache_inner(account_id, mailboxes, &items, sync_state)
+    }
+
+    pub fn replace_account_sync_cache_with_signals(
+        &self,
+        account_id: &str,
+        mailboxes: &[Mailbox],
+        items: &[(MailMessage, ClassificationSignals)],
+        sync_state: &MailSyncState,
+    ) -> Result<(), MailError> {
+        let refs: Vec<(&MailMessage, Option<&ClassificationSignals>)> =
+            items.iter().map(|(m, s)| (m, Some(s))).collect();
+        self.replace_account_sync_cache_inner(account_id, mailboxes, &refs, sync_state)
+    }
+
+    fn replace_account_sync_cache_inner(
+        &self,
+        account_id: &str,
+        mailboxes: &[Mailbox],
+        items: &[(&MailMessage, Option<&ClassificationSignals>)],
+        sync_state: &MailSyncState,
+    ) -> Result<(), MailError> {
         let mut conn = self.lock_conn();
         let tx = conn.transaction().map_err(db_err)?;
         tx.execute(
@@ -254,9 +301,9 @@ impl MailDb {
         }
 
         let mut affected_threads = BTreeSet::new();
-        for msg in messages {
+        for (msg, signals) in items {
             affected_threads.insert(msg.thread_id.clone());
-            upsert_message_tx(&tx, account_id, msg)?;
+            upsert_message_with_signals_tx(&tx, account_id, msg, *signals)?;
         }
         for thread_id in &affected_threads {
             rebuild_thread_summary_tx(&tx, account_id, thread_id)?;
@@ -493,10 +540,11 @@ fn upsert_mailbox_tx(
     Ok(())
 }
 
-fn upsert_message_tx(
+pub(super) fn upsert_message_with_signals_tx(
     tx: &Transaction<'_>,
     account_id: &str,
     msg: &MailMessage,
+    signals: Option<&ClassificationSignals>,
 ) -> Result<(), MailError> {
     let mailbox_ids_json = serde_json::to_string(&msg.mailbox_ids).map_err(db_err)?;
     let from_json = serde_json::to_string(&msg.from).map_err(db_err)?;
@@ -510,6 +558,10 @@ fn upsert_message_tx(
         .map(serde_json::to_string)
         .transpose()
         .map_err(db_err)?;
+    let headers_json = match signals {
+        Some(sig) => serde_json::to_string(sig).map_err(db_err)?,
+        None => "{}".to_string(),
+    };
     let in_reply_to_json = serde_json::to_string(&msg.in_reply_to).map_err(db_err)?;
     let references_json = serde_json::to_string(&msg.references).map_err(db_err)?;
 
@@ -523,7 +575,7 @@ fn upsert_message_tx(
             message_id, in_reply_to_json, references_json, is_junk
          ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-            ?16, ?17, ?18, ?19, ?20, ?21, ?22, '{}', ?23, ?24, ?25, ?26
+            ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27
          )
          ON CONFLICT(account_id, id) DO UPDATE SET
             thread_id = excluded.thread_id,
@@ -546,6 +598,10 @@ fn upsert_message_tx(
             smart_category = excluded.smart_category,
             auth_results_json = excluded.auth_results_json,
             list_unsubscribe = excluded.list_unsubscribe,
+            headers_json = CASE
+                WHEN excluded.headers_json != '{}' THEN excluded.headers_json
+                ELSE mail_messages.headers_json
+            END,
             message_id = excluded.message_id,
             in_reply_to_json = excluded.in_reply_to_json,
             references_json = excluded.references_json,
@@ -573,6 +629,7 @@ fn upsert_message_tx(
             smart_category_to_str(msg.smart_category),
             auth_results_json,
             msg.list_unsubscribe,
+            headers_json,
             msg.message_id,
             in_reply_to_json,
             references_json,

@@ -15,6 +15,7 @@ pub mod provider;
 pub mod quoted;
 pub mod sanitize;
 pub mod service;
+pub mod smart_views;
 pub mod snooze;
 pub mod sync;
 #[cfg(test)]

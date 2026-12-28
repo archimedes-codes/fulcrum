@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  BellOff,
   ChevronDown,
   ChevronRight,
   Download,
@@ -22,6 +23,7 @@ import {
 } from "../../lib/tauri";
 import { replyThreadHeaders } from "../../lib/replyThreadHeaders";
 import { useMail, draftSeedFromMessage } from "../../store/mail";
+import { useMailSmartViews } from "../../store/mailSmartViews";
 import { useMailSnooze } from "../../store/mailSnooze";
 import { senderDomainOf } from "../../store/mailOptimistic";
 import { ReadingTriageActions } from "./ReadingTriageActions";
@@ -43,6 +45,7 @@ import {
   EmailLinkHoverPreview,
   EmailLinksInspector,
 } from "./EmailLinkSafetyBar";
+import CategoryPickerChip from "./CategoryPickerChip";
 import MailAiBar from "./MailAiBar";
 import SafeEmailHtml from "./SafeEmailHtml";
 import { SenderAvatar } from "./SenderAvatar";
@@ -423,6 +426,8 @@ export default function MailReadingPane() {
   const snoozedViewActive = useMailSnooze((s) => s.snoozedViewActive);
   const snoozeThread = useMailSnooze((s) => s.snoozeThread);
   const unsnoozeThread = useMailSnooze((s) => s.unsnoozeThread);
+  const smartViewThreads = useMailSmartViews((s) => s.threads);
+  const dismissReminder = useMailSmartViews((s) => s.dismissReminder);
 
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
@@ -613,9 +618,36 @@ export default function MailReadingPane() {
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
         <div className="flex flex-col gap-3">
-          <h1 className="m3-title-large-emph text-foreground">
-            {summary.subject || "(no subject)"}
-          </h1>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <h1 className="min-w-0 flex-1 m3-title-large-emph text-foreground">
+              {summary.subject || "(no subject)"}
+            </h1>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <CategoryPickerChip
+                accountId={summary.accountId}
+                threadId={summary.id}
+                category={summary.smartCategory}
+                senderEmail={
+                  messages.find((m) => m.from[0]?.email)?.from[0]?.email ??
+                  summary.participants[0]?.email ??
+                  null
+                }
+              />
+              {smartViewThreads.find((i) => i.thread.id === summary.id)
+                ?.reminder ? (
+                <Chip
+                  variant="assist"
+                  data-testid="mail-reading-dismiss-reminder"
+                  onClick={() =>
+                    void dismissReminder(summary.accountId, summary.id)
+                  }
+                  icon={<BellOff className="size-3.5 text-foreground-subtle" />}
+                >
+                  Dismiss reminder
+                </Chip>
+              ) : null}
+            </div>
+          </div>
           {/* MailAiBar slot tucked directly beneath the subject as inline M3 Assist Chips */}
           <div data-testid="mail-ai-bar-slot">
             <MailAiBar />

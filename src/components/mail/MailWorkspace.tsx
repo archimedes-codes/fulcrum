@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppMode } from "../../store/appMode";
 import { useMail } from "../../store/mail";
+import { useMailSmartViews } from "../../store/mailSmartViews";
 import MailActionToast from "./MailActionToast";
 import MailComposer from "./MailComposer";
 import MailReadingPane from "./MailReadingPane";
@@ -68,6 +69,7 @@ export default function MailWorkspace() {
         accountId: activeAccountId,
         syncedAt: Date.now(),
       });
+      void useMailSmartViews.getState().refreshForAccount(activeAccountId);
       return;
     }
     void loadInitial();

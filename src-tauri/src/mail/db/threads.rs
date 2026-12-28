@@ -336,7 +336,8 @@ pub(super) fn rebuild_thread_summary_tx(
         let mut stmt = tx
             .prepare(
                 "SELECT id, subject, preview, from_json, received_at,
-                        is_seen, is_flagged, smart_category, mailbox_ids_json
+                        is_seen, is_flagged, smart_category, mailbox_ids_json,
+                        text_body, is_draft, is_junk
                  FROM mail_messages
                  WHERE account_id = ?1 AND thread_id = ?2
                  ORDER BY received_at ASC, id ASC",
@@ -354,6 +355,9 @@ pub(super) fn rebuild_thread_summary_tx(
                     row.get::<_, i64>(6)?,
                     row.get::<_, String>(7)?,
                     row.get::<_, String>(8)?,
+                    row.get::<_, Option<String>>(9)?,
+                    row.get::<_, i64>(10)?,
+                    row.get::<_, i64>(11)?,
                 ))
             })
             .map_err(db_err)?
@@ -368,20 +372,51 @@ pub(super) fn rebuild_thread_summary_tx(
             params![account_id, thread_id],
         )
         .map_err(db_err)?;
+        tx.execute(
+            "DELETE FROM mail_thread_reminders WHERE account_id = ?1 AND thread_id = ?2",
+            params![account_id, thread_id],
+        )
+        .map_err(db_err)?;
         return Ok(());
     }
+
+    let own_emails = super::smart_views::load_own_emails_tx(tx, account_id)?;
+    let existing_override: Option<String> = tx
+        .query_row(
+            "SELECT smart_category_override FROM mail_threads WHERE account_id = ?1 AND id = ?2",
+            params![account_id, thread_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(db_err)?
+        .flatten();
 
     let mut subject = String::new();
     let mut snippet = String::new();
     let mut last_received_at = i64::MIN;
     let mut unread_count: u32 = 0;
     let mut is_flagged = false;
-    let mut smart_category = SmartCategory::People;
+    let mut latest_any_category = SmartCategory::People;
+    let mut latest_non_self_category: Option<SmartCategory> = None;
     let mut seen_emails = HashSet::new();
     let mut participants: Vec<EmailAddress> = Vec::new();
     let mut mailbox_set = BTreeSet::new();
+    let mut latest_msg_info: Option<super::smart_views::LatestMessageReminderInput> = None;
 
-    for (_, msg_subject, preview, from_json, received_at, is_seen, flagged, cat_s, mb_json) in &rows
+    for (
+        msg_id,
+        msg_subject,
+        preview,
+        from_json,
+        received_at,
+        is_seen,
+        flagged,
+        cat_s,
+        mb_json,
+        text_body,
+        is_draft,
+        is_junk,
+    ) in &rows
     {
         if !msg_subject.is_empty() {
             subject = msg_subject.clone();
@@ -394,9 +429,17 @@ pub(super) fn rebuild_thread_summary_tx(
         if *flagged != 0 {
             is_flagged = true;
         }
-        smart_category = smart_category_from_str(cat_s)?;
+        let cat = smart_category_from_str(cat_s)?;
+        latest_any_category = cat;
 
         let from_addrs: Vec<EmailAddress> = serde_json::from_str(from_json).map_err(db_err)?;
+        let is_self = !from_addrs.is_empty()
+            && from_addrs
+                .iter()
+                .all(|a| own_emails.contains(&a.email.trim().to_ascii_lowercase()));
+        if !is_self {
+            latest_non_self_category = Some(cat);
+        }
         for addr in from_addrs {
             if seen_emails.insert(addr.email.to_ascii_lowercase()) {
                 participants.push(addr);
@@ -406,7 +449,25 @@ pub(super) fn rebuild_thread_summary_tx(
         for mb in mbs {
             mailbox_set.insert(mb);
         }
+
+        if *is_draft == 0 {
+            latest_msg_info = Some(super::smart_views::LatestMessageReminderInput {
+                message_id: msg_id.clone(),
+                received_at: *received_at,
+                is_self,
+                is_draft: *is_draft != 0,
+                is_junk: *is_junk != 0,
+                preview: preview.clone(),
+                text_body: text_body.clone(),
+            });
+        }
     }
+
+    let computed_category = latest_non_self_category.unwrap_or(latest_any_category);
+    let smart_category = existing_override
+        .as_deref()
+        .and_then(|ov| smart_category_from_str(ov).ok())
+        .unwrap_or(computed_category);
 
     let has_attachments: bool = tx
         .query_row(
@@ -459,5 +520,15 @@ pub(super) fn rebuild_thread_summary_tx(
         ],
     )
     .map_err(db_err)?;
+
+    super::smart_views::refresh_thread_reminder_tx(
+        tx,
+        account_id,
+        thread_id,
+        smart_category,
+        &mailbox_ids,
+        latest_msg_info.as_ref(),
+    )?;
+
     Ok(())
 }

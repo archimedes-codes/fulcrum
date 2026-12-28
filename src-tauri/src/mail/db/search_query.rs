@@ -4,12 +4,22 @@
 //! - `from:<term>` / `from:"quoted name"` → FTS5 `sender:` column
 //! - `subject:<term>` / `subject:"quoted phrase"` → FTS5 `subject:` column
 //! - `in:<mailbox_or_label>` / `in:"School Messages"` → mailbox/label name or role filter
+//! - `category:<name>` / `-category:<name>` → `smart_category` filter (`direct` aliases `people`)
+//! - `to:<term>` → recipient match against `mail_messages.to_json`
+//! - `domain:<domain>` → sender domain match against `mail_threads.participants_json`
+//! - `needs:action` → active incoming reminder (`mail_thread_reminders.kind = 'needs_action'`)
+//! - `is:waiting` / `waiting:<N>d` → active outgoing reminder aged >= N days (default 3)
 //! - `has:attachment` / `has:attachments` → `mail_threads.has_attachments = 1`
 //! - `is:unread` / `is:read` → `mail_threads.unread_count > 0` / `= 0`
 //! - `is:starred` / `is:flagged` → `mail_threads.is_flagged = 1`
 //! - `after:<date>` / `before:<date>` → `2026`, `2026-03-15`, or `March 2026` / `Mar 2026`
 //! - `-word` → exclusion (`NOT` in FTS5)
-//! - `a OR b` → disjunction (`OR` in FTS5)
+//! - `a OR b` → disjunction (`OR` in FTS5, or SQL branch disjunction via `parse_mail_query_branches`)
+
+use crate::mail::types::SmartCategory;
+
+/// Default wait window in days for `is:waiting`.
+pub const DEFAULT_WAITING_DAYS: u32 = 3;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParsedMailQuery {
@@ -20,6 +30,18 @@ pub struct ParsedMailQuery {
     pub fts_exclude: Option<String>,
     /// Mailbox or label names / roles requested via `in:...` (lowercased).
     pub in_mailboxes: Vec<String>,
+    /// Positive `category:<name>` filters.
+    pub categories: Vec<SmartCategory>,
+    /// Negated `-category:<name>` filters.
+    pub exclude_categories: Vec<SmartCategory>,
+    /// Recipient substring filters (`to:<term>`, lowercased).
+    pub to_terms: Vec<String>,
+    /// Sender domain filters (`domain:<domain>`, lowercased).
+    pub domains: Vec<String>,
+    /// Active incoming action reminder (`needs:action`).
+    pub needs_action: bool,
+    /// Active outgoing waiting-for-reply reminder aged at least `N` days (`is:waiting` / `waiting:<N>d`).
+    pub waiting_days: Option<u32>,
     pub has_attachment: bool,
     /// `Some(true)` for `is:unread`, `Some(false)` for `is:read`.
     pub is_unread: Option<bool>,
@@ -36,12 +58,50 @@ impl ParsedMailQuery {
         self.fts_match.is_none()
             && self.fts_exclude.is_none()
             && self.in_mailboxes.is_empty()
+            && self.categories.is_empty()
+            && self.exclude_categories.is_empty()
+            && self.to_terms.is_empty()
+            && self.domains.is_empty()
+            && !self.needs_action
+            && self.waiting_days.is_none()
             && !self.has_attachment
             && self.is_unread.is_none()
             && !self.is_starred
             && self.after_ms.is_none()
             && self.before_ms.is_none()
     }
+
+    /// Returns `true` when any non-FTS structured predicate is present.
+    pub fn has_structured_filters(&self) -> bool {
+        !self.in_mailboxes.is_empty()
+            || !self.categories.is_empty()
+            || !self.exclude_categories.is_empty()
+            || !self.to_terms.is_empty()
+            || !self.domains.is_empty()
+            || self.needs_action
+            || self.waiting_days.is_some()
+            || self.has_attachment
+            || self.is_unread.is_some()
+            || self.is_starred
+            || self.after_ms.is_some()
+            || self.before_ms.is_some()
+    }
+}
+
+fn parse_category_token(val: &str) -> Option<SmartCategory> {
+    match val.trim().to_ascii_lowercase().as_str() {
+        "people" | "direct" => Some(SmartCategory::People),
+        "notifications" | "notification" => Some(SmartCategory::Notifications),
+        "newsletters" | "newsletter" => Some(SmartCategory::Newsletters),
+        "invitations" | "invitation" => Some(SmartCategory::Invitations),
+        _ => None,
+    }
+}
+
+fn parse_waiting_days(val: &str) -> Option<u32> {
+    let trimmed = val.trim().to_ascii_lowercase();
+    let num_str = trimmed.strip_suffix('d').unwrap_or(&trimmed);
+    num_str.parse::<u32>().ok()
 }
 
 #[derive(Debug, Clone)]
@@ -191,6 +251,65 @@ fn parse_date_ms(spec: &str) -> Option<i64> {
 
 pub fn parse_mail_query(raw: &str) -> ParsedMailQuery {
     let tokens = tokenize(raw);
+    parse_tokens(&tokens)
+}
+
+/// Splits a query on top-level `OR` when any branch contains structured
+/// operators (e.g. `needs:action OR is:waiting` or
+/// `category:notifications OR domain:github.com`), returning multiple
+/// [`ParsedMailQuery`] branches to evaluate as `(branch_1) OR (branch_2)` in SQL.
+///
+/// When all branches are pure FTS terms (`invoice OR receipt`), delegates to
+/// [`parse_mail_query`] so FTS5 `OR` + BM25 ranking behavior is unchanged.
+pub fn parse_mail_query_branches(raw: &str) -> Vec<ParsedMailQuery> {
+    let tokens = tokenize(raw);
+    if tokens.is_empty() {
+        return Vec::new();
+    }
+
+    let mut groups: Vec<Vec<RawToken>> = Vec::new();
+    let mut current: Vec<RawToken> = Vec::new();
+    for tok in &tokens {
+        if matches!(tok, RawToken::Word(w) if w == "OR") {
+            if !current.is_empty() {
+                groups.push(std::mem::take(&mut current));
+            }
+        } else {
+            current.push(tok.clone());
+        }
+    }
+    if !current.is_empty() {
+        groups.push(current);
+    }
+
+    if groups.len() <= 1 {
+        let single = parse_tokens(&tokens);
+        return if single.is_empty() {
+            Vec::new()
+        } else {
+            vec![single]
+        };
+    }
+
+    let parsed_groups: Vec<ParsedMailQuery> = groups
+        .iter()
+        .map(|g| parse_tokens(g))
+        .filter(|q| !q.is_empty())
+        .collect();
+
+    if parsed_groups.iter().any(|q| q.has_structured_filters()) {
+        parsed_groups
+    } else {
+        let single = parse_tokens(&tokens);
+        if single.is_empty() {
+            Vec::new()
+        } else {
+            vec![single]
+        }
+    }
+}
+
+fn parse_tokens(tokens: &[RawToken]) -> ParsedMailQuery {
     let mut parsed = ParsedMailQuery::default();
 
     // Positive FTS expression pieces: either an atom or "OR".
@@ -221,13 +340,20 @@ pub fn parse_mail_query(raw: &str) -> ParsedMailQuery {
                     continue;
                 }
 
-                // Negated term: `-word`, `-from:alice`, `-subject:promo`
+                // Negated term: `-word`, `-from:alice`, `-subject:promo`, `-category:newsletters`
                 if let Some(rest) = word.strip_prefix('-') {
                     if rest.is_empty() {
                         continue;
                     }
                     if let Some((prefix, val)) = rest.split_once(':') {
-                        let col = match prefix.to_ascii_lowercase().as_str() {
+                        let prefix_lower = prefix.to_ascii_lowercase();
+                        if prefix_lower == "category" {
+                            if let Some(cat) = parse_category_token(val) {
+                                parsed.exclude_categories.push(cat);
+                            }
+                            continue;
+                        }
+                        let col = match prefix_lower.as_str() {
                             "from" => Some("sender"),
                             "subject" => Some("subject"),
                             _ => None,
@@ -276,6 +402,42 @@ pub fn parse_mail_query(raw: &str) -> ParsedMailQuery {
                             }
                             continue;
                         }
+                        "category" => {
+                            if let Some(cat) = parse_category_token(val) {
+                                parsed.categories.push(cat);
+                            }
+                            continue;
+                        }
+                        "to" => {
+                            let target = val.trim().to_ascii_lowercase();
+                            if !target.is_empty() {
+                                parsed.to_terms.push(target);
+                            }
+                            continue;
+                        }
+                        "domain" => {
+                            let trimmed = val.trim().to_ascii_lowercase();
+                            let norm = trimmed
+                                .strip_prefix("*@")
+                                .or_else(|| trimmed.strip_prefix('@'))
+                                .unwrap_or(&trimmed);
+                            if !norm.is_empty() {
+                                parsed.domains.push(norm.to_string());
+                            }
+                            continue;
+                        }
+                        "needs" => {
+                            if val.eq_ignore_ascii_case("action") {
+                                parsed.needs_action = true;
+                            }
+                            continue;
+                        }
+                        "waiting" => {
+                            if let Some(days) = parse_waiting_days(val) {
+                                parsed.waiting_days = Some(days);
+                            }
+                            continue;
+                        }
                         "has" => {
                             match val.to_ascii_lowercase().as_str() {
                                 "attachment" | "attachments" => {
@@ -290,6 +452,9 @@ pub fn parse_mail_query(raw: &str) -> ParsedMailQuery {
                                 "unread" => parsed.is_unread = Some(true),
                                 "read" => parsed.is_unread = Some(false),
                                 "starred" | "flagged" => parsed.is_starred = true,
+                                "waiting" => {
+                                    parsed.waiting_days = Some(DEFAULT_WAITING_DAYS);
+                                }
                                 _ => {}
                             }
                             continue;
@@ -392,5 +557,42 @@ mod tests {
     #[test]
     fn empty_and_whitespace_return_empty() {
         assert!(parse_mail_query("   ").is_empty());
+        assert!(parse_mail_query_branches("   ").is_empty());
+    }
+
+    #[test]
+    fn parses_smart_view_operators_and_aliases() {
+        let q = parse_mail_query(
+            "in:inbox category:direct -category:newsletters to:alice@example.com domain:@github.com needs:action waiting:5d",
+        );
+        assert_eq!(q.in_mailboxes, vec!["inbox"]);
+        assert_eq!(q.categories, vec![SmartCategory::People]);
+        assert_eq!(q.exclude_categories, vec![SmartCategory::Newsletters]);
+        assert_eq!(q.to_terms, vec!["alice@example.com"]);
+        assert_eq!(q.domains, vec!["github.com"]);
+        assert!(q.needs_action);
+        assert_eq!(q.waiting_days, Some(5));
+
+        let q_people = parse_mail_query("category:people is:waiting");
+        assert_eq!(q_people.categories, vec![SmartCategory::People]);
+        assert_eq!(q_people.waiting_days, Some(DEFAULT_WAITING_DAYS));
+    }
+
+    #[test]
+    fn parse_mail_query_branches_splits_structured_or_but_keeps_plain_fts_or() {
+        let reminders = parse_mail_query_branches("needs:action OR is:waiting");
+        assert_eq!(reminders.len(), 2);
+        assert!(reminders[0].needs_action);
+        assert_eq!(reminders[0].waiting_days, None);
+        assert!(!reminders[1].needs_action);
+        assert_eq!(reminders[1].waiting_days, Some(DEFAULT_WAITING_DAYS));
+
+        // Pure FTS OR stays a single branch so BM25 ranking is preserved
+        let plain = parse_mail_query_branches("invoice OR receipt");
+        assert_eq!(plain.len(), 1);
+        assert_eq!(
+            plain[0].fts_match.as_deref(),
+            Some("\"invoice\"* OR \"receipt\"*")
+        );
     }
 }

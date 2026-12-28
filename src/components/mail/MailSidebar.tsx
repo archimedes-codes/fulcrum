@@ -1,15 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Archive,
-  Bell,
-  Calendar,
   CalendarClock,
   Clock,
   FileEdit,
   Inbox,
   Mail,
-  Newspaper,
+  Pencil,
   PenSquare,
+  Plus,
   RefreshCw,
   Search,
   Send,
@@ -17,11 +16,11 @@ import {
   ShieldAlert,
   Tag,
   Trash2,
-  Users,
 } from "lucide-react";
-import type { Mailbox } from "../../lib/tauri";
+import type { Mailbox, SmartView } from "../../lib/tauri";
 import { useAppMode } from "../../store/appMode";
-import { useMail, type MailSmartFilter } from "../../store/mail";
+import { useMail } from "../../store/mail";
+import { useMailSmartViews } from "../../store/mailSmartViews";
 import { useMailSnooze } from "../../store/mailSnooze";
 import { cn } from "../lib/utils";
 import { MutedCaption } from "../MutedCaption";
@@ -34,31 +33,7 @@ import {
   SelectValue,
 } from "../ui/select";
 import { openMailSearchModal } from "./MailSearchModal";
-
-interface SmartFilterItem {
-  id: Exclude<MailSmartFilter, "all">;
-  label: string;
-  icon: ReactNode;
-}
-
-const SMART_FILTERS: readonly SmartFilterItem[] = [
-  { id: "people", label: "People", icon: <Users className="size-4 shrink-0" /> },
-  {
-    id: "notifications",
-    label: "Notifications",
-    icon: <Bell className="size-4 shrink-0" />,
-  },
-  {
-    id: "newsletters",
-    label: "Newsletters",
-    icon: <Newspaper className="size-4 shrink-0" />,
-  },
-  {
-    id: "invitations",
-    label: "Invitations",
-    icon: <Calendar className="size-4 shrink-0" />,
-  },
-];
+import SmartViewModal, { renderSmartViewIcon } from "./SmartViewModal";
 
 const ROLE_ORDER: Record<string, number> = {
   inbox: 0,
@@ -157,26 +132,34 @@ export default function MailSidebar() {
   const mailError = useMail((s) => s.error);
   const mailboxes = useMail((s) => s.mailboxes);
   const activeMailboxId = useMail((s) => s.activeMailboxId);
-  const smartFilter = useMail((s) => s.smartFilter);
   const selectAccount = useMail((s) => s.selectAccount);
   const selectMailbox = useMail((s) => s.selectMailbox);
-  const setSmartFilter = useMail((s) => s.setSmartFilter);
   const openComposer = useMail((s) => s.openComposer);
   const syncNow = useMail((s) => s.syncNow);
   const snoozes = useMailSnooze((s) => s.snoozes);
   const snoozedViewActive = useMailSnooze((s) => s.snoozedViewActive);
   const loadSnoozes = useMailSnooze((s) => s.loadSnoozes);
   const setSnoozedViewActive = useMailSnooze((s) => s.setSnoozedViewActive);
+  const smartViews = useMailSmartViews((s) => s.views);
+  const activeSmartViewId = useMailSmartViews((s) => s.activeSmartViewId);
+  const loadSmartViews = useMailSmartViews((s) => s.loadViews);
+  const selectSmartView = useMailSmartViews((s) => s.selectSmartView);
+  const clearSmartView = useMailSmartViews((s) => s.clearSmartView);
   const [manualSyncing, setManualSyncing] = useState(false);
+  const [viewModalOpen, setViewModalOpen] = useState(false);
+  const [editingView, setEditingView] = useState<SmartView | null>(null);
 
   useEffect(() => {
     setSnoozedViewActive(false);
+    clearSmartView();
     if (!activeAccountId) {
       useMailSnooze.setState({ snoozes: [] });
+      useMailSmartViews.setState({ views: [] });
       return;
     }
     void loadSnoozes(activeAccountId);
-  }, [activeAccountId, loadSnoozes, setSnoozedViewActive]);
+    void loadSmartViews(activeAccountId);
+  }, [activeAccountId, loadSnoozes, setSnoozedViewActive, loadSmartViews, clearSmartView]);
 
   const activeAccount =
     accounts.find((acc) => acc.id === activeAccountId) ?? null;
@@ -241,7 +224,10 @@ export default function MailSidebar() {
       type="button"
       data-testid="mail-sidebar-snoozed"
       aria-pressed={snoozedViewActive}
-      onClick={() => setSnoozedViewActive(true)}
+      onClick={() => {
+        clearSmartView();
+        setSnoozedViewActive(true);
+      }}
       className={cn(ROW_BASE, snoozedViewActive ? ROW_ACTIVE : ROW_IDLE)}
     >
       <Clock className="size-4 shrink-0" />
@@ -358,26 +344,77 @@ export default function MailSidebar() {
         </div>
       ) : null}
 
-      <nav aria-label="Smart inbox" className="flex flex-col gap-0.5">
-        <MutedCaption className="px-3.5 pb-1 m3-label-medium text-foreground-subtlest">
-          Smart Inbox
-        </MutedCaption>
-        {SMART_FILTERS.map((item) => {
-          const active = !snoozedViewActive && smartFilter === item.id;
+      <nav aria-label="Smart views" className="flex flex-col gap-0.5">
+        <div className="flex items-center justify-between px-3.5 pb-1">
+          <MutedCaption className="m3-label-medium text-foreground-subtlest">
+            Smart Views
+          </MutedCaption>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            data-testid="mail-new-smart-view-btn"
+            aria-label="New Smart View"
+            title="New Smart View"
+            onClick={() => {
+              setEditingView(null);
+              setViewModalOpen(true);
+            }}
+            className="size-5 text-foreground-subtlest hover:text-foreground"
+          >
+            <Plus className="size-3.5" />
+          </Button>
+        </div>
+        {smartViews.map((view) => {
+          const active = !snoozedViewActive && activeSmartViewId === view.id;
           return (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => {
-                setSnoozedViewActive(false);
-                void setSmartFilter(active ? "all" : item.id);
-              }}
-              className={cn(ROW_BASE, active ? ROW_ACTIVE : ROW_IDLE)}
-            >
-              {item.icon}
-              <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            </button>
+            <div key={view.id} className="group relative flex items-center">
+              <button
+                type="button"
+                data-testid={`mail-smart-view-${view.id}`}
+                aria-pressed={active}
+                onClick={() => {
+                  if (activeAccountId) {
+                    void selectSmartView(activeAccountId, view.id);
+                  }
+                }}
+                className={cn(ROW_BASE, "pr-8", active ? ROW_ACTIVE : ROW_IDLE)}
+              >
+                {renderSmartViewIcon(view.icon)}
+                <span className="min-w-0 flex-1 truncate">{view.name}</span>
+                {view.badgeCount > 0 ? (
+                  <span
+                    data-testid={`mail-smart-view-count-${view.id}`}
+                    className={cn(
+                      "m3-tabular shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold leading-4",
+                      active
+                        ? "bg-primary/15 text-m3-on-secondary-container"
+                        : view.id === "builtin:reminders"
+                          ? "bg-m3-primary-container text-m3-on-primary-container"
+                          : "text-foreground-subtle",
+                    )}
+                  >
+                    {view.badgeCount}
+                  </span>
+                ) : null}
+              </button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                data-testid={`mail-edit-smart-view-${view.id}`}
+                aria-label={`Edit ${view.name}`}
+                title={`Edit ${view.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditingView(view);
+                  setViewModalOpen(true);
+                }}
+                className="absolute right-1.5 size-6 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+              >
+                <Pencil className="size-3" />
+              </Button>
+            </div>
           );
         })}
       </nav>
@@ -388,7 +425,10 @@ export default function MailSidebar() {
         </MutedCaption>
         {snoozeInsertAfter === -1 ? snoozedButton : null}
         {systemMailboxes.map((mb, idx) => {
-          const active = !snoozedViewActive && activeMailboxId === mb.id;
+          const active =
+            !snoozedViewActive &&
+            activeSmartViewId === null &&
+            activeMailboxId === mb.id;
           const unread = mb.unreadThreads || mb.unreadEmails;
           const isInbox = mb.role?.toLowerCase() === "inbox";
           return (
@@ -398,6 +438,7 @@ export default function MailSidebar() {
                 aria-pressed={active}
                 onClick={() => {
                   setSnoozedViewActive(false);
+                  clearSmartView();
                   void selectMailbox(mb.id);
                 }}
                 className={cn(ROW_BASE, active ? ROW_ACTIVE : ROW_IDLE)}
@@ -431,7 +472,10 @@ export default function MailSidebar() {
             Labels
           </MutedCaption>
           {labelMailboxes.map((mb) => {
-            const active = !snoozedViewActive && activeMailboxId === mb.id;
+            const active =
+              !snoozedViewActive &&
+              activeSmartViewId === null &&
+              activeMailboxId === mb.id;
             const unread = mb.unreadThreads || mb.unreadEmails;
             return (
               <button
@@ -440,6 +484,7 @@ export default function MailSidebar() {
                 aria-pressed={active}
                 onClick={() => {
                   setSnoozedViewActive(false);
+                  clearSmartView();
                   void selectMailbox(mb.id);
                 }}
                 className={cn(ROW_BASE, active ? ROW_ACTIVE : ROW_IDLE)}
@@ -463,6 +508,12 @@ export default function MailSidebar() {
           })}
         </nav>
       ) : null}
+
+      <SmartViewModal
+        open={viewModalOpen}
+        onOpenChange={setViewModalOpen}
+        editingView={editingView}
+      />
     </div>
   );
 }

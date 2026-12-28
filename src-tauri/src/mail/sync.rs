@@ -232,11 +232,12 @@ impl MailService {
             }
         }
 
-        let ingested: Vec<MailMessage> = delta
-            .upserted_messages
-            .into_iter()
-            .map(|raw| ingest_raw_message(account_id, raw))
-            .collect();
+        let ingested_pairs = crate::mail::smart_views::ingest_raw_messages_with_rules(
+            self.db(),
+            account_id,
+            delta.upserted_messages,
+        );
+        let ingested: Vec<MailMessage> = ingested_pairs.iter().map(|(m, _)| m.clone()).collect();
         let existing_ids = if !full_resync && settings.notify_new_mail && !ingested.is_empty() {
             let ids: Vec<String> = ingested.iter().map(|m| m.id.clone()).collect();
             self.db().existing_message_ids(account_id, &ids)?
@@ -255,10 +256,10 @@ impl MailService {
         };
 
         if full_resync {
-            self.db().replace_account_sync_cache(
+            self.db().replace_account_sync_cache_with_signals(
                 account_id,
                 &delta.upserted_mailboxes,
-                &ingested,
+                &ingested_pairs,
                 &new_sync_state,
             )?;
         } else {
@@ -270,9 +271,11 @@ impl MailService {
                 self.db()
                     .delete_mailboxes(account_id, &delta.destroyed_mailbox_ids)?;
             }
-            if !ingested.is_empty() {
-                self.db()
-                    .upsert_messages_and_rebuild_threads(account_id, &ingested)?;
+            if !ingested_pairs.is_empty() {
+                self.db().upsert_messages_with_signals_and_rebuild_threads(
+                    account_id,
+                    &ingested_pairs,
+                )?;
             }
             if !delta.destroyed_email_ids.is_empty() {
                 self.db()
