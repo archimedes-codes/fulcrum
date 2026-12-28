@@ -62,12 +62,10 @@ function searchSummaryMailboxIds(
   switch (mutation.kind) {
     case "archive":
     case "trash": {
-      const destination = idsForRole(mutation.kind)[0];
-      // Match the local mirror: Archive/Trash replace membership when the
-      // destination role is known. Without it, Archive removes Inbox and Trash
-      // clears membership, just as the existing mirror does.
-      if (destination !== undefined) return [destination];
-      return mutation.kind === "trash" ? [] : withoutRoles(["inbox"]);
+      // The JMAP wire patch is a set difference: it adds the destination and
+      // removes INBOX, leaving every other mailbox membership untouched. The
+      // local mirror's wholesale replacement is not the wire semantics.
+      return withRole(mutation.kind, withoutRoles(["inbox"]));
     }
     case "restoreToInbox":
       return withRole("inbox", withoutRoles(["archive", "trash"]));

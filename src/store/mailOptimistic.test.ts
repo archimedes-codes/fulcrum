@@ -269,12 +269,15 @@ describe("mailOptimistic", () => {
       "t1",
       { kind: "archive" },
     );
-    expect(archived.searchResults?.[0]?.mailboxIds).toEqual(["mb_archive"]);
+    expect(archived.searchResults?.[0]?.mailboxIds).toEqual([
+      "mb_custom",
+      "mb_archive",
+    ]);
 
     const trashed = applyOptimisticMutation(
       {
         threads: [],
-        searchResults: [archived.searchResults![0]!],
+        searchResults: [result],
         mailboxes,
         activeMailboxId: "mb_trash",
         activeThreadId: null,
@@ -283,7 +286,10 @@ describe("mailOptimistic", () => {
       "t1",
       { kind: "trash" },
     );
-    expect(trashed.searchResults?.[0]?.mailboxIds).toEqual(["mb_trash"]);
+    expect(trashed.searchResults?.[0]?.mailboxIds).toEqual([
+      "mb_custom",
+      "mb_trash",
+    ]);
   });
 
   it("updates search-result membership after Not junk and preserves other folders", () => {
