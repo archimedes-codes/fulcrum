@@ -79,13 +79,10 @@ concurrency:
 jobs:
   lint-test-build:
     name: Lint, test, and build (${{ matrix.os }})
-    # Regular PRs run Linux only (`ubuntu-latest`) for fast, cheap feedback.
-    # Release PRs (branch `release/*` or `release-*`, `release` label, or title
-    # starting with `chore: bump version` / `release:`) and `main` pushes run
-    # the full Ubuntu/Windows suite using the logical names `ubuntu-latest` and
-    # `windows-latest`. The macOS leg is the separate `lint-test-build-macos` job
-    # below. `release.yml` independently builds all shipping platforms on release
-    # tags.
+    # Normal push and pull_request runs use the full Ubuntu/Windows suite using
+    # the logical names `ubuntu-latest` and `windows-latest`. The macOS leg is
+    # the separate `lint-test-build-macos` job below. `release.yml` independently
+    # builds all shipping platforms on release tags.
     # Keep `matrix.os` as the logical name: required checks and artifact names
     # use it. Linux and Windows retain their existing labels.
     # Review events are handled only by the approved macOS leg below; skipping
@@ -98,24 +95,7 @@ jobs:
       # which is the slowest possible way to read the list.
       fail-fast: false
       matrix:
-        os: >-
-          ${{
-            (
-              github.event_name == 'push'
-              || (
-                github.event_name == 'pull_request'
-                && (
-                  startsWith(github.head_ref, 'release/')
-                  || startsWith(github.head_ref, 'release-')
-                  || contains(github.event.pull_request.labels.*.name, 'release')
-                  || startsWith(github.event.pull_request.title, 'chore: bump version')
-                  || startsWith(github.event.pull_request.title, 'release:')
-                )
-              )
-            )
-            && fromJSON('["ubuntu-latest","windows-latest"]')
-            || fromJSON('["ubuntu-latest"]')
-          }}
+        os: [ubuntu-latest, windows-latest]
 
     steps: &ci-platform-steps
       - name: Checkout
