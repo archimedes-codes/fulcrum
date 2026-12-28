@@ -19,6 +19,10 @@ import {
 } from "../lib/mailPaging";
 import { useMailUndo } from "./mailUndo";
 import {
+  updateSearchSummary,
+  updateSummary,
+} from "./mailSearchSummary";
+import {
   createActionNotice,
   defaultMailSettings,
   describeMutationAction,
@@ -109,26 +113,6 @@ function removesFromCurrentView(
     case "markSeen":
     case "setFlagged":
       return false;
-  }
-}
-
-function updateSummary(
-  summary: MailThreadSummary,
-  mutation: MailMutation,
-): MailThreadSummary {
-  switch (mutation.kind) {
-    case "markSeen":
-      return {
-        ...summary,
-        unreadCount: mutation.seen ? 0 : Math.max(1, summary.messageCount),
-      };
-    case "setFlagged":
-      return { ...summary, isFlagged: mutation.flagged };
-    default:
-      // Deliberate no-op, not an oversight: `junk` (and the others here) carry no
-      // thread-summary state — `MailThreadSummary` has no `isJunk` field — and the
-      // message-level flag lives on the active thread's messages instead.
-      return summary;
   }
 }
 
@@ -230,14 +214,20 @@ export function applyOptimisticMutation(
   );
   const nextSearch = state.searchResults
     ? state.searchResults.map((t) =>
-        t.id === targetThreadId ? updateSummary(t, mutation) : t,
+        t.id === targetThreadId
+          ? updateSearchSummary(t, mutation, state.mailboxes)
+          : t,
       )
     : null;
 
   let nextActiveThread = state.activeThread;
   if (state.activeThread && state.activeThread.summary.id === targetThreadId) {
     nextActiveThread = {
-      summary: updateSummary(state.activeThread.summary, mutation),
+      summary: updateSearchSummary(
+        state.activeThread.summary,
+        mutation,
+        state.mailboxes,
+      ),
       messages: state.activeThread.messages.map((m) => {
         if (mutation.kind === "markSeen") return { ...m, isSeen: mutation.seen };
         if (mutation.kind === "setFlagged") {

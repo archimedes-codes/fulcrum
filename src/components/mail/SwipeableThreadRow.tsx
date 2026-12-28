@@ -206,6 +206,11 @@ export default function SwipeableThreadRow({
     leftActions.push(leftFull);
   }
 
+  // An ambiguous folder context cannot safely choose the configured full-swipe
+  // action. Do not substitute the primary action: a full swipe must perform the
+  // action the user configured, not a different one. Normal contexts keep the
+  // existing fallback (including Trash), while ambiguous contexts use only the
+  // explicitly resolved full action.
   const effectiveLeftFull = mailboxContext?.ambiguous
     ? leftFull
     : (leftFull ?? leftPrimary);

@@ -208,6 +208,10 @@ export default function MailThreadList() {
 
       if (key === "e") {
         event.preventDefault();
+        // In the Snoozed view the sidebar folder is not a reliable context for
+        // this row and the row already has a dedicated Unsnooze control, so the
+        // context-sensitive archive/restore/Not junk action is intentionally
+        // unavailable instead of risking a move in the wrong direction.
         const context = mailboxContextForView(
           active.summary,
           state.mailboxes,
@@ -541,6 +545,9 @@ export default function MailThreadList() {
 
                   {showingSnoozed === false &&
                   resolvedHoverActions.length > 0 ? (
+                    // Snoozed rows deliberately have no hover triage actions:
+                    // their folder context is not reliable and Unsnooze is the
+                    // dedicated recovery action, so moving them could be wrong.
                     <div
                       data-testid={`mail-thread-actions-${thread.id}`}
                       className="pointer-events-none absolute bottom-2 right-2.5 flex items-center gap-1 rounded-full border border-m3-outline-variant bg-popover/95 px-1.5 py-1 opacity-0 shadow-md backdrop-blur-xs transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"

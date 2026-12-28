@@ -415,6 +415,9 @@ describe("ShortcutsSection & UpdateSection diagnostics", () => {
     expect(screen.getByText("Mail triage")).toBeTruthy();
     expect(screen.getByText("Composer")).toBeTruthy();
     expect(screen.getByText("App")).toBeTruthy();
+    expect(
+      screen.getByText("Archive / restore / Not junk (context-sensitive)"),
+    ).toBeTruthy();
   });
 
   it("copies redacted diagnostics JSON to clipboard with confirmation", async () => {

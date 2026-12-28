@@ -840,7 +840,9 @@ describe("MailReadingPane triage action bar", () => {
     render(<MailReadingPane />);
 
     const readingPane = within(screen.getByTestId("mail-reading-pane"));
-    expect(readingPane.getByTestId("mail-reading-unsnooze")).toBeTruthy();
+    expect(
+      readingPane.getByRole("button", { name: "Unsnooze" }),
+    ).toBeTruthy();
     expect(
       readingPane.queryByRole("button", { name: "Archive" }),
     ).toBeNull();
