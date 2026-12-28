@@ -75,37 +75,20 @@ concurrency:
 jobs:
   lint-test-build:
     name: Lint, test, and build (${{ matrix.os }})
-    # Regular PRs run Linux only (`ubuntu-latest`) for fast, cheap feedback.
-    # Release PRs (branch `release/*` or `release-*`, `release` label, or title
-    # starting with `chore: bump version` / `release:`) and `main` pushes run
-    # the full 3-OS suite on standard GitHub-hosted runners (`ubuntu-latest`,
-    # `windows-latest`, `macos-latest`). `release.yml` independently builds all
-    # shipping platforms on release tags.
+    # Normal push and pull_request runs use the full Ubuntu/Windows suite using
+    # the logical names `ubuntu-latest` and `windows-latest`. The dedicated
+    # macOS workflow is `.github/workflows/macos-ci.yml`. `release.yml`
+    # independently builds all shipping platforms on release tags.
+    # Keep `matrix.os` as the logical name: required checks and artifact names
+    # use it. Linux and Windows retain their existing labels.
     runs-on: ${{ matrix.os }}
     strategy:
-      # One platform's red must not cancel the other two: a Windows-only
-      # compile error hiding a macOS-only one costs a second full round-trip
-      # to discover, which is the slowest possible way to read the list.
+      # One platform's red must not cancel the other: a Windows-only compile
+      # error hiding an Ubuntu-only one costs a second full round-trip to discover,
+      # which is the slowest possible way to read the list.
       fail-fast: false
       matrix:
-        os: >-
-          ${{
-            (
-              github.event_name == 'push'
-              || (
-                github.event_name == 'pull_request'
-                && (
-                  startsWith(github.head_ref, 'release/')
-                  || startsWith(github.head_ref, 'release-')
-                  || contains(github.event.pull_request.labels.*.name, 'release')
-                  || startsWith(github.event.pull_request.title, 'chore: bump version')
-                  || startsWith(github.event.pull_request.title, 'release:')
-                )
-              )
-            )
-            && fromJSON('["ubuntu-latest","windows-latest","macos-latest"]')
-            || fromJSON('["ubuntu-latest"]')
-          }}
+        os: [ubuntu-latest, windows-latest]
 
     steps:
       - name: Checkout
@@ -465,10 +448,10 @@ jobs:
   #
   # THE PREMISE CHANGED once, and honestly: the rquickjs allocator guard below
   # does need cargo, so this job now installs the pinned toolchain — scoped to
-  # that one step group rather than moved into the matrix job, because the guard
+  # that one step group rather than moved into either CI build job, because the guard
   # is still a shell script whose proof-of-failure is a fixture, and the version
-  # steps above keep their original cost. The guard could not go in
-  # `lint-test-build` instead: that job runs on three OSes, and a dependency-graph
+  # steps above keep their original cost. The guard could not go in either build job
+  # instead: together they run on three OSes, and a dependency-graph
   # fact is the same on all three, so it would pay three cold compiles to learn
   # one answer.
   scripts:
@@ -485,13 +468,9 @@ jobs:
       # A red build gets fixed; a name that never appears gets noticed by nobody.
       #
       # WHAT IT IS: an assertion on the SHAPE of the emitted name — the job-name
-      # template `lint-test-build` carries, which expands to the macOS leg's
-      # required-check name. It is NOT the per-OS static-name guard. GitHub has no
-      # per-matrix-entry job `name`, so truly static names need three explicit
-      # jobs sharing a composite action — a refactor of a 370-line step list. That
-      # refactor was DECLINED, not escalated, and this is the shape it was declined
-      # in favour of: race-free, needs no token, no `permissions:` grant and no
-      # `needs:`.
+      # template in `lint-test-build`, whose per-OS matrix names provide the
+      # Ubuntu/Windows required-check names come from this matrix. The dedicated
+      # macOS workflow has the static name `Lint, test, and build (macos-latest)`.
       #
       # Static on purpose. A live `gh run view` / `check-runs` query cannot do this
       # job: after a green matrix the name is trivially present (vacuous), and
@@ -557,11 +536,11 @@ jobs:
       # `docs/features/macos-cfg-known-gaps.md` §7 and are re-run by hand before
       # any change to the assertion.
       #
-      # WHAT IT STILL DOES NOT CATCH: a rename of the MATRIX VALUE moves the
-      # required context string too, and this guard only pins the template. Nor
-      # does it catch a mutation that moves the job name off the four-space
-      # `name:` position, where the anchors cannot see it. It is a shape guard over
-      # one line of one file.
+      # WHAT IT STILL DOES NOT CATCH: a rename of the non-macOS MATRIX VALUE moves
+      # its required context string too, and the dedicated macOS workflow's static
+      # name is not asserted by this template guard. Nor does it catch a mutation
+      # that moves a job name off the four-space `name:` position, where the anchors
+      # cannot see it. It is a shape guard over one line of one file.
       - name: The required status check's name is still emitted
         run: |
           set -euo pipefail

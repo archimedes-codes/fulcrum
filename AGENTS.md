@@ -87,6 +87,24 @@ workspace with `cargo`. A branch is ready to merge when all of these are green:
 
 `make check` runs exactly this bar, in that order, fast-fail.
 
+### Manually running the paid macOS CI leg
+
+Ubuntu and Windows run on normal PR events. The dedicated
+`.github/workflows/macos-ci.yml` workflow runs macOS automatically when a PR is
+opened and on main pushes; later PR commits skip it. The new workflow must reach
+main before its `pull_request_review` trigger is dependable. To start macOS
+manually, open the PR's **Files changed** tab, choose **Review changes → Comment**,
+enter exactly `/run-macos`, and submit the review. Do not use **Approve** or an
+ordinary conversation comment.
+
+The workflow runs only for an `OWNER`, `MEMBER`, or `COLLABORATOR` reviewing the
+current PR head in the same repository. The explicit operator `danielcherubini`
+is also allowed when that review has the `CONTRIBUTOR` association; other
+`CONTRIBUTOR` users are not allowed. An approval, an old-head review, a fork PR,
+or another comment body does not start it. A skipped macOS check is not proof
+that the macOS tests ran. Paid-runner prerequisites remain a human-admin
+responsibility.
+
 `pnpm build` is `tsc && vite build`, and `tsconfig.json` sets `noUnusedLocals:
 true` — so an import left behind by deleting its last JSX use is a **build
 failure** (`error TS6133`, exit 2). There is no eslint / biome / prettier

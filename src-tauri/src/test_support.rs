@@ -86,7 +86,7 @@ pub async fn raw_json_server(
             }
             let reason = if status == 200 { "OK" } else { "Unauthorized" };
             let resp = format!(
-                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
             let _ = stream.write_all(resp.as_bytes()).await;
@@ -255,7 +255,33 @@ impl AsRef<std::path::Path> for ScratchDir {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_incarnation_stamp, tmpfs_base_candidates, ScratchDir};
+    use super::{is_incarnation_stamp, raw_json_server, tmpfs_base_candidates, ScratchDir};
+
+    /// The fixture closes each accepted socket after one response. It must say
+    /// so in the HTTP response; otherwise reqwest can keep that connection in
+    /// its pool and reuse it after the server has closed it.
+    #[tokio::test]
+    async fn raw_json_server_marks_each_response_connection_close() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind the fixture listener");
+        let addr = listener.local_addr().expect("fixture listener address");
+        let server = raw_json_server(listener, 200, r#"{"data":[]}"#, None).await;
+
+        let response = reqwest::get(format!("http://{addr}/model/info"))
+            .await
+            .expect("the fixture answers the request");
+        let headers = response.headers().clone();
+        server.abort();
+
+        assert_eq!(
+            headers
+                .get(reqwest::header::CONNECTION)
+                .and_then(|value| value.to_str().ok()),
+            Some("close"),
+            "the fixture closes its socket, so the response must not invite keep-alive reuse"
+        );
+    }
 
     /// Does the CI data-dir redirect actually reach `dirs::data_dir()`?
     ///
