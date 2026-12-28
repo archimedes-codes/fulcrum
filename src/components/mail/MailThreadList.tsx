@@ -1,16 +1,8 @@
 import { useEffect, useState } from "react";
-import {
-  Archive,
-  Clock,
-  Mail,
-  MailOpen,
-  Paperclip,
-  ShieldAlert,
-  Star,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Clock, Paperclip, Star, X } from "lucide-react";
 import { replyThreadHeaders } from "../../lib/replyThreadHeaders";
+import { sameMailMutation, type MailboxActionContext } from "../../lib/mailActions";
+import { mailboxContextForView } from "./mailReadingActions";
 import type {
   EmailAddress,
   MailPreviewAction,
@@ -46,6 +38,7 @@ import MailSnoozeMenu from "./MailSnoozeMenu";
 import { openMailSearchModal } from "./MailSearchModal";
 import { SenderAvatar } from "./SenderAvatar";
 import SwipeableThreadRow, {
+  resolveSwipeAction,
   type ResolvedSwipeAction,
 } from "./SwipeableThreadRow";
 
@@ -126,8 +119,22 @@ export default function MailThreadList() {
     ? snoozes.map((entry) => entry.thread)
     : (searchResults ?? threads);
 
-  const activeMailboxRole =
-    mailboxes.find((mb) => mb.id === activeMailboxId)?.role ?? null;
+  const threadMailboxContext = (
+    thread: MailThreadSummary,
+  ): MailboxActionContext => {
+    const context = mailboxContextForView(
+      thread,
+      mailboxes,
+      activeMailboxId,
+      activeAccountId,
+      {
+        searching: searchResults !== null,
+        snoozedViewActive,
+        snoozes,
+      },
+    );
+    return context;
+  };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -201,7 +208,27 @@ export default function MailThreadList() {
 
       if (key === "e") {
         event.preventDefault();
-        void state.mutateSelected(emailIds, { kind: "archive" });
+        const context = mailboxContextForView(
+          active.summary,
+          state.mailboxes,
+          state.activeMailboxId,
+          state.activeAccountId,
+          {
+            searching: state.searchResults !== null,
+            snoozedViewActive: useMailSnooze.getState().snoozedViewActive,
+            snoozes: useMailSnooze.getState().snoozes,
+          },
+        );
+        const archiveAction = resolveSwipeAction(
+          "archive",
+          context.role,
+          active.summary.unreadCount > 0,
+          active.summary.isFlagged,
+          context,
+        );
+        if (archiveAction?.mutation) {
+          void state.mutateSelected(emailIds, archiveAction.mutation);
+        }
         return;
       }
 
@@ -339,6 +366,30 @@ export default function MailThreadList() {
               const unread = thread.unreadCount > 0;
               const primarySender = thread.participants[0];
               const snoozeEntry = snoozeByThreadId.get(thread.id);
+              const mailboxContext = threadMailboxContext(thread);
+              const resolvedHoverActions = previewActions
+                .filter((action) => action !== "star")
+                .map((action) =>
+                  resolveSwipeAction(
+                    action,
+                    mailboxContext.role,
+                    unread,
+                    thread.isFlagged,
+                    mailboxContext,
+                  ),
+                )
+                .filter(
+                  (
+                    action,
+                    index,
+                    actions,
+                  ): action is ResolvedSwipeAction =>
+                    action !== null &&
+                    action.mutation !== undefined &&
+                    actions.findIndex((candidate) =>
+                      sameMailMutation(candidate?.mutation, action.mutation),
+                    ) === index,
+                );
               const rowContent = (
                 <div
                   role="button"
@@ -488,117 +539,50 @@ export default function MailThreadList() {
                     ) : null}
                   </div>
 
-                  {(() => {
-                    const hoverActions = previewActions.filter(
-                      (a) => a !== "star",
-                    );
-                    if (hoverActions.length === 0) return null;
-                    return (
-                      <div
-                        data-testid={`mail-thread-actions-${thread.id}`}
-                        className="pointer-events-none absolute bottom-2 right-2.5 flex items-center gap-1 rounded-full border border-m3-outline-variant bg-popover/95 px-1.5 py-1 opacity-0 shadow-md backdrop-blur-xs transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
-                      >
-                        {hoverActions.map((action) => {
-                          if (action === "archive") {
-                            return (
-                              <Button
-                                key={action}
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label="Archive"
-                                title="Archive"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void mutateThread(thread, { kind: "archive" });
-                                }}
-                                className="size-7 text-brand hover:bg-brand/15 hover:text-brand"
-                              >
-                                <Archive className="size-4" />
-                              </Button>
-                            );
-                          }
-                          if (action === "markRead") {
-                            return (
-                              <Button
-                                key={action}
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label={unread ? "Mark read" : "Mark unread"}
-                                title={unread ? "Mark read" : "Mark unread"}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void mutateThread(thread, {
-                                    kind: "markSeen",
-                                    seen: unread,
-                                  });
-                                }}
-                                className="size-7 text-primary hover:bg-primary/15 hover:text-primary"
-                              >
-                                {unread ? (
-                                  <MailOpen className="size-4" />
-                                ) : (
-                                  <Mail className="size-4" />
-                                )}
-                              </Button>
-                            );
-                          }
-                          if (action === "junk") {
-                            // Row-level junk state is unknowable here:
-                            // `MailThreadSummary` carries no `isJunk`, so the row
-                            // can only ever offer the junk polarity. The un-junk
-                            // polarity is reachable from the reading pane and the
-                            // keyboard, where the messages ARE loaded.
-                            return (
-                              <Button
-                                key={action}
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label="Report as junk"
-                                title="Report as junk"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void mutateThread(thread, {
-                                    kind: "junk",
-                                    junk: true,
-                                  });
-                                }}
-                                className="size-7 text-warning hover:bg-warning/15 hover:text-warning"
-                              >
-                                <ShieldAlert className="size-4" />
-                              </Button>
-                            );
-                          }
-                          if (action === "trash") {
-                            return (
-                              <Button
-                                key={action}
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label="Trash"
-                                title="Move to Trash"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void mutateThread(thread, { kind: "trash" });
-                                }}
-                                className="size-7 text-destructive/85 hover:bg-destructive/15 hover:text-destructive"
-                              >
-                                <Trash2 className="size-4" />
-                              </Button>
-                            );
-                          }
-                          // Explicit `null` for anything else: with a fifth action
-                          // id in the union, an unrecognised action must render
-                          // NOTHING — a destructive Trash fallback would silently
-                          // mis-render every future action id as "delete".
-                          return null;
-                        })}
-                      </div>
-                    );
-                  })()}
+                  {showingSnoozed === false &&
+                  resolvedHoverActions.length > 0 ? (
+                    <div
+                      data-testid={`mail-thread-actions-${thread.id}`}
+                      className="pointer-events-none absolute bottom-2 right-2.5 flex items-center gap-1 rounded-full border border-m3-outline-variant bg-popover/95 px-1.5 py-1 opacity-0 shadow-md backdrop-blur-xs transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+                    >
+                      {resolvedHoverActions.map((action) => {
+                        const mutation = action.mutation;
+                        if (!mutation) return null;
+                        const label =
+                          action.id === "markRead"
+                            ? unread
+                              ? "Mark read"
+                              : "Mark unread"
+                            : action.label;
+                        return (
+                          <Button
+                            key={action.id}
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={label}
+                            title={label}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void mutateThread(thread, mutation);
+                            }}
+                            className={cn(
+                              "size-7",
+                              action.id === "trash"
+                                ? "text-destructive/85 hover:bg-destructive/15 hover:text-destructive"
+                                : action.tone === "warning"
+                                  ? "text-warning hover:bg-warning/15 hover:text-warning"
+                                  : action.tone === "primary"
+                                    ? "text-primary hover:bg-primary/15 hover:text-primary"
+                                    : "text-brand hover:bg-brand/15 hover:text-brand",
+                            )}
+                          >
+                            {action.icon}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
                 </div>
               );
 
@@ -615,7 +599,8 @@ export default function MailThreadList() {
                   swipeRight={swipeRight}
                   swipeLeft={swipeLeft}
                   swipeLeftFull={swipeLeftFull}
-                  activeMailboxRole={activeMailboxRole}
+                  activeMailboxRole={mailboxContext.role}
+                  mailboxContext={mailboxContext}
                   unread={unread}
                   isFlagged={thread.isFlagged}
                   onExecuteAction={(action) => handleExecuteSwipe(thread, action)}

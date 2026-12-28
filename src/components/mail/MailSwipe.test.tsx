@@ -40,6 +40,149 @@ describe("Thread-List Swipe Actions", () => {
     expect(resolveSwipeAction("none", "inbox", false, false)).toBeNull();
   });
 
+  it("omits context-dependent actions when the mailbox context is ambiguous", () => {
+    const context = { role: "junk", ambiguous: true };
+
+    expect(
+      resolveSwipeAction("archive", "junk", false, false, context),
+    ).toBeNull();
+    expect(
+      resolveSwipeAction("trash", "junk", false, false, context),
+    ).toBeNull();
+    expect(
+      resolveSwipeAction("junk", "junk", false, false, context),
+    ).toBeNull();
+
+    // Ambiguity must not disable actions whose mutation is context-independent.
+    expect(
+      resolveSwipeAction("none", "junk", false, false, context),
+    ).toBeNull();
+    expect(
+      resolveSwipeAction("markRead", "junk", true, false, context)?.id,
+    ).toBe("markRead");
+    expect(
+      resolveSwipeAction("star", "junk", false, false, context)?.id,
+    ).toBe("star");
+    expect(
+      resolveSwipeAction("snooze", "junk", false, false, context)?.id,
+    ).toBe("snooze");
+  });
+
+  it("forwards an ambiguous context to all swipe resolver calls", () => {
+    const onExecute = vi.fn();
+    render(
+      <SwipeableThreadRow
+        threadId="t-ambiguous"
+        enabled={true}
+        mouseEnabled={false}
+        swipeRight="archive"
+        swipeLeft="markRead"
+        swipeLeftFull="trash"
+        activeMailboxRole="inbox"
+        mailboxContext={{ role: null, ambiguous: true }}
+        unread={true}
+        isFlagged={false}
+        onExecuteAction={onExecute}
+      >
+        <div>Ambiguous row</div>
+      </SwipeableThreadRow>,
+    );
+
+    expect(
+      screen.queryByTestId("mail-swipe-right-action-t-ambiguous"),
+    ).toBeNull();
+    expect(
+      screen.getByTestId("mail-swipe-left-action-0-t-ambiguous"),
+    ).toBeTruthy();
+    expect(
+      screen.queryByTestId("mail-swipe-left-action-1-t-ambiguous"),
+    ).toBeNull();
+  });
+
+  it("does not substitute the primary action for a null full-swipe action", () => {
+    vi.useFakeTimers();
+    try {
+      const onExecute = vi.fn();
+      render(
+        <SwipeableThreadRow
+          threadId="t-null-full"
+          enabled={true}
+          mouseEnabled={false}
+          swipeRight="none"
+          swipeLeft="markRead"
+          swipeLeftFull="archive"
+          activeMailboxRole="inbox"
+          mailboxContext={{ role: null, ambiguous: true }}
+          unread={true}
+          isFlagged={false}
+          onExecuteAction={onExecute}
+        >
+          <div>Full swipe must not mark read</div>
+        </SwipeableThreadRow>,
+      );
+
+      const row = screen.getByTestId("mail-swipe-row-t-null-full");
+      act(() => {
+        row.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaX: 300,
+            deltaY: 0,
+            deltaMode: 0,
+            cancelable: true,
+          }),
+        );
+        vi.advanceTimersByTime(150);
+      });
+
+      expect(onExecute).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("uses the primary fallback for a null full-swipe action in a normal context", () => {
+    vi.useFakeTimers();
+    try {
+      const onExecute = vi.fn();
+      render(
+        <SwipeableThreadRow
+          threadId="t-normal-full"
+          enabled={true}
+          mouseEnabled={false}
+          swipeRight="none"
+          swipeLeft="markRead"
+          swipeLeftFull="trash"
+          activeMailboxRole="trash"
+          mailboxContext={{ role: "trash", ambiguous: false }}
+          unread={true}
+          isFlagged={false}
+          onExecuteAction={onExecute}
+        >
+          <div>Normal full swipe falls back to the primary action</div>
+        </SwipeableThreadRow>,
+      );
+
+      const row = screen.getByTestId("mail-swipe-row-t-normal-full");
+      act(() => {
+        row.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaX: 300,
+            deltaY: 0,
+            deltaMode: 0,
+            cancelable: true,
+          }),
+        );
+        vi.advanceTimersByTime(150);
+      });
+
+      expect(onExecute).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "markRead" }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("deduplicates swipeLeft === swipeLeftFull and omits none slots", () => {
     const onExecute = vi.fn();
     render(

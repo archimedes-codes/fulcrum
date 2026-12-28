@@ -1,23 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
-  Archive,
   ChevronDown,
   ChevronRight,
-  Clock,
   Download,
   Forward,
   Info,
   Mail,
-  MailOpen,
   Pencil,
   Reply,
   ReplyAll,
   Shield,
   ShieldAlert,
   ShieldCheck,
-  Star,
-  Trash2,
 } from "lucide-react";
 import {
   externalOpen,
@@ -25,10 +20,12 @@ import {
   type MailAttachment,
   type MailMessage,
 } from "../../lib/tauri";
+import { replyThreadHeaders } from "../../lib/replyThreadHeaders";
 import { useMail, draftSeedFromMessage } from "../../store/mail";
 import { useMailSnooze } from "../../store/mailSnooze";
 import { senderDomainOf } from "../../store/mailOptimistic";
-import { replyThreadHeaders } from "../../lib/replyThreadHeaders";
+import { ReadingTriageActions } from "./ReadingTriageActions";
+import { readingMailActions } from "./mailReadingActions";
 import {
   authBadgeOf,
   headerMismatchSignals,
@@ -47,7 +44,6 @@ import {
   EmailLinksInspector,
 } from "./EmailLinkSafetyBar";
 import MailAiBar from "./MailAiBar";
-import MailSnoozeMenu from "./MailSnoozeMenu";
 import SafeEmailHtml from "./SafeEmailHtml";
 import { SenderAvatar } from "./SenderAvatar";
 import {
@@ -415,12 +411,16 @@ function MessageCard({
 export default function MailReadingPane() {
   const activeAccountId = useMail((s) => s.activeAccountId);
   const activeThread = useMail((s) => s.activeThread);
+  const searchResults = useMail((s) => s.searchResults);
+  const mailboxes = useMail((s) => s.mailboxes);
+  const activeMailboxId = useMail((s) => s.activeMailboxId);
   const accounts = useMail((s) => s.accounts);
   const error = useMail((s) => s.error);
   const mutateSelected = useMail((s) => s.mutateSelected);
   const openComposer = useMail((s) => s.openComposer);
   const editDraft = useMail((s) => s.editDraft);
   const snoozes = useMailSnooze((s) => s.snoozes);
+  const snoozedViewActive = useMailSnooze((s) => s.snoozedViewActive);
   const snoozeThread = useMailSnooze((s) => s.snoozeThread);
   const unsnoozeThread = useMailSnooze((s) => s.unsnoozeThread);
 
@@ -476,20 +476,22 @@ export default function MailReadingPane() {
   }
 
   const { summary, messages } = activeThread;
-  const isSnoozed = snoozes.some((entry) => entry.threadId === summary.id);
-  const allMessageIds = messages.map((m) => m.id);
-  const allSeen = messages.every((m) => m.isSeen);
-  // ANY-junk, not all-junk: a conversation mixing a junk message with the
-  // user's own reply is still junk, and offering "Junk" there would report the
-  // reply as junk too instead of rescuing the whole conversation.
-  const anyJunk = messages.some((m) => m.isJunk);
-  const latest = messages[messages.length - 1];
+  const actions = readingMailActions({
+    summary,
+    messages,
+    mailboxes,
+    activeMailboxId,
+    activeAccountId,
+    searching: searchResults !== null,
+    snoozes,
+    snoozedViewActive,
+  });
+  const { latest, isDraftThread } = actions;
   // A thread whose newest message is a draft IS a draft the user wrote, not a
   // message they received. `MailMessage.isDraft` has been on the wire since the
   // first commit and was read by nothing, which is why the Drafts mailbox looked
   // exactly like the Inbox and offered Reply — the wrong verb for a message that
   // already exists and just needs finishing.
-  const isDraftThread = Boolean(latest?.isDraft);
 
   const handleReply = (all: boolean) => {
     if (!latest) return;
@@ -535,120 +537,14 @@ export default function MailReadingPane() {
     >
       {/* Single clean M3 action bar: borderless triage pills (left) + connected reply group (right) */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-m3-outline-variant/70 px-5 py-2.5">
-        <div className="flex flex-wrap items-center gap-0.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => void mutateSelected(allMessageIds, { kind: "archive" })}
-            className="text-foreground-subtle hover:text-foreground"
-          >
-            <Archive className="size-3.5" />
-            Archive
-          </Button>
-          {isSnoozed ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-testid="mail-reading-unsnooze"
-              onClick={() => {
-                if (activeAccountId) {
-                  void unsnoozeThread(activeAccountId, summary.id, true);
-                }
-              }}
-              className="text-warning hover:text-warning"
-            >
-              <Clock className="size-3.5" />
-              Unsnooze
-            </Button>
-          ) : (
-            <MailSnoozeMenu
-              onSelect={(untilMs, noReply) => {
-                if (activeAccountId) {
-                  void snoozeThread(activeAccountId, summary, untilMs, noReply);
-                }
-              }}
-              trigger={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  data-testid="mail-reading-snooze"
-                  className="text-foreground-subtle hover:text-foreground"
-                >
-                  <Clock className="size-3.5" />
-                  Snooze
-                </Button>
-              }
-            />
-          )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() =>
-              void mutateSelected(allMessageIds, {
-                kind: "setFlagged",
-                flagged: !summary.isFlagged,
-              })
-            }
-            className="text-foreground-subtle hover:text-foreground"
-          >
-            <Star
-              className={cn(
-                "size-3.5",
-                summary.isFlagged
-                  ? "fill-current text-warning"
-                  : "text-foreground-subtle",
-              )}
-            />
-            {summary.isFlagged ? "Unstar" : "Star"}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() =>
-              void mutateSelected(allMessageIds, {
-                kind: "markSeen",
-                seen: !allSeen,
-              })
-            }
-            className="text-foreground-subtle hover:text-foreground"
-          >
-            <MailOpen className="size-3.5" />
-            {allSeen ? "Mark unread" : "Mark read"}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() =>
-              void mutateSelected(allMessageIds, {
-                // "Not junk" is the rescue verb: it un-junks EVERY message in
-                // the conversation, including the junk ones mixed in with a
-                // clean reply, which is what the mixed case needs.
-                kind: "junk",
-                junk: !anyJunk,
-              })
-            }
-            className="text-foreground-subtle hover:text-foreground"
-          >
-            <ShieldAlert className="size-3.5" />
-            {anyJunk ? "Not junk" : "Junk"}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => void mutateSelected(allMessageIds, { kind: "trash" })}
-            className="text-foreground-subtle hover:text-foreground"
-          >
-            <Trash2 className="size-3.5" />
-            Trash
-          </Button>
-        </div>
+        <ReadingTriageActions
+          summary={summary}
+          actions={actions}
+          activeAccountId={activeAccountId}
+          mutateSelected={mutateSelected}
+          snoozeThread={snoozeThread}
+          unsnoozeThread={unsnoozeThread}
+        />
 
         {/* M3 Connected Button Group: outer pill ends, 6px inner seams, primary tonal emphasis on lead verb; wraps cleanly when the reading pane is narrow */}
         <div
