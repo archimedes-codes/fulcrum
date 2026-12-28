@@ -6,6 +6,7 @@ import {
   listenMailSyncUpdated,
 } from "../../lib/tauri";
 import { useMail } from "../../store/mail";
+import { useMailSmartViews } from "../../store/mailSmartViews";
 import { useMailSnooze } from "../../store/mailSnooze";
 
 /**
@@ -61,6 +62,7 @@ export default function MailEventBridge() {
           void useMail.getState().applySyncEvent(payload);
           if (useMail.getState().activeAccountId === payload.accountId) {
             void useMailSnooze.getState().loadSnoozes(payload.accountId);
+            void useMailSmartViews.getState().refreshForAccount(payload.accountId);
           }
         }
       }),

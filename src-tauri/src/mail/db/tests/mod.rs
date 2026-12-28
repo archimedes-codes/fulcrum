@@ -22,6 +22,7 @@ use crate::mail::types::{
 };
 
 mod outbox;
+mod smart_views;
 
 fn seed_account(db: &MailDb, id: &str) {
     db.upsert_account(&MailAccount {

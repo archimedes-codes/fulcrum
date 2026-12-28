@@ -1,7 +1,7 @@
 //! Background sync workers (SSE push + 5-minute safety poll + outbox delivery),
 //! `MailService` sync/outbox execution, and raw-message ingest pipeline.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -224,20 +224,16 @@ impl MailService {
         full_resync: bool,
         settings: &MailSettings,
     ) -> Result<(usize, usize, i64), MailError> {
-        let mut thread_list_ids: HashMap<String, Vec<String>> = HashMap::new();
-        for raw in &delta.upserted_messages {
-            let entry = thread_list_ids.entry(raw.thread_id.clone()).or_default();
-            if let Some(list_id) = raw.list_id.as_ref().filter(|s| !s.trim().is_empty()) {
-                entry.push(list_id.clone());
-            }
-        }
-
-        let ingested: Vec<MailMessage> = delta
-            .upserted_messages
-            .into_iter()
-            .map(|raw| ingest_raw_message(account_id, raw))
-            .collect();
-        let existing_ids = if !full_resync && settings.notify_new_mail && !ingested.is_empty() {
+        let ingested_pairs = crate::mail::smart_views::ingest_raw_messages_with_rules(
+            self.db(),
+            account_id,
+            delta.upserted_messages,
+        );
+        let ingested: Vec<MailMessage> = ingested_pairs.iter().map(|(m, _)| m.clone()).collect();
+        let existing_ids = if !full_resync
+            && (settings.notify_new_mail || settings.learn_once_ai_classifier)
+            && !ingested.is_empty()
+        {
             let ids: Vec<String> = ingested.iter().map(|m| m.id.clone()).collect();
             self.db().existing_message_ids(account_id, &ids)?
         } else {
@@ -255,10 +251,10 @@ impl MailService {
         };
 
         if full_resync {
-            self.db().replace_account_sync_cache(
+            self.db().replace_account_sync_cache_with_signals(
                 account_id,
                 &delta.upserted_mailboxes,
-                &ingested,
+                &ingested_pairs,
                 &new_sync_state,
             )?;
         } else {
@@ -270,9 +266,11 @@ impl MailService {
                 self.db()
                     .delete_mailboxes(account_id, &delta.destroyed_mailbox_ids)?;
             }
-            if !ingested.is_empty() {
-                self.db()
-                    .upsert_messages_and_rebuild_threads(account_id, &ingested)?;
+            if !ingested_pairs.is_empty() {
+                self.db().upsert_messages_with_signals_and_rebuild_threads(
+                    account_id,
+                    &ingested_pairs,
+                )?;
             }
             if !delta.destroyed_email_ids.is_empty() {
                 self.db()
@@ -287,6 +285,9 @@ impl MailService {
 
         if !full_resync && settings.notify_new_mail && !ingested.is_empty() {
             self.notify_new_inbox_messages(account_id, &ingested, &existing_ids);
+        }
+        if !full_resync && settings.learn_once_ai_classifier && !ingested.is_empty() {
+            self.maybe_spawn_learn_once_classification(account_id, &ingested, &existing_ids);
         }
 
         Ok((upserted_count, destroyed_count, synced_at))

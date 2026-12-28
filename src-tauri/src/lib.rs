@@ -228,6 +228,7 @@ fn init_dir_deps_with_mail<R: tauri::Runtime>(
     }
 
     let (manager, wm) = builder.build();
+    mail_service.attach_session_manager(Arc::downgrade(&manager));
 
     // The `WorkerManager` is managed state (the `set_space_trusted`
     // command's running-Workers `Config` push + the `test_support`
@@ -821,6 +822,19 @@ pub fn run() {
             commands::mail::snooze::mail_snooze_thread,
             commands::mail::snooze::mail_unsnooze_thread,
             commands::mail::snooze::mail_list_snoozes,
+            commands::mail::smart_views::mail_list_smart_views,
+            commands::mail::smart_views::mail_save_smart_view,
+            commands::mail::smart_views::mail_delete_smart_view,
+            commands::mail::smart_views::mail_list_smart_view_threads,
+            commands::mail::smart_views::mail_list_classification_rules,
+            commands::mail::smart_views::mail_save_classification_rule,
+            commands::mail::smart_views::mail_delete_classification_rule,
+            commands::mail::smart_views::mail_reclassify_thread,
+            commands::mail::smart_views::mail_dismiss_thread_reminder,
+            commands::mail::smart_views::mail_preview_smart_view_query,
+            commands::mail::smart_views::mail_generate_smart_view,
+            commands::mail::smart_views::mail_suggest_classification_rules,
+            commands::mail::smart_views::mail_reapply_classification_rules,
         ])
         .setup(|app| {
             // The on-disk dirs are named `fulcrum` (NOT the bundle

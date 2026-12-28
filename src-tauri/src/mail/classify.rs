@@ -1,19 +1,86 @@
 //! Deterministic Smart Inbox classification and RFC 8601 `Authentication-Results` parsing.
 
-use crate::mail::types::{AuthHeaderResult, SmartCategory};
+use serde::{Deserialize, Serialize};
+
+use crate::mail::smart_views::ClassificationRule;
+use crate::mail::types::{AuthHeaderResult, RawMailMessage, SmartCategory};
 
 const AUTOMATED_LOCAL_PARTS: &[&str] = &[
     "noreply",
     "no-reply",
     "no_reply",
-    "notifications",
-    "mailer-daemon",
     "donotreply",
     "do-not-reply",
+    "notifications",
+    "alerts",
+    "billing",
+    "receipts",
+    "orders",
+    "invoice",
+    "security",
+    "support",
+    "mailer-daemon",
 ];
+
+/// Persisted header/part classification signals stored in `mail_messages.headers_json`
+/// so local rules and heuristic upgrades can re-evaluate existing mail offline
+/// without refetching from JMAP.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClassificationSignals {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub precedence: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_submitted: Option<String>,
+    #[serde(default)]
+    pub has_calendar_part: bool,
+}
+
+impl ClassificationSignals {
+    pub fn from_raw(raw: &RawMailMessage) -> Self {
+        Self {
+            list_id: raw.list_id.clone(),
+            precedence: raw.precedence.clone(),
+            auto_submitted: raw.auto_submitted.clone(),
+            has_calendar_part: raw.has_calendar_part,
+        }
+    }
+
+    pub fn to_headers(&self, list_unsubscribe: Option<&str>) -> Vec<(String, String)> {
+        let mut headers = Vec::new();
+        if let Some(v) = list_unsubscribe.filter(|s| !s.trim().is_empty()) {
+            headers.push(("List-Unsubscribe".to_string(), v.to_string()));
+        }
+        if let Some(v) = self.list_id.as_deref().filter(|s| !s.trim().is_empty()) {
+            headers.push(("List-Id".to_string(), v.to_string()));
+        }
+        if let Some(v) = self.precedence.as_deref().filter(|s| !s.trim().is_empty()) {
+            headers.push(("Precedence".to_string(), v.to_string()));
+        }
+        if let Some(v) = self
+            .auto_submitted
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
+            headers.push(("Auto-Submitted".to_string(), v.to_string()));
+        }
+        headers
+    }
+}
 
 /// Deterministically assigns an incoming email to a Smart Inbox category using
 /// RFC headers, calendar part presence, and sender local-part heuristics.
+///
+/// Precedence:
+/// 1. `Invitations` (`has_calendar_part` or `Content-Type: text/calendar`)
+/// 2. `Notifications` (`Auto-Submitted != no`, `Precedence: bulk|list|junk`,
+///    or automated local-parts like `noreply@`, `billing@`, `alerts@`) —
+///    evaluated BEFORE `List-Unsubscribe` so transactional SaaS alerts with an
+///    unsubscribe header are not misfiled as Newsletters.
+/// 3. `Newsletters` (`List-Unsubscribe` or `List-Id`)
+/// 4. `People` (direct human mail fallback)
 pub fn classify_smart_category(
     from_email: &str,
     headers: &[(String, String)],
@@ -23,17 +90,114 @@ pub fn classify_smart_category(
         return SmartCategory::Invitations;
     }
 
-    if has_non_empty_header(headers, "list-unsubscribe") || has_non_empty_header(headers, "list-id")
-    {
-        return SmartCategory::Newsletters;
-    }
-
     if is_bulk_precedence(headers) || is_auto_submitted(headers) || is_automated_sender(from_email)
     {
         return SmartCategory::Notifications;
     }
 
+    if has_non_empty_header(headers, "list-unsubscribe") || has_non_empty_header(headers, "list-id")
+    {
+        return SmartCategory::Newsletters;
+    }
+
     SmartCategory::People
+}
+
+fn rule_specificity(match_type: &str) -> u8 {
+    match match_type {
+        "sender_email" => 4,
+        "list_id" => 3,
+        "sender_domain" => 2,
+        "subject_contains" | "query" => 1,
+        _ => 0,
+    }
+}
+
+fn rule_source_priority(source: &str) -> u8 {
+    match source {
+        "user" => 3,
+        "agent_approved" => 2,
+        "learned_once" => 1,
+        _ => 0,
+    }
+}
+
+fn rule_matches(
+    rule: &ClassificationRule,
+    from_lower: &str,
+    from_domain: &str,
+    subject_lower: &str,
+    list_id_lower: Option<&str>,
+) -> bool {
+    if !rule.enabled {
+        return false;
+    }
+    let needle = rule.match_value.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return false;
+    }
+    match rule.match_type.as_str() {
+        "sender_email" => !from_lower.is_empty() && from_lower == needle,
+        "sender_domain" => {
+            let norm = needle
+                .strip_prefix("*@")
+                .or_else(|| needle.strip_prefix('@'))
+                .unwrap_or(&needle);
+            !from_domain.is_empty() && from_domain == norm
+        }
+        "list_id" => list_id_lower.is_some_and(|lid| lid.contains(&needle)),
+        "subject_contains" => subject_lower.contains(&needle),
+        _ => false,
+    }
+}
+
+/// Evaluates Layer 1 learned/user rules first (ordered by specificity, then
+/// source priority, then newest `created_at_ms`), falling back to Layer 2
+/// deterministic heuristics (`classify_smart_category`).
+///
+/// Returns `(category, matched_rule_id)`.
+pub fn classify_with_rules(
+    from_email: &str,
+    subject: &str,
+    headers: &[(String, String)],
+    has_calendar_part: bool,
+    rules: &[ClassificationRule],
+) -> (SmartCategory, Option<String>) {
+    let from_lower = from_email.trim().to_ascii_lowercase();
+    let from_domain = from_lower.rsplit_once('@').map(|(_, d)| d).unwrap_or("");
+    let subject_lower = subject.to_ascii_lowercase();
+    let list_id_lower = headers
+        .iter()
+        .find(|(name, val)| name.eq_ignore_ascii_case("list-id") && !val.trim().is_empty())
+        .map(|(_, val)| val.trim().to_ascii_lowercase());
+
+    let best = rules
+        .iter()
+        .filter(|r| {
+            rule_matches(
+                r,
+                &from_lower,
+                from_domain,
+                &subject_lower,
+                list_id_lower.as_deref(),
+            )
+        })
+        .max_by(|a, b| {
+            rule_specificity(&a.match_type)
+                .cmp(&rule_specificity(&b.match_type))
+                .then_with(|| rule_source_priority(&a.source).cmp(&rule_source_priority(&b.source)))
+                .then_with(|| a.created_at_ms.cmp(&b.created_at_ms))
+                .then_with(|| b.id.cmp(&a.id))
+        });
+
+    if let Some(rule) = best {
+        return (rule.target_category, Some(rule.id.clone()));
+    }
+
+    (
+        classify_smart_category(from_email, headers, has_calendar_part),
+        None,
+    )
 }
 
 /// Parses `spf=`, `dkim=`, and `dmarc=` verdicts from an RFC 8601
@@ -364,5 +528,127 @@ mod tests {
         assert_eq!(parsed.dmarc.as_deref(), Some("fail"));
         assert_eq!(parsed.spf.as_deref(), Some("fail"));
         assert_eq!(parsed.dkim, None);
+    }
+
+    #[test]
+    fn notifications_take_precedence_over_list_unsubscribe_and_expanded_local_parts() {
+        let unsub = vec![(
+            "List-Unsubscribe".to_string(),
+            "<https://saas.example/unsub>".to_string(),
+        )];
+        // noreply@ + List-Unsubscribe => Notifications, not Newsletters
+        assert_eq!(
+            classify_smart_category("noreply@github.com", &unsub, false),
+            SmartCategory::Notifications
+        );
+        // billing@ + List-Unsubscribe => Notifications
+        assert_eq!(
+            classify_smart_category("billing@stripe.com", &unsub, false),
+            SmartCategory::Notifications
+        );
+        // Auto-Submitted: auto-generated + List-Unsubscribe => Notifications
+        let auto_and_unsub = vec![
+            ("Auto-Submitted".to_string(), "auto-generated".to_string()),
+            (
+                "List-Unsubscribe".to_string(),
+                "<https://example.com/u>".to_string(),
+            ),
+        ];
+        assert_eq!(
+            classify_smart_category("service@example.com", &auto_and_unsub, false),
+            SmartCategory::Notifications
+        );
+        // Expanded automated local-parts
+        for addr in [
+            "alerts@bank.example",
+            "billing@saas.example",
+            "receipts@shop.example",
+            "orders@store.example",
+            "invoice@vendor.example",
+            "security@auth.example",
+            "support@helpdesk.example",
+        ] {
+            assert_eq!(
+                classify_smart_category(addr, &[], false),
+                SmartCategory::Notifications,
+                "expected Notifications for {addr}"
+            );
+        }
+    }
+
+    #[test]
+    fn classify_with_rules_respects_specificity_and_source_priority() {
+        let domain_rule = ClassificationRule {
+            id: "r_domain".into(),
+            account_id: None,
+            match_type: "sender_domain".into(),
+            match_value: "example.com".into(),
+            target_category: SmartCategory::Newsletters,
+            source: "user".into(),
+            reason: None,
+            enabled: true,
+            created_at_ms: 100,
+            last_matched_at_ms: None,
+        };
+        let email_rule_learned = ClassificationRule {
+            id: "r_email_learned".into(),
+            account_id: None,
+            match_type: "sender_email".into(),
+            match_value: "ceo@example.com".into(),
+            target_category: SmartCategory::Notifications,
+            source: "learned_once".into(),
+            reason: None,
+            enabled: true,
+            created_at_ms: 200,
+            last_matched_at_ms: None,
+        };
+        let email_rule_user = ClassificationRule {
+            id: "r_email_user".into(),
+            account_id: None,
+            match_type: "sender_email".into(),
+            match_value: "ceo@example.com".into(),
+            target_category: SmartCategory::People,
+            source: "user".into(),
+            reason: None,
+            enabled: true,
+            created_at_ms: 150,
+            last_matched_at_ms: None,
+        };
+        let disabled_rule = ClassificationRule {
+            id: "r_disabled".into(),
+            account_id: None,
+            match_type: "sender_email".into(),
+            match_value: "other@example.com".into(),
+            target_category: SmartCategory::Invitations,
+            source: "user".into(),
+            reason: None,
+            enabled: false,
+            created_at_ms: 300,
+            last_matched_at_ms: None,
+        };
+
+        let rules = vec![
+            domain_rule,
+            email_rule_learned,
+            email_rule_user,
+            disabled_rule,
+        ];
+
+        // Exact sender_email beats sender_domain, and `user` beats `learned_once`
+        let (cat, rule_id) = classify_with_rules("CEO@Example.com", "Hi", &[], false, &rules);
+        assert_eq!(cat, SmartCategory::People);
+        assert_eq!(rule_id.as_deref(), Some("r_email_user"));
+
+        // Disabled email rule is skipped, falling back to domain rule
+        let (cat2, rule_id2) =
+            classify_with_rules("other@example.com", "Digest", &[], false, &rules);
+        assert_eq!(cat2, SmartCategory::Newsletters);
+        assert_eq!(rule_id2.as_deref(), Some("r_domain"));
+
+        // Non-matching sender falls back to deterministic heuristics
+        let (cat3, rule_id3) =
+            classify_with_rules("billing@other.org", "Invoice", &[], false, &rules);
+        assert_eq!(cat3, SmartCategory::Notifications);
+        assert_eq!(rule_id3, None);
     }
 }

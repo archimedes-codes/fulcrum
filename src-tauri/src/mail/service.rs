@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicI64;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use futures_util::stream::BoxStream;
@@ -33,11 +33,10 @@ use crate::mail::error::MailError;
 use crate::mail::jmap::{JmapProvider, FASTMAIL_SESSION_URL};
 use crate::mail::local_mutate::apply_mutation_locally;
 use crate::mail::provider::{ChangeSignal, MailProvider};
-use crate::mail::sync::{current_time_ms, ingest_raw_message};
+use crate::mail::sync::current_time_ms;
 use crate::mail::types::{
-    AccountSyncStatus, AuthKind, DraftInput, MailAccount, MailIdentity, MailMessage, MailMutation,
-    MailSettings, MailThreadDetail, MailThreadSummary, Mailbox, ProviderKind, SavedDraft,
-    SmartCategory,
+    AccountSyncStatus, AuthKind, DraftInput, MailAccount, MailIdentity, MailMutation, MailSettings,
+    MailThreadDetail, MailThreadSummary, Mailbox, ProviderKind, SavedDraft, SmartCategory,
 };
 use crate::storage::Db;
 
@@ -101,6 +100,7 @@ pub struct MailService {
     /// use it live in the sibling subject module [`crate::mail::fulcrum_sessions`],
     /// and a private field is not reachable from a sibling.
     pub(crate) fulcrum_db: OnceLock<Arc<Db>>,
+    pub(crate) session_manager: OnceLock<Weak<crate::agent::SessionManager>>,
     notification_delivery: OnceLock<Delivery>,
     #[cfg(test)]
     pub(crate) blob_cache_cap_override: Option<u64>,
@@ -161,6 +161,7 @@ impl MailService {
             http,
             last_blob_access_ms: AtomicI64::new(0),
             fulcrum_db: OnceLock::new(),
+            session_manager: OnceLock::new(),
             notification_delivery: OnceLock::new(),
             #[cfg(test)]
             blob_cache_cap_override: None,
@@ -600,13 +601,12 @@ impl MailService {
                 continue;
             }
             let raw_msgs = provider.fetch_thread(&hit.thread_id).await?;
-            let ingested: Vec<MailMessage> = raw_msgs
-                .into_iter()
-                .map(|raw| ingest_raw_message(account_id, raw))
-                .collect();
+            let ingested = crate::mail::smart_views::ingest_raw_messages_with_rules(
+                &self.db, account_id, raw_msgs,
+            );
             if !ingested.is_empty() {
                 self.db
-                    .upsert_messages_and_rebuild_threads(account_id, &ingested)?;
+                    .upsert_messages_with_signals_and_rebuild_threads(account_id, &ingested)?;
                 if let Some(detail) = self.db.get_thread(account_id, &hit.thread_id)? {
                     if !unseen_only || detail.summary.unread_count > 0 {
                         results.push(detail.summary);

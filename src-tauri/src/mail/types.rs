@@ -384,6 +384,11 @@ const DEFAULT_UNDO_SEND_SECS: u32 = 8;
 const DEFAULT_SYNC_DAYS: u32 = 90;
 const DEFAULT_MAX_BOOTSTRAP_THREADS: u32 = 500;
 const DEFAULT_BLOB_CACHE_MB: u32 = 256;
+pub const DEFAULT_WAITING_REMINDER_DAYS: u32 = 3;
+
+fn default_waiting_reminder_days() -> u32 {
+    DEFAULT_WAITING_REMINDER_DAYS
+}
 
 fn default_undo_send_secs() -> u32 {
     DEFAULT_UNDO_SEND_SECS
@@ -516,6 +521,12 @@ pub struct MailSettings {
     /// sending "Write like me" voice excerpts.
     #[serde(default)]
     pub voice_acknowledged_hosts: Vec<String>,
+    /// Opt-in Learn-Once AI Classifier for unknown incoming senders (default off).
+    #[serde(default)]
+    pub learn_once_ai_classifier: bool,
+    /// Default wait window in days for outgoing `is:waiting` reminders (clamped 1..=30).
+    #[serde(default = "default_waiting_reminder_days")]
+    pub waiting_reminder_days: u32,
 }
 
 impl Default for MailSettings {
@@ -543,6 +554,8 @@ impl Default for MailSettings {
             mail_ai_model: None,
             last_translate_language: None,
             voice_acknowledged_hosts: Vec::new(),
+            learn_once_ai_classifier: false,
+            waiting_reminder_days: DEFAULT_WAITING_REMINDER_DAYS,
         }
     }
 }

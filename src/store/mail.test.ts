@@ -211,7 +211,7 @@ const DEFAULT_SETTINGS: MailSettings = {
   answerTokenLimit: 10_000,
   mailAiModel: null,
   lastTranslateLanguage: null,
-  voiceAcknowledgedHosts: [],
+  voiceAcknowledgedHosts: [], learnOnceAiClassifier: false, waitingReminderDays: 3,
 };
 
 const OUTBOX_1: OutboxEntry = {

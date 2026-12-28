@@ -58,6 +58,8 @@ export function defaultMailSettings(): MailSettings {
     mailAiModel: null,
     lastTranslateLanguage: null,
     voiceAcknowledgedHosts: [],
+    learnOnceAiClassifier: false,
+    waitingReminderDays: 3,
   };
 }
 

@@ -10,6 +10,7 @@ pub mod accounts;
 pub mod ai;
 pub mod compose_ai;
 pub mod messages;
+pub mod smart_views;
 pub mod snooze;
 
 #[cfg(test)]

@@ -8,10 +8,13 @@
 
 mod accounts;
 mod blobs;
+mod classification_rules;
 mod messages;
 mod outbox;
+pub(crate) mod reminders;
 mod rows;
 mod search_query;
+pub(crate) mod smart_views;
 mod snooze;
 #[cfg(test)]
 mod tests;
@@ -21,6 +24,7 @@ pub use accounts::MailSyncState;
 pub use blobs::{MailBlobRecord, MailSessionRecord};
 pub use snooze::SnoozeRow;
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -86,6 +90,7 @@ CREATE TABLE IF NOT EXISTS mail_threads (
     is_flagged INTEGER NOT NULL,
     has_attachments INTEGER NOT NULL,
     smart_category TEXT NOT NULL,
+    smart_category_override TEXT,
     mailbox_ids_json TEXT NOT NULL,
     PRIMARY KEY (account_id, id),
     FOREIGN KEY (account_id) REFERENCES mail_accounts(id) ON DELETE CASCADE
@@ -211,6 +216,44 @@ CREATE TABLE IF NOT EXISTS mail_snoozes (
     FOREIGN KEY (account_id) REFERENCES mail_accounts(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS mail_smart_views (
+    id TEXT PRIMARY KEY,
+    account_id TEXT,
+    name TEXT NOT NULL,
+    icon TEXT NOT NULL,
+    query TEXT NOT NULL,
+    sort_order INTEGER NOT NULL,
+    is_builtin INTEGER NOT NULL DEFAULT 0,
+    is_hidden INTEGER NOT NULL DEFAULT 0,
+    created_at_ms INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mail_classification_rules (
+    id TEXT PRIMARY KEY,
+    account_id TEXT,
+    match_type TEXT NOT NULL,
+    match_value TEXT NOT NULL,
+    target_category TEXT NOT NULL,
+    source TEXT NOT NULL,
+    reason TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at_ms INTEGER NOT NULL,
+    last_matched_at_ms INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS mail_thread_reminders (
+    account_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    summary TEXT,
+    due_at_ms INTEGER,
+    last_message_id TEXT NOT NULL,
+    dismissed_at_ms INTEGER,
+    updated_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (account_id, thread_id),
+    FOREIGN KEY (account_id) REFERENCES mail_accounts(id) ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_mail_messages_thread
     ON mail_messages(account_id, thread_id, received_at);
 CREATE INDEX IF NOT EXISTS idx_mail_messages_account_received
@@ -223,11 +266,16 @@ CREATE INDEX IF NOT EXISTS idx_mail_blobs_lru
     ON mail_blobs(last_accessed_ms ASC);
 CREATE INDEX IF NOT EXISTS idx_mail_snoozes_due
     ON mail_snoozes(until_ms);
+CREATE INDEX IF NOT EXISTS idx_mail_classification_rules_lookup
+    ON mail_classification_rules(enabled, match_type, match_value);
+CREATE INDEX IF NOT EXISTS idx_mail_thread_reminders_active
+    ON mail_thread_reminders(account_id, kind, dismissed_at_ms, updated_at_ms);
 "#;
 
 /// Local-first SQLite store for all Mail mode data (`mail.db`).
 pub struct MailDb {
     conn: Mutex<Connection>,
+    pub(super) backfilled_reminder_accounts: Mutex<HashSet<String>>,
 }
 
 impl MailDb {
@@ -243,6 +291,7 @@ impl MailDb {
         init_schema(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            backfilled_reminder_accounts: Mutex::new(HashSet::new()),
         })
     }
 
@@ -253,6 +302,7 @@ impl MailDb {
         init_schema(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            backfilled_reminder_accounts: Mutex::new(HashSet::new()),
         })
     }
 
@@ -275,6 +325,8 @@ fn init_schema(conn: &Connection) -> Result<(), MailError> {
     ensure_message_threading_columns(conn)?;
     ensure_new_mail_watermark_column(conn)?;
     ensure_message_is_junk_column(conn)?;
+    ensure_thread_override_column(conn)?;
+    smart_views::seed_builtin_smart_views(conn)?;
     Ok(())
 }
 
@@ -411,6 +463,25 @@ fn ensure_message_is_junk_column(conn: &Connection) -> Result<(), MailError> {
     Ok(())
 }
 
+fn ensure_thread_override_column(conn: &Connection) -> Result<(), MailError> {
+    let cols = {
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(mail_threads)")
+            .map_err(db_err)?;
+        let names = stmt
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(db_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_err)?;
+        names
+    };
+    if !cols.iter().any(|c| c == "smart_category_override") {
+        conn.execute_batch("ALTER TABLE mail_threads ADD COLUMN smart_category_override TEXT;")
+            .map_err(db_err)?;
+    }
+    Ok(())
+}
+
 pub(super) fn db_err(err: impl std::fmt::Display) -> MailError {
     MailError::Db(err.to_string())
 }
@@ -482,7 +553,7 @@ pub(super) fn smart_category_to_str(category: SmartCategory) -> &'static str {
 
 pub(super) fn smart_category_from_str(s: &str) -> Result<SmartCategory, MailError> {
     match s {
-        "people" => Ok(SmartCategory::People),
+        "people" | "direct" => Ok(SmartCategory::People),
         "notifications" => Ok(SmartCategory::Notifications),
         "newsletters" => Ok(SmartCategory::Newsletters),
         "invitations" => Ok(SmartCategory::Invitations),

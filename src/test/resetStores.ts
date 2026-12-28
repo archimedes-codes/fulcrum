@@ -10,6 +10,7 @@ import { useAppMode } from "../store/appMode";
 import { useAppBoot } from "../store/appBoot";
 import { useMail } from "../store/mail";
 import { useMailAi } from "../store/mailAi";
+import { useMailSmartViews } from "../store/mailSmartViews";
 import { useMailSnooze } from "../store/mailSnooze";
 import { useMailUndo } from "../store/mailUndo";
 import { useDrafts } from "../store/drafts";
@@ -89,6 +90,7 @@ const ALL_STORES: readonly StoreApi<unknown>[] = [
   useAppBoot,
   useMail,
   useMailAi,
+  useMailSmartViews,
   useMailSnooze,
   useMailUndo,
   useDrafts,

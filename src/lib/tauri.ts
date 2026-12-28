@@ -288,6 +288,16 @@ export type {
   ComposeAssistRequest,
   ComposeAssistEvent,
   TestAiWritingResult,
+  SmartView,
+  SmartViewWithCount,
+  SmartViewInput,
+  ClassificationRule,
+  ClassificationRuleInput,
+  ThreadReminderInfo,
+  SmartViewThreadItem,
+  SmartViewQueryPreview,
+  GeneratedSmartView,
+  RuleSuggestion,
 } from "./tauri/mailTypes";
 
 export {
@@ -430,6 +440,19 @@ export {
   mailSnoozeThread,
   mailUnsnoozeThread,
   mailListSnoozes,
+  mailListSmartViews,
+  mailSaveSmartView,
+  mailDeleteSmartView,
+  mailListSmartViewThreads,
+  mailListClassificationRules,
+  mailSaveClassificationRule,
+  mailDeleteClassificationRule,
+  mailReclassifyThread,
+  mailDismissThreadReminder,
+  mailPreviewSmartViewQuery,
+  mailGenerateSmartView,
+  mailSuggestClassificationRules,
+  mailReapplyClassificationRules,
 } from "./tauri/commands/mail";
 
 export { getGitSummary } from "./tauri/commands/git";

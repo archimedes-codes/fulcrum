@@ -9,11 +9,14 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { SessionInfo } from "../types";
 import type {
+  ClassificationRule,
+  ClassificationRuleInput,
   ComposeAssistEvent,
   ComposeAssistRequest,
   DownloadedAttachment,
   DraftAttachment,
   DraftInput,
+  GeneratedSmartView,
   MailAccount,
   MailIdentity,
   MailMutation,
@@ -26,8 +29,14 @@ import type {
   OutboxEntry,
   PhishingCheckResult,
   QuickDraftResult,
+  RuleSuggestion,
   SavedDraft,
   SmartCategory,
+  SmartView,
+  SmartViewInput,
+  SmartViewQueryPreview,
+  SmartViewThreadItem,
+  SmartViewWithCount,
   TestAiWritingResult,
   ThreadSummaryResult,
   TranslationResult,
@@ -346,5 +355,113 @@ export async function mailTestAiWriting(
   return invoke<TestAiWritingResult>("mail_test_ai_writing", {
     modelOverride: modelOverride ?? null,
   });
+}
+
+export async function mailListSmartViews(
+  accountId: string,
+  includeHidden?: boolean,
+): Promise<SmartViewWithCount[]> {
+  return invoke<SmartViewWithCount[]>("mail_list_smart_views", {
+    accountId,
+    ...(includeHidden !== undefined ? { includeHidden } : {}),
+  });
+}
+
+export async function mailSaveSmartView(
+  input: SmartViewInput,
+): Promise<SmartView> {
+  return invoke<SmartView>("mail_save_smart_view", { input });
+}
+
+export async function mailDeleteSmartView(viewId: string): Promise<boolean> {
+  return invoke<boolean>("mail_delete_smart_view", { viewId });
+}
+
+export async function mailListSmartViewThreads(params: {
+  accountId: string;
+  viewId: string;
+  limit?: number;
+  offset?: number;
+}): Promise<SmartViewThreadItem[]> {
+  return invoke<SmartViewThreadItem[]>("mail_list_smart_view_threads", {
+    accountId: params.accountId,
+    viewId: params.viewId,
+    limit: params.limit ?? 50,
+    offset: params.offset ?? 0,
+  });
+}
+
+export async function mailListClassificationRules(
+  accountId?: string | null,
+): Promise<ClassificationRule[]> {
+  return invoke<ClassificationRule[]>("mail_list_classification_rules", {
+    accountId: accountId ?? null,
+  });
+}
+
+export async function mailSaveClassificationRule(
+  input: ClassificationRuleInput,
+): Promise<ClassificationRule> {
+  return invoke<ClassificationRule>("mail_save_classification_rule", { input });
+}
+
+export async function mailDeleteClassificationRule(
+  ruleId: string,
+): Promise<boolean> {
+  return invoke<boolean>("mail_delete_classification_rule", { ruleId });
+}
+
+export async function mailReclassifyThread(
+  accountId: string,
+  threadId: string,
+  category: SmartCategory,
+): Promise<MailThreadSummary> {
+  return invoke<MailThreadSummary>("mail_reclassify_thread", {
+    accountId,
+    threadId,
+    category,
+  });
+}
+
+export async function mailDismissThreadReminder(
+  accountId: string,
+  threadId: string,
+): Promise<boolean> {
+  return invoke<boolean>("mail_dismiss_thread_reminder", {
+    accountId,
+    threadId,
+  });
+}
+
+export async function mailPreviewSmartViewQuery(
+  accountId: string,
+  query: string,
+  limit?: number,
+): Promise<SmartViewQueryPreview> {
+  return invoke<SmartViewQueryPreview>("mail_preview_smart_view_query", {
+    accountId,
+    query,
+    limit: limit ?? 5,
+  });
+}
+
+export async function mailGenerateSmartView(
+  prompt: string,
+): Promise<GeneratedSmartView> {
+  return invoke<GeneratedSmartView>("mail_generate_smart_view", { prompt });
+}
+
+export async function mailSuggestClassificationRules(
+  accountId: string,
+): Promise<RuleSuggestion[]> {
+  return invoke<RuleSuggestion[]>("mail_suggest_classification_rules", {
+    accountId,
+  });
+}
+
+export async function mailReapplyClassificationRules(
+  accountId: string,
+): Promise<number> {
+  return invoke<number>("mail_reapply_classification_rules", { accountId });
 }
 

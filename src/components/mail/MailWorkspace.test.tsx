@@ -50,6 +50,34 @@ vi.mock("../../lib/tauri", async () => {
     mailListSnoozes: vi.fn().mockResolvedValue([]),
     mailSnoozeThread: vi.fn(),
     mailUnsnoozeThread: vi.fn().mockResolvedValue(undefined),
+    mailListSmartViews: vi.fn().mockResolvedValue([
+      {
+        id: "builtin:reminders",
+        accountId: null,
+        name: "Reminders",
+        icon: "bell",
+        query: "needs:action OR is:waiting",
+        sortOrder: 0,
+        isBuiltin: true,
+        isHidden: false,
+        createdAtMs: 1000,
+        badgeCount: 2,
+      },
+      {
+        id: "builtin:notifications",
+        accountId: null,
+        name: "Notifications",
+        icon: "bell-ring",
+        query: "in:inbox category:notifications",
+        sortOrder: 1,
+        isBuiltin: true,
+        isHidden: false,
+        createdAtMs: 1000,
+        badgeCount: 1,
+      },
+    ]),
+    mailListSmartViewThreads: vi.fn().mockResolvedValue([]),
+    mailDismissThreadReminder: vi.fn().mockResolvedValue(true),
     mailDownloadAttachment: vi.fn(),
     mailSyncNow: vi.fn(),
     externalOpen: vi.fn().mockResolvedValue(undefined),
@@ -94,6 +122,7 @@ import {
 } from "../../lib/tauri";
 import { useAppMode } from "../../store/appMode";
 import { useMail } from "../../store/mail";
+import { useMailSmartViews } from "../../store/mailSmartViews";
 import { resetStores } from "../../test/resetStores";
 import MailEventBridge from "./MailEventBridge";
 import MailSidebar from "./MailSidebar";
@@ -298,7 +327,7 @@ const DEFAULT_SETTINGS: MailSettings = {
   answerTokenLimit: 10_000,
   mailAiModel: null,
   lastTranslateLanguage: null,
-  voiceAcknowledgedHosts: [],
+  voiceAcknowledgedHosts: [], learnOnceAiClassifier: false, waitingReminderDays: 3,
 };
 
 const OUTBOX_1: OutboxEntry = {
@@ -1004,23 +1033,33 @@ describe("MailWorkspace + MailSidebar", () => {
     fireEvent.keyDown(modal, { key: "Escape" });
     expect(screen.queryByTestId("mail-search-modal")).toBeNull();
 
-    // Smart Inbox omits redundant "All Mail" and clicking an active filter toggles back to "all".
+    // Smart Views replaces Smart Inbox with standalone dynamic views + badges.
     const smartNav = within(sidebar).getByRole("navigation", {
-      name: "Smart inbox",
+      name: "Smart views",
     });
     expect(within(smartNav).queryByText("All Mail")).toBeNull();
-    const peopleBtn = within(smartNav).getByRole("button", { name: "People" });
-    fireEvent.click(peopleBtn);
+    const remindersBtn = within(smartNav).getByTestId(
+      "mail-smart-view-builtin:reminders",
+    );
+    expect(
+      within(smartNav).getByTestId("mail-smart-view-count-builtin:reminders")
+        .textContent,
+    ).toBe("2");
+    fireEvent.click(remindersBtn);
     await flushMicrotasks();
-    expect(useMail.getState().smartFilter).toBe("people");
-    fireEvent.click(peopleBtn);
-    await flushMicrotasks();
-    expect(useMail.getState().smartFilter).toBe("all");
+    expect(useMailSmartViews.getState().activeSmartViewId).toBe(
+      "builtin:reminders",
+    );
 
-    // System mailboxes stay in Mailboxes (with Snoozed after Inbox), custom folders move to Labels.
+    // Selecting a Mailbox clears the active Smart View.
     const mailboxesNav = within(sidebar).getByRole("navigation", {
       name: "Mailboxes",
     });
+    fireEvent.click(within(mailboxesNav).getByRole("button", { name: /Inbox/ }));
+    await flushMicrotasks();
+    expect(useMailSmartViews.getState().activeSmartViewId).toBeNull();
+
+    // System mailboxes stay in Mailboxes (with Snoozed after Inbox), custom folders move to Labels.
     const labelsNav = within(sidebar).getByRole("navigation", {
       name: "Labels",
     });

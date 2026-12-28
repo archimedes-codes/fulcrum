@@ -23,12 +23,13 @@ const SECTION_ORDER: Record<SettingsSection, number> = {
   reading: 3,
   composing: 4,
   notifications: 5,
-  privacy: 6,
-  shortcuts: 7,
-  models: 8,
-  mcp: 9,
-  "web-search": 10,
-  updates: 11,
+  "smart-views": 6,
+  privacy: 7,
+  shortcuts: 8,
+  models: 9,
+  mcp: 10,
+  "web-search": 11,
+  updates: 12,
 };
 
 export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
@@ -292,6 +293,48 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     label: "Alert sound",
     description: "Sound played when an alert arrives while the window is unfocused.",
     keywords: ["audio", "chime", "pop", "mute", "preview", "cue"],
+  },
+
+  // Rules & Smart Views
+  {
+    id: "smart-views.waiting-days",
+    section: "smart-views",
+    sectionLabel: "Rules & Smart Views",
+    label: "Waiting for reply window",
+    description: "How many days after you send a reply before an unanswered thread appears in Reminders.",
+    keywords: ["reminders", "waiting", "reply", "follow up", "days", "smart views"],
+  },
+  {
+    id: "smart-views.learn-once",
+    section: "smart-views",
+    sectionLabel: "Rules & Smart Views",
+    label: "Learn-once AI classifier",
+    description: "Classify unknown incoming senders once using your Mail AI model and save a local rule.",
+    keywords: ["ai", "classifier", "learn once", "triage", "category", "rules", "automatic"],
+  },
+  {
+    id: "smart-views.reapply",
+    section: "smart-views",
+    sectionLabel: "Rules & Smart Views",
+    label: "Re-apply classification rules",
+    description: "Re-evaluate locally cached emails against your current rules and built-in heuristics.",
+    keywords: ["reapply", "reclassify", "rules", "heuristics", "smart views"],
+  },
+  {
+    id: "smart-views.views",
+    section: "smart-views",
+    sectionLabel: "Rules & Smart Views",
+    label: "Smart Views",
+    description: "Manage dynamic sidebar views powered by local search queries.",
+    keywords: ["smart views", "reminders", "notifications", "newsletters", "invitations", "queries"],
+  },
+  {
+    id: "smart-views.rules",
+    section: "smart-views",
+    sectionLabel: "Rules & Smart Views",
+    label: "Learned Rules",
+    description: "Enable, disable, delete, or audit local sender and domain classification rules.",
+    keywords: ["rules", "audit inbox", "learned", "sender", "domain", "classification"],
   },
 
   // Privacy & Safety

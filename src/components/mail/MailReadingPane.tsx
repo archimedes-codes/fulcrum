@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  BellOff,
   ChevronDown,
   ChevronRight,
   Download,
@@ -22,6 +23,7 @@ import {
 } from "../../lib/tauri";
 import { replyThreadHeaders } from "../../lib/replyThreadHeaders";
 import { useMail, draftSeedFromMessage } from "../../store/mail";
+import { useMailSmartViews } from "../../store/mailSmartViews";
 import { useMailSnooze } from "../../store/mailSnooze";
 import { senderDomainOf } from "../../store/mailOptimistic";
 import { ReadingTriageActions } from "./ReadingTriageActions";
@@ -43,6 +45,7 @@ import {
   EmailLinkHoverPreview,
   EmailLinksInspector,
 } from "./EmailLinkSafetyBar";
+import CategoryPickerChip from "./CategoryPickerChip";
 import MailAiBar from "./MailAiBar";
 import SafeEmailHtml from "./SafeEmailHtml";
 import { SenderAvatar } from "./SenderAvatar";
@@ -415,6 +418,7 @@ export default function MailReadingPane() {
   const mailboxes = useMail((s) => s.mailboxes);
   const activeMailboxId = useMail((s) => s.activeMailboxId);
   const accounts = useMail((s) => s.accounts);
+  const identities = useMail((s) => s.identities);
   const error = useMail((s) => s.error);
   const mutateSelected = useMail((s) => s.mutateSelected);
   const openComposer = useMail((s) => s.openComposer);
@@ -423,6 +427,9 @@ export default function MailReadingPane() {
   const snoozedViewActive = useMailSnooze((s) => s.snoozedViewActive);
   const snoozeThread = useMailSnooze((s) => s.snoozeThread);
   const unsnoozeThread = useMailSnooze((s) => s.unsnoozeThread);
+  const activeSmartViewId = useMailSmartViews((s) => s.activeSmartViewId);
+  const smartViewThreads = useMailSmartViews((s) => s.threads);
+  const dismissReminder = useMailSmartViews((s) => s.dismissReminder);
 
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
@@ -485,7 +492,27 @@ export default function MailReadingPane() {
     searching: searchResults !== null,
     snoozes,
     snoozedViewActive,
+    smartViewActive: activeSmartViewId !== null,
   });
+  const ownEmails = new Set<string>();
+  const activeAccount = accounts.find((a) => a.id === summary.accountId);
+  if (activeAccount?.email) {
+    ownEmails.add(activeAccount.email.trim().toLowerCase());
+  }
+  for (const identity of identities) {
+    if (identity.accountId === summary.accountId && identity.email) {
+      ownEmails.add(identity.email.trim().toLowerCase());
+    }
+  }
+  const latestNonSelfSender = [...messages]
+    .reverse()
+    .map((m) => m.from[0]?.email?.trim())
+    .find((email) => email && !ownEmails.has(email.toLowerCase()));
+  const categorySenderEmail =
+    latestNonSelfSender ??
+    messages[0]?.from[0]?.email ??
+    summary.participants[0]?.email ??
+    null;
   const { latest, isDraftThread } = actions;
   // A thread whose newest message is a draft IS a draft the user wrote, not a
   // message they received. `MailMessage.isDraft` has been on the wire since the
@@ -613,9 +640,32 @@ export default function MailReadingPane() {
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
         <div className="flex flex-col gap-3">
-          <h1 className="m3-title-large-emph text-foreground">
-            {summary.subject || "(no subject)"}
-          </h1>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <h1 className="min-w-0 flex-1 m3-title-large-emph text-foreground">
+              {summary.subject || "(no subject)"}
+            </h1>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <CategoryPickerChip
+                accountId={summary.accountId}
+                threadId={summary.id}
+                category={summary.smartCategory}
+                senderEmail={categorySenderEmail}
+              />
+              {smartViewThreads.find((i) => i.thread.id === summary.id)
+                ?.reminder ? (
+                <Chip
+                  variant="assist"
+                  data-testid="mail-reading-dismiss-reminder"
+                  onClick={() =>
+                    void dismissReminder(summary.accountId, summary.id)
+                  }
+                  icon={<BellOff className="size-3.5 text-foreground-subtle" />}
+                >
+                  Dismiss reminder
+                </Chip>
+              ) : null}
+            </div>
+          </div>
           {/* MailAiBar slot tucked directly beneath the subject as inline M3 Assist Chips */}
           <div data-testid="mail-ai-bar-slot">
             <MailAiBar />

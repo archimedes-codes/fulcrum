@@ -18,6 +18,7 @@ import {
   type MailSmartFilter,
 } from "../lib/mailPaging";
 import { useMailUndo } from "./mailUndo";
+import { applySmartViewOptimisticPatch, refreshActiveSmartViewIfOpen, rollbackSmartViewPatch } from "./mailSmartViews";
 import {
   updateSearchSummary,
   updateSummary,
@@ -365,6 +366,7 @@ export function markThreadReadOnView(
       mailboxes: patch.mailboxes,
       activeThread: patch.activeThread,
     });
+    applySmartViewOptimisticPatch(threadId, { kind: "markSeen", seen: true }, threadId, cur.mailboxes);
     void mailMutateMessages(accountId, unreadIds, {
       kind: "markSeen",
       seen: true,
@@ -541,6 +543,12 @@ export async function executeOptimisticMutation(
     params.targetThreadId,
     params.mutation,
   );
+  const svPatch = state.searchResults === null ? applySmartViewOptimisticPatch(params.targetThreadId, params.mutation, state.activeThreadId, state.mailboxes) : null;
+  if (svPatch?.removed && state.activeThreadId === params.targetThreadId) {
+    patch.activeThreadId = svPatch.replacementThreadId;
+    patch.activeThread = null;
+    patch.removedActive = true;
+  }
   const expectedActiveThreadId = patch.activeThreadId;
   const notice = createActionNotice(patch.noticeMessage);
 
@@ -596,6 +604,7 @@ export async function executeOptimisticMutation(
             listVersion: latest.listVersion + 1,
           });
         }
+        refreshActiveSmartViewIfOpen(activeAccountId);
       },
     });
   } else {
@@ -685,9 +694,11 @@ export async function executeOptimisticMutation(
         refreshedThread,
       );
     }
+    refreshActiveSmartViewIfOpen(activeAccountId);
   };
 
   const rollbackOp = async (errorMessage: string | null): Promise<void> => {
+    rollbackSmartViewPatch(svPatch);
     if (useMailUndo.getState().pending?.noticeId === notice.id) {
       useMailUndo.getState().clear();
     }

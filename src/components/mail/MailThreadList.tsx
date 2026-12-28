@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Clock, Paperclip, Star, X } from "lucide-react";
+import { Bell, Clock, Paperclip, Star, X } from "lucide-react";
 import { replyThreadHeaders } from "../../lib/replyThreadHeaders";
 import { sameMailMutation, type MailboxActionContext } from "../../lib/mailActions";
 import { mailboxContextForView } from "./mailReadingActions";
@@ -8,12 +8,14 @@ import type {
   MailPreviewAction,
   MailSnoozeEntry,
   MailThreadSummary,
+  ThreadReminderInfo,
 } from "../../lib/tauri";
 import {
   useMail,
   draftSeedFromMessage,
   type MailSmartFilter,
 } from "../../store/mail";
+import { useMailSmartViews } from "../../store/mailSmartViews";
 import { formatSnoozeUntil, useMailSnooze } from "../../store/mailSnooze";
 import { useMailUndo } from "../../store/mailUndo";
 
@@ -108,16 +110,39 @@ export default function MailThreadList() {
   const snoozeThread = useMailSnooze((s) => s.snoozeThread);
   const unsnoozeThread = useMailSnooze((s) => s.unsnoozeThread);
 
+  const smartViews = useMailSmartViews((s) => s.views);
+  const activeSmartViewId = useMailSmartViews((s) => s.activeSmartViewId);
+  const smartViewItems = useMailSmartViews((s) => s.threads);
+  const smartViewHasMore = useMailSmartViews((s) => s.threadsHasMore);
+  const smartViewLoading = useMailSmartViews((s) => s.loading);
+  const loadMoreSmartViewThreads = useMailSmartViews(
+    (s) => s.loadMoreSmartViewThreads,
+  );
+  const dismissReminder = useMailSmartViews((s) => s.dismissReminder);
+
   const [snoozeTargetThread, setSnoozeTargetThread] =
     useState<MailThreadSummary | null>(null);
 
   const showingSnoozed = snoozedViewActive && searchResults === null;
+  const showingSmartView =
+    activeSmartViewId !== null && !snoozedViewActive && searchResults === null;
+  const activeSmartView = showingSmartView
+    ? smartViews.find((v) => v.id === activeSmartViewId) ?? null
+    : null;
   const snoozeByThreadId = new Map<string, MailSnoozeEntry>(
     snoozes.map((entry) => [entry.threadId, entry]),
   );
+  const reminderByThreadId = new Map<string, ThreadReminderInfo>(
+    smartViewItems
+      .filter((item) => item.reminder !== null)
+      .map((item) => [item.thread.id, item.reminder!]),
+  );
   const displayedThreads: MailThreadSummary[] = showingSnoozed
     ? snoozes.map((entry) => entry.thread)
-    : (searchResults ?? threads);
+    : showingSmartView
+      ? smartViewItems.map((item) => item.thread)
+      : (searchResults ?? threads);
+  const activeLoading = showingSmartView ? smartViewLoading : loading;
 
   const threadMailboxContext = (
     thread: MailThreadSummary,
@@ -131,6 +156,7 @@ export default function MailThreadList() {
         searching: searchResults !== null,
         snoozedViewActive,
         snoozes,
+        smartViewActive: activeSmartViewId !== null,
       },
     );
     return context;
@@ -174,10 +200,15 @@ export default function MailThreadList() {
       }
 
       const snoozeState = useMailSnooze.getState();
+      const svState = useMailSmartViews.getState();
       const list =
         snoozeState.snoozedViewActive && state.searchResults === null
           ? snoozeState.snoozes.map((e) => e.thread)
-          : (state.searchResults ?? state.threads);
+          : svState.activeSmartViewId !== null &&
+              !snoozeState.snoozedViewActive &&
+              state.searchResults === null
+            ? svState.threads.map((item) => item.thread)
+            : (state.searchResults ?? state.threads);
       if (key === "j" || key === "k") {
         if (list.length === 0) return;
         event.preventDefault();
@@ -221,6 +252,7 @@ export default function MailThreadList() {
             searching: state.searchResults !== null,
             snoozedViewActive: useMailSnooze.getState().snoozedViewActive,
             snoozes: useMailSnooze.getState().snoozes,
+            smartViewActive: svState.activeSmartViewId !== null,
           },
         );
         const archiveAction = resolveSwipeAction(
@@ -316,7 +348,9 @@ export default function MailThreadList() {
                 ? `${searchResults.length} result${searchResults.length === 1 ? "" : "s"}`
                 : showingSnoozed
                   ? `${displayedThreads.length} snoozed`
-                  : `${displayedThreads.length} thread${displayedThreads.length === 1 ? "" : "s"}`}
+                  : showingSmartView
+                    ? `${activeSmartView?.name ?? "Smart View"} · ${displayedThreads.length}`
+                    : `${displayedThreads.length} thread${displayedThreads.length === 1 ? "" : "s"}`}
             </MutedCaption>
             {searchResults !== null && searchQuery.trim() ? (
               <button
@@ -350,7 +384,7 @@ export default function MailThreadList() {
             <div className="flex flex-1 items-center justify-center p-6 text-center">
               <MutedCaption as="p">No mail account connected.</MutedCaption>
             </div>
-          ) : loading && displayedThreads.length === 0 ? (
+          ) : activeLoading && displayedThreads.length === 0 ? (
             <div className="flex flex-1 items-center justify-center p-6 text-center">
               <MutedCaption as="p">Loading conversations…</MutedCaption>
             </div>
@@ -370,6 +404,9 @@ export default function MailThreadList() {
               const unread = thread.unreadCount > 0;
               const primarySender = thread.participants[0];
               const snoozeEntry = snoozeByThreadId.get(thread.id);
+              const reminderInfo = showingSmartView
+                ? reminderByThreadId.get(thread.id) ?? null
+                : null;
               const mailboxContext = threadMailboxContext(thread);
               const resolvedHoverActions = previewActions
                 .filter((action) => action !== "star")
@@ -541,6 +578,57 @@ export default function MailThreadList() {
                         </Button>
                       </div>
                     ) : null}
+
+                    {showingSmartView && reminderInfo ? (
+                      <div className="mt-1 flex flex-col gap-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            data-testid={`mail-reminder-pill-${thread.id}`}
+                            className={cn(
+                              "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                              reminderInfo.kind === "waiting_for_reply"
+                                ? "bg-warning/15 text-warning"
+                                : "bg-m3-primary-container/80 text-m3-on-primary-container",
+                            )}
+                          >
+                            {reminderInfo.kind === "waiting_for_reply" ? (
+                              <Clock className="size-3 shrink-0" />
+                            ) : (
+                              <Bell className="size-3 shrink-0" />
+                            )}
+                            <span>
+                              {reminderInfo.kind === "waiting_for_reply"
+                                ? `Waiting ${reminderInfo.waitingDays ?? 3}d`
+                                : "Needs reply"}
+                            </span>
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            data-testid={`mail-dismiss-reminder-${thread.id}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (activeAccountId) {
+                                void dismissReminder(activeAccountId, thread.id);
+                              }
+                            }}
+                            className="h-6 px-2 text-ui-xs text-foreground-subtle hover:text-foreground"
+                          >
+                            Dismiss
+                          </Button>
+                        </div>
+                        {reminderInfo.summary?.trim() ? (
+                          <span
+                            data-testid={`mail-reminder-summary-${thread.id}`}
+                            className="truncate text-[11px] text-foreground-subtle"
+                            title={reminderInfo.summary.trim()}
+                          >
+                            {reminderInfo.summary.trim()}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
 
                   {showingSnoozed === false &&
@@ -625,13 +713,21 @@ export default function MailThreadList() {
             cannot be double-clicked into two appends, and hidden in search mode
             because a search result set is not a paged mailbox view.
           */}
-          {searchResults === null && !showingSnoozed && threadsHasMore && !loading ? (
+          {searchResults === null &&
+          !showingSnoozed &&
+          (showingSmartView
+            ? smartViewHasMore && !smartViewLoading
+            : threadsHasMore && !loading) ? (
             <Button
               type="button"
               variant="ghost"
               size="sm"
               data-testid="mail-load-more"
-              onClick={() => void loadMoreThreads()}
+              onClick={() =>
+                void (showingSmartView
+                  ? loadMoreSmartViewThreads()
+                  : loadMoreThreads())
+              }
               className="m-2 self-center"
             >
               Load more

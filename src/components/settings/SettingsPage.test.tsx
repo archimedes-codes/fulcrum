@@ -1364,7 +1364,7 @@ describe("SettingsPage (the Updates section — ADR 0053)", () => {
       "Appearance",
       "Reading",
       "Composing",
-      "Notifications",
+      "Notifications", "Rules & Smart Views",
       "Privacy & Safety",
       "Shortcuts",
       "Models",

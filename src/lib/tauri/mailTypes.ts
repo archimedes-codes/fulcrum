@@ -294,6 +294,8 @@ export interface MailSettings {
   mailAiModel: string | null;
   lastTranslateLanguage: string | null;
   voiceAcknowledgedHosts: string[];
+  learnOnceAiClassifier: boolean;
+  waitingReminderDays: number;
 }
 
 export interface DownloadedAttachment {
@@ -433,4 +435,89 @@ export interface TestAiWritingResult {
   fixedText: string;
   modelUsed: string;
   cut: boolean;
+}
+
+export interface SmartView {
+  id: string;
+  accountId: string | null;
+  name: string;
+  icon: string;
+  query: string;
+  sortOrder: number;
+  isBuiltin: boolean;
+  isHidden: boolean;
+  createdAtMs: number;
+}
+
+export interface SmartViewWithCount extends SmartView {
+  badgeCount: number;
+}
+
+export interface SmartViewInput {
+  id?: string | null;
+  accountId?: string | null;
+  name: string;
+  icon: string;
+  query: string;
+  sortOrder?: number | null;
+  isHidden?: boolean | null;
+}
+
+export interface ClassificationRule {
+  id: string;
+  accountId: string | null;
+  matchType: string;
+  matchValue: string;
+  targetCategory: SmartCategory;
+  source: string;
+  reason: string | null;
+  enabled: boolean;
+  createdAtMs: number;
+  lastMatchedAtMs: number | null;
+}
+
+export interface ClassificationRuleInput {
+  id?: string | null;
+  accountId?: string | null;
+  matchType: string;
+  matchValue: string;
+  targetCategory: SmartCategory;
+  source?: string | null;
+  reason?: string | null;
+  enabled?: boolean | null;
+}
+
+export interface ThreadReminderInfo {
+  kind: "needs_action" | "waiting_for_reply" | string;
+  summary: string | null;
+  dueAtMs: number | null;
+  lastMessageId: string;
+  updatedAtMs: number;
+  waitingDays: number | null;
+}
+
+export interface SmartViewThreadItem {
+  thread: MailThreadSummary;
+  reminder: ThreadReminderInfo | null;
+}
+
+export interface SmartViewQueryPreview {
+  totalCount: number;
+  sampleThreads: MailThreadSummary[];
+}
+
+export interface GeneratedSmartView {
+  name: string;
+  icon: string;
+  query: string;
+  explanation: string;
+}
+
+export interface RuleSuggestion {
+  matchType: string;
+  matchValue: string;
+  targetCategory: SmartCategory;
+  reason: string;
+  sampleSubject: string;
+  messageCount: number;
 }

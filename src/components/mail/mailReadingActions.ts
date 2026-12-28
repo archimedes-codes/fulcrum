@@ -16,6 +16,7 @@ export interface MailActionView {
   searching: boolean;
   snoozedViewActive: boolean;
   snoozes: readonly MailSnoozeEntry[];
+  smartViewActive?: boolean;
 }
 
 export function showingSnoozedThread(
@@ -44,6 +45,9 @@ export function mailboxContextForView(
   if (showingSnoozedThread(thread, view)) {
     return { role: null, ambiguous: true };
   }
+  if (view.smartViewActive && !view.snoozedViewActive && !view.searching) {
+    return { role: "inbox", ambiguous: false };
+  }
   return mailboxContextForThread(
     thread.mailboxIds,
     mailboxes,
@@ -61,6 +65,7 @@ interface ReadingActionsInput {
   searching: boolean;
   snoozes: readonly MailSnoozeEntry[];
   snoozedViewActive: boolean;
+  smartViewActive?: boolean;
 }
 
 export interface ReadingActions {
@@ -87,6 +92,7 @@ export function readingMailActions({
   searching,
   snoozes,
   snoozedViewActive,
+  smartViewActive,
 }: ReadingActionsInput): ReadingActions {
   const allMessageIds = messages.map((message) => message.id);
   const allSeen = messages.every((message) => message.isSeen);
@@ -103,7 +109,7 @@ export function readingMailActions({
     mailboxes,
     activeMailboxId,
     activeAccountId,
-    { searching, snoozedViewActive, snoozes },
+    { searching, snoozedViewActive, snoozes, smartViewActive },
   );
   const archiveAction = resolveSwipeAction(
     "archive",

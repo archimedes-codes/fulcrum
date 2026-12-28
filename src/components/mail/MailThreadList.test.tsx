@@ -24,6 +24,7 @@ vi.mock("@/lib/tauri", async () => {
 
 import { mailListThreads } from "@/lib/tauri";
 import { useMail } from "../../store/mail";
+import { useMailSmartViews } from "../../store/mailSmartViews";
 import { useMailSnooze } from "../../store/mailSnooze";
 import { resetStores } from "../../test/resetStores";
 import MailThreadList from "./MailThreadList";
@@ -286,7 +287,7 @@ describe("MailThreadList r shortcut on a draft", () => {
         answerTokenLimit: 10_000,
         mailAiModel: null,
         lastTranslateLanguage: null,
-        voiceAcknowledgedHosts: [],
+        voiceAcknowledgedHosts: [], learnOnceAiClassifier: false, waitingReminderDays: 3,
       },
     });
     render(<MailThreadList />);
@@ -480,7 +481,7 @@ describe("MailThreadList junk actions", () => {
     answerTokenLimit: 10_000,
     mailAiModel: null,
     lastTranslateLanguage: null,
-    voiceAcknowledgedHosts: [],
+    voiceAcknowledgedHosts: [], learnOnceAiClassifier: false, waitingReminderDays: 3,
   };
 
   beforeEach(() => {
@@ -836,5 +837,84 @@ describe("MailThreadList junk actions", () => {
       kind: "junk",
       junk: false,
     });
+  });
+});
+
+describe("MailThreadList Smart View & Reminders", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetStores();
+    useMail.setState({
+      accounts: [ACCOUNT_1],
+      activeAccountId: "acc_1",
+      activeMailboxId: "mb_inbox",
+      mailboxes: MAILBOXES,
+      threads: [],
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("renders reminder pills (Needs reply / Waiting Xd) and 1-click Dismiss button", () => {
+    const dismissReminder = vi.fn().mockResolvedValue(true);
+    useMailSmartViews.setState({
+      views: [
+        {
+          id: "builtin:reminders",
+          accountId: null,
+          name: "Reminders",
+          icon: "bell",
+          query: "needs:action OR is:waiting",
+          sortOrder: 0,
+          isBuiltin: true,
+          isHidden: false,
+          createdAtMs: 1000,
+          badgeCount: 2,
+        },
+      ],
+      activeSmartViewId: "builtin:reminders",
+      threads: [
+        {
+          thread: makeThread("t_need"),
+          reminder: {
+            kind: "needs_action",
+            summary: "Confirm Thursday meeting time",
+            dueAtMs: null,
+            lastMessageId: "m1",
+            updatedAtMs: 1000,
+            waitingDays: null,
+          },
+        },
+        {
+          thread: makeThread("t_wait"),
+          reminder: {
+            kind: "waiting_for_reply",
+            summary: null,
+            dueAtMs: null,
+            lastMessageId: "m2",
+            updatedAtMs: 1000,
+            waitingDays: 4,
+          },
+        },
+      ],
+      dismissReminder,
+    });
+
+    render(<MailThreadList />);
+
+    expect(screen.getByTestId("mail-reminder-pill-t_need").textContent).toContain(
+      "Needs reply",
+    );
+    expect(
+      screen.getByTestId("mail-reminder-summary-t_need").textContent,
+    ).toContain("Confirm Thursday meeting time");
+    expect(screen.getByTestId("mail-reminder-pill-t_wait").textContent).toContain(
+      "Waiting 4d",
+    );
+
+    fireEvent.click(screen.getByTestId("mail-dismiss-reminder-t_need"));
+    expect(dismissReminder).toHaveBeenCalledWith("acc_1", "t_need");
   });
 });
