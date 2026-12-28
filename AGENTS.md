@@ -98,9 +98,12 @@ enter exactly `/run-macos`, and submit the review. Do not use **Approve** or an
 ordinary conversation comment.
 
 The workflow runs only for an `OWNER`, `MEMBER`, or `COLLABORATOR` reviewing the
-current PR head in the same repository. An approval, an old-head review, a fork PR,
-or another comment body does not start it. A skipped macOS check is not proof that
-the macOS tests ran. Paid-runner prerequisites remain a human-admin responsibility.
+current PR head in the same repository. The explicit operator `danielcherubini`
+is also allowed when that review has the `CONTRIBUTOR` association; other
+`CONTRIBUTOR` users are not allowed. An approval, an old-head review, a fork PR,
+or another comment body does not start it. A skipped macOS check is not proof
+that the macOS tests ran. Paid-runner prerequisites remain a human-admin
+responsibility.
 
 `pnpm build` is `tsc && vite build`, and `tsconfig.json` sets `noUnusedLocals:
 true` — so an import left behind by deleting its last JSX use is a **build

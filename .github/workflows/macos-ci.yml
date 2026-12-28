@@ -9,34 +9,16 @@ on:
     types: [submitted]
 
 jobs:
-  review-payload-diagnostic:
-    name: Review payload diagnostic
-    if: github.event_name == 'pull_request_review'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Print the review payload fields
-        env:
-          EVENT_JSON: ${{ toJSON(github.event) }}
-        run: |
-          printf '%s\n' "$EVENT_JSON" | jq '{
-            action: .action,
-            review: .review,
-            pull_request: {
-              head_sha: .pull_request.head.sha,
-              head_repo: .pull_request.head.repo.full_name,
-              base_repo: .pull_request.base.repo.full_name
-            },
-            repository: .repository.full_name
-          }'
-
   lint-test-build-macos:
     name: Lint, test, and build (macos-latest)
     runs-on: blacksmith-6vcpu-macos-26
     # Run on main-branch pushes, when a PR is first opened, and when a reviewer
     # submits a PR review as Comment with the exact body /run-macos for the
-    # current PR head in the same repository. Ordinary conversation comments,
-    # other PR lifecycle actions, non-comment reviews, old-head reviews, outside
-    # contributors, and fork PRs do not run this job.
+    # current PR head in the same repository. OWNER, MEMBER, and COLLABORATOR
+    # reviewers are allowed, as is danielcherubini only when the review
+    # association is CONTRIBUTOR. Other CONTRIBUTOR users, ordinary conversation
+    # comments, other PR lifecycle actions, non-comment reviews, old-head reviews,
+    # and fork PRs do not run this job.
     if: >-
       ${{
         github.event_name == 'push'
@@ -54,6 +36,10 @@ jobs:
             github.event.review.author_association == 'OWNER'
             || github.event.review.author_association == 'MEMBER'
             || github.event.review.author_association == 'COLLABORATOR'
+            || (
+              github.event.review.author_association == 'CONTRIBUTOR'
+              && github.event.review.user.login == 'danielcherubini'
+            )
           )
           && github.event.pull_request.head.repo.full_name == github.repository
         )
