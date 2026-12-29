@@ -1619,7 +1619,8 @@ impl SessionManager {
         // the deliberate shape of every test fixture here
         // (`scripts/check-test-data-dir.sh` now fails the run if a
         // `diagnostics.log` appears in the redirected data dir).
-        .with_diagnostics_dir(self.diagnostics_dir.get().cloned());
+        .with_diagnostics_dir(self.diagnostics_dir.get().cloned())
+        .with_client_identity(crate::agent::client_identity());
         // (Fulcrum T3) THE packaging hop for the FIVE desktop-config fields.
         // `settings` above is `load_settings(&self.config_dir)`'s output, so
         // this is the Supervisor reading its own config — the ONE reader left,

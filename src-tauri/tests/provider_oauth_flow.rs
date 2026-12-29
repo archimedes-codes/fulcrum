@@ -247,6 +247,7 @@ async fn pkce_flow_completes_end_to_end_against_a_mock_proxy() {
         .and(body_string_contains(
             r#""token_endpoint_auth_method":"none""#,
         ))
+        .and(body_string_contains(r#""client_name":"fulcrum""#))
         .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({
             "client_id": "fulcrum-client",
             "client_name": "fulcrum"
@@ -304,12 +305,13 @@ async fn pkce_flow_completes_end_to_end_against_a_mock_proxy() {
     // (sampling `now` only afterwards would race a token minted a millisecond
     // earlier and fail the lower bound).
     let before = store::now_epoch_millis();
-    let step = litellm_oauth::login(
+    let step = litellm_oauth::login_with_identity(
         "gw",
         &base,
         &auth_file,
         &fake_browser(browser.clone()),
         &CancellationToken::new(),
+        &fulcrum_lib::agent::client_identity(),
     )
     .await
     .expect("the flow completes against the mock");

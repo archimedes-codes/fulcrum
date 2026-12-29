@@ -32,6 +32,15 @@ mod session;
 pub mod web;
 pub mod worker;
 
+/// The client identity presented by OAuth registration and MCP handshakes.
+/// Credential storage directories are intentionally independent of this value.
+pub fn client_identity() -> archimedes_codes_harness_core::ClientIdentity {
+    archimedes_codes_harness_core::ClientIdentity {
+        name: "fulcrum".to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+    }
+}
+
 // ── T5/S1 + T5/S2 re-export seam (ADR 0091, Step A.2) ───────────────────────
 // The leaf modules (S1) and the `{tools, web, boundary}` cluster + its
 // co-residents (S2) moved to `crates/fulcrum-core`. Re-exporting the MODULE (not

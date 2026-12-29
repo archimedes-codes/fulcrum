@@ -244,11 +244,12 @@ pub async fn test_mcp_server(name: Option<String>, entry: Value) -> Result<u32, 
         SettingsError::InvalidMcpServer("need a `url` or a `command`".to_string())
     })?;
     let timeout = std::time::Duration::from_secs(10);
-    archimedes_codes_harness_mcp::manager::test_server(
+    archimedes_codes_harness_mcp::manager::test_server_with_identity(
         name.as_deref(),
         &def,
         Path::new("."),
         timeout,
+        &crate::agent::client_identity(),
     )
     .await
     .map(|n| n as u32)
@@ -273,10 +274,11 @@ pub async fn auth_mcp_server(name: String, entry: Value) -> Result<String, Setti
     // this file calls, and passing the desktop's own opener is the minimal edit
     // that keeps the behaviour: the Settings page's Authenticate button still
     // reaches `crate::open::open(url, None)`, the ONE External-open policy.
-    archimedes_codes_harness_mcp::manager::authenticate_server(
+    archimedes_codes_harness_mcp::manager::authenticate_server_with_identity(
         &name,
         &def,
         crate::open::desktop_open_requester().as_ref(),
+        &crate::agent::client_identity(),
     )
     .await
     .map_err(SettingsError::McpAuthFailed)
@@ -395,12 +397,13 @@ pub async fn provider_login_oauth(
     let open_browser: Box<dyn Fn(&str) + Send + Sync> = Box::new(|url| {
         let _ = crate::open::open(url, None);
     });
-    crate::agent::provider_auth::litellm_oauth::login(
+    crate::agent::provider_auth::litellm_oauth::login_with_identity(
         &provider_id,
         &base_url,
         &crate::agent::provider_auth::store::auth_file_path(),
         &open_browser,
         &cancel,
+        &crate::agent::client_identity(),
     )
     .await
     .map_err(SettingsError::Other)
