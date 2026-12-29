@@ -61,7 +61,7 @@ interface RuleGroup {
   rules: ClassificationRule[];
 }
 
-export default function SmartViewsRulesSection(): ReactElement {
+export default function SmartViewsRulesSection({ viewsOnly = false, allowAI = true }: { viewsOnly?: boolean; allowAI?: boolean }): ReactElement {
   const settings = useMail((s) => s.settings);
   const loadedOnce = useMail((s) => s.loadedOnce);
   const loadInitial = useMail((s) => s.loadInitial);
@@ -93,8 +93,8 @@ export default function SmartViewsRulesSection(): ReactElement {
     if (activeAccountId) {
       void loadAllViews(activeAccountId);
     }
-    void loadRules(activeAccountId);
-  }, [activeAccountId, loadAllViews, loadRules]);
+    if (!viewsOnly) void loadRules(activeAccountId);
+  }, [activeAccountId, loadAllViews, loadRules, viewsOnly]);
 
   const effectiveSettings = mergeMailSettings(settings);
 
@@ -157,7 +157,7 @@ export default function SmartViewsRulesSection(): ReactElement {
 
   return (
     <div className="flex flex-col gap-4">
-      <SettingsGroupCard>
+      {!viewsOnly && <SettingsGroupCard>
         <SettingsRow
           settingId="smart-views.waiting-days"
           label="Waiting for reply window"
@@ -217,7 +217,7 @@ export default function SmartViewsRulesSection(): ReactElement {
             </Button>
           }
         />
-      </SettingsGroupCard>
+      </SettingsGroupCard>}
 
       <SettingsGroupCard>
         <SettingsDataRow settingId="smart-views.views">
@@ -311,7 +311,7 @@ export default function SmartViewsRulesSection(): ReactElement {
         )}
       </SettingsGroupCard>
 
-      <SettingsGroupCard>
+      {!viewsOnly && <SettingsGroupCard>
         <SettingsDataRow settingId="smart-views.rules">
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -399,9 +399,10 @@ export default function SmartViewsRulesSection(): ReactElement {
             ),
           )
         )}
-      </SettingsGroupCard>
+      </SettingsGroupCard>}
 
       <SmartViewModal
+        allowAI={allowAI}
         open={viewModalOpen}
         onOpenChange={setViewModalOpen}
         editingView={editingView}

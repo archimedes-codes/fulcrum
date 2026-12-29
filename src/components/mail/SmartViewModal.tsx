@@ -81,12 +81,14 @@ export function renderSmartViewIcon(icon: string): ReactNode {
 }
 
 interface SmartViewModalProps {
+  allowAI?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingView: SmartView | null;
 }
 
 export default function SmartViewModal({
+  allowAI = true,
   open,
   onOpenChange,
   editingView,
@@ -227,7 +229,7 @@ export default function SmartViewModal({
           onSubmit={(e) => void handleSave(e)}
           className="flex min-w-0 flex-col gap-3.5"
         >
-          <div className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-m3-outline-variant/70 bg-m3-surface-low/60 p-2.5">
+          {allowAI && <div className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-m3-outline-variant/70 bg-m3-surface-low/60 p-2.5">
             <label
               htmlFor="smart-view-ai-prompt"
               className="flex items-center gap-1.5 text-ui-xs font-medium text-foreground-subtle"
@@ -271,7 +273,7 @@ export default function SmartViewModal({
             {aiExplanation ? (
               <MutedCaption as="p">{aiExplanation}</MutedCaption>
             ) : null}
-          </div>
+          </div>}
 
           <div className="flex flex-col gap-1.5">
             <label

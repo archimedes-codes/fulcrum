@@ -129,7 +129,7 @@ function formatLastSynced(lastSyncedAt: number | null): string {
   return `Last synced ${new Date(lastSyncedAt).toLocaleString()}`;
 }
 
-export default function AccountsSection(): ReactElement {
+export default function AccountsSection({ connectionOnly = false }: { connectionOnly?: boolean }): ReactElement {
   const accounts = useMail((s) => s.accounts);
   const settings = useMail((s) => s.settings);
   const loading = useMail((s) => s.loading);
@@ -150,7 +150,7 @@ export default function AccountsSection(): ReactElement {
   const [backfilling, setBackfilling] = useState(false);
 
   useEffect(() => {
-    if (!loadedOnce) {
+    if (!loadedOnce && !useMail.getState().loading) {
       void loadInitial();
     }
   }, [loadedOnce, loadInitial]);
@@ -204,20 +204,23 @@ export default function AccountsSection(): ReactElement {
 
       <div data-setting-id="accounts.connect">
         <SettingsGroupCard>
-          <div className="border-b border-border px-5 py-3.5">
+          <div className={cn(connectionOnly ? "p-5" : "border-b border-border px-5 py-3.5")}>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="m3-title-small-emph text-foreground">
-                  Connected accounts
+              {!connectionOnly && (
+                <div className="min-w-0">
+                  <div className="m3-title-small-emph text-foreground">
+                    Connected accounts
+                  </div>
+                  <div className="mt-1 text-ui-sm leading-5 text-foreground-subtle">
+                    Connect Fastmail accounts with OAuth2 or an API Token fallback.
+                  </div>
                 </div>
-                <div className="mt-1 text-ui-sm leading-5 text-foreground-subtle">
-                  Connect Fastmail accounts with OAuth2 or an API Token fallback.
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
+              )}
+              <div className={cn(connectionOnly ? "mx-auto flex flex-wrap justify-center gap-3" : "flex flex-wrap items-center gap-2")}>
                 <Button
                   type="button"
                   size="sm"
+                  className={cn(connectionOnly ? "m3-label-large-emph h-12 px-5" : undefined)}
                   disabled={loading}
                   onClick={() => void connectFastmailOAuth()}
                 >
@@ -226,8 +229,9 @@ export default function AccountsSection(): ReactElement {
                 </Button>
                 <Button
                   type="button"
-                  variant="outline"
+                  variant={connectionOnly ? "tonal" : "outline"}
                   size="sm"
+                  className={cn(connectionOnly ? "m3-label-large h-12 px-5" : undefined)}
                   aria-expanded={showTokenForm}
                   onClick={() => {
                     setShowTokenForm((open) => !open);
@@ -282,7 +286,7 @@ export default function AccountsSection(): ReactElement {
             </SettingsDataRow>
           ) : null}
 
-          {accounts.length === 0 ? (
+          {accounts.length === 0 ? connectionOnly ? null : (
             <SettingsDataRow>
               <MutedCaption as="p">
                 No email accounts connected yet. Connect Fastmail via OAuth2 or
@@ -396,7 +400,7 @@ export default function AccountsSection(): ReactElement {
         </SettingsGroupCard>
       </div>
 
-      <SettingsGroupCard>
+      {!connectionOnly && <SettingsGroupCard>
         <SettingsRow
           settingId="accounts.sync-window"
           label="Sync history window"
@@ -491,7 +495,7 @@ export default function AccountsSection(): ReactElement {
             </Select>
           }
         />
-      </SettingsGroupCard>
+      </SettingsGroupCard>}
     </div>
   );
 }
