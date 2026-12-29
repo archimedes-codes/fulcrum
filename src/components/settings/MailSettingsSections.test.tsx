@@ -61,7 +61,7 @@ function makeIdentity(overrides: Partial<MailIdentity> = {}): MailIdentity {
 function seedMail(overrides: {
   accounts?: MailAccount[];
   identities?: MailIdentity[];
-  settings?: MailSettings;
+  settings?: MailSettings | null;
 } = {}) {
   const saveSettings = vi.fn().mockResolvedValue(undefined);
   const connectFastmailOAuth = vi.fn().mockResolvedValue(null);
@@ -73,7 +73,9 @@ function seedMail(overrides: {
     loadedOnce: true,
     accounts: overrides.accounts ?? [],
     identities: overrides.identities ?? [],
-    settings: overrides.settings ?? { ...DEFAULT_MAIL_SETTINGS },
+    settings: overrides.settings === undefined
+      ? { ...DEFAULT_MAIL_SETTINGS }
+      : overrides.settings,
     loadInitial: vi.fn().mockResolvedValue(undefined),
     saveSettings,
     connectFastmailOAuth,
@@ -297,11 +299,40 @@ describe("ComposingSection", () => {
       screen.getByRole("button", { name: "Make work@fastmail.com default" }),
     );
 
-    expect(saveSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        defaultIdentityIds: { "acc-2": "other-id", "acc-1": "id-2" },
-      }),
-    );
+    const update = vi.mocked(saveSettings).mock.calls[0]![0];
+    expect(typeof update).toBe("function");
+    if (typeof update === "function") {
+      expect(
+        update({
+          ...DEFAULT_MAIL_SETTINGS,
+          defaultIdentityIds: { "acc-2": "other-id" },
+        }),
+      ).toEqual(
+        expect.objectContaining({
+          defaultIdentityIds: { "acc-2": "other-id", "acc-1": "id-2" },
+        }),
+      );
+    }
+  });
+
+  it("does not offer Make default when settings failed to load", () => {
+    seedMail({
+      identities: [
+        makeIdentity({ id: "id-1", name: "Alice", email: "alice@fastmail.com" }),
+        makeIdentity({
+          id: "id-2",
+          name: "Alice Work",
+          email: "work@fastmail.com",
+        }),
+      ],
+      settings: null,
+    });
+    render(<ComposingSection />);
+
+    const button = screen.getByRole("button", {
+      name: "Make work@fastmail.com default",
+    });
+    expect(button).toHaveProperty("disabled", true);
   });
 
   it("marks only the saved default sender instead of the first synced identity", () => {

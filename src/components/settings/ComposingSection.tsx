@@ -66,14 +66,18 @@ export default function ComposingSection(): ReactElement {
   };
 
   const handleMakeDefault = (accountId: string, identityId: string) => {
-    const current = mergeMailSettings(useMail.getState().settings);
-    void saveSettings({
-      ...current,
-      defaultIdentityIds: {
-        ...current.defaultIdentityIds,
-        [accountId]: identityId,
-      },
-    });
+    if (settings === null) return;
+    void saveSettings((current) =>
+      current === null
+        ? null
+        : {
+            ...current,
+            defaultIdentityIds: {
+              ...current.defaultIdentityIds,
+              [accountId]: identityId,
+            },
+          },
+    );
   };
 
   const effectiveDefaultIds = new Map<string, string>();
@@ -169,6 +173,7 @@ export default function ComposingSection(): ReactElement {
                         type="button"
                         variant="outline"
                         size="xs"
+                        disabled={settings === null}
                         aria-label={`Make ${identity.email} default`}
                         onClick={() =>
                           handleMakeDefault(identity.accountId, identity.id)
