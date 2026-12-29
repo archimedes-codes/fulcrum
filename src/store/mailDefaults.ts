@@ -37,6 +37,7 @@ export function describeMutationAction(mutation: MailMutation): string {
 export function defaultMailSettings(): MailSettings {
   return {
     undoSendSecs: 8,
+    defaultIdentityIds: {},
     translationModel: null,
     syncDays: 90,
     maxBootstrapThreads: 500,

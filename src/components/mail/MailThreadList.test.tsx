@@ -267,6 +267,7 @@ describe("MailThreadList r shortcut on a draft", () => {
       selectThread,
       settings: {
         undoSendSecs: 8,
+        defaultIdentityIds: {},
         translationModel: null,
         syncDays: 90,
         maxBootstrapThreads: 500,
@@ -461,6 +462,7 @@ describe("MailThreadList junk actions", () => {
 
   const JUNK_SETTINGS: MailSettings = {
     undoSendSecs: 8,
+    defaultIdentityIds: {},
     translationModel: null,
     syncDays: 90,
     maxBootstrapThreads: 500,

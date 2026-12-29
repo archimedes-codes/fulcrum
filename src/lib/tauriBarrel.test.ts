@@ -1292,12 +1292,17 @@ describe("the scanner actually reads the tree", () => {
     // `src/store/mailSmartViews.test.ts` mocks `@/lib/tauri` with
     // `vi.importActual` to exercise Smart View store transitions,
     // reclassification, and reminder dismissal over stubbed IPC.
-    expect(mockers).toHaveLength(57);
+    // 57 -> 58 for PR #95: the new `src/store/mailSettingsWrite.test.ts` mocks the
+    // barrel through `vi.mock("@/lib/tauri")` so the settings-write assertions use
+    // the same IPC seam as the rest of the store suite. It spreads importActual too,
+    // so the importActual subset moves 55 -> 56; it adds no IPC wrapper or wire type,
+    // and both pinned API lists below stay unchanged.
+    expect(mockers).toHaveLength(58);
     expect(
       mockers.filter((f) =>
         /vi\.importActual/.test(sweep.listed(f) ?? ""),
       ).length,
-    ).toBe(55);
+    ).toBe(56);
   });
 });
 

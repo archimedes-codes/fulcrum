@@ -1,4 +1,8 @@
 import { create } from "zustand";
+import {
+  saveMailSettings,
+  type MailSettingsUpdate,
+} from "./mailSettingsWrite";
 import { describeIpcError } from "@/lib/ipcError";
 import {
   mailCancelSend,
@@ -14,7 +18,6 @@ import {
   mailQueueSend,
   mailDeleteDraft,
   mailSaveDraft,
-  mailSaveSettings,
   mailSearch,
   mailSyncNow,
   type DraftInput,
@@ -44,6 +47,7 @@ import {
   composerTokenOf,
   setIfComposerUnchanged,
 } from "./mailComposerIdentity";
+import { resolveComposerIdentity } from "./mailComposerIdentityDefault";
 import { ACCOUNT_VIEW_CLEARED, planAccountLoss } from "./mailAccountLoss";
 import {
   defaultMailSettings,
@@ -240,7 +244,7 @@ export interface MailState {
    */
   settleAccountLoss: (accountId: string) => Promise<void>;
   syncNow: (accountId?: string) => Promise<void>;
-  saveSettings: (settings: MailSettings) => Promise<void>;
+  saveSettings: (settings: MailSettingsUpdate) => Promise<void>;
   applySyncEvent: (payload: MailSyncUpdatedPayload) => Promise<void>;
   applyAccountStatusEvent: (payload: MailAccountStatusPayload) => void;
   applyOutboxEvent: (payload: MailOutboxUpdatedPayload) => void;
@@ -577,12 +581,9 @@ export const useMail = create<MailState>((set, get) => ({
   },
 
   openComposer: (draft) => {
-    const { activeAccountId, identities } = get();
+    const { identities, settings, activeAccountId } = get();
     const accountId = draft?.accountId ?? activeAccountId ?? "";
-    const identityId =
-      draft?.identityId !== undefined
-        ? draft.identityId
-        : (identities[0]?.id ?? null);
+    const identityId = resolveComposerIdentity(draft, accountId, identities, settings, activeAccountId);
     set({
       composerDraft: {
         draftId: draft?.draftId ?? null,
@@ -943,14 +944,13 @@ export const useMail = create<MailState>((set, get) => ({
     }
   },
 
-  saveSettings: async (settings) => {
-    set({ error: null });
-    try {
-      await mailSaveSettings(settings);
-      set({ settings });
-    } catch (err) {
-      set({ error: describeIpcError(err) });
-    }
+  saveSettings: async (update) => {
+    await saveMailSettings(
+      update,
+      () => get().settings,
+      (settings) => set({ settings }),
+      (error) => set({ error }),
+    );
   },
 
   applySyncEvent: async (payload) => {

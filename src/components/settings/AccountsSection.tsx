@@ -56,6 +56,7 @@ const BLOB_CACHE_OPTIONS: readonly { value: string; label: string }[] = [
 
 export const DEFAULT_MAIL_SETTINGS: MailSettings = {
   undoSendSecs: 8,
+  defaultIdentityIds: {},
   translationModel: null,
   syncDays: 90,
   maxBootstrapThreads: 500,

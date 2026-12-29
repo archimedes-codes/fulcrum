@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 import AccountsSection, { DEFAULT_MAIL_SETTINGS } from "./AccountsSection";
 import ReadingSection from "./ReadingSection";
@@ -61,7 +61,7 @@ function makeIdentity(overrides: Partial<MailIdentity> = {}): MailIdentity {
 function seedMail(overrides: {
   accounts?: MailAccount[];
   identities?: MailIdentity[];
-  settings?: MailSettings;
+  settings?: MailSettings | null;
 } = {}) {
   const saveSettings = vi.fn().mockResolvedValue(undefined);
   const connectFastmailOAuth = vi.fn().mockResolvedValue(null);
@@ -73,7 +73,9 @@ function seedMail(overrides: {
     loadedOnce: true,
     accounts: overrides.accounts ?? [],
     identities: overrides.identities ?? [],
-    settings: overrides.settings ?? { ...DEFAULT_MAIL_SETTINGS },
+    settings: overrides.settings === undefined
+      ? { ...DEFAULT_MAIL_SETTINGS }
+      : overrides.settings,
     loadInitial: vi.fn().mockResolvedValue(undefined),
     saveSettings,
     connectFastmailOAuth,
@@ -265,13 +267,96 @@ describe("ComposingSection", () => {
 
     expect(screen.getByText("alice@fastmail.com")).toBeTruthy();
     expect(screen.getByText("work@fastmail.com")).toBeTruthy();
-    expect(screen.getAllByText("Default")).toHaveLength(1);
+    expect(screen.getAllByText("Make default")).toHaveLength(1);
+    expect(screen.getByText("Default").closest("[data-setting-id]")?.getAttribute("data-setting-id"))
+      .toBe("composing.identity.id-1");
 
     fireEvent.click(screen.getByRole("combobox", { name: "Undo Send delay" }));
     fireEvent.click(screen.getByRole("option", { name: "15s" }));
     expect(saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({ undoSendSecs: 15 }),
     );
+  });
+
+  it("saves the chosen default sender per account", () => {
+    const { saveSettings } = seedMail({
+      identities: [
+        makeIdentity({ id: "id-1", name: "Alice", email: "alice@fastmail.com" }),
+        makeIdentity({
+          id: "id-2",
+          name: "Alice Work",
+          email: "work@fastmail.com",
+        }),
+      ],
+      settings: {
+        ...DEFAULT_MAIL_SETTINGS,
+        defaultIdentityIds: { "acc-2": "other-id" },
+      },
+    });
+    render(<ComposingSection />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Make work@fastmail.com default" }),
+    );
+
+    const update = vi.mocked(saveSettings).mock.calls[0]![0];
+    expect(typeof update).toBe("function");
+    if (typeof update === "function") {
+      expect(
+        update({
+          ...DEFAULT_MAIL_SETTINGS,
+          defaultIdentityIds: { "acc-2": "other-id" },
+        }),
+      ).toEqual(
+        expect.objectContaining({
+          defaultIdentityIds: { "acc-2": "other-id", "acc-1": "id-2" },
+        }),
+      );
+    }
+  });
+
+  it("does not offer Make default when settings failed to load", () => {
+    seedMail({
+      identities: [
+        makeIdentity({ id: "id-1", name: "Alice", email: "alice@fastmail.com" }),
+        makeIdentity({
+          id: "id-2",
+          name: "Alice Work",
+          email: "work@fastmail.com",
+        }),
+      ],
+      settings: null,
+    });
+    render(<ComposingSection />);
+
+    const button = screen.getByRole("button", {
+      name: "Make work@fastmail.com default",
+    });
+    expect(button).toHaveProperty("disabled", true);
+  });
+
+  it("marks only the saved default sender instead of the first synced identity", () => {
+    seedMail({
+      identities: [
+        makeIdentity({ id: "id-1", name: "Alice", email: "alice@fastmail.com" }),
+        makeIdentity({
+          id: "id-2",
+          name: "Alice Work",
+          email: "work@fastmail.com",
+        }),
+      ],
+      settings: {
+        ...DEFAULT_MAIL_SETTINGS,
+        defaultIdentityIds: { "acc-1": "id-2" },
+      } as MailSettings,
+    });
+    render(<ComposingSection />);
+
+    expect(screen.getAllByText("Default")).toHaveLength(1);
+    const defaultBadge = screen.getByText("Default");
+    const identityRow = defaultBadge.closest("[data-setting-id]");
+    expect(identityRow).not.toBeNull();
+    expect(within(identityRow as HTMLElement).getByText("work@fastmail.com")).toBeTruthy();
   });
 });
 
