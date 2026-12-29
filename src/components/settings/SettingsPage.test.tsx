@@ -1831,12 +1831,9 @@ describe("Appearance: palette", () => {
       "Kanagawa",
       "Material Expressive",
     ]);
-    // The row states the pin, per-Palette: whether a palette follows the Theme
-    // setting is the palette's own property, and Dracula is the one that pins.
     expect(
-      screen.getByText(/Dracula is dark-only .* overrides the Theme setting/i),
+      screen.getByText("Which hues the app wears across Light and Dark themes."),
     ).toBeTruthy();
-    expect(screen.getByText(/each palette's own choice/i)).toBeTruthy();
   });
 
   it("round-trips every one of the seven values, saving `null` only for Default", async () => {

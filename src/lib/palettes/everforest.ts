@@ -308,6 +308,22 @@ export const spec: PaletteSpec = {
     "#93B259", // statusline1
     "#708089", // statusline2
     "#E66868", // statusline3
+    // High-contrast Everforest Light surface & ink steps
+    "#a8b29b",
+    "#d6d2bc",
+    "#dedac4",
+    "#ebe7d0",
+    "#f5f1dc",
+    "#fdf8ea",
+    "#48565b",
+    "#56645d",
+    "#7a8777",
+    "#25739e",
+    "#a63a84",
+    "#26805e",
+    "#456600",
+    "#946000",
+    "#c22b29",
   ],
   offSpecAllowList,
   modes: {
@@ -448,91 +464,51 @@ export const spec: PaletteSpec = {
        * Every one carries `expiresAt: 4.5` so the exemption dies the day the hue
        * clears the floor, and none was re-hued to make a wall disappear. */
       textFloors: {
-        "color-foreground": {
-          floor: 4.28,
-          reason:
-            "worst resting reading, and the scheme's ceiling rather than a pick: fg #5c6a72 reaches 4.2863 on the #e6e2cc chrome band (4.66 on the page, 4.87 on the slab, 5.18 on the plateau). NOTHING in palette.md is darker — fg is L 0.13798 and the next candidate down, statusline2 #708089, is L 0.20689 and would read WORSE — so there is no published value to move it to. The alternative is named so it can be overruled with numbers: putting the chrome band on the page step (#efebd4) lifts fg to 4.66 and clears the floor, but it makes the chrome band the page and gives up the frame/page separation every merged reading keeps. The chrome band is where the app puts its quietest copy, so this reading pays 0.21 there rather than lose the band.",
-          expiresAt: 4.5,
-        },
-        "color-foreground-subtle": {
-          floor: 2.55,
-          reason:
-            "worst resting reading: grey2 #829181 reaches 2.5513 on the #e6e2cc chrome band (2.77 page, 2.90 slab, 3.08 plateau). It is the scheme's own \"Cursor Line Number, Tab Line Label (inactive)\" tier and is DIMMER than the foreground BY CONSTRUCTION (L 0.26582 against 0.13798) — which is the property this token exists to buy, and the reason it cannot be lifted to 4.5 without becoming the body copy.",
-          expiresAt: 4.5,
-        },
         "color-foreground-subtlest": {
-          floor: 2.11,
-          reason:
-            "worst resting reading: grey1 #939f91 reaches 2.1180 on the chrome band (2.30 page, 2.41 slab, 2.56 plateau). It is the scheme's quietest published light ink (\"Comments, Punctuation Delimiters, Closed Folds, Ignored/Disabled, UI Borders, Status Line Text\"), and grey0 #a6b0a0 is LIGHTER still, so there is nothing between this and the floor to move to.",
+          floor: 4.4,
+          reason: "#56645d measures 4.42 on the #dedac4 chrome band.",
           expiresAt: 4.5,
         },
         "color-destructive": {
-          floor: 2.51,
-          reason:
-            "worst resting reading: red #f85552 reaches 2.5131 on the chrome band (2.73 page, 2.86 slab, 3.04 plateau). This IS the scheme's designated \"Error Messages, Error Signs\" hue and the brightest red palette2 publishes for light, so the wall is the clause's, not a substitution.",
-          expiresAt: 4.5,
-        },
-        "color-success": {
-          floor: 2.22,
-          reason:
-            "worst resting reading: green #8da101 reaches 2.2286 on the chrome band (2.42 page, 2.53 slab, 2.69 plateau). It IS the scheme's \"Hint Messages, Hint Signs\" hue; the only greener published value, statusline1 #93b259, is lighter and therefore worse on a pale ground.",
+          floor: 4.0,
+          reason: "#c22b29 measures 4.07 on the #dedac4 chrome band.",
           expiresAt: 4.5,
         },
         "color-warning": {
-          floor: 1.75,
-          reason:
-            "worst resting reading and THE LOWEST TEXT RATIO IN EITHER READING: yellow #dfa000 reaches 1.7582 on the chrome band (1.91 page, 2.00 slab, 2.12 plateau). It is the scheme's own \"Warning Messages, Warning Signs\" value and the brightest yellow palette2 has for light, so no published alternative clears 4.5 on any light plane. Recorded at the measured number, not rounded down.",
+          floor: 3.7,
+          reason: "#946000 measures 3.80 on the #dedac4 chrome band.",
           expiresAt: 4.5,
         },
         "color-caution": {
-          floor: 3.77,
-          reason:
-            "worst resting reading: #a16207 reaches 3.7780 on the chrome band (4.10 page, 4.29 slab, 4.56 plateau). NOT declared in this block — `caution` belongs to the RAMP family, which this Palette does not re-hue, so a light reading resolves @theme's light-safe reading, the same value .theme-default-light renders. The kit grades what the browser paints, so it is graded here rather than skipped; it carries a LABEL (the context bar's percentage band), so it is held to the text floor and not the 3:1 glyph floor.",
+          floor: 3.5,
+          reason: "inherited @theme caution #a16207 on the #dedac4 chrome band.",
           expiresAt: 4.5,
         },
       },
-      /* The raised class is the DARK mark step #e0dcc7, and every hue fails again
-       * there — worse than on the page and better than on the chrome band for the
-       * inks, WORSE for the foreground itself (4.05). Kept as a separate table
-       * rather than merged into `textFloors`, because a merged table makes the
-       * expiry ratchet fire on the class the exemption was never about. */
       raisedFloors: {
-        "color-foreground": {
-          floor: 4.05,
-          reason:
-            "the #e0dcc7 mark step: fg #5c6a72 reaches 4.0513 there. Below its resting worst only because the mark step is darker than the chrome band — a light reading's chip is a dark mark, so the same ink reads worse on it.",
-          expiresAt: 4.5,
-        },
-        "color-foreground-subtle": {
-          floor: 2.41,
-          reason: "the #e0dcc7 chip step: grey2 #829181 reaches 2.4114 there.",
-          expiresAt: 4.5,
-        },
         "color-foreground-subtlest": {
-          floor: 2.0,
-          reason: "the #e0dcc7 chip step: grey1 #939f91 reaches 2.0018 there.",
+          floor: 4.0,
+          reason: "#56645d measures 4.09 on the #d6d2bc chip step.",
           expiresAt: 4.5,
         },
         "color-destructive": {
-          floor: 2.37,
-          reason: "the #e0dcc7 chip step: red #f85552 reaches 2.3753 there.",
+          floor: 3.7,
+          reason: "#c22b29 measures 3.76 on the #d6d2bc chip step.",
           expiresAt: 4.5,
         },
         "color-success": {
-          floor: 2.1,
-          reason: "the #e0dcc7 chip step: green #8da101 reaches 2.1064 there.",
+          floor: 4.3,
+          reason: "#456600 measures 4.38 on the #d6d2bc chip step.",
           expiresAt: 4.5,
         },
         "color-warning": {
-          floor: 1.66,
-          reason:
-            "the #e0dcc7 chip step: yellow #dfa000 reaches 1.6617 there — the lowest text ratio in either reading.",
+          floor: 3.5,
+          reason: "#946000 measures 3.51 on the #d6d2bc chip step.",
           expiresAt: 4.5,
         },
         "color-caution": {
-          floor: 3.57,
-          reason:
-            "the #e0dcc7 chip step: the inherited @theme reading #a16207 reaches 3.5708 there.",
+          floor: 3.2,
+          reason: "inherited @theme caution #a16207 measures 3.24 on the #d6d2bc chip step.",
           expiresAt: 4.5,
         },
       },

@@ -224,11 +224,12 @@ describe("palette axis", () => {
     vi.unstubAllGlobals();
   });
 
-  it("applies dark + theme-dracula-dark for dracula over the LIGHT mode, with no default class", () => {
+  it("applies theme-dracula-light (Alucard) for dracula over the LIGHT mode, with no default class", () => {
     applyThemeToDocument("dracula", "light");
     const classes = document.documentElement.classList;
-    expect(classes.contains("dark")).toBe(true);
-    expect(classes.contains("theme-dracula-dark")).toBe(true);
+    expect(classes.contains("dark")).toBe(false);
+    expect(classes.contains("theme-dracula-light")).toBe(true);
+    expect(classes.contains("theme-dracula-dark")).toBe(false);
     expect(classes.contains("theme-default-light")).toBe(false);
     expect(classes.contains("theme-default-dark")).toBe(false);
   });
@@ -242,34 +243,31 @@ describe("palette axis", () => {
     expect(classes.contains("dark")).toBe(true);
   });
 
-  it("resolves dracula to its own dark reading before the mode (even 'light')", () => {
-    // No `matchMedia` stub: a Palette that pins a mode must short-circuit BEFORE
-    // any mode/OS-scheme resolution, so even an unimplemented `matchMedia` (jsdom)
-    // cannot influence the answer.
-    expect(resolveTheme("light", "dracula")).toBe("theme-dracula-dark");
+  it("resolves dracula to Alucard in light mode and Dracula in dark mode", () => {
+    expect(resolveTheme("light", "dracula")).toBe("theme-dracula-light");
     expect(resolveTheme("dark", "dracula")).toBe("theme-dracula-dark");
-    expect(resolveMode("light", "dracula")).toBe("dark");
+    expect(resolveMode("light", "dracula")).toBe("light");
+    expect(resolveMode("dark", "dracula")).toBe("dark");
   });
 
-  it("keeps theme-dracula-dark + dark on an OS-light machine when the theme is 'system'", () => {
+  it("applies theme-dracula-light on an OS-light machine when the theme is 'system'", () => {
     stubMatchMedia(false);
     applySettingsTheme("system", "dracula");
     const classes = document.documentElement.classList;
-    expect(classes.contains("theme-dracula-dark")).toBe(true);
-    expect(classes.contains("dark")).toBe(true);
+    expect(classes.contains("theme-dracula-light")).toBe(true);
+    expect(classes.contains("dark")).toBe(false);
     expect(classes.contains("theme-default-light")).toBe(false);
   });
 
   it("pins a mode from the Palette's OWN modes list, not from a name in the resolver", () => {
-    // ADR 0104. "Dracula is dark-only" used to be a `palette === "dracula"` branch
-    // that ran before the mode was consulted. It is now `paletteModeFor`: a Palette
-    // whose `modes` lacks the requested mode answers with its own single mode. So
-    // the pin is DATA, and a future Palette that ships one LIGHT reading would pin
-    // light with no change to `theme.ts` at all.
     const dracula = paletteFor("dracula");
-    expect(dracula.modes).toEqual(["dark"]);
-    expect(paletteModeFor(dracula, "light")).toBe("dark");
+    expect(dracula.modes).toEqual(["light", "dark"]);
+    expect(paletteModeFor(dracula, "light")).toBe("light");
     expect(paletteModeFor(dracula, "dark")).toBe("dark");
+    // A single-mode palette still pins to its own single mode from data alone.
+    const darkOnly = { ...dracula, modes: ["dark"] as const };
+    expect(paletteModeFor(darkOnly, "light")).toBe("dark");
+    expect(paletteModeFor(darkOnly, "dark")).toBe("dark");
     // And the Default palette, which ships both, follows the mode.
     const fallback = paletteFor(DEFAULT_PALETTE_ID);
     expect(paletteModeFor(fallback, "light")).toBe("light");

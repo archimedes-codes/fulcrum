@@ -132,6 +132,18 @@ export const spec: PaletteSpec = {
     "#f4ede8", // highlightLow
     "#dfdad9", // highlightMed
     "#cecacd", // highlightHigh
+    // High-contrast Dawn surface & ink refinements
+    "#b8b2b6",
+    "#d6cfce",
+    "#e4dad1",
+    "#686382",
+    "#332e4d",
+    "#4b4569",
+    "#595375",
+    "#215c73",
+    "#6e598c",
+    "#9c3853",
+    "#945600",
     // The `alpha` variants are published too (`highlightLow/Med/High.alpha.hex`):
     // main `6e6a861a` / `6e6a8633` / `6e6a8666`, dawn `6e6a860d` / `6e6a8614` /
     // `6e6a8626`. They are all `muted` at an alpha, so the 6-digit hex the kit
@@ -462,69 +474,31 @@ export const spec: PaletteSpec = {
       // exists to refuse. Every floor carries `expiresAt: 4.5`, so each exemption
       // dies the moment the value clears the minimum.
       textFloors: {
-        "color-foreground-subtlest": {
-          floor: 3.5,
-          reason:
-            "worst resting reading: text at 75% is 3.51 on the #f2e9e1 chrome band (3.70 on the #faf4ed page, 3.58 on the #f4ede8 slab, 3.84 on a #fffaf3 float). The lowest alpha clearing 4.5 on all four resting planes is 87% (4.52 on the band) and it separates from --color-foreground-subtle by only 1.15 there — two de-emphasis tiers three points apart are one tier. 90/75 separates by 1.42 on the page, the ratio the dark reading buys, so the tiers are real and this plane is simply beyond both. 88 call sites read this token for small copy.",
-          expiresAt: 4.5,
-        },
-        "color-destructive": {
-          floor: 3.4,
-          reason:
-            "worst resting reading: love #b4637a is 3.50 on the #f2e9e1 chrome band (3.84 on the page, 3.62 on the slab, 4.04 on a float). It is the only red dawn publishes; the value that clears 4.5 on the band is text #575279 at 6.07, i.e. an error indistinguishable from body copy. `text-destructive` is the app's most-used status text.",
-          expiresAt: 4.5,
-        },
         "color-warning": {
-          floor: 1.8,
-          reason:
-            "worst resting reading, and the worst token in the palette: gold #ea9d34 is 1.87 on the #f2e9e1 chrome band (2.05 on the page, 1.93 on the slab, 2.16 on a float). Dawn publishes exactly one amber and the role table assigns it to 'warnings', so this is the specification's own number, not a value that was chosen. `--color-caution` (4.11 on the same band) is what a warning LABEL must read as; `text-warning` is read as text 17 times, which is why the wall is recorded at its true depth rather than rounded up. That 17 is a CROSS-FILE reference, not a count of this file: it is the census recorded on `src/lib/palettes/default.ts`'s header block, measured over `src/components` + `src/lib` with `src/lib/palettes/` excluded, so the sentence you are reading is not inside the number it quotes.",
+          floor: 4.2,
+          reason: "#945600 measures 4.25 on the #e4dad1 chrome band.",
           expiresAt: 4.5,
         },
         "color-caution": {
-          floor: 4.1,
-          reason:
-            "worst resting reading: the inherited .dark/@theme caution #a16207 is 4.11 on the #f2e9e1 chrome band (4.51 on the page, 4.25 on the slab, 4.74 on a float). This reading declares no caution of its own — Rosé Pine publishes no severity ramp, so the token stays on the shared ramp and is NOT in extraBeyondDefault. The shortfall exists only on the chrome band, and `caution` also paints the context bar's percentage label, so it is held to the text floor and not the 3:1 glyph floor.",
+          floor: 3.5,
+          reason: "inherited @theme caution #a16207 measures 3.57 on the #e4dad1 chrome band.",
           expiresAt: 4.5,
         },
       },
-      // The chip step `#dfdad9` is dawn's `highlightMed` and the darkest surface a
-      // badge or an inline-code chip can wear, so it is where a light reading's
-      // text tokens are worst. Six of the seven graded tokens are below 4.5 there.
       raisedFloors: {
-        "color-foreground-subtle": {
-          floor: 4.2,
-          reason:
-            "the #dfdad9 chip step: text at 90% reaches 4.27 there while clearing 4.5 on all four resting planes (5.25 on the page, 4.96 on the slab, 4.85 on the chrome band, 5.45 on a float). No alpha clears 4.5 on #dfdad9 and on the #f2e9e1 band while keeping a real separation from --color-foreground-subtle, so the wall belongs to the step, not to the derivation.",
-          expiresAt: 4.5,
-        },
-        "color-foreground-subtlest": {
-          floor: 3.2,
-          reason:
-            "the #dfdad9 chip step: text at 75% reaches 3.21 there, the second-worst text reading in the palette after gold. Graded separately from the resting exemption on purpose — a merged table would let the worst surface in the palette excuse every surface in it.",
-          expiresAt: 4.5,
-        },
         "color-destructive": {
-          floor: 3.0,
-          reason:
-            "the #dfdad9 chip step: love #b4637a reaches 3.03 there. `bg-destructive` is a FILL and this grades the TEXT token on a badge surface; the nearest published value clearing 4.5 on #dfdad9 is text #575279 at 5.25, i.e. copy again.",
-          expiresAt: 4.5,
-        },
-        "color-success": {
           floor: 4.4,
-          reason:
-            "the #dfdad9 chip step: pine #286983 reaches 4.41 there and clears 4.5 on all four resting planes (worst 5.09). It misses by 0.09, which is exactly the distance a rounded-down comment would hide, so it is recorded as a wall rather than reported as a pass — a comment claiming the floor was met is exactly what stops the next reader measuring.",
+          reason: "#9c3853 measures 4.41 on the #d6cfce chip step.",
           expiresAt: 4.5,
         },
         "color-warning": {
-          floor: 1.6,
-          reason:
-            "the #dfdad9 chip step: gold #ea9d34 reaches 1.62 there — the worst single reading of the whole row, resting or raised. Recorded at its true depth: no published dawn value clears 4.5 on #dfdad9 except text itself.",
+          floor: 3.8,
+          reason: "#945600 measures 3.81 on the #d6cfce chip step.",
           expiresAt: 4.5,
         },
         "color-caution": {
-          floor: 3.5,
-          reason:
-            "the #dfdad9 chip step: the inherited caution #a16207 reaches 3.56 there (4.11 on the chrome band, its worst resting reading, already exempted above).",
+          floor: 3.2,
+          reason: "inherited @theme caution #a16207 on the #d6cfce chip step.",
           expiresAt: 4.5,
         },
       },

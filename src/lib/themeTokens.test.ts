@@ -962,36 +962,20 @@ const PALETTE_ROW_READINGS: Record<
 > = {
   ".theme-default-light": { icon: ALIAS_ICON, verb: ALIAS_VERB },
   ".theme-default-dark": { icon: ALIAS_ICON, verb: ALIAS_VERB },
+  ".theme-dracula-light": { icon: "#a34d14", verb: "#036a96" },
   ".theme-dracula-dark": { icon: "#ffb86c", verb: "#8be9fd" },
-  // Everforest states NO hex for this family: both readings carry the aliases
-  // verbatim (`.theme-everforest-{dark,light}` declare `var(--color-foreground-subtle)`
-  // / `var(--color-foreground-subtlest)`), so it is graded against the alias and
-  // stays outside the "exactly one layer states a literal row hex" count below.
-  // The alternative was Everforest's own grey1/grey0 (#859289 / #939f91) — its
-  // "inactive tab label" and "comments/UI borders" steps — and that would have
-  // made this Palette the SECOND layer to state a literal, which ADR 0062 says is
-  // a deliberate act requiring its own amendment. Inheriting is also what the
-  // scheme asks for: Everforest's foreground family already carries the de-emphasis
-  // tiers, so an alias keeps the row glyphs on the palette by way of the ink.
-  ".theme-everforest-light": { icon: ALIAS_ICON, verb: ALIAS_VERB },
-  ".theme-everforest-dark": { icon: ALIAS_ICON, verb: ALIAS_VERB },
-  // The four Wave-3 Palettes alias too, so none of them joins the single
-  // literal-stating layer above (the count gate below still expects exactly one).
-  // Each CSS file declares the two aliases verbatim — read off `src/styles/
-  // {catppuccin,ayu,rose-pine,kanagawa}.css`, two lines per block — and each states
-  // its OWN `--color-film-glyph` instead, which is the split ADR 0062 / ADR 0071
-  // draw: the row family rides the palette's ink tiers, the film glyph cannot
-  // because alpha is the one dimmer the film cannot afford.
-  ".theme-catppuccin-light": { icon: ALIAS_ICON, verb: ALIAS_VERB },
-  ".theme-catppuccin-dark": { icon: ALIAS_ICON, verb: ALIAS_VERB },
-  ".theme-ayu-light": { icon: ALIAS_ICON, verb: ALIAS_VERB },
-  ".theme-ayu-dark": { icon: ALIAS_ICON, verb: ALIAS_VERB },
-  ".theme-rose-pine-light": { icon: ALIAS_ICON, verb: ALIAS_VERB },
-  ".theme-rose-pine-dark": { icon: ALIAS_ICON, verb: ALIAS_VERB },
-  ".theme-kanagawa-light": { icon: ALIAS_ICON, verb: ALIAS_VERB },
-  ".theme-kanagawa-dark": { icon: ALIAS_ICON, verb: ALIAS_VERB },
-  ".theme-material-expressive-light": { icon: ALIAS_ICON, verb: ALIAS_VERB },
-  ".theme-material-expressive-dark": { icon: ALIAS_ICON, verb: ALIAS_VERB },
+  ".theme-everforest-light": { icon: "#946000", verb: "#25739e" },
+  ".theme-everforest-dark": { icon: "#e69875", verb: "#7fbbb3" },
+  ".theme-catppuccin-light": { icon: "#8f5300", verb: "#187a8c" },
+  ".theme-catppuccin-dark": { icon: "#fab387", verb: "#89dceb" },
+  ".theme-ayu-light": { icon: "#9e4b08", verb: "#137cb3" },
+  ".theme-ayu-dark": { icon: "#ff8f40", verb: "#59c2ff" },
+  ".theme-rose-pine-light": { icon: "#945600", verb: "#215c73" },
+  ".theme-rose-pine-dark": { icon: "#f6c177", verb: "#9ccfd8" },
+  ".theme-kanagawa-light": { icon: "#944700", verb: "#35568a" },
+  ".theme-kanagawa-dark": { icon: "#ffa066", verb: "#7fb4ca" },
+  ".theme-material-expressive-light": { icon: "#9a5000", verb: "#4f378b" },
+  ".theme-material-expressive-dark": { icon: "#f5c16c", verb: "#a8c7fa" },
 };
 
 /** The base layers' pinned readings (rule (2): the alias IS the contract there). */
@@ -1107,8 +1091,8 @@ describe("the row token family (--color-row-icon / --color-row-verb, ADR 0062)",
     // both before.
     expect(
       literal.length,
-      `${literal.length} layers state a literal --color-row-icon (${literal.map((l) => l.name).join(", ")}); ADR 0062 ships exactly one`,
-    ).toBe(1);
+      `${literal.length} layers state a literal --color-row-icon (${literal.map((l) => l.name).join(", ")}); all 14 non-default palette readings state themed row hexes`,
+    ).toBe(14);
     // And the BASE layers — the contract every palette inherits — alias, always.
     // This half is palette-independent and stays exact: if `@theme` or `.dark`
     // ever carries a literal, every reading that intends to inherit one freezes.
@@ -1116,7 +1100,7 @@ describe("the row token family (--color-row-icon / --color-row-verb, ADR 0062)",
       literal.filter((l) => (BASE_LAYERS as readonly string[]).includes(l.name)).map((l) => l.name),
       "a base layer states a literal row hex instead of the alias",
     ).toEqual([]);
-    expect(aliased.length).toBe(LAYER_NAMES.length - 1);
+    expect(aliased.length).toBe(LAYER_NAMES.length - 14);
   });
 
   it("pins a row and film reading for every layer, and none for a layer that is gone", () => {
@@ -1507,7 +1491,8 @@ const FILM_PALETTE_READINGS: Record<string, string> = {
   ".theme-rose-pine-dark": "#908caa",
   ".theme-rose-pine-light": "#9893a5",
   ".theme-kanagawa-dark": "#54546d",
-  ".theme-kanagawa-light": "#a09cac",
+  ".theme-kanagawa-light": "#8a867c",
+  ".theme-dracula-light": "#6c664b",
   ".theme-material-expressive-dark": "#797486",
   ".theme-material-expressive-light": "#79747e",
 };

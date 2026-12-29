@@ -37,7 +37,7 @@
    * not a status, and the two roles could not be re-hued independently. It is
    * ALSO not `--color-warning` — measured, not felt: `bg/text/border-warning`
    * sits at 54 sites across 26 files (context pressure, error banners, the todo
-   * `◉`, stalled sessions, mail phishing warnings), so the old orange `action`
+   * `◉`, stalled sessions, permission warnings), so the old orange `action`
    * dot was one more reading on an already-overloaded hue.
    *
    * DECLARED IN `@theme` ONLY, the same placement as `--color-icon-blue`, and
@@ -473,8 +473,8 @@
 .theme-default-light {
   --animated-gradient-text-strong: rgba(13, 13, 13, 1);
   --animated-gradient-text-soft: rgba(13, 13, 13, 0.22);
-  --color-background: #f8f8f8;
-  --color-background-win-alt: #ececee;
+  --color-background: #f4f4f6;
+  --color-background-win-alt: #dfdfe4;
   --color-chat: color-mix(in oklab, var(--color-background) 70%, transparent);
   --color-inspector: var(--color-chat); /* the right-hand pane: one plane with the transcript */
   --color-composer: var(--color-input); /* the composer island — a text input, so it defaults to the control fill */
@@ -485,21 +485,21 @@
   --color-accent: #bd93f9;
   --color-find-highlight: #fff4eb;
   --color-find-highlight-active: #ffb26b;
-  --color-border: rgba(13, 13, 13, 0.1);
-  --color-border-hover: rgba(13, 13, 13, 0.15);
-  --color-hover: rgba(13, 13, 13, 0.05);
-  --color-selected: rgba(13, 13, 13, 0.05);
+  --color-border: rgba(13, 13, 13, 0.2);
+  --color-border-hover: rgba(13, 13, 13, 0.34);
+  --color-hover: rgba(13, 13, 13, 0.07);
+  --color-selected: rgba(13, 13, 13, 0.1);
   --color-header: #ffffff;
   --color-panel: #ffffff;
-  --color-frame: #f0f0f0;
-  --color-surface: rgba(13, 13, 13, 0.03);
-  --color-surface-hover: rgba(13, 13, 13, 0.05);
+  --color-frame: #e5e5e9;
+  --color-surface: rgba(13, 13, 13, 0.04);
+  --color-surface-hover: rgba(13, 13, 13, 0.07);
   --color-card: #ffffff;
   --color-card-selected: var(--color-input);
   --color-card-border: var(--color-border);
   --color-popover: #ffffff;
   --color-popover-foreground: var(--color-foreground);
-  --color-popover-header: #f8f8f8;
+  --color-popover-header: #f4f4f6;
   --color-popover-border: var(--color-border);
   --color-input: #ffffff;
   --color-input-focused: var(--color-input);
@@ -546,22 +546,22 @@
   --color-usage-heatmap-2: color-mix(in oklab, #0b7fff 36%, var(--color-surface));
   --color-usage-heatmap-3: color-mix(in oklab, #0b7fff 58%, var(--color-surface));
   --color-usage-heatmap-4: color-mix(in oklab, #0066dd 82%, var(--color-surface));
-  --color-tab: #f0f0f0;
+  --color-tab: #e5e5e9;
   --color-tab-active: #ffffff;
   --color-tab-border: var(--color-border);
   --color-menu: #ffffff;
-  --color-menu-hover: #f0f0f0;
+  --color-menu-hover: #e5e5e9;
   --color-primary: #000000;
   --color-primary-foreground: #ffffff;
-  --color-secondary: #e6e6e6;
+  --color-secondary: #d8d8de;
   --color-interaction-ask-surface: #ebf4ff;
   --color-interaction-ask-foreground: #0066dd;
   --color-interaction-ask-fill: rgba(70, 191, 114, 0.2);
   --color-interaction-confirmation-surface: #eaf7ee;
   --color-interaction-confirmation-foreground: #166b32;
-  --color-foreground: var(--color-neutral-800);
-  --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-800) 60%, transparent);
-  --color-foreground-subtlest: color-mix(in oklab, var(--color-neutral-800) 40%, transparent);
+  --color-foreground: var(--color-neutral-900);
+  --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-900) 74%, transparent);
+  --color-foreground-subtlest: color-mix(in oklab, var(--color-neutral-900) 58%, transparent);
   /* Row glyph + row verb (ADR 0062), aliased to the readings this palette had
    * before the tokens existed — see `@theme` for the family and for why the
    * alias rather than a value. SIBLING: `--color-row-verb` below. Unlike the
@@ -581,33 +581,33 @@
   --color-film-glyph: var(--color-neutral-500);
   --color-context-track: var(--color-foreground-subtlest); /* see @theme */
   --color-foreground-inverse: #ffffff;
-  --color-success: #1e8a3e;
+  --color-success: #157030;
   --color-success-foreground: #ffffff;
   --color-idle-task: #9e77ed;
   --color-idle-task-surface: #f5f3ff;
-  --color-destructive: #e03131;
+  --color-destructive: #c42121;
   --color-destructive-foreground: #ffffff;
-  --color-warning: #e07b00;
+  --color-warning: #a35200;
   --color-feedback-privacy-hint: var(--color-yellow-600);
   --color-warning-foreground: #ffffff;
-  --color-diff-added: #1e8a3e;
+  --color-diff-added: #157030;
   --color-diff-added-foreground: #ffffff;
-  --color-diff-removed: #e03131;
+  --color-diff-removed: #c42121;
   --color-diff-removed-foreground: #ffffff;
   --color-git-none: var(--color-foreground);
-  --color-git-modified: #e07b00;
-  --color-git-added: #1e8a3e;
-  --color-git-deleted: #e03131;
+  --color-git-modified: #a35200;
+  --color-git-added: #157030;
+  --color-git-deleted: #c42121;
   --color-git-renamed: #0b7fff;
-  --color-git-untracked: #1e8a3e;
+  --color-git-untracked: #157030;
   --color-git-ignored: var(--color-foreground-subtlest);
-  --color-git-descendant: #e07b00;
+  --color-git-descendant: #a35200;
   --color-toast: #ffffff;
-  --color-tooltip: #f0f0f0;
+  --color-tooltip: #e5e5e9;
   --color-tooltip-foreground: #0d0d0d;
-  --color-tooltip-tag: #e6e6e6;
-  --color-tooltip-tag-foreground: #5c5c5c;
-  --color-tag: #e6e6e6;
+  --color-tooltip-tag: #d8d8de;
+  --color-tooltip-tag-foreground: #2e2e2e;
+  --color-tag: #d8d8de;
   --color-file-node: rgba(26, 112, 184, 0.1);
   --color-file-node-hover: rgba(26, 112, 184, 0.16);
   --color-file-node-foreground: #1a70b8;

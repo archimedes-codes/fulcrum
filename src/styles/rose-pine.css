@@ -318,8 +318,8 @@
   /* Row glyph + row verb (ADR 0062), ALIASED. Rosé Pine has no opinion about what
    * a tool glyph looks like and the family exists to be palette-neutral; only
    * Dracula gives it its own hues. SIBLINGS. */
-  --color-row-icon: var(--color-foreground-subtle);
-  --color-row-verb: var(--color-foreground-subtlest);
+  --color-row-icon: #f6c177;
+  --color-row-verb: #9ccfd8;
   /* The film glyph (ADR 0071) — OPAQUE on purpose, because the glyph's luminance
    * IS the data and a `color-mix(… transparent)` reading would multiply with the
    * film's own dimming and flatten the chiaroscuro. `subtle` is published, opaque,
@@ -451,43 +451,23 @@
  */
 .theme-rose-pine-light {
   /* surfaces — dawn's six steps, darkest first in the ladder the spec row states. */
-  --color-background: #faf4ed; /* base: the page plane */
-  --color-background-win-alt: #f2e9e1; /* overlay: the secondary window plane */
-  /* THE CONTENT SLAB. `highlightLow` — the cursor-line step — one step BELOW the
-   * page here, which is the light inversion of the dark reading: in a light
-   * palette the reading surface has to be quieter than the paper around it, or the
-   * raised `surface` planes and the slab compete for the same attention. */
+  --color-background: #faf4ed;
+  --color-background-win-alt: #e4dad1;
   --color-chat: #f4ede8;
-  --color-inspector: var(--color-chat); /* the right-hand pane: one plane with the transcript */
-  --color-composer: #fffaf3; /* the composer island — a raised plane, as `surface` says */
-  --color-brand: #907aa9; /* iris: the spec's link/hint accent, and the focus ring (4.02 as a boundary) */
-  --color-accent: #d7827e; /* rose: dawn's own rose, and main's --color-accent — the one accent ROLE both readings share. Was #f4ede8 = highlightLow, a BACKGROUND role ("cursor line") painted as text; it was also this block's own --color-chat, so the label rendered invisible on the plane it sits on. Shares its hex with --color-terminal-cyan here exactly as .theme-rose-pine-dark already shares #ebbcba between --color-accent and --color-terminal-cyan; the ANSI table reuses the scheme's syntax hues by construction and no terminal token paints UI. */
+  --color-inspector: var(--color-chat);
+  --color-composer: #fffaf3;
+  --color-brand: #907aa9;
+  --color-accent: #d7827e;
   --color-find-highlight: color-mix(in oklab, #ea9d34 30%, transparent);
-  --color-find-highlight-active: #ea9d34; /* gold */
-  /* DEPARTURE 2, and the reason is a measurement: the role table says borders take
-   * `highlightHigh`, but `#cecacd` is 1.48 from dawn's base and 1.56 from its
-   * `surface` — invisible as a boundary. `subtle` ("medium contrast foreground")
-   * is the nearest published neutral that clears the 3:1 non-text floor: 4.02 on
-   * the page, 3.79 on the slab, 4.23 on a float. THE DARK READING COULD CLEAR THE
-   * SAME FLOOR THE SAME WAY (`subtle` is 5.48 on its page) and deliberately does
-   * not, because there the role table's own value reaches 2.25 and a border that
-   * loud would out-shine a ladder whose rungs step 1.03. Same rule, opposite
-   * outcome, because the two variants' neutral spacings are opposite. */
-  --color-border: #797593; /* subtle */
-  --color-border-hover: #575279; /* text: a hover boundary may be loud, it is transient */
-  --color-header: #fffaf3; /* surface: chrome as a raised plane, as default light does */
+  --color-find-highlight-active: #ea9d34;
+  --color-border: #686382;
+  --color-border-hover: #332e4d;
+  --color-header: #fffaf3;
   --color-panel: #fffaf3;
-  --color-frame: #f2e9e1; /* overlay: the chrome band, one step below the page */
-  --color-card: #fffaf3; /* surface: the raised step, "atop base" */
-  /* The selection state PLATEAUS with the card on `surface`, because nothing in
-   * dawn is lighter than `surface`. It is not dimmer than the card, which is the
-   * property `selectionRule: "at-or-above-card"` actually enforces, and it is the
-   * same collapse ADR 0096 records for default light. `#dfdad9` — dawn's opaque
-   * `highlightMed`, the role table's literal "selection background" — is NOT used
-   * for it: it is the recessed chip step here, and a selected row that sank below
-   * its own surface would be the inversion that ADR records as already fixed. */
+  --color-frame: #e4dad1;
+  --color-card: #fffaf3;
   --color-card-selected: #fffaf3;
-  --color-card-border: #dfdad9; /* highlightMed: the seam that carries the plateau */
+  --color-card-border: #b8b2b6;
   --color-popover: #fffaf3;
   --color-popover-foreground: var(--color-foreground);
   --color-popover-header: #f4ede8;
@@ -542,79 +522,45 @@
   --color-terminal-bright-magenta: #907aa9;
   --color-terminal-bright-cyan: #d7827e;
   --color-terminal-bright-white: #575279;
-  --color-tab: #f2e9e1;
-  --color-tab-active: #fffaf3; /* the active tab is a raised plane, as default light's is */
+  --color-tab: #e4dad1;
+  --color-tab-active: #fffaf3;
   --color-tab-border: var(--color-border);
   --color-menu: #fffaf3;
-  --color-menu-hover: #dfdad9; /* highlightMed: dawn's own cursor-line direction */
-  --color-primary: #286983;
-  /* `pine` and NOT `iris` for the primary FILL, on a measurement: white-family ink
-   * on iris is 3.65, on pine it is 5.88. A button label is body copy, so the fill
-   * takes the hue that carries it; iris stays `--color-brand`, where it is a hue
-   * rather than a fill and 4.02 as a boundary is enough. */
-  --color-primary-foreground: #fffaf3; /* surface: the lightest published ink */
-  --color-secondary: #dfdad9; /* highlightMed: the RECESSED chip step — the light inversion of the dark reading, where these are the raised step */
+  --color-menu-hover: #d6cfce;
+  --color-primary: #215c73;
+  --color-primary-foreground: #fffaf3;
+  --color-secondary: #d6cfce;
   --color-interaction-ask-surface: color-mix(in oklab, #907aa9 14%, transparent);
-  --color-interaction-ask-foreground: #907aa9; /* iris — "hints" */
-  --color-interaction-ask-fill: color-mix(in oklab, #286983 24%, transparent);
-  --color-interaction-confirmation-surface: color-mix(in oklab, #286983 16%, transparent);
-  --color-interaction-confirmation-foreground: #286983; /* pine — 5.59 on the page */
-  --color-foreground: #575279; /* text: 6.66 on the page, 7.00 on a float */
-  /* `text` AT 90%, not `muted`: dawn's `muted #9893a5` is 2.73 on the page and
-   * 2.57 on the slab, i.e. no good as copy on any plane (departure 1, and the wall
-   * is worse here than in main because the page is brighter). 90% clears 4.5 on all
-   * four graded resting planes — 5.25 on the page, 4.96 on the slab, 4.85 on the
-   * chrome band, 5.45 on a float — with room to spend on the tier separation below. */
-  --color-foreground-subtle: color-mix(in oklab, #575279 90%, transparent);
-  /* De-emphasis text, and the reason 75% rather than 85%: the two tiers must be
-   * visibly different, and 90/85 separates by only 1.12 on the page — which
-   * defeats having two. 90/75 separates by 1.42, the same ratio the dark reading
-   * buys. The cost is a recorded wall: 3.70 on the page, 3.51 on the chrome band,
-   * 3.21 on the chip step. Raising it until it clears 4.5 would put it within 1.18
-   * of `foreground-subtle`, trading a legibility floor for a de-emphasis tier that
-   * does not de-emphasise. */
-  --color-foreground-subtlest: color-mix(in oklab, #575279 75%, transparent);
-  --color-row-icon: var(--color-foreground-subtle);
-  --color-row-verb: var(--color-foreground-subtlest);
-  /* The film glyph (ADR 0071), OPAQUE on purpose — the glyph's luminance is the
-   * data. `muted` is published, opaque, and collides with no UI-meaningful hex. */
+  --color-interaction-ask-foreground: #6e598c;
+  --color-interaction-ask-fill: color-mix(in oklab, #215c73 24%, transparent);
+  --color-interaction-confirmation-surface: color-mix(in oklab, #215c73 16%, transparent);
+  --color-interaction-confirmation-foreground: #215c73;
+  --color-foreground: #332e4d;
+  --color-foreground-subtle: #4b4569;
+  --color-foreground-subtlest: #595375;
+  --color-row-icon: #945600;
+  --color-row-verb: #215c73;
   --color-film-glyph: #9893a5;
-  /* The context bar's track: `highlightHigh`, the darkest published step and the
-   * one furthest from the `#f4ede8` pane it rides (1.40). Every published step
-   * above it is closer to the pane; `#dfdad9` scores 1.19, i.e. barely a track. */
-  --color-context-track: #cecacd;
+  --color-context-track: #b8b2b6;
   --color-foreground-inverse: #fffaf3;
-  /* status — dawn's accents as TEXT, with every shortfall recorded in the spec row
-   * rather than fixed by inventing a darker hue the variant does not publish. */
-  --color-success: #286983; /* pine — 5.59 on the page, 5.27 on the slab */
+  --color-success: #215c73;
   --color-success-foreground: #fffaf3;
-  --color-idle-task: #907aa9;
+  --color-idle-task: #6e598c;
   --color-idle-task-surface: color-mix(in oklab, #907aa9 14%, transparent);
-  /* love. 3.84 on the page, 3.50 on the chrome band, 3.03 on the chip step — all
-   * recorded. `#b4637a` is the only red dawn publishes, so no published alternative
-   * reaches 4.5 on the band; the nearest is `text #575279` at 6.07, which is the
-   * FOREGROUND — an error that renders indistinguishable from copy. */
-  --color-destructive: #b4637a;
+  --color-destructive: #9c3853;
   --color-destructive-foreground: #fffaf3;
-  /* gold, the spec's own warning role, and the worst token in the palette: 1.87
-   * resting, 1.62 raised. Stated plainly rather than softened — dawn publishes one
-   * amber and it is this. `--color-caution` (the shared ramp token) is the legible
-   * amber at 4.51 on the page, and it is what a label must use. */
-  --color-warning: #ea9d34;
-  /* Dark ink on gold is the better of the two readings — `text #575279` is 3.24
-   * on gold where `surface #fffaf3` is 2.16 — and both are poor, because dawn
-   * publishes no darker amber and no lighter ink to pair with it. */
-  --color-warning-foreground: #575279;
-  --color-diff-added: #286983;
+  --color-warning: #945600;
+  --color-warning-foreground: #fffaf3;
+  --color-diff-added: #215c73;
   --color-diff-added-foreground: #fffaf3;
-  --color-diff-removed: #b4637a;
+  --color-diff-removed: #9c3853;
   --color-diff-removed-foreground: #fffaf3;
   --color-toast: #fffaf3;
-  --color-tooltip: #f2e9e1;
-  --color-tooltip-foreground: #575279;
-  --color-tooltip-tag: #dfdad9;
-  --color-tooltip-tag-foreground: #575279; /* 5.25 on the chip */
-  --color-tag: #dfdad9;
+  --color-tooltip: #e4dad1;
+  --color-tooltip-foreground: #332e4d;
+  --color-tooltip-tag: #d6cfce;
+  --color-tooltip-tag-foreground: #332e4d;
+  --color-tag: #d6cfce;
   --color-plugin-paid-plan-badge: color-mix(in oklab, #ea9d34 24%, transparent);
-  --color-plugin-paid-plan-badge-foreground: #575279;
+  --color-plugin-paid-plan-badge-foreground: #332e4d;
 }

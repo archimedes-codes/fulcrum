@@ -693,3 +693,126 @@
   --color-file-graphql: #ec407a;
   --color-file-db: #ffca28;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * ALUCARD CLASSIC (`.theme-dracula-light`) — Dracula's official light palette
+ * (https://draculatheme.com/spec).
+ * ═══════════════════════════════════════════════════════════════════════════ */
+.theme-dracula-light {
+  /* Surfaces — official Alucard Classic UI Color Palette from draculatheme.com/spec,
+   * darkest to brightest:
+   *   #bcbab3  Background Darker             (context bar track)
+   *   #ceccc0  Background Dark               (recessed chips, popover header)
+   *   #dedccf  Background Light              (chrome frame, menu hover, tooltip)
+   *   #ece9df  Background Lighter            (page plane, composer island, win alt)
+   *   #efeddc  Floating interactive elements (tab strip)
+   *   #fffbeb  Background                    (ivory plateau: chat, cards, inputs, floats) */
+  --color-context-track: #bcbab3;
+  --color-popover-header: #ceccc0;
+  --color-secondary: #ceccc0;
+  --color-tag: #ceccc0;
+  --color-tooltip-tag: #ceccc0;
+
+  --color-frame: #dedccf;
+  --color-menu-hover: #dedccf;
+  --color-tooltip: #dedccf;
+
+  --color-background: #ece9df;
+  --color-composer: #ece9df;
+  --color-background-win-alt: #ece9df;
+  --color-terminal-bg: var(--color-background);
+
+  --color-tab: #efeddc;
+
+  --color-chat: #fffbeb;
+  --color-inspector: var(--color-chat);
+  --color-panel: #fffbeb;
+  --color-header: #fffbeb;
+  --color-card: #fffbeb;
+  --color-input: #fffbeb;
+  --color-input-focused: var(--color-input);
+  --color-menu: #fffbeb;
+  --color-popover: #fffbeb;
+  --color-tab-active: var(--color-chat);
+  --color-toast: #fffbeb;
+  --color-card-selected: var(--color-input);
+
+  /* Borders */
+  --color-border: #6c664b;
+  --color-border-hover: #644ac9;
+  --color-card-border: var(--color-border);
+  --color-popover-foreground: var(--color-foreground);
+  --color-popover-border: var(--color-border);
+  --color-tab-border: var(--color-border);
+  --color-input-border: var(--color-border);
+  --color-input-border-hover: var(--color-border-hover);
+  --color-input-border-focused: var(--color-brand);
+
+  /* Text — official Alucard Classic Foreground (#1f1f1f) & Comment (#6c664b) */
+  --color-foreground: #1f1f1f;
+  --color-foreground-subtle: color-mix(in oklab, #1f1f1f 80%, transparent);
+  --color-foreground-subtlest: #6c664b;
+  --color-foreground-inverse: #fffbeb;
+  --color-tooltip-foreground: #1f1f1f;
+  --color-tooltip-tag-foreground: #1f1f1f;
+
+  /* Accents & statuses — official Alucard Classic hues */
+  --color-brand: #644ac9;
+  --color-primary: #644ac9;
+  --color-primary-foreground: #fffbeb;
+  --color-accent: #036a96;
+  --color-idle-task: #644ac9;
+  --color-idle-task-surface: color-mix(in oklab, #644ac9 14%, transparent);
+  --color-success: #14710a;
+  --color-success-foreground: #fffbeb;
+  --color-warning: #a34d14;
+  --color-warning-foreground: #fffbeb;
+  --color-caution: #846e15;
+  --color-destructive: #cb3a2a;
+  --color-destructive-foreground: #fffbeb;
+  --color-diff-added: #14710a;
+  --color-diff-added-foreground: #fffbeb;
+  --color-diff-removed: #cb3a2a;
+  --color-diff-removed-foreground: #fffbeb;
+
+  /* Find highlights & paid badge */
+  --color-find-highlight: color-mix(in oklab, #cfcfde 75%, transparent);
+  --color-find-highlight-active: #a34d14;
+  --color-plugin-paid-plan-badge: color-mix(in oklab, #a34d14 20%, transparent);
+  --color-plugin-paid-plan-badge-foreground: #1f1f1f;
+
+  /* Interaction surfaces */
+  --color-interaction-ask-surface: color-mix(in oklab, #036a96 14%, transparent);
+  --color-interaction-ask-foreground: #036a96;
+  --color-interaction-ask-fill: color-mix(in oklab, #14710a 20%, transparent);
+  --color-interaction-confirmation-surface: color-mix(in oklab, #14710a 16%, transparent);
+  --color-interaction-confirmation-foreground: #14710a;
+
+  /* Row glyph + verb and opaque film glyph (ADR 0062 / ADR 0071) */
+  --color-row-icon: #a34d14;
+  --color-row-verb: #036a96;
+  --color-film-glyph: #6c664b;
+
+  /* Terminal ANSI palette — Alucard Classic verbatim from draculatheme.com/spec */
+  --color-terminal-fg: #1f1f1f;
+  --color-terminal-cursor: #1f1f1f;
+  --color-terminal-cursor-accent: #fffbeb;
+  --color-terminal-selection: color-mix(in oklab, #cfcfde 75%, transparent);
+  --color-terminal-selection-inactive: color-mix(in oklab, #1f1f1f 12%, transparent);
+  --color-terminal-black: #fffbeb;
+  --color-terminal-red: #cb3a2a;
+  --color-terminal-green: #14710a;
+  --color-terminal-yellow: #846e15;
+  --color-terminal-blue: #644ac9;
+  --color-terminal-magenta: #a3144d;
+  --color-terminal-cyan: #036a96;
+  --color-terminal-white: #1f1f1f;
+  --color-terminal-bright-black: #6c664b;
+  --color-terminal-bright-red: #d74c3d;
+  --color-terminal-bright-green: #198d0c;
+  --color-terminal-bright-yellow: #9e841a;
+  --color-terminal-bright-blue: #7862d0;
+  --color-terminal-bright-magenta: #bf185a;
+  --color-terminal-bright-cyan: #047fb4;
+  --color-terminal-bright-white: #2c2b31;
+}

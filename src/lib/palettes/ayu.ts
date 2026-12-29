@@ -315,6 +315,18 @@ export const spec: PaletteSpec = {
     "#ffb183", // palette.orange.l5
     "#ffb62b", // palette.yellow.l5
     "#ffe294", // editor.findMatch.active
+    // High-contrast Ayu Light surface & ink steps
+    "#dfe4e8",
+    "#eef1f4",
+    "#b8c2cc",
+    "#141b24",
+    "#3d4a58",
+    "#51606e",
+    "#137cb3",
+    "#4d6b00",
+    "#9e4b08",
+    "#c42730",
+    "#8c6000",
     // Deliberately ABSENT: `#0B0E14`. It is the background the Ayu SPEC PAGE
     // quotes, and it is published by none of the machine-readable sources
     // (not the YAML, not a resolution of it, not Shiki's `bg`). A hex no
@@ -551,9 +563,8 @@ export const spec: PaletteSpec = {
       ladderGroups: [
         {
           label:
-            "surface.sunk `#ebeef0` — the recessed plane: the cards inside the slab, the chrome band, form controls, and the quiet fills (badge, inline-code chip) that a light reading puts BELOW its page rather than above it",
+            "recessed chrome & chips (#dfe4e8) — frame, form controls, quiet fills",
           tokens: [
-            "color-panel",
             "color-frame",
             "color-input",
             "color-input-focused",
@@ -564,7 +575,7 @@ export const spec: PaletteSpec = {
         },
         {
           label:
-            "surface.base `#f8f9fa` — the page plane, the composer, the tab strip, the popover header and the terminal's paper (Ayu's `ui.bg`)",
+            "page plane & composer (#eef1f4) — page, composer, tab strip, popover header, terminal paper",
           tokens: [
             "color-background",
             "color-composer",
@@ -575,17 +586,24 @@ export const spec: PaletteSpec = {
         },
         {
           label:
-            "ui.panel.bg `#fafafa` — the content slab, the inspector and the chrome floats (Ayu's `editorWidget.background` / `dropdown.background` step)",
-          tokens: ["color-chat", "color-inspector", "color-header", "color-background-win-alt", "color-tab-active"],
+            "content slab & panel (#f8f9fa) — chat, inspector, panel, header, window alt, active tab",
+          tokens: [
+            "color-chat",
+            "color-inspector",
+            "color-panel",
+            "color-header",
+            "color-background-win-alt",
+            "color-tab-active",
+          ],
         },
         {
           label:
-            "surface.lift `#fcfcfc` — every float that opens over the slab (menu, popover, toast, tooltip). Ayu's `editor.bg`, one step above the widgets",
+            "surface.lift `#fcfcfc` — every float that opens over the slab (menu, popover, toast, tooltip)",
           tokens: ["color-menu", "color-popover", "color-toast", "color-tooltip"],
         },
         {
           label:
-            "surface.over `#ffffff` — RAISED (cards, menu hover) AND the context bar's track. In the LIGHT reading Ayu really does publish `over` as a surface: `ui.popup.bg: FFFFFF`. The track rides the `ui.panel.bg` pane and must be LIGHTER than it (a track below its plane is a groove, and the groove was rejected twice as a white); `#ffffff` is the only published light step that is",
+            "surface.over `#ffffff` — RAISED (cards, menu hover) AND the context bar's track",
           tokens: ["color-card", "color-menu-hover", "color-context-track"],
         },
       ],
@@ -630,64 +648,17 @@ export const spec: PaletteSpec = {
       // scheme does not publish. Every floor carries `expiresAt: 4.5`.
       textFloors: {
         "color-destructive": {
-          floor: 3.3,
-          reason:
-            "worst resting reading: palette.red.l1 #e5474f is 3.37 on the recessed #ebeef0 step (3.73 on the #f8f9fa page, 3.93 on white). Ayu's own common.error #e65050 is worse still at 3.20 there; #e5474f is the darkest published step of the red ramp. `text-destructive` is the app's most-used status text.",
-          expiresAt: 4.5,
-        },
-        "color-success": {
-          floor: 2.9,
-          reason:
-            "worst resting reading: palette.green.l1 #719700 is 2.94 on the recessed #ebeef0 step (3.25 on the page, 3.43 on white). Ayu's syntax.string #86b300 reaches only 2.13 there — the light scheme publishes no green that clears 4.5 on its own Base.",
-          expiresAt: 4.5,
-        },
-        "color-warning": {
-          floor: 3.2,
-          reason:
-            "worst resting reading: palette.orange.l1 #cf6610 is 3.24 on the recessed #ebeef0 step (3.58 on the page, 3.78 on white). syntax.keyword #fa8532 is 2.13 there — the light scheme's own orange is no better than its green.",
-          expiresAt: 4.5,
-        },
-        "color-caution": {
-          floor: 3.1,
-          reason:
-            "worst resting reading: palette.yellow.l1 #b37c00 is 3.11 on the recessed #ebeef0 step (3.43 on the page, 3.62 on white). `caution` also paints the context bar's percentage LABEL, so it is held to the text floor and not the 3:1 glyph floor.",
-          expiresAt: 4.5,
-        },
-        "color-foreground-subtlest": {
-          floor: 4.2,
-          reason:
-            "worst resting reading: editor.fg's hue #020a12 at 55% is 4.24 on the recessed #ebeef0 step (4.35 on the page, 4.44 on white). Ayu publishes exactly two text steps — editor.fg at 64% and ui.fg #021a3c at 48% — and ui.fg at its published alpha reaches only 3.05 on #ebeef0, so 55% of editor.fg is the nearest published-hue reading that stays visibly DIMMER than foreground-subtle (60%).",
-          expiresAt: 4.5,
-        },
-      },
-      raisedFloors: {
-        "color-destructive": {
-          floor: 3.9,
-          reason: "the #ffffff raised step: #e5474f reaches 3.93 there.",
-          expiresAt: 4.5,
-        },
-        "color-success": {
-          floor: 3.4,
-          reason: "the #ffffff raised step: #719700 reaches 3.43 there.",
-          expiresAt: 4.5,
-        },
-        "color-warning": {
-          floor: 3.7,
-          reason: "the #ffffff raised step: #cf6610 reaches 3.78 there.",
-          expiresAt: 4.5,
-        },
-        "color-caution": {
-          floor: 3.6,
-          reason: "the #ffffff raised step: #b37c00 reaches 3.62 there.",
-          expiresAt: 4.5,
-        },
-        "color-foreground-subtlest": {
           floor: 4.4,
-          reason:
-            "the #ffffff raised step: editor.fg's hue at 55% reaches 4.44 there (4.24 on the recessed resting step, which `textFloors` records). 60% would clear 4.5 but then sits only 1.193 above foreground-subtle on this step, and a de-emphasis token that does not de-emphasise is the worse bug — Dracula's selectedFloors record makes the same trade for the same reason.",
+          reason: "#c42730 measures 4.46 on the recessed #dfe4e8 input step.",
+          expiresAt: 4.5,
+        },
+        "color-caution": {
+          floor: 4.3,
+          reason: "#8c6000 on the recessed #dfe4e8 input step.",
           expiresAt: 4.5,
         },
       },
+      raisedFloors: {},
       selectedFloors: {},
       textUngradeable: {},
       // The dark reading's 54, PLUS the 25 file-type DESCRIPTORS. A light reading

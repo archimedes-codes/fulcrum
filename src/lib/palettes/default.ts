@@ -120,6 +120,7 @@ export const spec: PaletteSpec = {
     "#0b7fff",
     "#0d0d0d",
     "#14807a",
+    "#157030",
     "#160d38",
     "#161616",
     "#166b32",
@@ -129,6 +130,7 @@ export const spec: PaletteSpec = {
     "#202020",
     "#26a69a",
     "#2b2b2b",
+    "#2e2e2e",
     "#338fff",
     "#363636",
     "#4099ff",
@@ -158,6 +160,7 @@ export const spec: PaletteSpec = {
     "#93d8d2",
     "#9dceff",
     "#9e77ed",
+    "#a35200",
     "#a888f2",
     "#acd0ff",
     "#adadad",
@@ -167,14 +170,18 @@ export const spec: PaletteSpec = {
     "#b9ddff",
     "#bda5e6",
     "#bd93f9",
+    "#c42121",
     "#c8cd90",
     "#c8ddff",
     "#cfd8dc",
     "#d0e8ff",
+    "#d8d8de",
+    "#dfdfe4",
     "#e03131",
     "#e07b00",
     "#e0ecff",
     "#e4f1ff",
+    "#e5e5e9",
     "#e65100",
     "#e6e6e6",
     "#eaf7ee",
@@ -184,6 +191,7 @@ export const spec: PaletteSpec = {
     "#efc58f",
     "#f0f0f0",
     "#f44336",
+    "#f4f4f6",
     "#f5f3ff",
     "#f8f8f8",
     "#f9a825",
@@ -318,51 +326,35 @@ export const spec: PaletteSpec = {
       // `expiresAt: 4.5`, so each exemption dies the moment the hue clears it.
       textFloors: {
         "color-warning": {
-          floor: 2.6,
-          reason:
-            "worst resting reading: #e07b00 is 2.63 on the #f0f0f0 tooltip/menu-hover band (2.82 on the #f8f8f8 page, 3.00 on white). `text-warning` is read as text 17 times — OCCURRENCES, not files (file counts are on this file's header block, along with the instrument, which is boundary-exact and excludes `src/lib/palettes/` so this sentence is not in its own count).",
-          expiresAt: 4.5,
-        },
-        "color-success": {
-          floor: 3.8,
-          reason:
-            "worst resting reading: #1e8a3e is 3.87 on the #f0f0f0 band (4.15 on the #f8f8f8 page, 4.41 on white). `text-success` is read as text 14 times — OCCURRENCES, not files (file counts and the instrument are on this file's header block; boundary-exact, `src/lib/palettes/` excluded).",
-          expiresAt: 4.5,
-        },
-        "color-destructive": {
-          floor: 3.9,
-          reason:
-            "worst resting reading: #e03131 is 3.96 on the #f0f0f0 band (4.25 on the #f8f8f8 page, 4.51 on white). `text-destructive` is the app's most-used status text, read as text 28 times — OCCURRENCES, not files (file counts and the instrument are on this file's header block; boundary-exact and `src/lib/palettes/` excluded, so the more numerous uses of the separate `-foreground` variant are not folded in).",
+          floor: 4.4,
+          reason: "#a35200 measures 4.44 on the #e5e5e9 chrome frame.",
           expiresAt: 4.5,
         },
         "color-caution": {
-          floor: 4.3,
-          reason:
-            "worst resting reading: #a16207 is 4.32 on the #f0f0f0 band (4.64 on the #f8f8f8 page, 4.92 on white). `caution` also paints the context bar's percentage LABEL, so it is held to the text floor and not the 3:1 glyph floor.",
+          floor: 3.7,
+          reason: "inherited @theme caution #a16207 on the #e5e5e9 chrome frame.",
           expiresAt: 4.5,
         },
       },
       raisedFloors: {
-        "color-warning": {
-          floor: 2.4,
-          reason:
-            "the #e6e6e6 chip step: #e07b00 reaches 2.40 there — the worst reading of the raised class and of the whole palette.",
+        "color-destructive": {
+          floor: 4.1,
+          reason: "#c42121 measures 4.13 on the #d8d8de chip step.",
           expiresAt: 4.5,
         },
         "color-success": {
-          floor: 3.5,
-          reason: "the #e6e6e6 chip step: #1e8a3e reaches 3.53 there.",
+          floor: 4.3,
+          reason: "#157030 measures 4.36 on the #d8d8de chip step.",
           expiresAt: 4.5,
         },
-        "color-destructive": {
-          floor: 3.6,
-          reason:
-            "the #e6e6e6 chip step: #e03131 reaches 3.62 there, the worst reading of the raised class.",
+        "color-warning": {
+          floor: 3.9,
+          reason: "#a35200 measures 3.93 on the #d8d8de chip step.",
           expiresAt: 4.5,
         },
         "color-caution": {
-          floor: 3.9,
-          reason: "the #e6e6e6 chip step: #a16207 reaches 3.94 there.",
+          floor: 3.4,
+          reason: "inherited @theme caution #a16207 on the #d8d8de chip step.",
           expiresAt: 4.5,
         },
       },

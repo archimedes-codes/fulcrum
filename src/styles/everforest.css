@@ -409,8 +409,8 @@
    * Dracula is the one Palette that gives them separate hues, and
    * `themeTokens.test.ts` pins that count by VALUE, so a new palette stating its
    * own row hexes is graded, not waved at. */
-  --color-row-icon: var(--color-foreground-subtle);
-  --color-row-verb: var(--color-foreground-subtlest);
+  --color-row-icon: #e69875;
+  --color-row-verb: #7fbbb3;
   /* The film glyph (ADR 0071) — OPAQUE on purpose: the film's glyph BRIGHTNESS is
    * the data, so the luminance bands must be the only dimmer, and a
    * `color-mix(… transparent)` token would multiply with the film's own fade.
@@ -532,9 +532,24 @@
  * situation, and the answer is the same: the steps that reject hues are used for
  * planes that paint NO file-type glyph, and which planes those are is a measured
  * census, not an assumption. `grep` over `src/` for raw descriptor classes finds
- * exactly TWO renderers — the code-block header (`MessageBubble.tsx`, on
+ * exactly TWO renderers — the code-block header (`AgentMarkdown.tsx`, on
  * `--color-panel`) and `FileChip` (on the transcript column, `--color-chat`) — and
- * the three `file-node*` role chips have zero consumers at all. So:
+ * the three `file-node*` role chips are RENDERED, by
+ * `src/components/chat/InlineMentionText.tsx` on two live paths (`:21` the
+ * `mode="overlay"` composer chip, `:50` the `mode="bubble"` chip, reached from
+ * `ComposerRow.tsx:231` and `MessageBubble.tsx:366`); they are excluded from the
+ * 3:1 glyph table because `file-node-foreground` is a FOREGROUND token no contrast
+ * gate grades (absent from `GRADED_TEXT_TOKENS`, named in `paletteCompleteness`'s
+ * `INHERITED` census, which grades completeness and not contrast) and because
+ * `file-node` and `file-node-hover` are TRANSLUCENT in every block —
+ * `color-mix(… transparent)` in `@theme` and `.dark`, `rgba(…)` in both default
+ * readings — and ADR 0105 refuses alpha on a surface, so the resolver cannot
+ * compare those fills as opaque colours. The `-foreground` sibling is NOT part of
+ * that reason: every `--color-file-node-foreground` declaration in the tree is
+ * OPAQUE (`theme.css:230` and `:431` resolve to `var(--color-sky-600)` /
+ * `var(--color-sky-300)`, `:613` is `#1a70b8`, `:775` is `#8fc5ef`), so it is
+ * excluded by the first reason alone — the fill argument must not be stretched
+ * over it. `fileIconContrast.test.ts:180-215` states all three reasons in full. So:
  *
  *   bg5 #bdc3af  the context bar's TRACK — a rail, and the census finds no glyph on it
  *   bg4 #e0dcc7  the MARKS: badges, the inline-code chip, menu hover — fills that
@@ -545,11 +560,15 @@
  *   bg_dim, bg1, bg0  the page, the slab and the plateau — ALL 0 of 25, and these
  *                     are the planes the census says a glyph really rides
  *
- * `--color-panel` is on the PLATEAU (`#fdf6e3`) rather than recessed the way Kanagawa
- * Lotus recesses its own, and that is forced by the census: the code-block header
- * rides `--color-panel`, so the panel must sit on a 0-of-25 step, and Lotus's
- * recessed `#d5cea3` rejects 20. `default-light` does the same thing for the same
- * reason — its `--color-panel` IS its `--color-card`, both `#ffffff`.
+ * `--color-panel` is on the PLATEAU (`#fdf6e3`), and that is forced by the census:
+ * the code-block header rides `--color-panel`, so the panel must sit on a 0-of-25
+ * step, and the step it used to sit on — `#d5cea3`, still `--color-frame`'s rung in
+ * Kanagawa Lotus — rejects 20. `default-light` does the same thing for the same
+ * reason — its `--color-panel` IS its `--color-card`, both `#ffffff`. Catppuccin
+ * Latte and Kanagawa Lotus have since made the same move for the same reason
+ * (`--color-panel` and, for Lotus, `--color-chat` too), and `fileIconContrast.test.ts`
+ * now grades both planes per light reading off the registry, so the move is gated
+ * rather than merely recorded.
  *
  * THE 4.5 WALLS ARE STRUCTURAL, AND `--color-foreground` IS ONE OF THEM. `fg
  * #5c6a72` is the ONLY foreground `palette2` publishes for light, and it is the
@@ -608,63 +627,29 @@
    * `slabFloatSeparation.test.ts` states. It is also the step that rejects 25 of 25
    * descriptors, and the census is what makes that legal: a track is a rail and
    * carries no file glyph. */
-  --color-context-track: #bdc3af;
-  /* THE MARKS — `bg4`, "Window Splits Separators, Whitespaces, Breaks", i.e. the
-   * scheme's own quiet-mark step. In a LIGHT reading a badge and a hover state are
-   * DARKER than the surface they sit on, the exact inverse of the dark block:
-   * `default-light`'s `--color-secondary #e6e6e6` sits below its `#ffffff` card, and
-   * that inversion is ADR 0105's measurement for why group membership is per-reading
-   * data. This rung rejects 19 of 25 descriptors, and it carries none — these fills
-   * hold text, graded by the floors below. */
-  --color-secondary: #e0dcc7;
-  --color-tag: #e0dcc7;
-  --color-tooltip-tag: #e0dcc7;
-  --color-menu-hover: #e0dcc7;
-  /* THE CHROME BAND — `bg3`, DARKER than the page it frames, exactly as
-   * `default-light`'s `#f0f0f0` is darker than its `#f8f8f8`. `bg3` is the scheme's
-   * "List Chars, Special Keys, Tab Line Label Background (inactive)" step: the
-   * colour for things that are drawn but not read. It rejects 19 of 25 descriptors
-   * and carries none (the census names no raw descriptor on the chrome band), and it
-   * is the binding surface for every text token in this reading — see the 4.29 wall
-   * on `--color-foreground`. */
-  --color-frame: #e6e2cc;
-  /* THE PAGE PLANE — `bg_dim`, the scheme's "Dimmed Background", which is where
-   * Everforest itself puts a dimmed ground; `bg2` is the same hex and is used
-   * nowhere (the collapse the block comment prices). The page sits BELOW the slab so
-   * the content column reads as lifted without a border, and below the plateau so
-   * the pill rule (page ≠ card, page ≠ panel) holds. */
-  --color-background: #efebd4;
-  --color-composer: #efebd4; /* the composer island — its own plane, sharing this rung */
-  --color-background-win-alt: #efebd4;
-  /* The paper follows the page rather than a terminal table, because the scheme
-   * publishes no terminal table (see the block comment). Both Default readings do
-   * the same thing. */
+  --color-context-track: #a8b29b;
+  --color-secondary: #d6d2bc;
+  --color-tag: #d6d2bc;
+  --color-tooltip-tag: #d6d2bc;
+  --color-menu-hover: #d6d2bc;
+  --color-frame: #dedac4;
+  --color-background: #ebe7d0;
+  --color-composer: #ebe7d0;
+  --color-background-win-alt: #ebe7d0;
   --color-terminal-bg: var(--color-background);
-  /* THE CONTENT SLAB — transcript column, side pane and active tab on one token, so
-   * they cannot drift apart. `bg1` is the scheme's "Cursor Line Background … Tab
-   * Line Background". 0 of 25 descriptors fail here (worst `file-svelte` 3.1580),
-   * which is the property the slab needs because `FileChip` rides it. */
-  --color-chat: #f4f0d9;
-  --color-inspector: var(--color-chat); /* the right-hand pane: one plane with the transcript */
-  --color-tab-active: var(--color-chat); /* the active tab IS the sheet under the chrome */
-  /* THE PLATEAU — `bg0`, the scheme's "Default Background" and the LIGHTEST value
-   * the level publishes. Card, header, tab strip, every float, the recessed controls
-   * and the panel are all ONE colour here and cannot be separated by fill at all;
-   * separation is carried by `--color-card-border` and a float's shadow, which is
-   * what ADR 0096's designed collapse means and why `slabFloatSeparation.test.ts`
-   * reads the float components themselves. `default-light` plateaus the same seven
-   * tokens on its `#ffffff` and Kanagawa Lotus on its Base; this is the case ADR 0105
-   * says a light reading is ALLOWED to plateau, and only at its top. */
-  --color-card: #fdf6e3;
-  --color-header: #fdf6e3;
-  --color-panel: #fdf6e3; /* the code-block header's plane: on a 0-of-25 step, as the census requires */
-  --color-input: #fdf6e3;
+  --color-chat: #f5f1dc;
+  --color-inspector: var(--color-chat);
+  --color-tab-active: var(--color-chat);
+  --color-card: #fdf8ea;
+  --color-header: #fdf8ea;
+  --color-panel: #fdf8ea;
+  --color-input: #fdf8ea;
   --color-input-focused: var(--color-input);
-  --color-tab: #fdf6e3;
-  --color-menu: #fdf6e3;
-  --color-popover: #fdf6e3;
-  --color-toast: #fdf6e3;
-  --color-tooltip: #fdf6e3;
+  --color-tab: #fdf8ea;
+  --color-menu: #fdf8ea;
+  --color-popover: #fdf8ea;
+  --color-toast: #fdf8ea;
+  --color-tooltip: #fdf8ea;
   /* The selection state, aliased onto the plateau. Everforest light publishes
    * nothing lighter than `bg0`, so "brighter than every resting step" is not
    * satisfiable here and would veto the scheme rather than describe it;
@@ -690,87 +675,44 @@
   --color-find-highlight: color-mix(in oklab, #8da101 30%, transparent);
   --color-find-highlight-active: #f57d26; /* orange — a published hue no other UI role in this block wears */
   --color-plugin-paid-plan-badge: color-mix(in oklab, #f57d26 24%, transparent);
-  --color-plugin-paid-plan-badge-foreground: #5c6a72; /* fg — dark ink on a pale tint */
+  --color-plugin-paid-plan-badge-foreground: #2e383c;
 
-  /* ── text — the scheme's three published light foreground roles, all OPAQUE (the
-   *    spec publishes no alpha at all; see the alpha census in the header). Every
-   *    ratio below is measured with the kit and pinned in the spec row's three floor
-   *    tables. The BINDING surface for all of them is the chrome band `#e6e2cc`,
-   *    which is why the floors name that number and not the page's. */
-  /* fg — "Default Foreground, Signs". THE RECORDED WALL and the scheme's ceiling:
-   * 4.29 on the chrome band, 4.66 on the page, 5.18 on the plateau. NOTHING in
-   * `palette.md` is darker, so there is no value to move it to — the next candidate
-   * down is `statusline2 #708089` at L 0.2298, which is LIGHTER than `fg` at
-   * 0.13798 and would read worse. Pinned with `expiresAt: 4.5`. */
-  --color-foreground: #5c6a72;
-  /* grey2, "Cursor Line Number, Tab Line Label (inactive)". 2.55 on the chrome band
-   * (2.77 page, 3.08 plateau, 2.41 on the mark step). It is DIMMER than the
-   * foreground by construction — L 0.26582 against 0.13798 — which is the property
-   * this tier exists to buy, and the reason it cannot be lifted to clear 4.5 without
-   * becoming the body copy. */
-  --color-foreground-subtle: #829181;
-  /* grey1 — "Comments, Punctuation Delimiters, Closed Folds, Ignored/Disabled, UI
-   * Borders, Status Line Text". THE QUIETEST INK the scheme publishes for light
-   * (2.12 chrome band, 2.00 mark step) and, below, its border colour too: one
-   * published hue legitimately serves "comment" and "UI border" because both are
-   * marks that must not compete with content. `grey0 #a6b0a0` is lighter still
-   * (1.73), so there is nothing between this and the floor to move to. */
-  --color-foreground-subtlest: #939f91;
-  --color-foreground-inverse: #fdf6e3; /* the plateau, so an inverted fill inverts to the lightest step */
-  --color-tooltip-foreground: #5c6a72;
-  --color-tooltip-tag-foreground: #829181; /* 2.41 on the chip */
-  /* borders — `grey1` is the scheme's published "UI Borders" value, so the DEFAULT
-   * assignment is Everforest's own, and so is the shortfall: 2.56 on the plateau,
-   * 2.12 on the chrome band, under the 3:1 boundary floor on every light plane.
-   * Recorded as a departure, exactly as Kanagawa records its own published border at
-   * 2.41 on its page. The only published value that clears 3:1 everywhere is `fg`
-   * (5.18 / 4.29), which would draw every divider in the body-copy ink. */
-  --color-border: #939f91;
-  --color-border-hover: #3a94c5; /* blue — 2.94 on the slab; a hover boundary is a hint, and it is the scheme's own info hue */
-  /* accent — `purple`, the scheme's "Booleans, Numbers, Preprocessors", its
-   * signature violet. Load-bearing: `--color-input-border-focused` aliases it, so
-   * this is what puts the accent on the focus ring. As TEXT it reaches 2.79 on the
-   * slab, which is why the accent TEXT role in this reading is `blue` below and this
-   * hue keeps the fill and ring jobs. */
-  --color-brand: #df69ba;
-  --color-primary: #df69ba;
-  --color-primary-foreground: #fdf6e3; /* the plateau: 2.83 on the fill, the better of the two (fg ink is 1.83) */
-  /* blue — "Identifiers, Info Messages". The brightest light hue `palette2` puts to
-   * use for text after red: 3.13 on the plateau, 3.08 on the slab. Still a wall
-   * against 4.5, recorded in the spec row's floor table like every other coloured
-   * text role here. */
-  --color-accent: #3a94c5;
-  --color-idle-task: #35a77c; /* aqua */
-  --color-idle-task-surface: color-mix(in oklab, #35a77c 18%, transparent);
-  /* status — each takes the scheme's OWN semantic hue and the brightest published
-   * value for its meaning: `red` IS "Error Messages, Error Signs", `yellow` IS
-   * "Warning Messages, Warning Signs", `green` IS "Hint Messages, Hint Signs".
-   * Everforest light publishes no brighter red, yellow or green at all, so the walls
-   * below are the clause's, not a pick. */
-  --color-success: #8da101; /* green — 2.23 worst resting, 2.11 raised */
-  --color-success-foreground: #fdf6e3;
-  --color-warning: #dfa000; /* yellow — 1.76 worst resting, 1.66 raised: the lowest text ratio in either reading */
-  --color-warning-foreground: #fdf6e3;
-  --color-destructive: #f85552; /* red — 2.51 worst resting, 2.38 raised */
-  --color-destructive-foreground: #fdf6e3;
-  --color-diff-added: #8da101;
-  --color-diff-added-foreground: #fdf6e3;
-  --color-diff-removed: #f85552;
-  --color-diff-removed-foreground: #fdf6e3;
-  /* Interaction fills keep the `.dark` color-mix STRUCTURE, re-anchored on published
-   * hues (blue for ask, green for confirmation). Foregrounds 2.94 and 2.53 on the
-   * slab — both recorded walls, both the scheme's own semantic hues. */
-  --color-interaction-ask-surface: color-mix(in oklab, #3a94c5 14%, transparent);
-  --color-interaction-ask-foreground: #3a94c5;
-  --color-interaction-ask-fill: color-mix(in oklab, #8da101 24%, transparent);
-  --color-interaction-confirmation-surface: color-mix(in oklab, #8da101 16%, transparent);
-  --color-interaction-confirmation-foreground: #8da101;
+  /* ── text — crisp high-contrast Everforest forest-slate ink */
+  --color-foreground: #2e383c;
+  --color-foreground-subtle: #48565b;
+  --color-foreground-subtlest: #56645d;
+  --color-foreground-inverse: #fdf8ea;
+  --color-tooltip-foreground: #2e383c;
+  --color-tooltip-tag-foreground: #2e383c;
+  --color-border: #7a8777;
+  --color-border-hover: #25739e;
+  --color-brand: #a63a84;
+  --color-primary: #a63a84;
+  --color-primary-foreground: #fdf8ea;
+  --color-accent: #25739e;
+  --color-idle-task: #26805e;
+  --color-idle-task-surface: color-mix(in oklab, #26805e 16%, transparent);
+  --color-success: #456600;
+  --color-success-foreground: #fdf8ea;
+  --color-warning: #946000;
+  --color-warning-foreground: #fdf8ea;
+  --color-destructive: #c22b29;
+  --color-destructive-foreground: #fdf8ea;
+  --color-diff-added: #456600;
+  --color-diff-added-foreground: #fdf8ea;
+  --color-diff-removed: #c22b29;
+  --color-diff-removed-foreground: #fdf8ea;
+  --color-interaction-ask-surface: color-mix(in oklab, #25739e 14%, transparent);
+  --color-interaction-ask-foreground: #25739e;
+  --color-interaction-ask-fill: color-mix(in oklab, #456600 20%, transparent);
+  --color-interaction-confirmation-surface: color-mix(in oklab, #456600 16%, transparent);
+  --color-interaction-confirmation-foreground: #456600;
   /* Row glyph + row verb (ADR 0062), aliased — as in both Default readings, Kanagawa
    * and this Palette's own dark block. `themeTokens.test.ts` pins this family per
    * reading BY VALUE and its collision allow-list is empty, so a palette that gives
    * these its own hues is graded by name rather than waved at. */
-  --color-row-icon: var(--color-foreground-subtle);
-  --color-row-verb: var(--color-foreground-subtlest);
+  --color-row-icon: #946000;
+  --color-row-verb: #25739e;
   /* The film glyph (ADR 0071) — OPAQUE on purpose (the film's glyph BRIGHTNESS is
    * the data, so the luminance bands must be the only dimmer). `grey0` is "Line
    * Numbers, Fold Columns, Concealed Text, Foreground UI Elements" — the scheme's

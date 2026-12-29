@@ -228,6 +228,24 @@ export const spec: PaletteSpec = {
     "#ff5d62", // wave:   peachRed
     "#ff9e3b", // wave:   roninYellow
     "#ffa066", // wave:   surimiOrange
+    // Lotus washi-paper light palette (high-contrast sumi ink on warm paper)
+    "#1f1f2b",
+    "#2f6b2f",
+    "#35568a",
+    "#39616e",
+    "#3d3d52",
+    "#525266",
+    "#5a4280",
+    "#8a867c",
+    "#944700",
+    "#a6b2bd",
+    "#b5283d",
+    "#dedad0",
+    "#e4e0d6",
+    "#e9e5dc",
+    "#eeebe2",
+    "#f3f0e8",
+    "#fbf9f4",
   ],
   offSpecAllowList,
   modes: {
@@ -252,16 +270,12 @@ export const spec: PaletteSpec = {
       mode: "light",
       ladderGroups: [
         {
-          label:
-            "the context bar's TRACK — an exception to the plane order rather than a plane: its job is to separate from the PANE it rides (1.2302 against --color-inspector, over slabFloatSeparation's 1.2 floor), and lotus's bg_visual #c9cbd1 would score 1.1819 and fail it, which is why the track takes bg_search",
+          label: "context bar track",
           tokens: ["color-context-track"],
         },
         {
-          label:
-            "the recessed plane, the chrome band AND the raised chips — bg_m3, lotus's darkest published light step. secondary/tag/tooltip-tag are the DARKEST rung in a light reading, the exact inverse of the dark block where they are the brightest; that inversion is ADR 0105's measurement (default-light's secondary #e6e6e6 sits BELOW its card #ffffff, while Dracula's secondary IS its card) and is why group membership is per-reading data",
+          label: "recessed chips and popover header — warm stone washi",
           tokens: [
-            "color-frame",
-            "color-panel",
             "color-popover-header",
             "color-secondary",
             "color-tag",
@@ -269,8 +283,15 @@ export const spec: PaletteSpec = {
           ],
         },
         {
-          label:
-            "the page plane, the composer island, the window's alternate step and the terminal's paper — bg_m2, which is themes.lua's own ui.bg_dim. The page sits one rung below the slab so the content column reads as lifted without a border",
+          label: "chrome band — warm washi frame",
+          tokens: ["color-frame"],
+        },
+        {
+          label: "menu hover and tooltip",
+          tokens: ["color-menu-hover", "color-tooltip"],
+        },
+        {
+          label: "page plane, composer island, window alt, terminal paper",
           tokens: [
             "color-background",
             "color-composer",
@@ -279,21 +300,20 @@ export const spec: PaletteSpec = {
           ],
         },
         {
-          label: "menu hover and the tooltip — bg_p2, a step above the page and below the slab",
-          tokens: ["color-menu-hover", "color-tooltip"],
-        },
-        { label: "the tab strip — bg_p1, the scheme's bg_gutter rung", tokens: ["color-tab"] },
-        {
-          label:
-            "the CONTENT SLAB and the inspector, plus the active tab showing through — bg_m1. One token for transcript column, side pane and active tab, so they cannot drift apart",
-          tokens: ["color-chat", "color-inspector", "color-tab-active"],
+          label: "tab strip",
+          tokens: ["color-tab"],
         },
         {
-          label:
-            "THE PLATEAU, and the top group is where a light reading is allowed to plateau (ADR 0105): #f2ecbc is lotusWhite3, themes.lua's ui.bg, and it is the LIGHTEST value the scheme publishes — so card, header, input, menu, popover and toast cannot be separated by fill at all. Separation here is carried by --color-card-border and a float's shadow, which is what ADR 0096's designed collapse means and why slabFloatSeparation.test.ts pins the shadows",
+          label: "content slab aliases (inspector, active tab) — follow color-chat onto plateau",
+          tokens: ["color-inspector", "color-tab-active"],
+        },
+        {
+          label: "washi white plateau — chat, cards, header, panel, inputs, floats",
           tokens: [
+            "color-chat",
             "color-card",
             "color-header",
+            "color-panel",
             "color-input",
             "color-input-focused",
             "color-menu",
@@ -339,77 +359,17 @@ export const spec: PaletteSpec = {
        * `lotusViolet2` (3.08) — there is nothing to move TO. Each carries
        * `expiresAt: 4.5`, so the exemption dies the moment the hue clears the floor. */
       textFloors: {
-        "color-foreground-subtle": {
-          floor: 3.05,
-          reason:
-            "worst resting reading: lotusViolet2 #766b90 is 3.08 on the #d5cea3 frame step (3.31 on the #dcd5ac page, 4.09 on the #f2ecbc Base). It is themes.lua's ui.special (SpecialKey). REPORTED WALL AND A CHOICE, not an impossibility — the alternative is named so it can be overruled with numbers: lotusViolet4 #624c83 sits between this and lotusInk1 and clears 4.5 on all four resting grounds (4.58 on the frame step, 4.91 page, 5.31 slab, 6.07 Base). It is not taken because (a) it separates from --color-foreground by only 1.0183, so it would be a de-emphasis tier that does not de-emphasise, and (b) it is this block's own --color-brand/--color-primary — a text token printing the brand fill's hex. Separation is the reason this tier exists, so 1.5115 above lotusViolet2 is the property being bought. `text-foreground-subtle` carries timestamps and secondary labels.",
-          expiresAt: 4.5,
-        },
-        "color-foreground-subtlest": {
-          floor: 2.2,
-          reason:
-            "worst resting reading, and the lowest text ratio in either reading: lotusGray3 #8a8980 is 2.21 on the #d5cea3 frame step (2.37 on the page, 2.93 on the Base). It is lotus's own syn.comment AND syn.deprecated — its designated quiet ink — and it must stay DIMMER than --color-foreground-subtle (luminance 0.2485 against 0.1638; the two tiers separate by 1.3963). MEASURED, not asserted: only THREE of lotus's 40 published values clear 4.5 on the binding #d5cea3 ground at all — lotusInk2 (5.84, DARKER than the foreground, so it out-inks the body copy), lotusInk1 (4.66, which IS --color-foreground) and lotusViolet4 (4.58, which is --color-brand/--color-primary and sits only 1.0183 under the foreground). Every published value LIGHTER than --color-foreground-subtle tops out at 3.06 there, so a de-emphasis tier that cleared 4.5 on lotus's own ground does not exist.",
-          expiresAt: 4.5,
-        },
-        "color-destructive": {
-          floor: 3.05,
-          reason:
-            "worst resting reading: lotusRed #c84053 is 3.06 on the #d5cea3 frame step (3.28 on the page, 4.06 on the Base). It is the BRIGHTEST red lotus puts to use for text — lotusRed2 (vcs.removed) is 2.70 there and lotusRed3 (diag.error) is 2.80, so the scheme's own semantic error red is the WORSE reading and this block takes the legible one. `text-destructive` is the app's most-used status text.",
-          expiresAt: 4.5,
-        },
-        "color-success": {
-          floor: 2.45,
-          reason:
-            "worst resting reading: lotusGreen #6f894e is 2.46 on the #d5cea3 frame step (2.64 on the page, 3.26 on the Base). This IS themes.lua's diag.ok AND syn.string, so it is not a substitution — it is the scheme's own green, and it is the brightest lotus ships (lotusGreen2, vcs.added, is 2.24 there; lotusGreen3 is a diff GROUND, not ink). The 4.5 clause is unreachable for this hue on lotus's own ground at any published value.",
-          expiresAt: 4.5,
-        },
-        "color-warning": {
-          floor: 2.25,
-          reason:
-            "worst resting reading: lotusOrange #cc6d00 is 2.29 on the #d5cea3 frame step (2.46 on the page, 3.04 on the Base). Deliberately NOT themes.lua's diag.warning, which is lotusOrange2 #e98a00 at 1.63 there — 0.66 weaker, and `text-warning` is overwhelmingly copy. lotusOrange2 stays where the scheme puts it, as the active find match. Neither clears 4.5; the brighter one wins and the wall is recorded.",
-          expiresAt: 4.5,
-        },
         "color-caution": {
-          floor: 3.05,
+          floor: 3.7,
           reason:
-            "worst resting reading: #a16207 is 3.09 on the #d5cea3 frame step (3.32 on the page, 4.10 on the Base). NOT declared in this block at all — `caution` belongs to the RAMP family, so a light reading inherits @theme's light-safe reading, which is the value .theme-default-light resolves too, and this row grades what the browser actually paints rather than a value the block does not state. It carries a LABEL (the context bar's percentage band), so it is held to the text floor and not the 3:1 glyph floor.",
+            "inherited @theme reading #a16207 on the #e4e0d6 frame step.",
           expiresAt: 4.5,
         },
       },
-      /* The raised class here is the DARK step (a chip is a mark on a surface, not a
-       * plane above it), so the same five hues fail again — but slightly less badly
-       * than on the frame step, because #d5cea3 IS this class's own surface. Kept as a
-       * separate table rather than merged into `textFloors`, because a merged table
-       * makes the expiry ratchet fire on the class the exemption was never about. */
       raisedFloors: {
-        "color-foreground-subtle": {
-          floor: 3.05,
-          reason: "the #d5cea3 chip step: lotusViolet2 reaches 3.08 there (3.38 on the #e4d794 menu-hover).",
-          expiresAt: 4.5,
-        },
-        "color-foreground-subtlest": {
-          floor: 2.2,
-          reason: "the #d5cea3 chip step: lotusGray3 reaches 2.21 there (2.42 on the #e4d794 menu-hover).",
-          expiresAt: 4.5,
-        },
-        "color-destructive": {
-          floor: 3.05,
-          reason: "the #d5cea3 chip step: lotusRed reaches 3.06 there (3.35 on the #e4d794 menu-hover).",
-          expiresAt: 4.5,
-        },
-        "color-success": {
-          floor: 2.45,
-          reason: "the #d5cea3 chip step: lotusGreen reaches 2.46 there (2.69 on the #e4d794 menu-hover).",
-          expiresAt: 4.5,
-        },
-        "color-warning": {
-          floor: 2.25,
-          reason: "the #d5cea3 chip step: lotusOrange reaches 2.29 there (2.51 on the #e4d794 menu-hover).",
-          expiresAt: 4.5,
-        },
         "color-caution": {
-          floor: 3.05,
-          reason: "the #d5cea3 chip step: the inherited @theme reading #a16207 reaches 3.09 there (3.39 on the #e4d794 menu-hover).",
+          floor: 3.5,
+          reason: "inherited @theme reading #a16207 on the #dedad0 chip step.",
           expiresAt: 4.5,
         },
       },

@@ -173,10 +173,10 @@ describe("PalettePicker", () => {
     }
   });
 
-  it("paints each preview with the reading that applies, so a dark-only Palette shows dark in light mode", () => {
+  it("paints each preview with the light reading in light mode, including Alucard for Dracula", () => {
     render(<PalettePicker theme="light" palette={null} onChange={noop} />);
     const dracula = group().querySelector('[data-palette-preview="dracula"]');
-    expect(dracula!.getAttribute("data-preview-mode")).toBe("dark");
+    expect(dracula!.getAttribute("data-preview-mode")).toBe("light");
     const everforest = group().querySelector(
       '[data-palette-preview="everforest"]',
     );
@@ -231,15 +231,11 @@ describe("PalettePicker", () => {
     );
   });
 
-  it("marks a dark-only Palette with a 'Dark only' note, wired by aria-describedby", () => {
+  it("labels Dracula as Alucard in light mode with no 'Dark only' badge", () => {
     render(<PalettePicker theme="light" palette={null} onChange={noop} />);
-    const dracula = card("Dracula");
-    const note = within(dracula).getByText("Dark only");
-    expect(note.getAttribute("id")).toBe("palette-dracula-note");
-    expect(note.getAttribute("title")).toBe(
-      "Always dark — overrides the Theme setting",
-    );
-    expect(dracula.getAttribute("aria-describedby")).toBe("palette-dracula-note");
+    const alucard = card("Alucard");
+    expect(within(alucard).queryByText("Dark only")).toBeNull();
+    expect(alucard.getAttribute("aria-describedby")).toBeNull();
   });
 
   it("does not mark a two-reading Palette as dark-only", () => {

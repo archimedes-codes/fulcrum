@@ -323,10 +323,8 @@ describe("shikiThemeFor — the syntax theme derives from the palette AND the mo
     expect(light).not.toBe(shikiThemeFor("default", "dark"));
   });
 
-  it("ignores a mode a Palette does not ship (the pin, from the Palette's own modes)", () => {
-    // Dracula publishes no light reading, so asking for light must not produce a
-    // theme the highlighter was never asked to load.
-    expect(shikiThemeFor("dracula", "light")).toBe("dracula");
+  it("maps dracula's light mode (Alucard) to a light Shiki theme", () => {
+    expect(shikiThemeFor("dracula", "light")).toBe("github-light");
   });
 
   it("treats an unloaded (`null`) settings palette as the Default palette → `github-dark`", () => {

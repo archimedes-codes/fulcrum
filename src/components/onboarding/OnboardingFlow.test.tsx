@@ -177,7 +177,7 @@ describe("OnboardingFlow", () => {
       expect.objectContaining({ theme: "light" }),
     );
 
-    fireEvent.click(screen.getByRole("radio", { name: "Dracula" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Alucard" }));
     expect(saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({ palette: "dracula" }),
     );

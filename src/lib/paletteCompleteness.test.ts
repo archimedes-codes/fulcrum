@@ -1161,7 +1161,7 @@ describe("the .theme-dracula-dark palette block (ADR 0027 completeness)", () => 
       ".dark",
       ".theme-default-light",
       ".theme-default-dark",
-      ".theme-dracula-dark",
+      ".theme-dracula-dark", ".theme-dracula-light",
       ".theme-everforest-dark",
       ".theme-everforest-light",
       ".theme-catppuccin-dark",
