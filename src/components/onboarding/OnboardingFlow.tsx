@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
-import { ArrowLeftIcon, ArrowRightIcon, XIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  Cpu,
+  Mail,
+  Palette,
+  PenLine,
+  FolderSearch,
+  Sparkles,
+  Boxes,
+  XIcon,
+} from "lucide-react";
 import {
   getProviderBudget,
   listKnownProviders,
@@ -29,6 +40,16 @@ import { FulcrumLogo } from "@/components/FulcrumLogo";
 import { cn } from "@/components/lib/utils";
 import OnboardingProviderStep from "./OnboardingProviderStep";
 import OnboardingThemeStep from "./OnboardingThemeStep";
+
+const stepIcons = {
+  mail: Mail,
+  providers: Boxes,
+  model: Cpu,
+  writing: PenLine,
+  views: FolderSearch,
+  assistant: Sparkles,
+  theme: Palette,
+};
 
 interface OnboardingFlowProps {
   onFinish: () => void;
@@ -134,6 +155,7 @@ export default function OnboardingFlow({
     onFinish();
   };
   const current = ONBOARDING_STEPS[step];
+  const StepIcon = stepIcons[current.id];
   const choices = models.filter((model) => model.selectable);
   const hasModel = choices.some(
     (model) => `${model.provider}/${model.id}` === settings?.defaultModel,
@@ -156,14 +178,18 @@ export default function OnboardingFlow({
 
   return (
     <div
-      className="m-1 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-chat"
+      className="m-1 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl bg-background bg-[linear-gradient(var(--m3-surface-container),var(--m3-surface-container))] text-foreground"
       data-testid="onboarding-flow"
     >
-      <header className="flex items-center justify-between border-b border-border px-6 py-3">
-        <div className="flex items-center gap-2.5 font-semibold">
-          <FulcrumLogo className="size-5" /> Welcome to Fulcrum
+      <header className="flex items-center justify-between gap-2 px-4 py-2 md:px-6">
+        <div className="m3-title-medium-emph flex items-center gap-2.5">
+          <FulcrumLogo className="size-6 text-primary" /> Fulcrum
         </div>
-        <Button variant="ghost" onClick={close}>
+        <Button
+          className="h-12 px-4 m3-label-large"
+          variant="ghost"
+          onClick={close}
+        >
           <XIcon className="size-4" />
           Skip setup
         </Button>
@@ -171,43 +197,91 @@ export default function OnboardingFlow({
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <nav
           aria-label="Onboarding steps"
-          className="flex shrink-0 gap-1 overflow-auto bg-panel/60 p-3 md:w-52 md:flex-col"
+          className="shrink-0 overflow-y-auto px-4 pb-2 md:w-60 md:px-3"
         >
-          {visible.map(({ id, shortLabel, title }, index) => (
-            <div key={id} className="shrink-0">
-              {(index === 0 || index === 3) && (
-                <p className="mb-2 mt-4 hidden px-3 text-ui-xs font-medium uppercase tracking-wide text-foreground-subtle md:block">
-                  {index === 0 ? "Get connected" : "Make it yours"}
-                </p>
-              )}
-              <button
-                type="button"
-                title={title}
-                aria-current={current.id === id ? "step" : undefined}
-                className={cn(
-                  "flex w-full items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2.5 text-ui-base",
-                  current.id === id
-                    ? "bg-m3-secondary-container font-medium text-m3-on-secondary-container"
-                    : "text-foreground-subtle hover:bg-hover",
-                )}
-                onClick={() => go(id)}
-              >
-                <span className="text-ui-xs tabular-nums">0{index + 1}</span>
+          <select
+            aria-label="Setup step"
+            value={current.id}
+            className="m3-label-large h-12 w-full rounded-xl bg-m3-surface-high px-4 text-foreground md:hidden"
+            onChange={(event) => go(event.target.value as OnboardingStepId)}
+          >
+            {visible.map(({ id, shortLabel }) => (
+              <option key={id} value={id}>
                 {shortLabel}
-              </button>
-            </div>
-          ))}
+              </option>
+            ))}
+          </select>
+          {visible.map(({ id, shortLabel, title }, index) => {
+            const Icon = stepIcons[id];
+            return (
+              <div key={id} className="hidden md:block">
+                {(index === 0 || index === 3) && (
+                  <p className="m3-label-medium-emph mb-2 mt-5 px-4 text-foreground">
+                    {index === 0 ? "Get connected" : "Make it yours"}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  title={title}
+                  aria-current={current.id === id ? "step" : undefined}
+                  className={cn(
+                    "m3-morph-pill flex min-h-12 w-full items-center gap-3 rounded-full px-4 py-2 text-left focus-visible:outline-2 focus-visible:outline-primary",
+                    current.id === id
+                      ? "m3-label-large-emph bg-m3-secondary-container text-m3-on-secondary-container"
+                      : "m3-label-large text-foreground hover:bg-hover",
+                  )}
+                  onClick={() => go(id)}
+                >
+                  <Icon aria-hidden="true" className="size-6 shrink-0" />
+                  {shortLabel}
+                </button>
+              </div>
+            );
+          })}
         </nav>
-        <main key={current.id} className="min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-3xl space-y-5 px-6 py-8">
-            {!choosingAI && current.id !== "theme" && (
-              <h2 className="text-xl font-semibold tracking-tight">
+        <main
+          key={current.id}
+          aria-labelledby="setup-heading"
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto rounded-[var(--m3-shape-xl)] bg-background md:mr-3"
+        >
+          <div className="mx-auto max-w-3xl space-y-5 px-5 py-6 md:px-8 md:py-10 [&>p]:text-ui-base [&>p]:leading-6 [&>p]:text-foreground">
+            <div
+              className={cn(
+                "flex items-center gap-4",
+                current.id === "mail" && "flex-col text-center",
+              )}
+            >
+              <div
+                aria-hidden="true"
+                className={cn(
+                  "grid shrink-0 place-items-center",
+                  current.id === "mail"
+                    ? "size-20 rounded-[var(--m3-shape-xl)] bg-m3-primary-container text-m3-on-primary-container"
+                    : cn(
+                        "size-12 rounded-full",
+                        choosingAI ||
+                          current.id === "assistant" ||
+                          current.id === "writing"
+                          ? "bg-m3-tertiary-container text-m3-on-tertiary-container"
+                          : "bg-m3-secondary-container text-m3-on-secondary-container",
+                      ),
+                )}
+              >
+                <StepIcon
+                  className={cn(current.id === "mail" ? "size-10" : "size-6")}
+                />
+              </div>
+              <h2
+                aria-live="polite"
+                id="setup-heading"
+                className="m3-headline-small-emph"
+              >
                 {current.title}
               </h2>
-            )}
+            </div>
             {current.id === "mail" && (
               <>
-                <p>
+                <p className="mx-auto max-w-md text-center">
                   Connect Fastmail to start syncing. You can keep setting up
                   while mail arrives. Only you can send email.
                 </p>
@@ -231,9 +305,6 @@ export default function OnboardingFlow({
             )}
             {current.id === "model" && (
               <>
-                <h2 className="text-xl font-semibold tracking-tight">
-                  {current.title}
-                </h2>
                 <p>
                   New assistant sessions use this model. Writing help follows it
                   unless you chose a separate mail model in Settings.
@@ -251,17 +322,23 @@ export default function OnboardingFlow({
                     return (
                       <label
                         key={key}
-                        className="flex cursor-pointer items-center gap-3 rounded-xl border border-card-border bg-panel p-4 hover:bg-hover"
+                        className={cn(
+                          "m3-morph-pill flex min-h-12 cursor-pointer items-center gap-4 rounded-2xl px-4 py-3 focus-within:outline-2 focus-within:outline-primary",
+                          settings?.defaultModel === key
+                            ? "m3-title-medium-emph bg-m3-secondary-container text-m3-on-secondary-container"
+                            : "m3-title-medium bg-m3-surface-low hover:bg-m3-surface-high",
+                        )}
                       >
                         <input
                           type="radio"
+                          className="size-5 shrink-0 accent-primary"
                           name="default-model"
                           checked={settings?.defaultModel === key}
                           onChange={() => update({ defaultModel: key })}
                         />
                         <span className="min-w-0 break-all">
                           {model.id}
-                          <span className="block text-ui-sm text-foreground-subtle">
+                          <span className="block text-ui-sm font-normal">
                             {model.provider}
                           </span>
                         </span>
@@ -322,13 +399,17 @@ export default function OnboardingFlow({
                   "Find my latest invoice and tell me when it’s due.",
                   "Draft a short reply to my most recent meeting invitation.",
                 ].map((prompt) => (
-                  <blockquote key={prompt} className="rounded-xl bg-panel p-4">
+                  <blockquote
+                    key={prompt}
+                    className="rounded-2xl bg-m3-surface-low p-4 text-ui-base"
+                  >
                     {prompt}
                   </blockquote>
                 ))}
                 {account && (
                   <Button
-                    variant="outline"
+                    variant="tertiary"
+                    className="h-12 px-5 m3-label-large-emph"
                     onClick={() => {
                       useAppMode.getState().setMailSidecarOpen(true);
                       close();
@@ -345,20 +426,22 @@ export default function OnboardingFlow({
           </div>
         </main>
       </div>
-      <footer className="flex flex-wrap items-center gap-3 border-t border-border px-6 py-3">
+      <footer className="flex flex-wrap items-center gap-2 px-4 py-3 md:px-6">
         <Button
           variant="ghost"
+          className="h-12 px-4 m3-label-large"
           disabled={!previous}
           onClick={() => previous && go(previous.id)}
         >
           <ArrowLeftIcon className="size-4" /> Back
         </Button>
-        <span className="mr-auto text-ui-sm text-foreground-subtle">
+        <span className="m3-label-medium m3-tabular mr-auto text-foreground">
           Step {position + 1} of {visible.length}
         </span>
         {choosingAI && (
           <Button
             variant="ghost"
+            className="h-12 px-4 m3-label-large"
             onClick={() => {
               go("views", true);
             }}
@@ -367,6 +450,7 @@ export default function OnboardingFlow({
           </Button>
         )}
         <Button
+          className="h-12 gap-2 px-6 m3-label-large-emph"
           disabled={current.id === "model" && !hasModel}
           onClick={() =>
             current.id === "model"
@@ -377,7 +461,7 @@ export default function OnboardingFlow({
           }
         >
           {next ? "Continue" : "Open inbox"}
-          <ArrowRightIcon className="size-4" />
+          <ArrowRightIcon className="size-5" />
         </Button>
       </footer>
     </div>

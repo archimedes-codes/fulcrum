@@ -159,6 +159,21 @@ beforeEach(() => {
 });
 
 describe("OnboardingFlow", () => {
+  it("keeps compact navigation and the visible step heading in sync", () => {
+    useOnboarding.getState().start(0);
+    render(<OnboardingFlow onFinish={vi.fn()} />);
+    const picker = screen.getByRole("combobox", { name: "Setup step" });
+    fireEvent.change(picker, { target: { value: "theme" } });
+    expect(
+      screen.getByRole("heading", { name: "Pick your theme" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { current: "step", name: "Appearance" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Email account" }));
+    expect((picker as HTMLSelectElement).value).toBe("mail");
+  });
+
   it("starts with mail, then offers AI setup or local Smart Views", () => {
     useOnboarding.getState().start(0);
     render(<OnboardingFlow onFinish={vi.fn()} />);
