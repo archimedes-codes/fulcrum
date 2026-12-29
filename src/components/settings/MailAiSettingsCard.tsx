@@ -47,12 +47,14 @@ type TryState =
 export interface MailAiSettingsCardProps {
   models: ModelDto[];
   providers: ProviderConfig[];
+  writingOnly?: boolean;
   defaultModel?: string | null;
 }
 
 export function MailAiSettingsCard({
   models,
   providers,
+  writingOnly = false,
   defaultModel = null,
 }: MailAiSettingsCardProps): ReactElement {
   const storedSettings = useMail((s) => s.settings);
@@ -83,7 +85,7 @@ export function MailAiSettingsCard({
     if (tryState.kind === "running") return;
     setTryState({ kind: "running" });
     try {
-      const result = await mailTestAiWriting(mailSettings.mailAiModel);
+      const result = await mailTestAiWriting(writingOnly ? effectiveModel : mailSettings.mailAiModel);
       setTryState({ kind: "ok", result });
     } catch (err) {
       setTryState({ kind: "error", message: describeIpcError(err) });
@@ -93,6 +95,7 @@ export function MailAiSettingsCard({
   return (
     <div data-testid="mail-ai-settings-card" className="space-y-4">
       <SettingsGroupCard>
+        {!writingOnly && <>
         <SettingsRow
           settingId="models.mailAiModel"
           label="Mail AI model"
@@ -160,6 +163,7 @@ export function MailAiSettingsCard({
           }
         />
 
+        </>}
         <SettingsRow
           settingId="models.writeLikeMe"
           label="Write like me"
@@ -176,7 +180,7 @@ export function MailAiSettingsCard({
         <SettingsRow
           settingId="models.tryAiWriting"
           label="Try it"
-          description="Run a quick grammar-fix check against your Mail AI model."
+          description={writingOnly ? `Test ${effectiveModel} with a built-in grammar sample, not your email.` : "Run a quick grammar-fix check against your Mail AI model."}
           control={
             <Button
               type="button"

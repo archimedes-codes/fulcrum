@@ -4,6 +4,33 @@ import { ONBOARDING_STEPS } from "../lib/onboarding";
 const COMPLETED_STORAGE_KEY = "fulcrum:onboarding:completed:v1";
 const INTRODUCED_SPACES_KEY = "fulcrum:onboarding:space-intro:v1";
 
+const STEP_STORAGE_KEY = "fulcrum:onboarding:step:v1";
+
+function savedProgress() {
+  try {
+    const [id, mode] = (
+      window.localStorage.getItem(STEP_STORAGE_KEY) ?? ""
+    ).split(":");
+    const index = ONBOARDING_STEPS.findIndex((step) => step.id === id);
+    return index < 0
+      ? undefined
+      : { step: index, skipAI: mode === "mail-only" };
+  } catch {
+    return undefined;
+  }
+}
+
+function saveStep(step: number, skipAI: boolean): void {
+  try {
+    window.localStorage.setItem(
+      STEP_STORAGE_KEY,
+      ONBOARDING_STEPS[step].id + (skipAI ? ":mail-only" : ""),
+    );
+  } catch {
+    // Storage is optional; navigation still works in memory.
+  }
+}
+
 function readCompleted(): boolean {
   if (typeof window === "undefined" || !window.localStorage) return false;
   try {
@@ -17,6 +44,7 @@ function writeCompleted(completed: boolean): void {
   if (typeof window === "undefined" || !window.localStorage) return;
   try {
     if (completed) {
+      window.localStorage.removeItem(STEP_STORAGE_KEY);
       window.localStorage.setItem(COMPLETED_STORAGE_KEY, "1");
     } else {
       window.localStorage.removeItem(COMPLETED_STORAGE_KEY);
@@ -59,6 +87,7 @@ interface OnboardingState {
   autoOpenArmed: boolean;
   /** Zero-based step index into `ONBOARDING_STEPS`. */
   step: number;
+  skipAI: boolean;
   /** Whether onboarding has already completed (or been auto-marked for an existing install). */
   completed: boolean;
   /** Whether Step 5 should apply the Default workflow to the opened Space. */
@@ -67,8 +96,9 @@ interface OnboardingState {
   introducedSpaces: string[];
 
   armAutoOpen: () => void;
+  autoStart: (hasProviders: boolean) => void;
   start: (initialStep?: number) => void;
-  setStep: (step: number) => void;
+  setStep: (step: number, skipAI?: boolean) => void;
   setApplyDefaultWorkflow: (apply: boolean) => void;
   dismiss: () => void;
   markCompleted: () => void;
@@ -80,6 +110,7 @@ export const useOnboarding = create<OnboardingState>((set, get) => ({
   open: false,
   autoOpenArmed: false,
   step: 0,
+  skipAI: false,
   completed: readCompleted(),
   applyDefaultWorkflow: true,
   introducedSpaces: readIntroducedSpaces(),
@@ -88,16 +119,34 @@ export const useOnboarding = create<OnboardingState>((set, get) => ({
     set({ autoOpenArmed: true });
   },
 
-  start: (initialStep = 0) => {
+  autoStart: (hasProviders) => {
+    const state = get();
+    if (!state.autoOpenArmed || state.completed || state.open) return;
+    const resume = savedProgress();
+    if (resume === undefined && hasProviders) {
+      state.markCompleted();
+      return;
+    }
+    state.start();
+  },
+
+  start: (initialStep) => {
+    const resume = initialStep === undefined ? savedProgress() : undefined;
+    const step = clampStep(initialStep ?? resume?.step ?? 0);
+    const skipAI = resume?.skipAI ?? false;
+    if (!get().completed) saveStep(step, skipAI);
     set({
       open: true,
-      step: clampStep(initialStep),
+      step,
+      skipAI,
       applyDefaultWorkflow: true,
     });
   },
 
-  setStep: (step) => {
-    set({ step: clampStep(step) });
+  setStep: (step, skipAI = get().skipAI) => {
+    const next = clampStep(step);
+    if (get().open && !get().completed) saveStep(next, skipAI);
+    set({ step: next, skipAI });
   },
 
   setApplyDefaultWorkflow: (apply) => {

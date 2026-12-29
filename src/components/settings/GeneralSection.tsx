@@ -231,7 +231,7 @@ export default function GeneralSection({
           <SettingsRow
             settingId="general.onboarding"
             label="Onboarding"
-            description="Re-run the guided setup flow to configure a model provider, pick a theme, and connect your email."
+            description="Re-run the guided setup flow to connect email, choose an AI model, and personalize your inbox."
             control={
               <Button type="button" variant="tonal" onClick={onRunOnboarding}>
                 Run onboarding

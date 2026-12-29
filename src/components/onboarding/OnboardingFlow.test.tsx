@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { resetStores } from "@/test/resetStores";
 import { useOnboarding } from "@/store/onboarding";
+import { useMail } from "@/store/mail";
+import { defaultMailSettings } from "@/store/mailDefaults";
 import { useSettings } from "@/store/settings";
 import OnboardingFlow from "./OnboardingFlow";
 import GeneralSection from "@/components/settings/GeneralSection";
@@ -37,7 +39,9 @@ vi.mock("@/lib/tauri", async () => {
     listSessions: vi.fn().mockResolvedValue([]),
     listSkills: vi.fn().mockResolvedValue([]),
     listAgentDefinitionsForSpace: vi.fn().mockResolvedValue([]),
-    listSpaceListing: vi.fn().mockResolvedValue({ entries: [], truncated: false }),
+    listSpaceListing: vi
+      .fn()
+      .mockResolvedValue({ entries: [], truncated: false }),
     listCompletionEntries: vi
       .fn()
       .mockResolvedValue({ entries: [], truncated: false }),
@@ -67,18 +71,20 @@ vi.mock("@/lib/tauri", async () => {
         tasks: [],
       },
     ]),
-    createStage: vi.fn().mockImplementation(async (_sp: string, slug: string) => ({
-      slug,
-      label: slug,
-      sortOrder: 0,
-      onEnterSkill: null,
-      auto: false,
-      promptPrefix: null,
-      nextSlugs: null,
-      nextOutcomes: null,
-      positionX: null,
-      positionY: null,
-    })),
+    createStage: vi
+      .fn()
+      .mockImplementation(async (_sp: string, slug: string) => ({
+        slug,
+        label: slug,
+        sortOrder: 0,
+        onEnterSkill: null,
+        auto: false,
+        promptPrefix: null,
+        nextSlugs: null,
+        nextOutcomes: null,
+        positionX: null,
+        positionY: null,
+      })),
     renameStage: vi.fn().mockResolvedValue(undefined),
     setStageSkill: vi.fn().mockResolvedValue(undefined),
     setStageAuto: vi.fn().mockResolvedValue(undefined),
@@ -92,10 +98,7 @@ vi.mock("@/lib/tauri", async () => {
   };
 });
 
-import {
-  getSettings,
-  saveSettings,
-} from "@/lib/tauri";
+import { getSettings, saveSettings } from "@/lib/tauri";
 
 const baseSettings: AppSettings = {
   theme: "dark",
@@ -131,7 +134,16 @@ const baseSettings: AppSettings = {
   mailModeEnabled: true,
   primaryMode: "spaces",
   chatEnabled: true,
-  chat: { defaultModel: null, defaultThinkingLevel: null, allowFileEdits: false, allowShell: false, allowCodemode: false, allowSubagents: false, allowMcp: false, filePolicy: { reads: "sandboxed", writes: "sandboxed", shell: "ask" } },
+  chat: {
+    defaultModel: null,
+    defaultThinkingLevel: null,
+    allowFileEdits: false,
+    allowShell: false,
+    allowCodemode: false,
+    allowSubagents: false,
+    allowMcp: false,
+    filePolicy: { reads: "sandboxed", writes: "sandboxed", shell: "ask" },
+  },
   modeOrder: null,
   closeToTray: false,
   startAtLogin: false,
@@ -140,17 +152,54 @@ const baseSettings: AppSettings = {
 beforeEach(() => {
   window.localStorage.clear();
   resetStores();
+  useMail.setState({ loadedOnce: true, settings: defaultMailSettings() });
   vi.clearAllMocks();
   vi.mocked(getSettings).mockResolvedValue(baseSettings);
   useSettings.setState({ settings: baseSettings, loaded: true });
 });
 
 describe("OnboardingFlow", () => {
-  it("Step 1 adds a provider and updates settings immediately", async () => {
+  it("starts with mail, then offers AI setup or local Smart Views", () => {
     useOnboarding.getState().start(0);
     render(<OnboardingFlow onFinish={vi.fn()} />);
+    expect(
+      screen.getByRole("button", { name: /Connect Fastmail/ }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Sync history window")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
+    expect(screen.queryByTestId("model-defaults-card")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Set up AI later" }));
+    expect(screen.getByRole("heading", { name: /Smart Views/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
+    expect(screen.getByText("Pick your theme")).toBeTruthy();
+  });
 
-    expect(screen.getByText("Connect an inference provider")).toBeTruthy();
+  it("saves the chosen default before offering opt-in writing help", async () => {
+    useOnboarding.getState().start(1);
+    render(<OnboardingFlow onFinish={vi.fn()} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add Anthropic" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
+    fireEvent.click(
+      await screen.findByRole("radio", { name: /claude-sonnet-4/ }),
+    );
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ defaultModel: "anthropic/claude-sonnet-4" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
+    expect(
+      screen
+        .getByRole("switch", { name: "Write like me" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
+  it("Provider step adds a provider and updates settings immediately", async () => {
+    useOnboarding.getState().start(1);
+    render(<OnboardingFlow onFinish={vi.fn()} />);
+
+    expect(screen.getByText("Connect an AI provider")).toBeTruthy();
 
     const addAnthropic = await screen.findByRole("button", {
       name: "Add Anthropic",
@@ -166,8 +215,8 @@ describe("OnboardingFlow", () => {
     );
   });
 
-  it("Step 2 picks theme mode and palette live", async () => {
-    useOnboarding.getState().start(1);
+  it("Appearance picks theme mode and palette live", async () => {
+    useOnboarding.getState().start(6);
     render(<OnboardingFlow onFinish={vi.fn()} />);
 
     expect(screen.getByText("Pick your theme")).toBeTruthy();

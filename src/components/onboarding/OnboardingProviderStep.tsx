@@ -45,14 +45,14 @@ export default function OnboardingProviderStep({
       <div className="space-y-1.5">
         <div className="flex items-center gap-2 text-primary">
           <CpuIcon className="size-4" aria-hidden="true" />
-          <span className="text-ui-sm font-medium">Step 1 · Models</span>
+          <span className="text-ui-sm font-medium">AI provider</span>
         </div>
         <h2 className="text-xl font-semibold tracking-tight text-foreground">
-          Connect an inference provider
+          Connect an AI provider
         </h2>
         <p className="text-ui-base leading-6 text-foreground-subtle">
-          Add a provider below, enter your key or sign in, then pick the default
-          model and thinking level new sessions will start with.
+          Sign in or enter a key, then refresh to discover models. When you use AI,
+          relevant mail content may be shared with your provider.
         </p>
       </div>
 
@@ -84,6 +84,7 @@ export default function OnboardingProviderStep({
         </div>
       ) : (
         <ProviderSection
+          providersOnly
           settings={settings}
           models={models}
           knownProviders={knownProviders}

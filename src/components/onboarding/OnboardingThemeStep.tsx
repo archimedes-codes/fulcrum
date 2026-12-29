@@ -42,7 +42,7 @@ export default function OnboardingThemeStep({
       <div className="space-y-1.5">
         <div className="flex items-center gap-2 text-primary">
           <PaletteIcon className="size-4" aria-hidden="true" />
-          <span className="text-ui-sm font-medium">Step 2 · Appearance</span>
+          <span className="text-ui-sm font-medium">Appearance</span>
         </div>
         <h2 className="text-xl font-semibold tracking-tight text-foreground">
           Pick your theme

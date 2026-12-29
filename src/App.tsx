@@ -462,15 +462,8 @@ function App() {
   // configured yet, so this is a fresh install".
   useEffect(() => {
     if (bootLoaded !== true || !settingsLoaded || settings === null) return;
-    const onboarding = useOnboarding.getState();
-    if (!onboarding.autoOpenArmed || onboarding.completed || onboarding.open) {
-      return;
-    }
-    if (settings.providers.length === 0) {
-      onboarding.start(0);
-    } else {
-      onboarding.markCompleted();
-    }
+    // Saved first-run progress takes precedence over the provider check.
+    useOnboarding.getState().autoStart(settings.providers.length > 0);
   }, [bootLoaded, settingsLoaded, settings]);
 
   // The two "leave this overlay" signals. `pendingSettingsSection` is the

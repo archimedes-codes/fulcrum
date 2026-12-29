@@ -49,6 +49,7 @@ import { FEATURED_PROVIDER_IDS, ProviderLogo } from "./providerLogos";
 
 /** The props the Models section takes (every piece of state stays in `SettingsPage`). */
 interface ProviderSectionProps {
+  providersOnly?: boolean;
   settings: AppSettings | null;
   models: ModelDto[];
   /** The known-providers catalog (ADR 0024; `[]` = not loaded / failed). */
@@ -356,6 +357,7 @@ function ProviderRow({
 
 /** The Models section: the Model defaults card, the provider rows, and the quick-add block. */
 export default function ProviderSection({
+  providersOnly = false,
   settings,
   models,
   knownProviders,
@@ -390,6 +392,7 @@ export default function ProviderSection({
           start with. They were rows of General; they live here now because
           they are about models, and the Models section is where a user goes
           to choose one. */}
+      {!providersOnly && <>
       <div data-testid="model-defaults-card">
         <SettingsGroupCard>
           <SettingsRow
@@ -529,6 +532,7 @@ export default function ProviderSection({
         providers={settings.providers}
         defaultModel={settings.defaultModel}
       />
+      </>}
       <div data-setting-id="models.providers">
         <SettingsGroupCard>
           {settings.providers.length === 0 ? (

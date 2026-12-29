@@ -128,7 +128,7 @@ function formatLastSynced(lastSyncedAt: number | null): string {
   return `Last synced ${new Date(lastSyncedAt).toLocaleString()}`;
 }
 
-export default function AccountsSection(): ReactElement {
+export default function AccountsSection({ connectionOnly = false }: { connectionOnly?: boolean }): ReactElement {
   const accounts = useMail((s) => s.accounts);
   const settings = useMail((s) => s.settings);
   const loading = useMail((s) => s.loading);
@@ -149,7 +149,7 @@ export default function AccountsSection(): ReactElement {
   const [backfilling, setBackfilling] = useState(false);
 
   useEffect(() => {
-    if (!loadedOnce) {
+    if (!loadedOnce && !useMail.getState().loading) {
       void loadInitial();
     }
   }, [loadedOnce, loadInitial]);
@@ -395,7 +395,7 @@ export default function AccountsSection(): ReactElement {
         </SettingsGroupCard>
       </div>
 
-      <SettingsGroupCard>
+      {!connectionOnly && <SettingsGroupCard>
         <SettingsRow
           settingId="accounts.sync-window"
           label="Sync history window"
@@ -490,7 +490,7 @@ export default function AccountsSection(): ReactElement {
             </Select>
           }
         />
-      </SettingsGroupCard>
+      </SettingsGroupCard>}
     </div>
   );
 }
