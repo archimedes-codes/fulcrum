@@ -1,6 +1,7 @@
 //! Provider-agnostic Mail domain DTOs and settings.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// Supported mail provider backends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -524,6 +525,10 @@ pub struct MailSettings {
     /// Opt-in Learn-Once AI Classifier for unknown incoming senders (default off).
     #[serde(default)]
     pub learn_once_ai_classifier: bool,
+    /// Default sender identity ID for each mail account. Missing entries keep the
+    /// legacy first-identity behavior; an ID must also belong to that account.
+    #[serde(default)]
+    pub default_identity_ids: HashMap<String, String>,
     /// Default wait window in days for outgoing `is:waiting` reminders (clamped 1..=30).
     #[serde(default = "default_waiting_reminder_days")]
     pub waiting_reminder_days: u32,
@@ -555,6 +560,7 @@ impl Default for MailSettings {
             last_translate_language: None,
             voice_acknowledged_hosts: Vec::new(),
             learn_once_ai_classifier: false,
+            default_identity_ids: HashMap::new(),
             waiting_reminder_days: DEFAULT_WAITING_REMINDER_DAYS,
         }
     }
@@ -686,6 +692,17 @@ mod tests {
             !from_empty.remote_images_enabled_by_default,
             "a missing JSON field must deserialize to false"
         );
+    }
+
+    #[test]
+    fn mail_settings_default_sender_is_empty_and_backwards_compatible() {
+        let defaults = MailSettings::default();
+        assert!(defaults.default_identity_ids.is_empty());
+
+        let from_old_settings: MailSettings = serde_json::from_str(r#"{"undoSendSecs":15}"#)
+            .expect("settings saved before default senders exist still deserialize");
+        assert_eq!(from_old_settings.undo_send_secs, 15);
+        assert!(from_old_settings.default_identity_ids.is_empty());
     }
 
     #[test]

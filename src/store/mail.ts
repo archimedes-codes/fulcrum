@@ -44,6 +44,7 @@ import {
   composerTokenOf,
   setIfComposerUnchanged,
 } from "./mailComposerIdentity";
+import { resolveComposerIdentity } from "./mailComposerIdentityDefault";
 import { ACCOUNT_VIEW_CLEARED, planAccountLoss } from "./mailAccountLoss";
 import {
   defaultMailSettings,
@@ -577,12 +578,9 @@ export const useMail = create<MailState>((set, get) => ({
   },
 
   openComposer: (draft) => {
-    const { activeAccountId, identities } = get();
+    const { identities, settings, activeAccountId } = get();
     const accountId = draft?.accountId ?? activeAccountId ?? "";
-    const identityId =
-      draft?.identityId !== undefined
-        ? draft.identityId
-        : (identities[0]?.id ?? null);
+    const identityId = resolveComposerIdentity(draft, accountId, identities, settings, activeAccountId);
     set({
       composerDraft: {
         draftId: draft?.draftId ?? null,

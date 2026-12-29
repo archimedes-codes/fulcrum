@@ -307,6 +307,7 @@ const THREAD_3: MailThreadSummary = {
 
 const DEFAULT_SETTINGS: MailSettings = {
   undoSendSecs: 8,
+  defaultIdentityIds: {},
   translationModel: null,
   syncDays: 90,
   maxBootstrapThreads: 500,

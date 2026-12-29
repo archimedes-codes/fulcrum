@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 import AccountsSection, { DEFAULT_MAIL_SETTINGS } from "./AccountsSection";
 import ReadingSection from "./ReadingSection";
@@ -265,13 +265,67 @@ describe("ComposingSection", () => {
 
     expect(screen.getByText("alice@fastmail.com")).toBeTruthy();
     expect(screen.getByText("work@fastmail.com")).toBeTruthy();
-    expect(screen.getAllByText("Default")).toHaveLength(1);
+    expect(screen.getAllByText("Make default")).toHaveLength(1);
+    expect(screen.getByText("Default").closest("[data-setting-id]")?.getAttribute("data-setting-id"))
+      .toBe("composing.identity.id-1");
 
     fireEvent.click(screen.getByRole("combobox", { name: "Undo Send delay" }));
     fireEvent.click(screen.getByRole("option", { name: "15s" }));
     expect(saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({ undoSendSecs: 15 }),
     );
+  });
+
+  it("saves the chosen default sender per account", () => {
+    const { saveSettings } = seedMail({
+      identities: [
+        makeIdentity({ id: "id-1", name: "Alice", email: "alice@fastmail.com" }),
+        makeIdentity({
+          id: "id-2",
+          name: "Alice Work",
+          email: "work@fastmail.com",
+        }),
+      ],
+      settings: {
+        ...DEFAULT_MAIL_SETTINGS,
+        defaultIdentityIds: { "acc-2": "other-id" },
+      },
+    });
+    render(<ComposingSection />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Make work@fastmail.com default" }),
+    );
+
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        defaultIdentityIds: { "acc-2": "other-id", "acc-1": "id-2" },
+      }),
+    );
+  });
+
+  it("marks only the saved default sender instead of the first synced identity", () => {
+    seedMail({
+      identities: [
+        makeIdentity({ id: "id-1", name: "Alice", email: "alice@fastmail.com" }),
+        makeIdentity({
+          id: "id-2",
+          name: "Alice Work",
+          email: "work@fastmail.com",
+        }),
+      ],
+      settings: {
+        ...DEFAULT_MAIL_SETTINGS,
+        defaultIdentityIds: { "acc-1": "id-2" },
+      } as MailSettings,
+    });
+    render(<ComposingSection />);
+
+    expect(screen.getAllByText("Default")).toHaveLength(1);
+    const defaultBadge = screen.getByText("Default");
+    const identityRow = defaultBadge.closest("[data-setting-id]");
+    expect(identityRow).not.toBeNull();
+    expect(within(identityRow as HTMLElement).getByText("work@fastmail.com")).toBeTruthy();
   });
 });
 

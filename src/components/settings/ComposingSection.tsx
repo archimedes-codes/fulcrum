@@ -9,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
 import {
   SettingsBadge,
   SettingsDataRow,
@@ -16,6 +17,7 @@ import {
   SettingsRow,
 } from "./primitives";
 import { mergeMailSettings } from "./AccountsSection";
+import { resolveComposerIdentity } from "@/store/mailComposerIdentityDefault";
 
 const UNDO_SEND_OPTIONS: readonly { value: string; label: string }[] = [
   { value: "0", label: "0s" },
@@ -31,6 +33,9 @@ export default function ComposingSection(): ReactElement {
   const loadedOnce = useMail((s) => s.loadedOnce);
   const loadInitial = useMail((s) => s.loadInitial);
   const saveSettings = useMail((s) => s.saveSettings);
+  const error = useMail((s) => s.error);
+  const activeAccountId = useMail((s) => s.activeAccountId);
+  const accounts = useMail((s) => s.accounts);
 
   useEffect(() => {
     if (!loadedOnce) {
@@ -60,21 +65,41 @@ export default function ComposingSection(): ReactElement {
     });
   };
 
-  // Mark the first identity per account as Default for display clarity.
-  const defaultIdentityIds = useMemo(() => {
-    const seenAccounts = new Set<string>();
-    const defaults = new Set<string>();
-    for (const identity of identities) {
-      if (!seenAccounts.has(identity.accountId)) {
-        seenAccounts.add(identity.accountId);
-        defaults.add(identity.id);
-      }
-    }
-    return defaults;
-  }, [identities]);
+  const handleMakeDefault = (accountId: string, identityId: string) => {
+    const current = mergeMailSettings(useMail.getState().settings);
+    void saveSettings({
+      ...current,
+      defaultIdentityIds: {
+        ...current.defaultIdentityIds,
+        [accountId]: identityId,
+      },
+    });
+  };
+
+  const effectiveDefaultIds = new Map<string, string>();
+  for (const accountId of new Set(identities.map((identity) => identity.accountId))) {
+    const identityId = resolveComposerIdentity(
+      undefined,
+      accountId,
+      identities,
+      effectiveSettings,
+      accountId,
+    );
+    if (identityId) effectiveDefaultIds.set(accountId, identityId);
+  }
+
+  const activeAccount = accounts.find((account) => account.id === activeAccountId);
 
   return (
     <div className="space-y-4">
+      {error ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-sm text-destructive"
+        >
+          {error}
+        </div>
+      ) : null}
       <SettingsGroupCard>
         <SettingsRow
           settingId="composing.undo-send"
@@ -107,7 +132,8 @@ export default function ComposingSection(): ReactElement {
               Sender identities
             </div>
             <div className="mt-1 text-ui-sm leading-5 text-foreground-subtle">
-              From addresses synced from your connected mail accounts.
+              From addresses synced for the active mail account
+              {activeAccount ? ` (${activeAccount.email})` : ""}.
             </div>
           </div>
 
@@ -120,7 +146,10 @@ export default function ComposingSection(): ReactElement {
             </SettingsDataRow>
           ) : (
             identities.map((identity) => (
-              <SettingsDataRow key={identity.id}>
+              <SettingsDataRow
+                key={identity.id}
+                settingId={`composing.identity.${identity.id}`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-ui-base font-medium text-foreground">
@@ -132,9 +161,23 @@ export default function ComposingSection(): ReactElement {
                       </div>
                     ) : null}
                   </div>
-                  {defaultIdentityIds.has(identity.id) ? (
-                    <SettingsBadge>Default</SettingsBadge>
-                  ) : null}
+                  <div className="flex shrink-0 items-center gap-2">
+                    {effectiveDefaultIds.get(identity.accountId) === identity.id ? (
+                      <SettingsBadge>Default</SettingsBadge>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        aria-label={`Make ${identity.email} default`}
+                        onClick={() =>
+                          handleMakeDefault(identity.accountId, identity.id)
+                        }
+                      >
+                        Make default
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </SettingsDataRow>
             ))

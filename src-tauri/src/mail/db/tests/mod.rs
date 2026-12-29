@@ -168,6 +168,7 @@ fn account_identity_sync_state_and_settings_round_trip() {
         max_bootstrap_threads: 200,
         blob_cache_mb: 128,
         remote_images_enabled_by_default: true,
+        default_identity_ids: [("acc_1".into(), "id_2".into())].into_iter().collect(),
         ..MailSettings::default()
     };
     db.save_settings(&custom).unwrap();

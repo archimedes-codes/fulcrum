@@ -273,6 +273,7 @@ export interface MailSnoozeEntry {
 
 export interface MailSettings {
   undoSendSecs: number;
+  defaultIdentityIds: Record<string, string>;
   translationModel: string | null;
   syncDays: number;
   maxBootstrapThreads: number;
