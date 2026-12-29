@@ -137,7 +137,7 @@ export default function AppearanceSection({
           <div>
             <div className="text-ui-base font-medium text-foreground">Palette</div>
             <div className="mt-1 text-ui-base leading-6 text-foreground-subtle">
-              Which hues the app wears. Following the Theme setting is each palette's own choice: Dracula is dark-only — it overrides the Theme setting (including System).
+              Which hues the app wears across Light and Dark themes.
             </div>
           </div>
           <PalettePicker

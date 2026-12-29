@@ -116,6 +116,8 @@ export default function PalettePicker({
     >
       {PALETTES.map((def, index) => {
         const previewMode = paletteModeFor(def, mode);
+        const displayLabel =
+          previewMode === "light" && def.lightLabel ? def.lightLabel : def.label;
         const selected = def.id === selectedId;
         const darkOnly = def.modes.length === 1;
         const noteId = `palette-${def.id}-note`;
@@ -129,7 +131,7 @@ export default function PalettePicker({
             role="radio"
             aria-checked={selected}
             tabIndex={selected ? 0 : -1}
-            aria-label={def.label}
+            aria-label={displayLabel}
             aria-describedby={darkOnly ? noteId : undefined}
             data-palette={def.id}
             onKeyDown={(event) => onArrow(event, index)}
@@ -175,7 +177,7 @@ export default function PalettePicker({
             </div>
             <div className="flex items-center justify-between gap-2 px-0.5">
               <span className="truncate m3-title-small-emph text-foreground">
-                {def.label}
+                {displayLabel}
               </span>
               <span className="flex shrink-0 items-center gap-1.5">
                 {darkOnly ? (

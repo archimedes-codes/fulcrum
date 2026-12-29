@@ -114,6 +114,30 @@ export const spec: PaletteSpec = {
     "#ff92df", // AnsiBrightMagenta
     "#a4ffff", // AnsiBrightCyan
     "#ffffff", // AnsiBrightWhite
+    // Alucard Classic (official Dracula light palette — draculatheme.com/spec)
+    "#fffbeb", // Alucard Background
+    "#efeddc", // Alucard Floating interactive elements
+    "#ece9df", // Alucard Background Lighter
+    "#dedccf", // Alucard Background Light
+    "#ceccc0", // Alucard Background Dark
+    "#bcbab3", // Alucard Background Darker
+    "#cfcfde", // Alucard Selection
+    "#1f1f1f", // Alucard Foreground
+    "#2c2b31", // Alucard AnsiBrightWhite
+    "#6c664b", // Alucard Comment / Current Line
+    "#644ac9", // Alucard Purple
+    "#a3144d", // Alucard Pink
+    "#036a96", // Alucard Cyan
+    "#14710a", // Alucard Green
+    "#a34d14", // Alucard Orange
+    "#846e15", // Alucard Yellow
+    "#cb3a2a", // Alucard Red
+    "#d74c3d", // Alucard AnsiBrightRed
+    "#198d0c", // Alucard AnsiBrightGreen
+    "#9e841a", // Alucard AnsiBrightYellow
+    "#7862d0", // Alucard AnsiBrightBlue
+    "#bf185a", // Alucard AnsiBrightMagenta
+    "#047fb4", // Alucard AnsiBrightCyan
     // Deliberately ABSENT: `#353747`, which the spec does publish — as the opaque
     // Current-Line fallback for editors that cannot alpha-blend, in prose that
     // says outright those values "do not add new syntax tokens to the official
@@ -123,7 +147,215 @@ export const spec: PaletteSpec = {
   ],
   offSpecAllowList,
   modes: {
-    light: undefined,
+    light: {
+      mode: "light",
+      ladderGroups: [
+        {
+          label: "Alucard Background Darker (#bcbab3) — context bar track",
+          tokens: ["color-context-track"],
+        },
+        {
+          label: "Alucard Background Dark (#ceccc0) — recessed chips and popover header",
+          tokens: [
+            "color-popover-header",
+            "color-secondary",
+            "color-tag",
+            "color-tooltip-tag",
+          ],
+        },
+        {
+          label: "Alucard Background Light (#dedccf) — chrome frame, menu hover, tooltip",
+          tokens: ["color-frame", "color-menu-hover", "color-tooltip"],
+        },
+        {
+          label: "Alucard Background Lighter (#ece9df) — page plane, composer island, terminal paper",
+          tokens: [
+            "color-background",
+            "color-composer",
+            "color-background-win-alt",
+            "color-terminal-bg",
+          ],
+        },
+        {
+          label: "Alucard Floating interactive elements (#efeddc) — tab strip",
+          tokens: ["color-tab"],
+        },
+        {
+          label: "Alucard Background plateau (#fffbeb) — chat, cards, inputs, floats, panels",
+          tokens: [
+            "color-chat",
+            "color-inspector",
+            "color-panel",
+            "color-header",
+            "color-card",
+            "color-input",
+            "color-input-focused",
+            "color-menu",
+            "color-popover",
+            "color-tab-active",
+            "color-toast",
+          ],
+        },
+      ],
+      selectionRule: "at-or-above-card",
+      selectedTokens: ["color-card-selected"],
+      surfaceTokenPattern: SURFACE_TOKEN_PATTERN,
+      ladderExemptions: {},
+      textSurfaces: {
+        resting: [
+          "color-background",
+          "color-chat",
+          "color-frame",
+          "color-popover",
+        ],
+        raised: ["color-secondary", "color-tag", "color-menu-hover"],
+        selected: [],
+      },
+      textFloors: {
+        "color-foreground-subtlest": {
+          floor: 4.1,
+          reason:
+            "Alucard Comment #6c664b clears 4.5 on #fffbeb (5.32) and #ece9df (4.67) and reaches ~4.14 on the #dedccf chrome frame.",
+          expiresAt: 4.5,
+        },
+        "color-caution": {
+          floor: 3.6,
+          reason:
+            "Alucard Yellow #846e15 clears 4.5 on the #fffbeb chat plateau (4.79) and reaches ~3.7 on the #dedccf frame.",
+          expiresAt: 4.5,
+        },
+        "color-destructive": {
+          floor: 3.6,
+          reason:
+            "Alucard Red #cb3a2a clears 4.5 on #fffbeb (5.07) and measures 3.65 on the #dedccf frame.",
+          expiresAt: 4.5,
+        },
+        "color-success": {
+          floor: 4.4,
+          reason:
+            "Alucard Green #14710a measures 4.49 on the #dedccf frame.",
+          expiresAt: 4.5,
+        },
+        "color-warning": {
+          floor: 4.2,
+          reason:
+            "Alucard Orange #a34d14 clears 4.5 on #fffbeb (5.58) and reaches ~4.3 on the #dedccf frame.",
+          expiresAt: 4.5,
+        },
+      },
+      raisedFloors: {
+        "color-foreground-subtlest": {
+          floor: 3.5,
+          reason: "Alucard Comment #6c664b on Background Dark chip #ceccc0.",
+          expiresAt: 4.5,
+        },
+        "color-caution": {
+          floor: 3.0,
+          reason: "Alucard Yellow #846e15 measures 3.08 on Background Dark chip #ceccc0.",
+          expiresAt: 4.5,
+        },
+        "color-destructive": {
+          floor: 3.1,
+          reason: "Alucard Red #cb3a2a measures 3.12 on Background Dark chip #ceccc0.",
+          expiresAt: 4.5,
+        },
+        "color-warning": {
+          floor: 3.5,
+          reason: "Alucard Orange #a34d14 measures 3.59 on Background Dark chip #ceccc0.",
+          expiresAt: 4.5,
+        },
+        "color-success": {
+          floor: 3.8,
+          reason: "Alucard Green #14710a measures 3.83 on Background Dark chip #ceccc0.",
+          expiresAt: 4.5,
+        },
+      },
+      selectedFloors: {},
+      textUngradeable: {},
+      inheritedFromDefault: [
+        "animated-gradient-text-soft",
+        "animated-gradient-text-strong",
+        "color-command-node",
+        "color-command-node-foreground",
+        "color-command-node-hover",
+        "color-context-breakdown-1",
+        "color-context-breakdown-2",
+        "color-context-breakdown-3",
+        "color-context-breakdown-4",
+        "color-context-breakdown-5",
+        "color-context-breakdown-6",
+        "color-context-breakdown-7",
+        "color-feedback-privacy-hint",
+        "color-file-archive",
+        "color-file-css",
+        "color-file-db",
+        "color-file-go",
+        "color-file-graphql",
+        "color-file-html",
+        "color-file-image",
+        "color-file-java",
+        "color-file-js",
+        "color-file-json",
+        "color-file-lock",
+        "color-file-md",
+        "color-file-node",
+        "color-file-node-foreground",
+        "color-file-node-hover",
+        "color-file-php",
+        "color-file-py",
+        "color-file-react",
+        "color-file-rs",
+        "color-file-sass",
+        "color-file-sh",
+        "color-file-svelte",
+        "color-file-svg",
+        "color-file-toml",
+        "color-file-ts",
+        "color-file-vue",
+        "color-file-xml",
+        "color-file-yaml",
+        "color-git-added",
+        "color-git-deleted",
+        "color-git-descendant",
+        "color-git-ignored",
+        "color-git-modified",
+        "color-git-none",
+        "color-git-renamed",
+        "color-git-untracked",
+        "color-hover",
+        "color-plugin-node",
+        "color-plugin-node-foreground",
+        "color-plugin-node-hover",
+        "color-selected",
+        "color-session-node",
+        "color-session-node-foreground",
+        "color-session-node-hover",
+        "color-skill-node",
+        "color-skill-node-foreground",
+        "color-skill-node-hover",
+        "color-subagent-node",
+        "color-subagent-node-foreground",
+        "color-subagent-node-hover",
+        "color-surface",
+        "color-surface-hover",
+        "color-usage-chart-1",
+        "color-usage-chart-2",
+        "color-usage-chart-3",
+        "color-usage-chart-4",
+        "color-usage-chart-5",
+        "color-usage-chart-6",
+        "color-usage-heatmap-0",
+        "color-usage-heatmap-1",
+        "color-usage-heatmap-2",
+        "color-usage-heatmap-3",
+        "color-usage-heatmap-4",
+        "color-workflow-rule",
+        "color-workflow-trace",
+        "color-workflow-trace-strong",
+      ],
+      extraBeyondDefault: ["color-caution"],
+      declaredCount: 90,
+    },
     dark: {
       mode: "dark",
       // Four rungs, after ADR 0027's one-step-down re-anchor merged the two

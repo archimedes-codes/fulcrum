@@ -44,16 +44,17 @@ const DARK = {
 } as const;
 
 const LIGHT = {
-  surfaceHighest: "#e6e0ec",
-  surfaceHigh: "#ece6f2",
-  surfaceContainer: "#f3edf8",
-  surfaceLow: "#f7f2fb",
-  surface: "#fef7ff",
-  onSurface: "#1d1b20",
-  onSurfaceVariant: "#49454f",
-  onSurfaceSubtlest: "#5d5866",
+  surfaceHighest: "#d8d0e3",
+  surfaceHigh: "#e2dbed",
+  surfaceContainer: "#f0eaf7",
+  surfaceLow: "#f4effa",
+  surface: "#fefaff",
+  onSurface: "#18161c",
+  onSurfaceVariant: "#3d3845",
+  onSurfaceSubtlest: "#4f4a59",
   inverse: "#ffffff",
-  outlineVariant: "#cac4d0",
+  outlineVariant: "#918aa0",
+  cardBorder: "#b8b0c4",
   outline: "#79747e",
   primary: "#6750a4",
   primaryContainer: "#eaddff",
@@ -200,18 +201,38 @@ export const spec: PaletteSpec = {
         selected: [],
       },
       textFloors: {
+        "color-warning": {
+          floor: 4.4,
+          reason: "#9a5000 measures 4.43 on the #e2dbed chrome frame.",
+          expiresAt: 4.5,
+        },
         "color-caution": {
-          floor: 4.0,
+          floor: 3.5,
           reason:
-            "inherited @theme caution #a16207 measures 4.02 on the #ece6f2 chrome frame (4.49 on #f7f2fb page, 4.71 on #fef7ff slab).",
+            "inherited @theme caution #a16207 on the #e2dbed chrome frame.",
           expiresAt: 4.5,
         },
       },
       raisedFloors: {
+        "color-destructive": {
+          floor: 4.3,
+          reason: "#b3261e measures 4.37 on the #d8d0e3 chip step.",
+          expiresAt: 4.5,
+        },
+        "color-success": {
+          floor: 4.1,
+          reason: "#1f6f43 measures 4.12 on the #d8d0e3 chip step.",
+          expiresAt: 4.5,
+        },
+        "color-warning": {
+          floor: 3.9,
+          reason: "#9a5000 measures 3.99 on the #d8d0e3 chip step.",
+          expiresAt: 4.5,
+        },
         "color-caution": {
-          floor: 3.8,
+          floor: 3.2,
           reason:
-            "inherited @theme caution #a16207 measures 3.81 on the #e6e0ec chip step.",
+            "inherited @theme caution #a16207 on the #d8d0e3 chip step.",
           expiresAt: 4.5,
         },
       },

@@ -577,9 +577,12 @@ describe("gradePalette bites (mutation tests on synthetic copies)", () => {
     });
     expect(missing.join("\n")).toMatch(/declares no \.theme-\* block|grades a dark reading but/);
 
-    const extraBlock = `${DRACULA_CSS}\n.theme-dracula-light {\n  --color-background: #ffffff;\n}\n`;
-    const ungraded = gradePalette(draculaSpec, {
-      css: extraBlock,
+    const darkOnlySpec = {
+      ...draculaSpec,
+      modes: { light: undefined, dark: draculaSpec.modes.dark },
+    };
+    const ungraded = gradePalette(darkOnlySpec, {
+      css: DRACULA_CSS,
       baseCss: BASE_CSS,
       referenceTokens: defaultReferenceTokens(BASE_CSS),
     });
@@ -615,7 +618,7 @@ describe("gradePalette bites (mutation tests on synthetic copies)", () => {
     // a now-unnecessary exemption.
     expect(
       gradePalette(defaultSpec, {
-        css: mutateValue(DEFAULT_CSS, ".theme-default-light", "color-warning", "#e07b00"),
+        css: mutateValue(DEFAULT_CSS, ".theme-default-light", "color-warning", "#a35200"),
         baseCss: BASE_CSS,
         referenceTokens: defaultReferenceTokens(BASE_CSS),
         onlyMode: "light",
@@ -628,7 +631,7 @@ describe("gradePalette bites (mutation tests on synthetic copies)", () => {
       referenceTokens: defaultReferenceTokens(BASE_CSS),
       onlyMode: "light",
     });
-    expect(failures.join("\n")).toMatch(/delete the 2\.6 exemption/);
+    expect(failures.join("\n")).toMatch(/delete the 4\.4 exemption/);
   });
 
   it("grades every graded text token in every Palette — a Palette cannot shrink the set", () => {

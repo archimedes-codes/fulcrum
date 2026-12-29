@@ -44,6 +44,8 @@ export interface PaletteDefinition {
   /** The Settings picker's label. A Palette that later ships a second VARIANT of
    *  the same family names the variant here (ADR 0027's amendment 1). */
   readonly label: string;
+  /** Optional alternate label shown in light mode (e.g. Dracula -> Alucard). */
+  readonly lightLabel?: string;
   /** Which readings this Palette ships. A Palette with ONE entry pins that mode:
    *  the Theme setting is inert under it, `system` included. That pinning is a
    *  property of THIS Palette, not of the axis — ADR 0104. */
@@ -131,11 +133,12 @@ const PALETTE_REGISTRY = [
   {
     id: "dracula",
     label: "Dracula",
-    // One reading → the Theme mode is inert under it (`system` included).
-    modes: ["dark"],
-    shiki: { light: undefined, dark: "dracula" },
+    lightLabel: "Alucard",
+    modes: ["light", "dark"],
+    shiki: { light: "github-light", dark: "dracula" },
     plasma: {
-      light: undefined,
+      // Alucard cyan → purple → pink (`dracula.css`).
+      light: ["#036a96", "#644ac9", "#a3144d"],
       // Dracula cyan → purple → pink (`dracula.css`).
       dark: ["#8be9fd", "#bd93f9", "#ff79c6"],
     },

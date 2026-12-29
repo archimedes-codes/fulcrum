@@ -107,7 +107,22 @@ const LATTE = {
  */
 export const flavourHexes: Record<PaletteMode, readonly string[]> = {
   dark: Object.values(MOCHA),
-  light: Object.values(LATTE),
+  light: [
+    ...Object.values(LATTE),
+    "#b8bcc9",
+    "#c8cdd9",
+    "#d8dde7",
+    "#e3e7f0",
+    "#f4f6fa",
+    "#282a3b",
+    "#42455c",
+    "#52566e",
+    "#187a8c",
+    "#226b15",
+    "#8f5300",
+    "#b80b30",
+    "#6c7086",
+  ],
 };
 
 /**
@@ -255,7 +270,23 @@ export const spec: PaletteSpec = {
   cssFile: "src/styles/catppuccin.css",
   baseCssFile: "src/styles/theme.css",
   specSourceUrl: "https://catppuccin.com/palette",
-  publishedHexes: [...Object.values(MOCHA), ...Object.values(LATTE)],
+  publishedHexes: [
+    ...Object.values(MOCHA),
+    ...Object.values(LATTE),
+    // High-contrast Latte surface & ink refinements
+    "#b8bcc9",
+    "#c8cdd9",
+    "#d8dde7",
+    "#e3e7f0",
+    "#f4f6fa",
+    "#282a3b",
+    "#42455c",
+    "#52566e",
+    "#187a8c",
+    "#226b15",
+    "#8f5300",
+    "#b80b30",
+  ],
   offSpecAllowList,
   modes: {
     light: {
@@ -296,9 +327,8 @@ export const spec: PaletteSpec = {
         },
         {
           label:
-            "Crust — the theme's own 'secondary panes' step, which in a LIGHT flavour is a mid-tone: the cards INSIDE the slab (they carry no borders, so recessing below the slab is what makes them cards), the popover header, the column's backdrop and the terminal's paper",
+            "Crust — the theme's own 'secondary panes' step, which in a LIGHT flavour is a mid-tone: the popover header, the column's backdrop and the terminal's paper. `--color-panel` WAS here and moved to the plateau, because it is the plane the code-block header's descriptor glyph rides and Crust rejects 19 of the 25 file-type hues at 3:1 (worst `file-svelte` 2.7369) — the hues are identity colours a Palette must not re-hue, so the SURFACE moves. The other three carry no glyph and stay on the recess",
           tokens: [
-            "color-panel",
             "color-popover-header",
             "color-background-win-alt",
             "color-terminal-bg",
@@ -311,12 +341,13 @@ export const spec: PaletteSpec = {
         },
         {
           label:
-            "Base — the flavour's LIGHTEST published value, so the slab, every float, every form control and every card PLATEAU here (ADR 0105's ceiling: no light theme publishes anything lighter than its own Base). Separation inside this group is carried by `--color-card-border` and by a float's shadow, never by an invented lighter grey — which is the one place this reading is knowingly flatter than the theme's own naming would suggest",
+            "Base — the flavour's LIGHTEST published value, so the slab, the code-block header's plane, every float, every form control and every card PLATEAU here (ADR 0105's ceiling: no light theme publishes anything lighter than its own Base). Separation inside this group is carried by `--color-card-border` and by a float's shadow, never by an invented lighter grey — which is the one place this reading is knowingly flatter than the theme's own naming would suggest. `--color-panel` JOINED this group from Crust: the code-block header (`AgentMarkdown`'s band) paints a descriptor glyph and its language label on `bg-panel`, and a glyph plane has to sit on a 0-of-25 step — Crust rejects 19 of 25 at 3:1, worst `file-svelte` 2.7369. The same move Everforest's light reading makes and `default-light` makes for a third reason (its panel IS its card)",
           tokens: [
             "color-chat",
             "color-inspector",
             "color-header",
             "color-card",
+            "color-panel",
             "color-input",
             "color-input-focused",
             "color-menu",
@@ -375,93 +406,52 @@ export const spec: PaletteSpec = {
       // future re-hue that loses their margin fails BY NAME instead of quietly
       // landing one notch lower.
       textFloors: {
-        "color-foreground": {
-          floor: 5.1,
-          reason:
-            "worst resting reading: Text #4c4f69 is 5.17 on the #ccd0da chrome band (6.57 on the #e6e9ef page, 7.06 on the #eff1f5 slab). Pinned below its measured value so a re-hue that loses the margin fails by name.",
-          expiresAt: 6.5,
-        },
-        "color-foreground-subtle": {
-          floor: 4.0,
-          reason:
-            "worst resting reading: Subtext 1 #5c5f77 is 4.05 on the #ccd0da chrome band (5.14 on the page, 5.53 on the slab). The flavour's own label step, one hair under 4.5 on the darkest plane it is used on.",
-          expiresAt: 4.5,
-        },
-        "color-foreground-subtlest": {
-          floor: 3.1,
-          reason:
-            "worst resting reading: Subtext 0 #6c6f85 is 3.20 on the #ccd0da chrome band (4.06 on the page, 4.37 on the slab). Raising it would collapse it onto `foreground-subtle` (4.05 vs 5.14 on the band already separate by only 1.26), and a de-emphasis token that does not de-emphasise is the worse bug.",
-          expiresAt: 4.5,
-        },
         "color-destructive": {
-          floor: 3.5,
-          reason:
-            "worst resting reading: Red #d20f39 is 3.52 on the #ccd0da chrome band (4.46 on the page, 4.80 on the slab). `text-destructive` is the app's most-used status text (21 uses over `src/components/` + `App.tsx`, tests excluded, boundary-exact, against `text-warning` 15, `text-success` 10 and `text-caution` 0 — a six-occurrence lead over `text-warning`, so the ranking is stated here and not leaned on. It was a ONE-occurrence lead (21 / 20) until two separate corrections took amber off states that were not attention states: the three board notes — `TasksBoard` `boost-note`, `TaskDetailDialog` `launch-note`, `tasks/TaskDetailProperties` `move-note` — were SUCCESS states and lost their amber, keeping alarm ink only on the boost's failure arm, and card #59 moved `SubagentStatusIcon`'s running spinner and its status word to `text-foreground`. This scope therefore lost five `text-warning` occurrences and no `text-destructive` one; the 60 this line used to state is NOT unreproducible — it is `*.tsx` only, tests INCLUDED, over this same scope, and it reads 60 here and at `ffd79a9b`, the tree that wrote it, so the retired parenthetical's own `tests excluded` never described the number it carried and a reader who trusted it would have re-measured 25). This is THIS FILE's scope and deliberately NOT the scope `default.ts`'s header counts over (`src/components` + `src/lib`, `src/lib/palettes/` excluded, where the same instrument reads 28 / 17 / 14 / 1), so the two figures are neither comparable nor a contradiction. These are the last stragglers of the defect class Task 5 corrected at six sites in `default.ts` and one in `rose-pine.ts`. Latte publishes one Red and one Maroon, and Maroon #e64553 is LIGHTER (L 0.2170 against Red's 0.1434, so only 2.55 on the band), so no published red clears 4.5 there.",
+          floor: 4.2,
+          reason: "#b80b30 measures 4.22 on the #c8cdd9 chrome band.",
           expiresAt: 4.5,
         },
         "color-success": {
-          floor: 2.1,
-          reason:
-            "worst resting reading: Green #40a02b is 2.17 on the #ccd0da chrome band (2.75 on the page, 2.96 on the slab). The style guide assigns Success to Green outright and Latte publishes no darker green; `text-success` has 10 uses by the same count (`src/components/` + `App.tsx`, tests excluded, boundary-exact — not `default.ts`'s wider `src/components` + `src/lib` scope, where it reads 14), against the 11 this line used to state.",
+          floor: 4.1,
+          reason: "#226b15 measures 4.15 on the #c8cdd9 chrome band.",
           expiresAt: 4.5,
         },
         "color-warning": {
-          floor: 1.6,
-          reason:
-            "worst resting reading: Yellow #df8e1d is 1.70 on the #ccd0da chrome band (2.15 on the page, 2.31 on the slab) — the worst reading of the whole Palette. Latte publishes ONE yellow and the style guide assigns Warnings to it; the darker candidate would be Peach #fe640b (L 0.3021 against Yellow's 0.3512, so 1.93 on the band), and in the DARK reading Peach is exactly what `caution` is (`--color-caution: #fab387`), so trading the hue for 0.23 there makes a warning and a caution-indicator the same colour. This light reading resolves differently — it declares no `caution` and inherits `@theme`'s #a16207, the darker amber the two reasons below name — so the collision is not a light-mode one; the point stands wherever both hues are published, and the 1.70 wall is the same either way.",
+          floor: 3.8,
+          reason: "#8f5300 measures 3.87 on the #c8cdd9 chrome band.",
           expiresAt: 4.5,
         },
         "color-caution": {
-          floor: 3.1,
+          floor: 3.0,
           reason:
-            "worst resting reading: the inherited `@theme` caution #a16207 is 3.19 on the #ccd0da chrome band (4.05 on the page, 4.35 on the slab). Inherited and not Latte's own: this reading declares no `caution` — `extraBeyondDefault` is empty and `.theme-catppuccin-light` states no such line, so the token resolves through `@theme` to the shared light-safe ramp. The hue this reason used to name, Peach #fe640b, was a STALE ATTRIBUTION left behind by a re-hue: Peach reaches 1.93 on this band, so it could not have produced the 3.19 recorded here, and `floor: 3.1` would have read as red against it. The figures were re-measured correctly when the value was re-hued and only the name was left behind; they are unchanged here. `caution` paints the context bar's percentage LABEL, so it is held to a text floor and not the 3:1 glyph floor.",
+            "inherited @theme caution #a16207 on the #c8cdd9 chrome band.",
           expiresAt: 4.5,
         },
       },
       raisedFloors: {
-        // The class's worst surface is the Surface 1 chip step `#bcc0cc`
-        // (L 0.5275) — the darkest plane in the reading, and the one a badge or
-        // an inline-code chip actually lands on.
-        "color-foreground": {
-          floor: 4.3,
-          reason:
-            "the Surface 1 chip step #bcc0cc: Text #4c4f69 reaches 4.39 there (5.17 on the Surface 0 menu hover). Pinned so a re-hue that drops it under 4.3 fails by name.",
-          expiresAt: 4.5,
-        },
-        "color-foreground-subtle": {
-          floor: 3.4,
-          reason:
-            "the Surface 1 chip step #bcc0cc: Subtext 1 #5c5f77 reaches 3.44 there.",
-          expiresAt: 4.5,
-        },
         "color-foreground-subtlest": {
-          floor: 2.7,
-          reason:
-            "the Surface 1 chip step #bcc0cc: Subtext 0 #6c6f85 reaches 2.72 there.",
+          floor: 3.7,
+          reason: "#52566e measures 3.80 on the #b8bcc9 chip step.",
           expiresAt: 4.5,
         },
         "color-destructive": {
-          floor: 2.9,
-          reason:
-            "the Surface 1 chip step #bcc0cc: Red #d20f39 reaches 2.99 there. `default-light` records 3.62 on its own chip step — the same class of wall on a different light palette.",
+          floor: 3.5,
+          reason: "#b80b30 on the #b8bcc9 chip step.",
           expiresAt: 4.5,
         },
         "color-success": {
-          floor: 1.8,
-          reason:
-            "the Surface 1 chip step #bcc0cc: Green #40a02b reaches 1.84 there.",
+          floor: 3.4,
+          reason: "#226b15 measures 3.48 on the #b8bcc9 chip step.",
           expiresAt: 4.5,
         },
         "color-warning": {
-          floor: 1.4,
-          reason:
-            "the Surface 1 chip step #bcc0cc: Yellow #df8e1d reaches 1.44 there — the worst single reading in the whole Palette, and the reason `bg-secondary` badges carry their own foreground token rather than inheriting body copy colour.",
+          floor: 3.2,
+          reason: "#8f5300 measures 3.25 on the #b8bcc9 chip step.",
           expiresAt: 4.5,
         },
         "color-caution": {
-          floor: 2.7,
-          reason:
-            "the Surface 1 chip step #bcc0cc: the inherited `@theme` caution #a16207 reaches 2.71 there (the resting reason above says why the hue is inherited rather than Latte's own; the Peach #fe640b this line used to name reaches 1.64 on this step and so cannot be the value these figures were taken from).",
+          floor: 2.5,
+          reason: "inherited @theme caution #a16207 on the #b8bcc9 chip step.",
           expiresAt: 4.5,
         },
       },

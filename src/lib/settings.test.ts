@@ -215,22 +215,16 @@ describe("loadAndApplySettings", () => {
   });
 
   it("applies a stored `dracula` palette to the document (boot wiring, ADR 0027)", async () => {
-    // The persisted `palette` reaches `<html>` ONLY through
-    // `applySettingsToDocument` → `applySettingsTheme`'s second argument, and
-    // this boot path is the only place that happens on launch. Sever that one
-    // argument and everything else still looks healthy: the save succeeds, the
-    // store updates, code blocks recolour (they subscribe to the store
-    // directly), and the chrome silently stays Default forever.
     vi.mocked(getSettings).mockResolvedValue(
       settingsFixture({ theme: "light", palette: "dracula" }),
     );
-    stubMatchMedia(false); // OS prefers LIGHT: only the palette pins dark.
+    stubMatchMedia(false);
 
     await loadAndApplySettings();
 
     const classes = document.documentElement.classList;
-    expect(classes.contains("theme-dracula-dark")).toBe(true);
-    expect(classes.contains("dark")).toBe(true);
+    expect(classes.contains("theme-dracula-light")).toBe(true);
+    expect(classes.contains("dark")).toBe(false);
     expect(classes.contains("theme-default-light")).toBe(false);
     expect(classes.contains("theme-default-dark")).toBe(false);
   });
@@ -257,15 +251,12 @@ describe("applySettingsToDocument — the palette → <html> wiring (ADR 0027)",
     vi.clearAllMocks();
   });
 
-  it("puts theme-dracula-dark + dark on <html> for a dracula palette over the LIGHT theme", () => {
-    // `theme: "light"` is the point: only Dracula's dark variant ships (a
-    // scope decision — ADR 0027), so the stored light mode must LOSE to the
-    // palette, which pins dark rather than deferring to the mode.
+  it("puts theme-dracula-light on <html> for a dracula palette over the LIGHT theme", () => {
     applySettingsToDocument(settingsFixture({ palette: "dracula" }));
 
     const classes = document.documentElement.classList;
-    expect(classes.contains("theme-dracula-dark")).toBe(true);
-    expect(classes.contains("dark")).toBe(true);
+    expect(classes.contains("theme-dracula-light")).toBe(true);
+    expect(classes.contains("dark")).toBe(false);
     expect(classes.contains("theme-default-light")).toBe(false);
     expect(classes.contains("theme-default-dark")).toBe(false);
   });
@@ -318,7 +309,7 @@ describe("applySettingsToDocument — the palette → <html> wiring (ADR 0027)",
       settingsFixture({ palette: "dracula", font: { sizePx: 17, uiFamily: null, codeFamily: null } }),
     );
     expect(style().getPropertyValue("--ui-font-size")).toBe("17px");
-    expect(document.documentElement.classList.contains("theme-dracula-dark")).toBe(
+    expect(document.documentElement.classList.contains("theme-dracula-light")).toBe(
       true,
     );
   });

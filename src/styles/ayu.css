@@ -440,8 +440,8 @@
   /* The row token family (ADR 0062) — aliased, as in both Default readings.
    * `themeTokens.test.ts` pins that exactly ONE layer states a literal here (the
    * Dracula one), so inheriting is the contract rather than an oversight. */
-  --color-row-icon: var(--color-foreground-subtle);
-  --color-row-verb: var(--color-foreground-subtlest);
+  --color-row-icon: #ff8f40;
+  --color-row-verb: #59c2ff;
   /* The film glyph (ADR 0071): `palette.gray.l5`, opaque on purpose (the
    * luminance bands are the film's only dimming mechanism) and 3.93 on the page,
    * over the 3:1 glyph floor. */
@@ -600,31 +600,31 @@
    * HERE — the badge and the inline-code chip sit BELOW the page — while the dark
    * reading (and Dracula) puts them on the raised step. That inversion is what
    * ADR 0105 means by "group membership is per-Palette, not a shared table". */
-  --color-panel: #ebeef0; /* surface.sunk */
-  --color-frame: #ebeef0;
-  --color-input: #ebeef0;
+  --color-frame: #dfe4e8;
+  --color-input: #dfe4e8;
   --color-input-focused: var(--color-input);
-  --color-secondary: #ebeef0;
-  --color-tag: #ebeef0;
-  --color-tooltip-tag: #ebeef0;
-  --color-background: #f8f9fa; /* surface.base — the page plane (`ui.bg`) */
-  --color-composer: #f8f9fa;
-  --color-tab: #f8f9fa;
-  --color-popover-header: #f8f9fa;
-  --color-terminal-bg: #f8f9fa;
-  --color-chat: #fafafa; /* ui.panel.bg — the slab and the chrome floats */
+  --color-secondary: #dfe4e8;
+  --color-tag: #dfe4e8;
+  --color-tooltip-tag: #dfe4e8;
+  --color-background: #eef1f4;
+  --color-composer: #eef1f4;
+  --color-tab: #eef1f4;
+  --color-popover-header: #eef1f4;
+  --color-terminal-bg: #eef1f4;
+  --color-chat: #f8f9fa;
   --color-inspector: var(--color-chat);
-  --color-header: #fafafa;
-  --color-background-win-alt: #fafafa;
-  --color-tab-active: #fafafa;
-  --color-menu: #fcfcfc; /* surface.lift — the floats (`ui.popup.bg` is `over`) */
+  --color-panel: #f8f9fa;
+  --color-header: #f8f9fa;
+  --color-background-win-alt: #f8f9fa;
+  --color-tab-active: #f8f9fa;
+  --color-menu: #fcfcfc;
   --color-popover: #fcfcfc;
   --color-toast: #fcfcfc;
   --color-tooltip: #fcfcfc;
-  --color-card: #ffffff; /* surface.over — published as a SURFACE here, unlike dark */
+  --color-card: #ffffff;
   --color-menu-hover: #ffffff;
-  --color-card-selected: var(--color-card); /* the top rung; nothing light is lighter */
-  --color-card-border: #ebeef0;
+  --color-card-selected: var(--color-card);
+  --color-card-border: #b8c2cc;
   --color-popover-foreground: var(--color-foreground);
   --color-popover-border: var(--color-border);
   --color-tab-border: var(--color-border);
@@ -655,75 +655,26 @@
   --color-input-border: var(--color-border);
   --color-input-border-hover: var(--color-border-hover);
   --color-input-border-focused: var(--color-brand);
-  /* `editor.fg: 020A12 A0.64`, alpha kept for the same reason as the dark block:
-   * 5.81 on the recessed `#ebeef0` step is the worst reading, 6.02 on the page,
-   * 6.01 on `ui.panel.bg`, 6.10 on lift, 6.15 on over. */
-  --color-foreground: #020a12a3;
-  /* 5.06 on `#ebeef0`, 5.20 on the page, 5.30 on white — over the 4.5 floor
-   * everywhere, so this token needs no recorded floor. */
-  --color-foreground-subtle: color-mix(in oklab, #020a12 60%, transparent);
-  /* 4.24 on `#ebeef0` (4.35 on the page, 4.39 on `ui.panel.bg`, 4.44 on white) —
-   * a RECORDED FLOOR with a 4.5 expiry, and the reason is stated in the header:
-   * Ayu publishes two text steps and the paler one (`ui.fg: 021A3C A0.48`) reaches
-   * only 3.05 on `#ebeef0`. 60% would clear 4.5 everywhere but separates from
-   * `foreground-subtle` by only 1.193 on white, which makes two de-emphasis steps
-   * into one. */
-  --color-foreground-subtlest: color-mix(in oklab, #020a12 55%, transparent);
-  /* The track is the top rung, riding the `ui.panel.bg` pane: 1.044, and no
-   * published light step clears 1.2 there (`#fcfcfc` manages 1.017). The bands
-   * over it do clear 3:1 (3.43 / 3.62 / 3.78 / 3.93), so the bar still reads.
-   * Recorded in the header. */
+  --color-foreground: #141b24;
+  --color-foreground-subtle: #3d4a58;
+  --color-foreground-subtlest: #51606e;
   --color-context-track: #ffffff;
   --color-foreground-inverse: #ffffff;
 
-  --color-brand: #f29718; /* common.accent.tint == the port's `focusBorder` */
+  --color-brand: #f29718;
   --color-primary: #f29718;
-  /* `editor.fg` `#020a12` — 8.74 on the fill. THE COMMENT HERE USED TO SAY WHITE,
-   * AND TO SAY IT REACHED 5.10. White reaches 2.28: the previous number was not a
-   * measurement, and 2.28 is not a legible label on a send button. Ayu's own ink
-   * for this fill, `common.accent.on` `#7e4b01`, reaches 3.18 — also under the 4.5
-   * text floor, so Ayu's published pairing does not clear it either and copying it
-   * would not have fixed anything. `#020a12` is the scheme's own darkest published
-   * colour and the only reading of it that clears 4.5 on this hue. `#7e4b01` is
-   * kept for the translucent badge below, where the ink lands on a 24% tint of the
-   * fill over the pane (5.76 there). */
   --color-primary-foreground: #020a12;
-  /* `syntax.entity`, and the same wall as `--color-border-hover`: 2.65 on the page,
-   * 2.40 on the recessed step where its one consumer actually renders — the
-   * thinking-level label in `SubagentDelegatingCard`, painted with the accent text
-   * utility over the recessed panel band. The
+  --color-accent: #137cb3;
 
-   * darkest blue the light scheme publishes, `palette.blue.l1` `#1a91cd`, reaches
-   * only 3.33 / 3.02, so NO published light value of this hue reaches the 4.5 text
-   * floor — this is the scheme's wall, the same one the status hues hit, and the
-   * same reason the floors below carry expiries. It is recorded rather than
-   * quoted as a pass; `--color-accent` is not in the kit's graded text set, so no
-   * gate will catch a reader who assumes otherwise. */
-  --color-accent: #22a4e6;
+  --color-success: #4d6b00;
+  --color-success-foreground: #ffffff;
+  --color-warning: #9e4b08;
+  --color-warning-foreground: #ffffff;
+  --color-destructive: #c42730;
+  --color-destructive-foreground: #ffffff;
 
-  /* Status. Each takes `palette.<hue>.l1` — the darkest published step of its hue,
-   * which is Ayu's own "readable on a light page" end. None reaches 4.5 on this
-   * reading's surfaces and NONE COULD: the scheme publishes no light value of
-   * these hues that clears 4.5 even on its own white. The floors and the reason
-   * are per-surface data in `src/lib/palettes/ayu.ts`, each expiring at 4.5.
-   *
-   * THE INKS ARE `#020a12` AND NOT WHITE, which is a change from the previous cut
-   * of this block. White on these three hues reaches 3.43 / 3.78 / 3.93 — under
-   * the 4.5 text floor on all three, so every status FILL in this reading shipped
-   * an illegible label. `editor.fg` reaches 5.81 / 5.27 / 5.07, clearing the floor
-   * on each, and it is a published colour of the scheme rather than an invented
-   * one. (`.theme-default-light` pairs white with its own status fills; its hues
-   * are darker — its `warning` gives white 3.00, so that reading carries the same
-   * wall and is not evidence for white here.) */
-  --color-success: #719700; /* palette.green.l1 */
-  --color-success-foreground: #020a12;
-  --color-warning: #cf6610; /* palette.orange.l1 */
-  --color-warning-foreground: #020a12;
-  --color-destructive: #e5474f; /* palette.red.l1 — better than common.error #e65050 */
-  --color-destructive-foreground: #020a12;
-
-  --color-row-icon: var(--color-foreground-subtle);
-  --color-row-verb: var(--color-foreground-subtlest);
+  --color-row-icon: #9e4b08;
+  --color-row-verb: #137cb3;
   /* `palette.gray.l1` `#86878c`: 3.40 on the page, 3.44 on the pane — over the 3:1
    * glyph floor. The previous value here was `palette.gray.l3` `#a0a1a4`, whose
    * comment claimed 3.06 on the page; it measures 2.45, i.e. UNDER the floor the
@@ -774,7 +725,7 @@
    * so restating them would shadow a value that is already correct — the same
    * argument `.theme-default-light` records for the whole family. Naming them in
    * this block would also claim a ramp reading this block does not ship. */
-  --color-caution: #b37c00;
+  --color-caution: #8c6000;
 
   /* The ANSI table, resolved from `themes/light.yaml`. Same forward-declaration
    * caveat as the dark block: the app has no terminal, and this scheme's table is

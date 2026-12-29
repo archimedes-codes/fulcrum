@@ -110,8 +110,8 @@
   --color-interaction-confirmation-foreground: #8fd9a8;
 
   /* ── row & film tokens (ADR 0062 / ADR 0071) */
-  --color-row-icon: var(--color-foreground-subtle);
-  --color-row-verb: var(--color-foreground-subtlest);
+  --color-row-icon: #f5c16c;
+  --color-row-verb: #a8c7fa;
   --color-film-glyph: #797486;
 
   /* ── terminal ANSI palette */
@@ -179,39 +179,39 @@
    *      #f3edf8  0.8640  surfaceContainer (recessed panel cards inside slab)
    *      #f7f2fb  0.9024  surfaceContainerLow (page plane, composer island)
    *      #fef7ff  0.9481  surface tone 98 (content slab, cards, floats, inputs) */
-  --color-secondary: #e6e0ec;
-  --color-tag: #e6e0ec;
-  --color-tooltip-tag: #e6e0ec;
+  --color-secondary: #d8d0e3;
+  --color-tag: #d8d0e3;
+  --color-tooltip-tag: #d8d0e3;
 
-  --color-frame: #ece6f2;
-  --color-tab: #ece6f2;
-  --color-menu-hover: #ece6f2;
-  --color-tooltip: #ece6f2;
+  --color-frame: #e2dbed;
+  --color-tab: #e2dbed;
+  --color-menu-hover: #e2dbed;
+  --color-tooltip: #e2dbed;
 
-  --color-panel: #f3edf8;
-  --color-popover-header: #f3edf8;
-  --color-background-win-alt: #f3edf8;
-  --color-terminal-bg: #f3edf8;
+  --color-panel: #f0eaf7;
+  --color-popover-header: #f0eaf7;
+  --color-background-win-alt: #f0eaf7;
+  --color-terminal-bg: #f0eaf7;
 
-  --color-background: #f7f2fb;
-  --color-composer: #f7f2fb;
+  --color-background: #f4effa;
+  --color-composer: #f4effa;
 
-  --color-chat: #fef7ff;
+  --color-chat: #fefaff;
   --color-inspector: var(--color-chat);
-  --color-header: #fef7ff;
-  --color-card: #fef7ff;
-  --color-input: #fef7ff;
+  --color-header: #fefaff;
+  --color-card: #fefaff;
+  --color-input: #fefaff;
   --color-input-focused: var(--color-input);
-  --color-menu: #fef7ff;
-  --color-popover: #fef7ff;
-  --color-tab-active: #fef7ff;
-  --color-toast: #fef7ff;
+  --color-menu: #fefaff;
+  --color-popover: #fefaff;
+  --color-tab-active: #fefaff;
+  --color-toast: #fefaff;
 
   --color-card-selected: var(--color-input);
-  --color-selected: color-mix(in oklab, #6750a4 14%, transparent);
+  --color-selected: color-mix(in oklab, #6750a4 16%, transparent);
   --color-context-track: var(--color-foreground-subtlest);
 
-  --color-card-border: #e6e0ec;
+  --color-card-border: #b8b0c4;
   --color-popover-foreground: var(--color-foreground);
   --color-popover-border: var(--color-border);
   --color-tab-border: var(--color-border);
@@ -224,17 +224,17 @@
   --color-plugin-paid-plan-badge: #ffd8e4;
   --color-plugin-paid-plan-badge-foreground: #633b48;
 
-  /* ── text — M3 onSurface (#1d1b20) and onSurfaceVariant (#49454f) */
-  --color-foreground: #1d1b20;
-  --color-foreground-subtle: #49454f;
-  --color-foreground-subtlest: #5d5866;
+  /* ── text — crisp high-contrast M3 onSurface ink */
+  --color-foreground: #18161c;
+  --color-foreground-subtle: #3d3845;
+  --color-foreground-subtlest: #4f4a59;
   --color-foreground-inverse: #ffffff;
-  --color-tooltip-foreground: #1d1b20;
-  --color-tooltip-tag-foreground: #49454f;
+  --color-tooltip-foreground: #18161c;
+  --color-tooltip-tag-foreground: #3d3845;
 
-  /* ── borders — M3 outlineVariant (#cac4d0) and outline (#79747e) */
-  --color-border: #cac4d0;
-  --color-border-hover: #79747e;
+  /* ── borders — crisp M3 outline contrast */
+  --color-border: #918aa0;
+  --color-border-hover: #6750a4;
 
   /* ── accents — M3 Primary40 (#6750a4), Tertiary40 (#7d5260) */
   --color-brand: #6750a4;
@@ -263,7 +263,7 @@
   --color-interaction-confirmation-foreground: #1f6f43;
 
   /* ── row & film tokens (ADR 0062 / ADR 0071) */
-  --color-row-icon: var(--color-foreground-subtle);
-  --color-row-verb: var(--color-foreground-subtlest);
+  --color-row-icon: #9a5000;
+  --color-row-verb: #4f378b;
   --color-film-glyph: #79747e;
 }
