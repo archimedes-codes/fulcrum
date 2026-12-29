@@ -194,9 +194,9 @@ dependencies = [
 
 [[package]]
 name = "archimedes-codes-harness-codemode"
-version = "0.12.12"
+version = "0.12.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c013f47a858310e8a4d1aff96616151bd8ce3c38b2b948dc0d74fd17ea44225"
+checksum = "54e6586662c062cc543e4d12cd48b49bf846aac7be492a8075d474a2834954ca"
 dependencies = [
  "archimedes-codes-harness-core",
  "futures-util",
@@ -210,9 +210,9 @@ dependencies = [
 
 [[package]]
 name = "archimedes-codes-harness-coding"
-version = "0.12.12"
+version = "0.12.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "019cfd461a1abcc1f9f176f92b05666b7d0a0cc8f5bf6b5256954f1a24cdab00"
+checksum = "95701a11355a0b05c1c3a1ba9f065dd2c62f0d594e0d70ba849cff1012fe0d50"
 dependencies = [
  "archimedes-codes-harness-core",
  "archimedes-codes-harness-web",
@@ -233,9 +233,9 @@ dependencies = [
 
 [[package]]
 name = "archimedes-codes-harness-core"
-version = "0.12.12"
+version = "0.12.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea070c47317de9ff8fcf7b166562899c7f2e76d05f29b33df45f52b72931bd37"
+checksum = "0370f2f6709bb3e4ffc9ef64c4165d7a304ad91abcc3167e23d9f210f1e2fb53"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -255,9 +255,9 @@ dependencies = [
 
 [[package]]
 name = "archimedes-codes-harness-mcp"
-version = "0.12.12"
+version = "0.12.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d78d1932cb0c1f3635dac20faf56753d7d09c4612890dadbe9fe18a46219318"
+checksum = "bcffcb9bc6647d93f7eb10f7440ca96588851dd0dea038ac6197831941234221"
 dependencies = [
  "archimedes-codes-harness-coding",
  "archimedes-codes-harness-core",
@@ -277,9 +277,9 @@ dependencies = [
 
 [[package]]
 name = "archimedes-codes-harness-web"
-version = "0.12.12"
+version = "0.12.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "601c53e9549333d5191cf46419e44b3b81483ac22225eed730a1521e610b56ff"
+checksum = "e2a239eb73d2c5c99f618d99a8ebebc90173c088a9549408b8a87ef041bd094c"
 dependencies = [
  "archimedes-codes-harness-core",
  "async-trait",
@@ -301,9 +301,9 @@ dependencies = [
 
 [[package]]
 name = "archimedes-codes-harness-worker"
-version = "0.12.12"
+version = "0.12.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "409d7ac688cff58627c79d63abe8ae9b38fd4d408226b570ac682cb8b336bf70"
+checksum = "b5bb1e43bc87ead79f3fcf04260f1a3fbdcd8f0c7766beb8602378ff8399e984"
 dependencies = [
  "archimedes-codes-harness-codemode",
  "archimedes-codes-harness-coding",

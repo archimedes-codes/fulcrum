@@ -114,8 +114,8 @@ test-doubles = []
 # `version = "0.12.12"` + `path` (see
 # `crates/archimedes-codes-harness-worker/Cargo.toml:16-20`), and once the
 # vendored tree is gone those path edges are registry-only — so an unpoliced
-# caret on a requirement would let a transitive `^0.12.12` resolve to a
-# different patch than the one this manifest asked for. Every `=0.12.12`
+# caret on a requirement would let a transitive `^0.12.13` resolve to a
+# different patch than the one this manifest asked for. Every `=0.12.13`
 # requirement here is a SUPERSET of the transitive `^0.12.12`, so resolution
 # should yield exactly ONE version of each crate.
 # ⚠ That last clause is INFERENCE FROM THE GRAPH, not a measurement: the probe's
@@ -159,12 +159,12 @@ test-doubles = []
 # The dependency direction is unchanged and still one-way: the desktop depends
 # on the engine, and the engine NEVER depends on `fulcrum_lib` — that edge is
 # the package cycle T5's ruling severs.
-archimedes-codes-harness-core = "=0.12.12"
-archimedes-codes-harness-web = "=0.12.12"
-archimedes-codes-harness-coding = "=0.12.12"
-archimedes-codes-harness-codemode = "=0.12.12"
-archimedes-codes-harness-mcp = "=0.12.12"
-archimedes-codes-harness-worker = "=0.12.12"
+archimedes-codes-harness-core = "=0.12.13"
+archimedes-codes-harness-web = "=0.12.13"
+archimedes-codes-harness-coding = "=0.12.13"
+archimedes-codes-harness-codemode = "=0.12.13"
+archimedes-codes-harness-mcp = "=0.12.13"
+archimedes-codes-harness-worker = "=0.12.13"
 # `tray-icon` is the feature that compiles `tauri::tray` in at all
 # (`commands/tray.rs`). It is a FEATURE of `tauri`, not a new crate: the
 # `tray-icon` crate is already in the graph through tauri's own dependency, so

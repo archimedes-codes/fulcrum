@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use fulcrum_lib::agent::harness::catalog::{Model, ModelCatalog};
 use fulcrum_lib::agent::worker::protocol::{
-    decode_outbound, encode_inbound, Inbound, StartEnv, StartMode,
+    decode_inbound, decode_outbound, encode_inbound, Inbound, StartEnv, StartMode,
 };
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
@@ -111,6 +111,36 @@ fn subagent_start(session_id: &str, cwd: &str) -> StartEnv {
         // (issue #101) `from_parts`' new trailing arg (no per-agent block here).
         None,
     )
+    .with_client_identity(fulcrum_lib::agent::client_identity())
+}
+
+#[test]
+fn the_desktop_identity_survives_the_worker_start_envelope() {
+    let identity = fulcrum_lib::agent::client_identity();
+    assert_eq!(identity.name, "fulcrum");
+    assert_eq!(identity.version, env!("CARGO_PKG_VERSION"));
+
+    let env = subagent_start("identity", "/tmp");
+    let line = encode_inbound(&Inbound::Start(Box::new(env.clone())));
+    assert!(
+        line.contains(r#""clientIdentity":{"name":"fulcrum""#),
+        "the desktop identity is camelCase on the Worker wire: {line}"
+    );
+    match decode_inbound(&line).expect("the start envelope decodes") {
+        Inbound::Start(decoded) => assert_eq!(decoded.client_identity, Some(identity)),
+        other => panic!("expected a start frame, got {other:?}"),
+    }
+
+    let mut value: Value = serde_json::from_str(&line).expect("the encoded frame is JSON");
+    value
+        .as_object_mut()
+        .expect("a start frame is an object")
+        .remove("clientIdentity");
+    let legacy = serde_json::to_string(&value).expect("the legacy frame serializes");
+    match decode_inbound(&legacy).expect("an old envelope without the field decodes") {
+        Inbound::Start(decoded) => assert_eq!(decoded.client_identity, None),
+        other => panic!("expected a start frame, got {other:?}"),
+    }
 }
 
 /// `start` then a `prompt` whose frame dwarfs the pipe's atomic-write
