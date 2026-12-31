@@ -5,6 +5,8 @@ import {
   mailDownloadAttachment,
   type MailAttachment,
 } from "../../lib/tauri";
+import { useMail } from "../../store/mail";
+import { createActionNotice } from "../../store/mailDefaults";
 import { cn } from "../lib/utils";
 import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
@@ -13,6 +15,21 @@ import { formatFileSize } from "./mailReadingHelpers";
 interface MailAttachmentsProps {
   accountId: string;
   attachments: MailAttachment[];
+}
+
+/**
+ * Sibling-unique identity for one attachment row. Two MIME parts can share a
+ * blobId (same content, different parts) while remaining distinct attachments,
+ * so the selection set, checkbox state and bulk filter all key on this rather
+ * than on blobId alone. partId is the preserved part identity; the index is the
+ * tie-breaker when partId is null or duplicated within one message.
+ */
+function attachmentKey(attachment: MailAttachment, index: number): string {
+  return `${attachment.blobId}:${attachment.partId ?? ""}:${index}`;
+}
+
+function attachmentName(attachment: MailAttachment): string {
+  return attachment.name || attachment.blobId;
 }
 
 export default function MailAttachments({
@@ -26,15 +43,27 @@ export default function MailAttachments({
     const downloaded = await mailDownloadAttachment(
       accountId,
       attachment.blobId,
-      attachment.name || attachment.blobId,
+      attachmentName(attachment),
     );
     await externalOpen(downloaded.filePath);
+  };
+
+  const reportFailures = (failed: MailAttachment[]) => {
+    if (failed.length === 0) return;
+    const names = failed.map(attachmentName).join(", ");
+    useMail.setState({
+      actionNotice: createActionNotice(
+        `Failed to download ${failed.length === 1 ? "attachment" : "attachments"}: ${names}`,
+      ),
+    });
   };
 
   const downloadOne = async (attachment: MailAttachment) => {
     setDownloading(true);
     try {
       await download(attachment);
+    } catch {
+      reportFailures([attachment]);
     } finally {
       setDownloading(false);
     }
@@ -43,12 +72,18 @@ export default function MailAttachments({
   const downloadSelected = async () => {
     setDownloading(true);
     try {
-      const chosen = attachments.filter((attachment) =>
-        selected.has(attachment.blobId),
+      const chosen = attachments.filter((attachment, index) =>
+        selected.has(attachmentKey(attachment, index)),
       );
+      const failed: MailAttachment[] = [];
       for (const attachment of chosen) {
-        await download(attachment);
+        try {
+          await download(attachment);
+        } catch {
+          failed.push(attachment);
+        }
       }
+      reportFailures(failed);
     } finally {
       setDownloading(false);
     }
@@ -75,12 +110,13 @@ export default function MailAttachments({
         </Button>
       </div>
       <div className="flex flex-col gap-2">
-        {attachments.map((attachment) => {
-          const name = attachment.name || attachment.blobId;
-          const checked = selected.has(attachment.blobId);
+        {attachments.map((attachment, index) => {
+          const name = attachmentName(attachment);
+          const key = attachmentKey(attachment, index);
+          const checked = selected.has(key);
           return (
             <div
-              key={attachment.blobId}
+              key={key}
               className={cn(
                 "flex min-h-14 items-center gap-3 rounded-[12px] border border-m3-outline-variant/75 bg-m3-surface-low/60 px-3 py-1 transition-colors",
                 checked && "border-primary/40 bg-m3-secondary-container/60",
@@ -94,10 +130,10 @@ export default function MailAttachments({
                   onChange={() =>
                     setSelected((previous) => {
                       const next = new Set(previous);
-                      if (next.has(attachment.blobId)) {
-                        next.delete(attachment.blobId);
+                      if (next.has(key)) {
+                        next.delete(key);
                       } else {
-                        next.add(attachment.blobId);
+                        next.add(key);
                       }
                       return next;
                     })
