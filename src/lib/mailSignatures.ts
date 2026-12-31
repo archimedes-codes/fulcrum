@@ -176,12 +176,60 @@ export function insertSignatureIntoBody(
   };
 }
 
+function findSignatureInEditableRegion(
+  body: string,
+  signatureBlock: string,
+): number {
+  const quoteIdx = findQuotedBlockIndex(body);
+  const editable = quoteIdx >= 0 ? body.slice(0, quoteIdx) : body;
+  return editable.indexOf(signatureBlock);
+}
+
+/**
+ * Detects whether the editable portion of a composer body (above any quoted or
+ * forwarded block) already contains one of the known signatures, so reopened
+ * drafts and AI body replacements keep signature picker tracking in sync.
+ */
+export function detectSignatureInBody(
+  body: string,
+  options: readonly ResolvedSignatureOption[],
+): { id: string; appliedBlock: string } | null {
+  const quoteIdx = findQuotedBlockIndex(body);
+  const editable = quoteIdx >= 0 ? body.slice(0, quoteIdx) : body;
+  let best: { id: string; appliedBlock: string; idx: number } | null = null;
+
+  for (const option of options) {
+    const block = formatSignatureBlock(option.body);
+    if (!block) continue;
+    let searchFrom = 0;
+    while (searchFrom <= editable.length) {
+      const idx = editable.indexOf(block, searchFrom);
+      if (idx === -1) break;
+      const beforeOk = idx === 0 || editable[idx - 1] === "\n";
+      const afterIdx = idx + block.length;
+      const afterOk = afterIdx === editable.length || editable[afterIdx] === "\n";
+      if (beforeOk && afterOk) {
+        if (
+          !best ||
+          idx > best.idx ||
+          (idx === best.idx && block.length > best.appliedBlock.length)
+        ) {
+          best = { id: option.id, appliedBlock: block, idx };
+        }
+      }
+      searchFrom = idx + 1;
+    }
+  }
+
+  return best ? { id: best.id, appliedBlock: best.appliedBlock } : null;
+}
+
 export function removeSignatureFromBody(
   body: string,
   previousAppliedBlock: string | null,
 ): string {
   if (!previousAppliedBlock) return body;
-  const idx = body.indexOf(previousAppliedBlock);
+  const idx = findSignatureInEditableRegion(body, previousAppliedBlock);
   if (idx === -1) return body;
 
   const before = body.slice(0, idx).replace(/\n+$/, "");
@@ -216,7 +264,7 @@ export function replaceSignatureInBody(
   }
 
   if (previousAppliedBlock) {
-    const idx = body.indexOf(previousAppliedBlock);
+    const idx = findSignatureInEditableRegion(body, previousAppliedBlock);
     if (idx !== -1) {
       return {
         body:

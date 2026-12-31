@@ -3,6 +3,7 @@ import type { MailIdentity, MailSettings } from "@/lib/tauri";
 import { defaultMailSettings } from "@/store/mailDefaults";
 import {
   buildAvailableSignatures,
+  detectSignatureInBody,
   formatSignatureBlock,
   insertSignatureIntoBody,
   removeSignatureFromBody,
@@ -123,5 +124,42 @@ describe("mailSignatures", () => {
     expect(removed).toBe(
       "Thanks!\n\nOn Tue, Bob wrote:\n> Can you send the doc?",
     );
+  });
+
+  it("preserves forwarded content when the editable signature was manually removed", () => {
+    const forwarded =
+      "FYI\n\n---------- Forwarded message ----------\nFrom: Alice\n\nHello\n\n-- \nBest,\nAlice";
+    const block = "-- \nBest,\nAlice";
+
+    // Removing when the editable copy is already gone leaves forwarded content untouched.
+    expect(removeSignatureFromBody(forwarded, block)).toBe(forwarded);
+
+    // Selecting another signature inserts above the forwarded block and leaves the forwarded signature intact.
+    const replaced = replaceSignatureInBody(
+      forwarded,
+      block,
+      "Cheers,\nSupport Team",
+    );
+    expect(replaced.body).toBe(
+      "FYI\n\n-- \nCheers,\nSupport Team\n\n---------- Forwarded message ----------\nFrom: Alice\n\nHello\n\n-- \nBest,\nAlice",
+    );
+  });
+
+  it("detects an active signature only in the editable region above forwarded/quoted text", () => {
+    const settings: MailSettings = {
+      ...defaultMailSettings(),
+      signatures: [{ id: "sig_work", name: "Work", body: "Best,\nAlice" }],
+    };
+    const options = buildAvailableSignatures(settings, [ID_WITH_SYNCED]);
+
+    const reopened = "Draft text\n\n-- \nBest,\nAlice";
+    expect(detectSignatureInBody(reopened, options)).toEqual({
+      id: "sig_work",
+      appliedBlock: "-- \nBest,\nAlice",
+    });
+
+    const forwardedOnly =
+      "FYI\n\n---------- Forwarded message ----------\nFrom: Alice\n\n-- \nBest,\nAlice";
+    expect(detectSignatureInBody(forwardedOnly, options)).toBeNull();
   });
 });

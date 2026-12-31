@@ -261,7 +261,7 @@ export default function ComposingSection(): ReactElement {
         settings={settings}
         effectiveSettings={effectiveSettings}
         identities={identities}
-        onSaveSettings={(updater) => void saveSettings(updater)}
+        onSaveSettings={(updater) => saveSettings(updater)}
       />
     </div>
   );

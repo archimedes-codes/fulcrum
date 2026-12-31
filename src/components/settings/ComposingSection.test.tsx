@@ -100,4 +100,30 @@ describe("ComposingSection signatures", () => {
       expect(useMail.getState().settings!.signatures).toHaveLength(0);
     });
   });
+
+  it("keeps the signature editor open with draft text intact when save fails", async () => {
+    vi.mocked(mailSaveSettings).mockRejectedValueOnce(new Error("disk full"));
+    render(<ComposingSection />);
+
+    fireEvent.click(screen.getByTestId("composing-add-signature"));
+    fireEvent.change(screen.getByTestId("signature-name-input"), {
+      target: { value: "Work" },
+    });
+    fireEvent.change(screen.getByTestId("signature-body-input"), {
+      target: { value: "Unsaved draft body" },
+    });
+    fireEvent.click(screen.getByTestId("signature-save-button"));
+
+    await waitFor(() => {
+      expect(mailSaveSettings).toHaveBeenCalledTimes(1);
+    });
+
+    // Editor stays open and preserves user input for retry.
+    expect(
+      (screen.getByTestId("signature-name-input") as HTMLInputElement).value,
+    ).toBe("Work");
+    expect(
+      (screen.getByTestId("signature-body-input") as HTMLTextAreaElement).value,
+    ).toBe("Unsaved draft body");
+  });
 });

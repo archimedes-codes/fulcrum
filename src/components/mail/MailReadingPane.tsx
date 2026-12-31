@@ -58,6 +58,7 @@ import {
   formatAddressList,
   formatFileSize,
   headerAuthenticityConfirmed,
+  resolveReplyRecipients,
 } from "./mailReadingHelpers";
 
 function PlainTextBody({
@@ -597,12 +598,7 @@ export default function MailReadingPane() {
       void editDraft(draftSeedFromMessage(target));
       return;
     }
-    const to = target.replyTo.length > 0 ? target.replyTo : target.from;
-    const cc = all
-      ? [...target.to, ...target.cc].filter(
-          (addr) => !to.some((t) => t.email === addr.email),
-        )
-      : [];
+    const { to, cc } = resolveReplyRecipients(target, ownEmails, all);
     openComposer({
       accountId: target.accountId,
       threadId: target.threadId,

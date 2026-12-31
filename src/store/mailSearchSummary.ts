@@ -48,11 +48,22 @@ export async function executeMailSearch(
       remote,
       sort: effectiveSort,
     });
-    if (get().searchQuery !== query || get().searchSort !== effectiveSort) {
+    if (
+      get().searchQuery !== query ||
+      get().searchSort !== effectiveSort ||
+      get().searchRemote !== remote
+    ) {
       return;
     }
     set({ searchResults: results, loading: false });
   } catch (err) {
+    if (
+      get().searchQuery !== query ||
+      get().searchSort !== effectiveSort ||
+      get().searchRemote !== remote
+    ) {
+      return;
+    }
     set({ error: describeIpcError(err), loading: false });
   }
 }

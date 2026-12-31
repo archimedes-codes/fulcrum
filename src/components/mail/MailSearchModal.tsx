@@ -204,6 +204,14 @@ export default function MailSearchModal() {
   const itemCount = showingTips ? SEARCH_TIPS.length : results.length;
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (
+      target?.closest(
+        '[role="combobox"], [role="listbox"], [role="option"], [data-slot="select-trigger"], [data-slot="select-content"]',
+      )
+    ) {
+      return;
+    }
     if (event.key === "Escape") {
       event.preventDefault();
       closeModal();

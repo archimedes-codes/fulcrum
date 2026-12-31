@@ -26,6 +26,15 @@ export function buildForwardSubject(subject: string): string {
   return /^fwd?:/i.test(subject.trim()) ? subject.trim() : `Fwd: ${subject}`;
 }
 
+const HTML_ENTITY_MAP: Record<string, string> = {
+  "&nbsp;": " ",
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+};
+
 /**
  * Extracts a clean plain-text body for quoting in replies and forwards,
  * falling back from `textBody` to stripped `htmlBodySanitized` to `preview`.
@@ -39,18 +48,52 @@ export function extractMessagePlainText(message: MailMessage): string {
       .replace(/<\s*br\s*\/?>/gi, "\n")
       .replace(/<\/\s*(p|div|li|tr|h[1-6]|blockquote)\s*>/gi, "\n")
       .replace(/<[^>]+>/g, "")
-      .replace(/&nbsp;/gi, " ")
-      .replace(/&amp;/gi, "&")
-      .replace(/&lt;/gi, "<")
-      .replace(/&gt;/gi, ">")
-      .replace(/&quot;/gi, '"')
-      .replace(/&#39;/gi, "'")
+      .replace(
+        /&(?:nbsp|amp|lt|gt|quot|#39);/gi,
+        (entity) => HTML_ENTITY_MAP[entity.toLowerCase()] ?? entity,
+      )
       .replace(/\n{3,}/g, "\n\n")
       .trim();
     if (stripped) return stripped;
   }
 
   return message.preview.trim();
+}
+
+/**
+ * Resolves To/Cc recipients for a Reply or Reply All on `target`.
+ * When replying to a message sent by one of the user's own addresses and no
+ * non-self `replyTo` exists, falls back to the original non-self recipients.
+ */
+export function resolveReplyRecipients(
+  target: MailMessage,
+  ownEmails: ReadonlySet<string>,
+  all: boolean,
+): { to: EmailAddress[]; cc: EmailAddress[] } {
+  const isSelf = (addr: EmailAddress) =>
+    ownEmails.has(addr.email.trim().toLowerCase());
+  const nonSelfReplyTo = target.replyTo.filter((addr) => !isSelf(addr));
+  const sentBySelf =
+    target.from.length > 0 && target.from.every((addr) => isSelf(addr));
+  const nonSelfTo = target.to.filter((addr) => !isSelf(addr));
+  const to =
+    nonSelfReplyTo.length > 0
+      ? nonSelfReplyTo
+      : sentBySelf && nonSelfTo.length > 0
+        ? nonSelfTo
+        : target.replyTo.length > 0
+          ? target.replyTo
+          : target.from;
+  const toEmails = new Set(to.map((addr) => addr.email.trim().toLowerCase()));
+  const cc = all
+    ? [...target.to, ...target.cc].filter((addr) => {
+        const lower = addr.email.trim().toLowerCase();
+        if (toEmails.has(lower)) return false;
+        if (sentBySelf && ownEmails.has(lower)) return false;
+        return true;
+      })
+    : [];
+  return { to, cc };
 }
 
 /**

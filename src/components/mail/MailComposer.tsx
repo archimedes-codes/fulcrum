@@ -47,6 +47,7 @@ import { MailSignaturePicker } from "./MailSignaturePicker";
 import { useComposeAi } from "./useComposeAi";
 import {
   buildAvailableSignatures,
+  detectSignatureInBody,
   insertSignatureIntoBody,
   joinQuotedReplyBody,
   replaceSignatureInBody,
@@ -115,6 +116,7 @@ export default function MailComposer({
     null,
   );
   const [collapsedQuote, setCollapsedQuote] = useState<string | null>(null);
+  const [quoteExpanded, setQuoteExpanded] = useState(false);
 
   const dirtyRef = useRef(false);
   const syncedKeyRef = useRef<string>("");
@@ -156,6 +158,7 @@ export default function MailComposer({
         ? splitQuotedReplyBody(composerDraft.textBody)
         : { editable: composerDraft.textBody, quote: null };
       setCollapsedQuote(split.quote);
+      setQuoteExpanded(false);
       const defaultSig = resolveDefaultSignatureForIdentity(
         initialIdentityId,
         identities,
@@ -177,9 +180,14 @@ export default function MailComposer({
       }
     } else {
       setCollapsedQuote(null);
+      setQuoteExpanded(false);
       setBody(composerDraft.textBody);
-      setActiveSignatureId(null);
-      appliedSignatureBlockRef.current = null;
+      const detected = detectSignatureInBody(
+        composerDraft.textBody,
+        buildAvailableSignatures(settings, identities),
+      );
+      setActiveSignatureId(detected?.id ?? null);
+      appliedSignatureBlockRef.current = detected?.appliedBlock ?? null;
     }
 
     setAttachments(
@@ -240,6 +248,16 @@ export default function MailComposer({
     setSaveState("idle");
   };
 
+  const handleAiSetBody = (nextBody: string) => {
+    setBody(nextBody);
+    const detected = detectSignatureInBody(
+      nextBody,
+      buildAvailableSignatures(settings, identities),
+    );
+    setActiveSignatureId(detected?.id ?? null);
+    appliedSignatureBlockRef.current = detected?.appliedBlock ?? null;
+  };
+
   const composeAi = useComposeAi({
     accountId: composerDraft?.accountId ?? "",
     threadId: composerDraft?.threadId ?? null,
@@ -248,8 +266,9 @@ export default function MailComposer({
     body,
     draftKey,
     bodyRef,
-    setBody,
+    setBody: handleAiSetBody,
     markDirty,
+    preserveQuotedTail: quoteExpanded || Boolean(composerDraft?.inReplyTo),
   });
 
   if (!composerDraft) return null;
@@ -670,6 +689,7 @@ export default function MailComposer({
               onClick={() => {
                 setBody(joinQuotedReplyBody(body, collapsedQuote));
                 setCollapsedQuote(null);
+                setQuoteExpanded(true);
               }}
               className="inline-flex h-5 cursor-pointer items-center justify-center rounded-full border border-m3-outline-variant/80 bg-m3-surface-high px-2 text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground"
             >

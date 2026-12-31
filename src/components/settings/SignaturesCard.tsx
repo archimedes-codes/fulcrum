@@ -22,7 +22,7 @@ interface SignaturesCardProps {
   identities: readonly MailIdentity[];
   onSaveSettings: (
     updater: (current: MailSettings | null) => MailSettings | null,
-  ) => void;
+  ) => Promise<boolean>;
 }
 
 export function SignaturesCard({
@@ -37,6 +37,7 @@ export function SignaturesCard({
   const [importingIdentityId, setImportingIdentityId] = useState<string | null>(
     null,
   );
+  const [saving, setSaving] = useState(false);
 
   const signatures = effectiveSettings.signatures ?? [];
   const syncedIdentities = identities.filter(
@@ -71,45 +72,53 @@ export function SignaturesCard({
     setDraftBody("");
   };
 
-  const handleSaveSignature = () => {
+  const handleSaveSignature = async () => {
     const name = draftName.trim();
     const body = draftBody.trim();
-    if (!name || !body || settings === null) return;
+    if (!name || !body || settings === null || saving) return;
 
-    if (editingId === "__new__") {
-      const id = generateSignatureId();
-      const targetIdentityId = importingIdentityId;
-      onSaveSettings((current) => {
-        if (current === null) return null;
-        const nextIdentityMap = { ...(current.identitySignatureIds ?? {}) };
-        if (targetIdentityId) {
-          nextIdentityMap[targetIdentityId] = id;
-        }
-        return {
-          ...current,
-          signatures: [...(current.signatures ?? []), { id, name, body }],
-          identitySignatureIds: nextIdentityMap,
-        };
-      });
-    } else if (editingId) {
-      const targetId = editingId;
-      onSaveSettings((current) => {
-        if (current === null) return null;
-        return {
-          ...current,
-          signatures: (current.signatures ?? []).map((sig) =>
-            sig.id === targetId ? { ...sig, name, body } : sig,
-          ),
-        };
-      });
+    setSaving(true);
+    let saved = false;
+    try {
+      if (editingId === "__new__") {
+        const id = generateSignatureId();
+        const targetIdentityId = importingIdentityId;
+        saved = await onSaveSettings((current) => {
+          if (current === null) return null;
+          const nextIdentityMap = { ...(current.identitySignatureIds ?? {}) };
+          if (targetIdentityId) {
+            nextIdentityMap[targetIdentityId] = id;
+          }
+          return {
+            ...current,
+            signatures: [...(current.signatures ?? []), { id, name, body }],
+            identitySignatureIds: nextIdentityMap,
+          };
+        });
+      } else if (editingId) {
+        const targetId = editingId;
+        saved = await onSaveSettings((current) => {
+          if (current === null) return null;
+          return {
+            ...current,
+            signatures: (current.signatures ?? []).map((sig) =>
+              sig.id === targetId ? { ...sig, name, body } : sig,
+            ),
+          };
+        });
+      }
+    } finally {
+      setSaving(false);
     }
 
-    cancelEdit();
+    if (saved) {
+      cancelEdit();
+    }
   };
 
-  const handleDeleteSignature = (signatureId: string) => {
+  const handleDeleteSignature = async (signatureId: string) => {
     if (settings === null) return;
-    onSaveSettings((current) => {
+    const saved = await onSaveSettings((current) => {
       if (current === null) return null;
       const nextMap: Record<string, string> = {};
       for (const [identId, mappedSigId] of Object.entries(
@@ -127,7 +136,7 @@ export function SignaturesCard({
         identitySignatureIds: nextMap,
       };
     });
-    if (editingId === signatureId) {
+    if (saved && editingId === signatureId) {
       cancelEdit();
     }
   };
@@ -207,10 +216,11 @@ export function SignaturesCard({
                   data-testid="signature-save-button"
                   disabled={
                     settings === null ||
+                    saving ||
                     draftName.trim().length === 0 ||
                     draftBody.trim().length === 0
                   }
-                  onClick={handleSaveSignature}
+                  onClick={() => void handleSaveSignature()}
                 >
                   Save signature
                 </Button>
@@ -261,7 +271,7 @@ export function SignaturesCard({
                   size="icon-sm"
                   disabled={settings === null}
                   aria-label={`Delete ${sig.name}`}
-                  onClick={() => handleDeleteSignature(sig.id)}
+                  onClick={() => void handleDeleteSignature(sig.id)}
                 >
                   <Trash2 className="size-3.5" />
                 </Button>

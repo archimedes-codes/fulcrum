@@ -590,7 +590,7 @@ impl MailService {
 
         let mut seen: HashSet<String> = results.iter().map(|t| t.id.clone()).collect();
         let provider = self.provider_for(account_id).await?;
-        for hit in provider.search(query, mailbox_id, limit).await? {
+        for hit in provider.search(query, mailbox_id, sort, limit).await? {
             if results.len() >= limit as usize {
                 break;
             }

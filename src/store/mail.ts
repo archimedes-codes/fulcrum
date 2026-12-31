@@ -252,7 +252,7 @@ export interface MailState {
    */
   settleAccountLoss: (accountId: string) => Promise<void>;
   syncNow: (accountId?: string) => Promise<void>;
-  saveSettings: (settings: MailSettingsUpdate) => Promise<void>;
+  saveSettings: (settings: MailSettingsUpdate) => Promise<boolean>;
   applySyncEvent: (payload: MailSyncUpdatedPayload) => Promise<void>;
   applyAccountStatusEvent: (payload: MailAccountStatusPayload) => void;
   applyOutboxEvent: (payload: MailOutboxUpdatedPayload) => void;
@@ -941,14 +941,13 @@ export const useMail = create<MailState>((set, get) => ({
     }
   },
 
-  saveSettings: async (update) => {
-    await saveMailSettings(
+  saveSettings: async (update) =>
+    saveMailSettings(
       update,
       () => get().settings,
       (settings) => set({ settings }),
       (error) => set({ error }),
-    );
-  },
+    ),
 
   applySyncEvent: async (payload) => {
     const { activeAccountId, activeThreadId } = get();

@@ -92,6 +92,13 @@ function isEditableTarget(target: EventTarget | null): boolean {
   if (tag === "input" || tag === "textarea" || tag === "select") return true;
   if (target.isContentEditable) return true;
   if (target.closest("[role='dialog']")) return true;
+  if (
+    target.closest(
+      '[role="combobox"], [role="listbox"], [role="option"], [data-slot="select-trigger"], [data-slot="select-content"]',
+    )
+  ) {
+    return true;
+  }
   return false;
 }
 
