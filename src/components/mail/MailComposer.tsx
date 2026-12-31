@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Maximize2,
+  MoreHorizontal,
   Paperclip,
   Send,
   Sparkles,
@@ -42,7 +43,17 @@ import {
 } from "./MailComposerAttachments";
 import { MailComposeAiCard } from "./MailComposeAiCard";
 import { MailComposeAiMenu } from "./MailComposeAiMenu";
+import { MailSignaturePicker } from "./MailSignaturePicker";
 import { useComposeAi } from "./useComposeAi";
+import {
+  buildAvailableSignatures,
+  detectSignatureInBody,
+  insertSignatureIntoBody,
+  joinQuotedReplyBody,
+  replaceSignatureInBody,
+  resolveDefaultSignatureForIdentity,
+  splitQuotedReplyBody,
+} from "../../lib/mailSignatures";
 
 export interface MailComposerProps {
   /** Below `xl:`, brings the non-expanded composer above an overlay `MailSessionSidecar`. */
@@ -58,6 +69,7 @@ export default function MailComposer({
   const draftAgentNotice = useMail((s) => s.draftAgentNotice);
   const composerSeed = useMail((s) => s.composerSeed);
   const identities = useMail((s) => s.identities);
+  const settings = useMail((s) => s.settings);
   const closeComposer = useMail((s) => s.closeComposer);
   const discardDraft = useMail((s) => s.discardDraft);
   const saveDraft = useMail((s) => s.saveDraft);
@@ -100,10 +112,17 @@ export default function MailComposer({
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [activeSignatureId, setActiveSignatureId] = useState<string | null>(
+    null,
+  );
+  const [collapsedQuote, setCollapsedQuote] = useState<string | null>(null);
+  const [quoteExpanded, setQuoteExpanded] = useState(false);
 
   const dirtyRef = useRef(false);
   const syncedKeyRef = useRef<string>("");
   const htmlVouchRef = useRef<{ html: string | null; text: string } | null>(null);
+  const appliedSignatureBlockRef = useRef<string | null>(null);
+  const signatureOverriddenRef = useRef(false);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
@@ -117,16 +136,60 @@ export default function MailComposer({
     if (syncedKeyRef.current === draftKey) return;
     syncedKeyRef.current = draftKey;
     dirtyRef.current = false;
+    signatureOverriddenRef.current = false;
+    const initialIdentityId =
+      composerDraft.identityId ?? identities[0]?.id ?? "";
     htmlVouchRef.current = composerDraft.htmlBody
       ? { html: composerDraft.htmlBody, text: composerDraft.textBody }
       : null;
-    setIdentityId(composerDraft.identityId ?? identities[0]?.id ?? "");
+    setIdentityId(initialIdentityId);
     setToText(formatAddressesForInput(composerDraft.to));
     setCcText(formatAddressesForInput(composerDraft.cc));
     setBccText(formatAddressesForInput(composerDraft.bcc));
     setShowCcBcc(composerDraft.cc.length > 0 || composerDraft.bcc.length > 0);
     setSubject(composerDraft.subject);
-    setBody(composerDraft.textBody);
+
+    // Auto-insert the identity's default signature on fresh compositions and
+    // replies/forwards; leave already-saved server drafts and agent drafts as-is.
+    // On fresh replies, collapse the quoted original email behind Gmail's `•••`
+    // toggle so the compose box stays clean while still sending the full quote.
+    if (!composerDraft.draftId && !draftAgentNotice) {
+      const split = composerDraft.inReplyTo
+        ? splitQuotedReplyBody(composerDraft.textBody)
+        : { editable: composerDraft.textBody, quote: null };
+      setCollapsedQuote(split.quote);
+      setQuoteExpanded(false);
+      const defaultSig = resolveDefaultSignatureForIdentity(
+        initialIdentityId,
+        identities,
+        settings,
+      );
+      if (defaultSig) {
+        const applied = insertSignatureIntoBody(
+          split.editable,
+          defaultSig.body,
+        );
+        setBody(applied.body);
+        setActiveSignatureId(defaultSig.id);
+        appliedSignatureBlockRef.current = applied.appliedBlock;
+        requestAnimationFrame(() => bodyRef.current?.setSelectionRange(0, 0));
+      } else {
+        setBody(split.editable);
+        setActiveSignatureId(null);
+        appliedSignatureBlockRef.current = null;
+      }
+    } else {
+      setCollapsedQuote(null);
+      setQuoteExpanded(false);
+      setBody(composerDraft.textBody);
+      const detected = detectSignatureInBody(
+        composerDraft.textBody,
+        buildAvailableSignatures(settings, identities),
+      );
+      setActiveSignatureId(detected?.id ?? null);
+      appliedSignatureBlockRef.current = detected?.appliedBlock ?? null;
+    }
+
     setAttachments(
       seedAttachmentsFromDraft(
         composerDraft.attachments,
@@ -137,11 +200,12 @@ export default function MailComposer({
     setConfirmDiscard(false);
     setUploadError(null);
     setMinimized(false);
-  }, [composerDraft, draftKey, identities]);
+  }, [composerDraft, draftAgentNotice, draftKey, identities, settings]);
 
   const buildDraftPayload = (): DraftInput | null => {
     const current = useMail.getState().composerDraft;
     if (!current) return null;
+    const fullTextBody = joinQuotedReplyBody(body, collapsedQuote);
     return {
       ...current,
       identityId: identityId || identities[0]?.id || null,
@@ -149,9 +213,9 @@ export default function MailComposer({
       cc: parseAddressInput(ccText),
       bcc: parseAddressInput(bccText),
       subject,
-      textBody: body,
+      textBody: fullTextBody,
       htmlBody:
-        htmlVouchRef.current !== null && htmlVouchRef.current.text === body
+        htmlVouchRef.current !== null && htmlVouchRef.current.text === fullTextBody
           ? htmlVouchRef.current.html
           : null,
       attachmentBlobIds: attachments.map((a) => a.blobId),
@@ -184,6 +248,16 @@ export default function MailComposer({
     setSaveState("idle");
   };
 
+  const handleAiSetBody = (nextBody: string) => {
+    setBody(nextBody);
+    const detected = detectSignatureInBody(
+      nextBody,
+      buildAvailableSignatures(settings, identities),
+    );
+    setActiveSignatureId(detected?.id ?? null);
+    appliedSignatureBlockRef.current = detected?.appliedBlock ?? null;
+  };
+
   const composeAi = useComposeAi({
     accountId: composerDraft?.accountId ?? "",
     threadId: composerDraft?.threadId ?? null,
@@ -192,8 +266,9 @@ export default function MailComposer({
     body,
     draftKey,
     bodyRef,
-    setBody,
+    setBody: handleAiSetBody,
     markDirty,
+    preserveQuotedTail: quoteExpanded || Boolean(composerDraft?.inReplyTo),
   });
 
   if (!composerDraft) return null;
@@ -448,6 +523,21 @@ export default function MailComposer({
               onValueChange={(val) => {
                 markDirty();
                 setIdentityId(val);
+                if (!signatureOverriddenRef.current) {
+                  const nextSig = resolveDefaultSignatureForIdentity(
+                    val,
+                    identities,
+                    settings,
+                  );
+                  const next = replaceSignatureInBody(
+                    body,
+                    appliedSignatureBlockRef.current,
+                    nextSig?.body ?? null,
+                  );
+                  setBody(next.body);
+                  setActiveSignatureId(nextSig?.id ?? null);
+                  appliedSignatureBlockRef.current = next.appliedBlock;
+                }
               }}
             >
               <SelectTrigger id="mail-composer-from" className="w-full">
@@ -589,6 +679,25 @@ export default function MailComposer({
           className="h-full min-h-40 flex-1 resize-none border-0 bg-transparent p-0 shadow-none focus-visible:ring-0"
         />
 
+        {collapsedQuote ? (
+          <div className="mt-2 flex shrink-0 items-center">
+            <button
+              type="button"
+              data-testid="mail-composer-quote-toggle"
+              aria-label="Show trimmed content"
+              title="Show trimmed content"
+              onClick={() => {
+                setBody(joinQuotedReplyBody(body, collapsedQuote));
+                setCollapsedQuote(null);
+                setQuoteExpanded(true);
+              }}
+              className="inline-flex h-5 cursor-pointer items-center justify-center rounded-full border border-m3-outline-variant/80 bg-m3-surface-high px-2 text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground"
+            >
+              <MoreHorizontal className="size-3.5" />
+            </button>
+          </div>
+        ) : null}
+
         {draggingFiles ? (
           <div
             data-testid="mail-composer-dropzone"
@@ -668,6 +777,26 @@ export default function MailComposer({
               <Icon className="size-3.5" />
             </Button>
           ))}
+          <MailSignaturePicker
+            options={buildAvailableSignatures(settings, identities)}
+            activeSignatureId={activeSignatureId}
+            onSelect={(sigId) => {
+              signatureOverriddenRef.current = true;
+              const options = buildAvailableSignatures(settings, identities);
+              const chosen = sigId
+                ? (options.find((opt) => opt.id === sigId) ?? null)
+                : null;
+              const next = replaceSignatureInBody(
+                body,
+                appliedSignatureBlockRef.current,
+                chosen?.body ?? null,
+              );
+              markDirty();
+              setBody(next.body);
+              setActiveSignatureId(chosen?.id ?? null);
+              appliedSignatureBlockRef.current = next.appliedBlock;
+            }}
+          />
         </div>
 
         <div className="flex items-center gap-2">

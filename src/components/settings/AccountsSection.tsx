@@ -80,6 +80,9 @@ export const DEFAULT_MAIL_SETTINGS: MailSettings = {
   voiceAcknowledgedHosts: [],
   learnOnceAiClassifier: false,
   waitingReminderDays: 3,
+  signatures: [],
+  identitySignatureIds: {},
+  threadMessageOrder: "oldestFirst",
 };
 
 /** Merge a potentially null or partial `MailSettings` over complete defaults. */

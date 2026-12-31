@@ -137,6 +137,7 @@ impl MailProvider for FakeProvider {
         &self,
         _query: &str,
         _mailbox_id: Option<&str>,
+        _sort: crate::mail::types::MailSearchSort,
         _limit: u32,
     ) -> Result<Vec<SearchHit>, MailError> {
         unimplemented!()

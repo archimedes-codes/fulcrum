@@ -987,4 +987,93 @@ describe("MailReadingPane reply action bar", () => {
     expect(screen.getByRole("button", { name: /^Reply All$/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Forward$/i })).toBeTruthy();
   });
+
+  it("places Reply/Forward inside each expanded message card and replies to that specific message with quoted text", () => {
+    const openComposer = vi.fn();
+    useMail.setState({
+      openComposer,
+      activeAccountId: "acc_1",
+      activeThreadId: "t_1",
+      activeThread: makeThread([
+        makeMessage({
+          id: "M100",
+          messageId: "<m100@example.com>",
+          references: [],
+          from: [{ name: "First Sender", email: "first@example.com" }],
+          textBody: "First message body",
+          preview: "First message body",
+        }),
+        makeMessage({
+          id: "M200",
+          messageId: "<m200@example.com>",
+          references: ["<m100@example.com>"],
+          from: [{ name: "Second Sender", email: "second@example.com" }],
+          textBody: "Second message body",
+          preview: "Second message body",
+        }),
+      ]),
+    });
+
+    render(<MailReadingPane />);
+
+    // Expand the earlier message in the thread.
+    fireEvent.click(screen.getByTestId("mail-message-folded-M100"));
+    const firstCard = screen.getByTestId("mail-message-expanded-M100");
+    const firstReplyBtn = firstCard.querySelector(
+      '[data-testid="mail-reply-actions"] button',
+    );
+    expect(firstReplyBtn).toBeTruthy();
+    fireEvent.click(firstReplyBtn!);
+
+    expect(openComposer).toHaveBeenCalledTimes(1);
+    const seed = openComposer.mock.calls[0]![0];
+    expect(seed.to).toEqual([
+      { name: "First Sender", email: "first@example.com" },
+    ]);
+    expect(seed.inReplyTo).toBe("<m100@example.com>");
+    expect(seed.textBody).toContain("First Sender <first@example.com> wrote:");
+    expect(seed.textBody).toContain("> First message body");
+  });
+
+  it("swaps message display order between oldest-first and newest-first", async () => {
+    const saveSettings = vi.fn().mockImplementation(async (updater) => {
+      const next =
+        typeof updater === "function"
+          ? updater(useMail.getState().settings)
+          : updater;
+      if (next) useMail.setState({ settings: next });
+    });
+    useMail.setState({
+      saveSettings,
+      activeAccountId: "acc_1",
+      activeThreadId: "t_1",
+      activeThread: makeThread([
+        makeMessage({ id: "M100", receivedAt: 1_000, preview: "Older" }),
+        makeMessage({ id: "M200", receivedAt: 2_000, preview: "Newer" }),
+      ]),
+    });
+
+    render(<MailReadingPane />);
+
+    const messageNodes = () =>
+      Array.from(
+        document.querySelectorAll('[data-testid^="mail-message-folded-"], [data-testid^="mail-message-expanded-"]'),
+      ).map((el) => el.getAttribute("data-testid"));
+
+    expect(messageNodes()).toEqual([
+      "mail-message-folded-M100",
+      "mail-message-expanded-M200",
+    ]);
+
+    const toggle = screen.getByTestId("mail-thread-order-toggle");
+    expect(toggle.textContent).toContain("Oldest first");
+    fireEvent.click(toggle);
+
+    expect(saveSettings).toHaveBeenCalledTimes(1);
+    expect(messageNodes()).toEqual([
+      "mail-message-expanded-M200",
+      "mail-message-folded-M100",
+    ]);
+    expect(toggle.textContent).toContain("Newest first");
+  });
 });

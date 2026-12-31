@@ -11,8 +11,8 @@ use crate::mail::auth::TokenSource;
 use crate::mail::error::MailError;
 use crate::mail::provider::{ChangeSignal, MailProvider, SyncChangesOutcome, SyncDelta};
 use crate::mail::types::{
-    DiscoveredAccount, DraftInput, MailMutation, Mailbox, ProviderCapabilities, RawMailMessage,
-    SavedDraft, SearchHit,
+    DiscoveredAccount, DraftInput, MailMutation, MailSearchSort, Mailbox, ProviderCapabilities,
+    RawMailMessage, SavedDraft, SearchHit,
 };
 
 pub mod client;
@@ -117,9 +117,10 @@ impl MailProvider for JmapProvider {
         &self,
         query: &str,
         mailbox_id: Option<&str>,
+        sort: MailSearchSort,
         limit: u32,
     ) -> Result<Vec<SearchHit>, MailError> {
-        self.client.search(query, mailbox_id, limit).await
+        self.client.search(query, mailbox_id, sort, limit).await
     }
 
     async fn apply_mutations(

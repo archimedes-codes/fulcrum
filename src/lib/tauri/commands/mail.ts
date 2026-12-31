@@ -20,6 +20,7 @@ import type {
   MailAccount,
   MailIdentity,
   MailMutation,
+  MailSearchSort,
   MailSessionRecord,
   MailSettings,
   MailSnoozeEntry,
@@ -120,6 +121,7 @@ export async function mailSearch(params: {
   mailboxId?: string | null;
   remote?: boolean;
   includeTrashAndSpam?: boolean;
+  sort?: MailSearchSort;
   limit?: number;
 }): Promise<MailThreadSummary[]> {
   return invoke<MailThreadSummary[]>("mail_search", {
@@ -128,6 +130,7 @@ export async function mailSearch(params: {
     mailboxId: params.mailboxId ?? null,
     remote: params.remote ?? false,
     includeTrashAndSpam: params.includeTrashAndSpam ?? true,
+    sort: params.sort ?? "newest",
     limit: params.limit ?? 50,
   });
 }

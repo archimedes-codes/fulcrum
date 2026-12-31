@@ -10,6 +10,10 @@ import {
   type ModelDto,
   type ProviderConfig,
 } from "@/lib/tauri";
+import {
+  joinQuotedReplyBody,
+  splitQuotedReplyBody,
+} from "@/lib/mailSignatures";
 import { useMail } from "@/store/mail";
 import { defaultMailSettings } from "@/store/mailOptimistic";
 import { useModelCatalog } from "@/store/modelCatalog";
@@ -203,6 +207,7 @@ export interface UseComposeAiParams {
   bodyRef: RefObject<HTMLTextAreaElement | null>;
   setBody: (next: string) => void;
   markDirty: () => void;
+  preserveQuotedTail?: boolean;
 }
 
 export function useComposeAi({
@@ -215,6 +220,7 @@ export function useComposeAi({
   bodyRef,
   setBody,
   markDirty,
+  preserveQuotedTail = false,
 }: UseComposeAiParams) {
   const [menuOpen, setMenuOpenState] = useState(false);
   const [pinnedSelection, setPinnedSelection] =
@@ -491,9 +497,17 @@ export function useComposeAi({
   const apply = useCallback(() => {
     if (!card || card.kind !== "done" || card.text.trim().length === 0) return;
     const range = targetRangeRef.current;
-    const start = range ? Math.min(range.start, body.length) : 0;
-    const end = range ? Math.min(range.end, body.length) : body.length;
-    const nextBody = body.slice(0, start) + card.text + body.slice(end);
+    let start = range ? Math.min(range.start, body.length) : 0;
+    let end = range ? Math.min(range.end, body.length) : body.length;
+    let nextBody = body.slice(0, start) + card.text + body.slice(end);
+    if (!range && preserveQuotedTail) {
+      const split = splitQuotedReplyBody(body);
+      if (split.quote !== null) {
+        start = 0;
+        end = split.editable.length;
+        nextBody = joinQuotedReplyBody(card.text, split.quote);
+      }
+    }
     const caret = start + card.text.length;
 
     setLastUndo({ prevBody: body, start, end });
@@ -521,7 +535,7 @@ export function useComposeAi({
       target.focus();
       target.setSelectionRange(caret, caret);
     });
-  }, [card, body, bodyRef, markDirty, setBody]);
+  }, [card, body, bodyRef, markDirty, preserveQuotedTail, setBody]);
 
   const undoLastApply = useCallback(() => {
     if (!lastUndo) return;

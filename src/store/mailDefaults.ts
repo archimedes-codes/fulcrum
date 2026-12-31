@@ -61,6 +61,9 @@ export function defaultMailSettings(): MailSettings {
     voiceAcknowledgedHosts: [],
     learnOnceAiClassifier: false,
     waitingReminderDays: 3,
+    signatures: [],
+    identitySignatureIds: {},
+    threadMessageOrder: "oldestFirst",
   };
 }
 

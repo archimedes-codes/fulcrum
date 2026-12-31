@@ -423,4 +423,76 @@ describe("MailComposer discard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove attachment spec.pdf" }));
     expect(screen.queryByText("spec.pdf")).toBeNull();
   });
+
+  it("auto-inserts default signature on new messages and above quoted replies, and skips existing server drafts", () => {
+    useMail.setState({
+      settings: {
+        ...useMail.getState().settings!,
+        undoSendSecs: 8,
+        defaultIdentityIds: {},
+        translationModel: null,
+        syncDays: 90,
+        maxBootstrapThreads: 500,
+        blobCacheMb: 256,
+        autoSuggestSpaces: false,
+        notifyNewMail: true,
+        notificationActions: ["archive", "markRead"],
+        markReadOnView: true,
+        remoteImageAllowedDomains: [],
+        remoteImagesEnabledByDefault: false,
+        previewActions: ["archive", "star", "markRead", "junk"],
+        swipeRight: "archive",
+        swipeLeft: "snooze",
+        swipeLeftFull: "trash",
+        swipeMouseEnabled: false,
+        markReadMode: "immediately",
+        writeLikeMe: false,
+        answerTokenLimit: 10_000,
+        mailAiModel: null,
+        lastTranslateLanguage: null,
+        voiceAcknowledgedHosts: [],
+        learnOnceAiClassifier: false,
+        waitingReminderDays: 3,
+        signatures: [{ id: "sig_work", name: "Work", body: "Best,\nAlice" }],
+        identitySignatureIds: { id_1: "sig_work" },
+        threadMessageOrder: "oldestFirst",
+      },
+    });
+
+    // Fresh new message gets the default signature.
+    useMail.getState().openComposer({ accountId: "acc_1" });
+    render(<MailComposer />);
+    expect(bodyValue()).toBe("\n\n-- \nBest,\nAlice");
+    expect(screen.getByTestId("mail-composer-signature-select")).toBeTruthy();
+
+    // Fresh reply collapses the quoted original email behind Gmail's `•••`
+    // toggle with the signature in the compose area, and expanding `•••` shows
+    // the full signature + quoted reply inline.
+    act(() => {
+      useMail.getState().openComposer({
+        accountId: "acc_1",
+        inReplyTo: "<msg-1@example.com>",
+        textBody: "\n\nOn Tue, Bob wrote:\n> Hello",
+      });
+    });
+    expect(bodyValue()).toBe("\n\n-- \nBest,\nAlice");
+    const quoteToggle = screen.getByTestId("mail-composer-quote-toggle");
+    expect(quoteToggle).toBeTruthy();
+
+    fireEvent.click(quoteToggle);
+    expect(screen.queryByTestId("mail-composer-quote-toggle")).toBeNull();
+    expect(bodyValue()).toBe(
+      "\n\n-- \nBest,\nAlice\n\nOn Tue, Bob wrote:\n> Hello",
+    );
+
+    // Resuming an existing server draft leaves its body untouched.
+    act(() => {
+      useMail.getState().openComposer({
+        accountId: "acc_1",
+        draftId: "M_existing",
+        textBody: "Already saved draft body",
+      });
+    });
+    expect(bodyValue()).toBe("Already saved draft body");
+  });
 });

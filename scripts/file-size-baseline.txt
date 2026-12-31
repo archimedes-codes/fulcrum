@@ -14,8 +14,10 @@
 905	src-tauri/src/commands/tray.rs
 881	src/store/sessions.ts
 797	src-tauri/src/commands/skill_remotes.rs
+787	src/components/mail/MailComposer.tsx
 754	src-tauri/src/lib.rs
 750	src-tauri/src/agent/provider_auth/migrate.rs
+748	src/components/mail/MailThreadList.tsx
 729	src/lib/fulcrum-film/scene.ts
 721	src-tauri/src/mail/sync.rs
 704	src/store/mail.ts

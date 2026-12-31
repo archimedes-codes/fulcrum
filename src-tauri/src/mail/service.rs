@@ -547,6 +547,7 @@ impl MailService {
             unseen_only,
             true,
             remote,
+            crate::mail::types::MailSearchSort::Newest,
             limit,
         )
         .await
@@ -561,6 +562,7 @@ impl MailService {
         unseen_only: bool,
         include_trash_and_spam: bool,
         remote: bool,
+        sort: crate::mail::types::MailSearchSort,
         limit: u32,
     ) -> Result<Vec<MailThreadSummary>, MailError> {
         let mut results = {
@@ -569,12 +571,13 @@ impl MailService {
             let mailbox_id = mailbox_id.map(str::to_string);
             let db = self.db.clone();
             tauri::async_runtime::spawn_blocking(move || {
-                db.search_fts_filtered(
+                db.search_fts_sorted(
                     &account_id,
                     &query,
                     mailbox_id.as_deref(),
                     unseen_only,
                     include_trash_and_spam,
+                    sort,
                     limit,
                 )
             })
@@ -587,7 +590,7 @@ impl MailService {
 
         let mut seen: HashSet<String> = results.iter().map(|t| t.id.clone()).collect();
         let provider = self.provider_for(account_id).await?;
-        for hit in provider.search(query, mailbox_id, limit).await? {
+        for hit in provider.search(query, mailbox_id, sort, limit).await? {
             if results.len() >= limit as usize {
                 break;
             }
@@ -614,6 +617,7 @@ impl MailService {
                 }
             }
         }
+        sort.sort_summaries(&mut results);
         Ok(results)
     }
 
