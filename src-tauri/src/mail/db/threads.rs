@@ -7,7 +7,9 @@ use rusqlite::{params, OptionalExtension, Transaction};
 use crate::mail::db::rows::{load_message_attachments, read_message_row, read_thread_row};
 use crate::mail::db::{db_err, smart_category_from_str, smart_category_to_str, MailDb};
 use crate::mail::error::MailError;
-use crate::mail::types::{EmailAddress, MailThreadDetail, MailThreadSummary, SmartCategory};
+use crate::mail::types::{
+    EmailAddress, MailSearchSort, MailThreadDetail, MailThreadSummary, SmartCategory,
+};
 
 impl MailDb {
     pub fn list_threads(
@@ -135,7 +137,7 @@ impl MailDb {
     }
 
     /// Searches `mail_messages_fts` locally and returns matching deduplicated
-    /// `MailThreadSummary` rows ordered by FTS5 relevance and recency,
+    /// `MailThreadSummary` rows ordered newest-first by default,
     /// applying optional `mailbox_id` and `unseen_only` predicates BEFORE `LIMIT`.
     pub fn search_fts(
         &self,
@@ -145,14 +147,19 @@ impl MailDb {
         unseen_only: bool,
         limit: u32,
     ) -> Result<Vec<MailThreadSummary>, MailError> {
-        self.search_fts_filtered(account_id, query, mailbox_id, unseen_only, true, limit)
+        self.search_fts_sorted(
+            account_id,
+            query,
+            mailbox_id,
+            unseen_only,
+            true,
+            MailSearchSort::Newest,
+            limit,
+        )
     }
 
-    /// Structured local search over `mail_messages_fts` + `mail_threads`.
-    /// Supports operators (`from:`, `subject:`, `in:`, `category:`, `-category:`,
-    /// `to:`, `domain:`, `needs:action`, `is:waiting`, `waiting:<N>d`,
-    /// `has:attachment`, `is:unread`, `is:starred`, `after:`, `before:`, `-word`,
-    /// `OR`) and optional Trash/Spam exclusion.
+    /// Structured local search over `mail_messages_fts` + `mail_threads` with default
+    /// newest-first ordering.
     pub fn search_fts_filtered(
         &self,
         account_id: &str,
@@ -160,6 +167,33 @@ impl MailDb {
         mailbox_id: Option<&str>,
         unseen_only: bool,
         include_trash_and_spam: bool,
+        limit: u32,
+    ) -> Result<Vec<MailThreadSummary>, MailError> {
+        self.search_fts_sorted(
+            account_id,
+            query,
+            mailbox_id,
+            unseen_only,
+            include_trash_and_spam,
+            MailSearchSort::Newest,
+            limit,
+        )
+    }
+
+    /// Structured local search over `mail_messages_fts` + `mail_threads`.
+    /// Supports operators (`from:`, `subject:`, `in:`, `category:`, `-category:`,
+    /// `to:`, `domain:`, `needs:action`, `is:waiting`, `waiting:<N>d`,
+    /// `has:attachment`, `is:unread`, `is:starred`, `after:`, `before:`, `-word`,
+    /// `OR`), optional Trash/Spam exclusion, and explicit result sorting.
+    #[allow(clippy::too_many_arguments)]
+    pub fn search_fts_sorted(
+        &self,
+        account_id: &str,
+        query: &str,
+        mailbox_id: Option<&str>,
+        unseen_only: bool,
+        include_trash_and_spam: bool,
+        sort: MailSearchSort,
         limit: u32,
     ) -> Result<Vec<MailThreadSummary>, MailError> {
         let conn = self.lock_conn();
@@ -247,14 +281,28 @@ impl MailDb {
 
         values.push(rusqlite::types::Value::Integer(i64::from(limit)));
         let limit_idx = values.len();
-        if ranked_fts {
-            sql.push_str(&format!(
-                " ORDER BY hits.best_rank ASC, t.last_received_at DESC LIMIT ?{limit_idx}"
-            ));
-        } else {
-            sql.push_str(&format!(
-                " ORDER BY t.last_received_at DESC LIMIT ?{limit_idx}"
-            ));
+        match sort {
+            MailSearchSort::Newest => {
+                sql.push_str(&format!(
+                    " ORDER BY t.last_received_at DESC, t.id ASC LIMIT ?{limit_idx}"
+                ));
+            }
+            MailSearchSort::Oldest => {
+                sql.push_str(&format!(
+                    " ORDER BY t.last_received_at ASC, t.id ASC LIMIT ?{limit_idx}"
+                ));
+            }
+            MailSearchSort::Relevance => {
+                if ranked_fts {
+                    sql.push_str(&format!(
+                        " ORDER BY hits.best_rank ASC, t.last_received_at DESC, t.id ASC LIMIT ?{limit_idx}"
+                    ));
+                } else {
+                    sql.push_str(&format!(
+                        " ORDER BY t.last_received_at DESC, t.id ASC LIMIT ?{limit_idx}"
+                    ));
+                }
+            }
         }
 
         let mut stmt = conn.prepare(&sql).map_err(db_err)?;

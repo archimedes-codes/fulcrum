@@ -6,8 +6,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::mail::error::MailError;
 use crate::mail::types::{
-    DiscoveredAccount, DraftInput, MailMutation, Mailbox, ProviderCapabilities, RawMailMessage,
-    SavedDraft, SearchHit,
+    DiscoveredAccount, DraftInput, MailMutation, MailSearchSort, Mailbox, ProviderCapabilities,
+    RawMailMessage, SavedDraft, SearchHit,
 };
 
 /// Result of an incremental delta sync request.
@@ -75,6 +75,7 @@ pub trait MailProvider: Send + Sync {
         &self,
         query: &str,
         mailbox_id: Option<&str>,
+        sort: MailSearchSort,
         limit: u32,
     ) -> Result<Vec<SearchHit>, MailError>;
 

@@ -149,7 +149,8 @@ async function refresh(io: BulkMailIO, accountId: string, operation: number) {
   const token = listTokenOf(state);
   const activeThreadId = state.activeThreadId;
   const searchQuery = state.searchQuery;
-  const searchRemote = state.searchRemote ?? false;
+  const searchRemote = state.searchRemote;
+  const searchSort = state.searchSort;
   const limit = loadedRangeLimit(state.threadOffset);
   const [mailboxes, threads, activeThread, searchResults] = await Promise.all([
     io.listMailboxes(accountId),
@@ -163,13 +164,22 @@ async function refresh(io: BulkMailIO, accountId: string, operation: number) {
     }),
     activeThreadId ? io.getThread(accountId, activeThreadId) : Promise.resolve(null),
     searchQuery.trim() && state.searchResults !== null
-      ? io.search({ accountId, query: searchQuery.trim(), mailboxId: token.mailboxId, remote: searchRemote })
+      ? io.search({
+          accountId,
+          query: searchQuery.trim(),
+          mailboxId: token.mailboxId,
+          remote: searchRemote,
+          sort: searchSort,
+        })
       : Promise.resolve(state.searchResults),
   ]);
   const latest = useMail.getState();
   if (!listIsCurrent(token, latest) || latestBulkRefresh.get(accountId) !== operation) return;
   const activeUnchanged = latest.activeThreadId === activeThreadId;
-  const searchUnchanged = latest.searchQuery === searchQuery && (latest.searchRemote ?? false) === searchRemote;
+  const searchUnchanged =
+    latest.searchQuery === searchQuery &&
+    latest.searchRemote === searchRemote &&
+    latest.searchSort === searchSort;
   useMail.setState({
     mailboxes,
     threads,

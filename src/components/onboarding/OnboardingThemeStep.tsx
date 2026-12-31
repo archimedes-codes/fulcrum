@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { MonitorIcon, MoonIcon, PaletteIcon, SunIcon } from "lucide-react";
+import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import type { AppSettings } from "@/lib/tauri";
 import PalettePicker from "@/components/settings/PalettePicker";
 import { cn } from "@/components/lib/utils";
@@ -39,22 +39,13 @@ export default function OnboardingThemeStep({
 
   return (
     <div className="space-y-6" data-testid="onboarding-step-theme">
-      <div className="space-y-1.5">
-        <div className="flex items-center gap-2 text-primary">
-          <PaletteIcon className="size-4" aria-hidden="true" />
-          <span className="text-ui-sm font-medium">Step 2 · Appearance</span>
-        </div>
-        <h2 className="text-xl font-semibold tracking-tight text-foreground">
-          Pick your theme
-        </h2>
-        <p className="text-ui-base leading-6 text-foreground-subtle">
-          Choose light, dark, or system mode and a color palette. Changes apply
-          live right away.
-        </p>
-      </div>
+      <p className="text-ui-base leading-6 text-foreground-subtle">
+        Choose light, dark, or system mode and a color palette. Changes apply
+        live right away.
+      </p>
 
       <div className="space-y-2.5">
-        <div className="text-ui-base font-medium text-foreground">Mode</div>
+        <div className="m3-title-medium-emph text-foreground">Mode</div>
         <div
           role="radiogroup"
           aria-label="Theme mode"
@@ -70,27 +61,31 @@ export default function OnboardingThemeStep({
                 aria-checked={selected}
                 onClick={() => onSave({ theme: value })}
                 className={cn(
-                  "flex items-center gap-3 rounded-xl border p-3.5 text-left transition-colors",
+                  "m3-morph-pill flex items-center gap-3 rounded-2xl p-4 text-left focus-visible:outline-2 focus-visible:outline-primary",
                   selected
-                    ? "border-primary bg-primary/10 text-foreground"
-                    : "border-card-border bg-card text-foreground hover:bg-hover",
+                    ? "bg-m3-secondary-container text-m3-on-secondary-container"
+                    : "bg-m3-surface-low text-foreground hover:bg-m3-surface-high",
                 )}
               >
                 <div
                   className={cn(
-                    "flex size-9 shrink-0 items-center justify-center rounded-lg border",
+                    "flex size-10 shrink-0 items-center justify-center rounded-full",
                     selected
-                      ? "border-primary/40 bg-primary/15 text-primary"
-                      : "border-card-border bg-panel text-foreground-subtle",
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-m3-surface-high text-foreground-subtle",
                   )}
                 >
                   <Icon className="size-4" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-ui-base font-medium">{label}</div>
-                  <div className="text-ui-sm text-foreground-subtle">
-                    {description}
+                  <div
+                    className={cn(
+                      selected ? "m3-label-large-emph" : "m3-label-large",
+                    )}
+                  >
+                    {label}
                   </div>
+                  <div className="text-ui-sm">{description}</div>
                 </div>
               </button>
             );
@@ -100,9 +95,7 @@ export default function OnboardingThemeStep({
 
       <div className="space-y-2.5">
         <div>
-          <div className="text-ui-base font-medium text-foreground">
-            Palette
-          </div>
+          <div className="m3-title-medium-emph text-foreground">Palette</div>
           <p className="mt-0.5 text-ui-sm text-foreground-subtle">
             Dracula is dark-only and overrides the mode above.
           </p>

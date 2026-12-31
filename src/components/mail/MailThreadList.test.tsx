@@ -288,7 +288,7 @@ describe("MailThreadList r shortcut on a draft", () => {
         answerTokenLimit: 10_000,
         mailAiModel: null,
         lastTranslateLanguage: null,
-        voiceAcknowledgedHosts: [], learnOnceAiClassifier: false, waitingReminderDays: 3,
+        voiceAcknowledgedHosts: [], learnOnceAiClassifier: false, waitingReminderDays: 3, signatures: [], identitySignatureIds: {}, threadMessageOrder: "oldestFirst",
       },
     });
     render(<MailThreadList />);
@@ -483,7 +483,7 @@ describe("MailThreadList junk actions", () => {
     answerTokenLimit: 10_000,
     mailAiModel: null,
     lastTranslateLanguage: null,
-    voiceAcknowledgedHosts: [], learnOnceAiClassifier: false, waitingReminderDays: 3,
+    voiceAcknowledgedHosts: [], learnOnceAiClassifier: false, waitingReminderDays: 3, signatures: [], identitySignatureIds: {}, threadMessageOrder: "oldestFirst",
   };
 
   beforeEach(() => {

@@ -274,10 +274,42 @@ async fn search_pairs_ids_with_snippets_and_threads() {
         ])))
         .mount(&server)
         .await;
-    let hits = c.search("hi", Some("inbox"), 10).await.unwrap();
+    let hits = c
+        .search(
+            "hi",
+            Some("inbox"),
+            crate::mail::types::MailSearchSort::Newest,
+            10,
+        )
+        .await
+        .unwrap();
     assert_eq!(hits[0].thread_id, "t1");
     assert_eq!(hits[0].subject_snippet.as_deref(), Some("<mark>Hi</mark>"));
     assert_eq!(hits[0].preview_snippet, None);
+}
+
+#[tokio::test]
+async fn search_oldest_passes_ascending_sort_to_jmap_email_query() {
+    let server = MockServer::start().await;
+    let c = client(&server, FakeTokens::new()).await;
+    Mock::given(http_method("POST"))
+        .and(path("/api"))
+        .and(body_string_contains("Email/query"))
+        .and(body_string_contains("\"isAscending\":true"))
+        .respond_with(api_ok(json!([
+            ["Email/query", {"ids": ["e_old"]}, "c0"],
+            ["SearchSnippet/get", {"list": []}, "c1"],
+            ["Email/get", {"list": [{"id": "e_old", "threadId": "t_old"}]}, "c2"]
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let hits = c
+        .search("hi", None, crate::mail::types::MailSearchSort::Oldest, 5)
+        .await
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].thread_id, "t_old");
 }
 
 #[tokio::test]
@@ -401,7 +433,16 @@ async fn sync_changes_paginates_has_more_changes_and_search_clamps_limit() {
         .expect(1)
         .mount(&server)
         .await;
-    assert!(c.search("clamp", None, 999).await.unwrap().is_empty());
+    assert!(c
+        .search(
+            "clamp",
+            None,
+            crate::mail::types::MailSearchSort::Newest,
+            999
+        )
+        .await
+        .unwrap()
+        .is_empty());
 
     // > 5 pages of hasMoreChanges falls back to NeedsFullResync.
     let overflow_server = MockServer::start().await;

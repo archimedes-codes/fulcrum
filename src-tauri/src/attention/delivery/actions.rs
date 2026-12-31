@@ -270,6 +270,7 @@ mod tests {
             &self,
             _q: &str,
             _m: Option<&str>,
+            _sort: crate::mail::types::MailSearchSort,
             _l: u32,
         ) -> Result<Vec<SearchHit>, MailError> {
             Ok(Vec::new())

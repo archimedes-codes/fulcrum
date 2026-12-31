@@ -3,9 +3,11 @@ import { Bell, Clock, Paperclip, Star, X } from "lucide-react";
 import { replyThreadHeaders } from "../../lib/replyThreadHeaders";
 import { sameMailMutation, type MailboxActionContext } from "../../lib/mailActions";
 import { mailboxContextForView } from "./mailReadingActions";
+import { buildQuotedReplyText } from "./mailReadingHelpers";
 import type {
   EmailAddress,
   MailPreviewAction,
+  MailSearchSort,
   MailSnoozeEntry,
   MailThreadSummary,
   ThreadReminderInfo,
@@ -36,6 +38,22 @@ import { cn } from "../lib/utils";
 import { MenuPanel } from "../MenuPanel";
 import { MutedCaption } from "../MutedCaption";
 import { Button } from "../ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
+
+const THREAD_LIST_SEARCH_SORT_OPTIONS: readonly {
+  value: MailSearchSort;
+  label: string;
+}[] = [
+  { value: "newest", label: "Newest first" },
+  { value: "oldest", label: "Oldest first" },
+  { value: "relevance", label: "Relevance" },
+];
 import MailSnoozeMenu from "./MailSnoozeMenu";
 import { openMailSearchModal } from "./MailSearchModal";
 import { SenderAvatar } from "./SenderAvatar";
@@ -77,6 +95,13 @@ function isEditableTarget(target: EventTarget | null): boolean {
   if (tag === "input" || tag === "textarea" || tag === "select") return true;
   if (target.isContentEditable) return true;
   if (target.closest("[role='dialog']")) return true;
+  if (
+    target.closest(
+      '[role="combobox"], [role="listbox"], [role="option"], [data-slot="select-trigger"], [data-slot="select-content"]',
+    )
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -91,6 +116,8 @@ export default function MailThreadList() {
   const threads = useMail((s) => s.threads);
   const searchResults = useMail((s) => s.searchResults);
   const searchQuery = useMail((s) => s.searchQuery);
+  const searchSort = useMail((s) => s.searchSort);
+  const setSearchSort = useMail((s) => s.setSearchSort);
   const activeThreadId = useMail((s) => s.activeThreadId);
   const loading = useMail((s) => s.loading);
   const threadsHasMore = useMail((s) => s.threadsHasMore);
@@ -347,6 +374,7 @@ export default function MailThreadList() {
           ...replyThreadHeaders(latest),
           to,
           subject: buildReplySubject(latest.subject),
+          textBody: buildQuotedReplyText(latest),
         });
       }
     };
@@ -415,6 +443,27 @@ export default function MailThreadList() {
               </button>
             ) : null}
           </div>
+          {searchResults !== null ? (
+            <Select
+              value={searchSort}
+              onValueChange={(val) => void setSearchSort(val as MailSearchSort)}
+            >
+              <SelectTrigger
+                aria-label="Sort search results"
+                data-testid="mail-thread-list-search-sort"
+                className="h-6 w-auto shrink-0 gap-1 rounded-[8px] border-m3-outline-variant/80 px-2 text-[11px]"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {THREAD_LIST_SEARCH_SORT_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
         </div>
 
         <ThreadSelectionActions

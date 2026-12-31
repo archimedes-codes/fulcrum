@@ -12,7 +12,7 @@ use super::parse::{
 };
 use crate::mail::error::MailError;
 use crate::mail::provider::{SyncChangesOutcome, SyncDelta};
-use crate::mail::types::{MailIdentity, Mailbox, RawMailMessage, SearchHit};
+use crate::mail::types::{MailIdentity, MailSearchSort, Mailbox, RawMailMessage, SearchHit};
 
 const MAX_SYNC_CHANGE_PAGES: usize = 5;
 
@@ -477,6 +477,7 @@ impl JmapClient {
         &self,
         query: &str,
         mailbox_id: Option<&str>,
+        sort: MailSearchSort,
         limit: u32,
     ) -> Result<Vec<SearchHit>, MailError> {
         let acc = self.account_id()?;
@@ -485,11 +486,12 @@ impl JmapClient {
         if let Some(m) = mailbox_id {
             filter["inMailbox"] = json!(m);
         }
+        let is_ascending = matches!(sort, MailSearchSort::Oldest);
         let calls = vec![
             method(
                 "Email/query",
                 json!({"accountId": acc, "filter": filter, "limit": clamped_limit, "collapseThreads": true,
-                       "sort": [{"property": "receivedAt", "isAscending": false}]}),
+                       "sort": [{"property": "receivedAt", "isAscending": is_ascending}]}),
                 "c0",
             ),
             method(

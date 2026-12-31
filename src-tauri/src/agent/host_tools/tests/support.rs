@@ -141,6 +141,7 @@ impl MailProvider for FakeMailProvider {
         &self,
         _query: &str,
         _mailbox_id: Option<&str>,
+        _sort: crate::mail::types::MailSearchSort,
         _limit: u32,
     ) -> Result<Vec<SearchHit>, MailError> {
         Ok(self.state.lock().unwrap().search_hits.clone())

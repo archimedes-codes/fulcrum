@@ -85,6 +85,7 @@ impl MailProvider for StubProvider {
         &self,
         _q: &str,
         _mb: Option<&str>,
+        _sort: crate::mail::types::MailSearchSort,
         _l: u32,
     ) -> Result<Vec<SearchHit>, MailError> {
         Ok(vec![])

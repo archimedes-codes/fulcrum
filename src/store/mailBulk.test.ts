@@ -116,11 +116,11 @@ describe("mutateThreads", () => {
   });
 
   it("refreshes the active search results after a bulk mutation", async () => {
-    useMail.setState({ searchQuery: "roadmap", searchResults: [thread("t1")] });
+    useMail.setState({ searchQuery: "roadmap", searchSort: "oldest", searchResults: [thread("t1")] });
     const io = client();
     await mutateThreads([thread("t1")], { kind: "archive" }, io);
     expect(io.search).toHaveBeenCalledWith({
-      accountId: "acc_1", query: "roadmap", mailboxId: "mb_inbox", remote: false,
+      accountId: "acc_1", query: "roadmap", mailboxId: "mb_inbox", remote: false, sort: "oldest",
     });
     expect(useMail.getState().searchResults).toEqual([]);
   });

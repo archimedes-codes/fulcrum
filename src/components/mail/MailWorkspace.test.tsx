@@ -328,7 +328,7 @@ const DEFAULT_SETTINGS: MailSettings = {
   answerTokenLimit: 10_000,
   mailAiModel: null,
   lastTranslateLanguage: null,
-  voiceAcknowledgedHosts: [], learnOnceAiClassifier: false, waitingReminderDays: 3,
+  voiceAcknowledgedHosts: [], learnOnceAiClassifier: false, waitingReminderDays: 3, signatures: [], identitySignatureIds: {}, threadMessageOrder: "oldestFirst",
 };
 
 const OUTBOX_1: OutboxEntry = {
@@ -661,7 +661,20 @@ describe("MailWorkspace + MailSidebar", () => {
       mailboxId: null,
       remote: true,
       includeTrashAndSpam: false,
+      sort: "newest",
       limit: 25,
+    });
+
+    // Re-sorting active store search re-runs mailSearch with the selected sort.
+    await useMail.getState().runSearch("deploy", true);
+    await useMail.getState().setSearchSort("oldest");
+    expect(useMail.getState().searchSort).toBe("oldest");
+    expect(mailSearch).toHaveBeenLastCalledWith({
+      accountId: "acc_1",
+      query: "deploy",
+      mailboxId: "mb_inbox",
+      remote: true,
+      sort: "oldest",
     });
   });
 

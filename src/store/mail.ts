@@ -18,7 +18,6 @@ import {
   mailQueueSend,
   mailDeleteDraft,
   mailSaveDraft,
-  mailSearch,
   mailSyncNow,
   type DraftInput,
   type MailAccount,
@@ -27,6 +26,7 @@ import {
   type MailIdentity,
   type MailMutation,
   type MailOutboxUpdatedPayload,
+  type MailSearchSort,
   type MailSettings,
   type MailSyncUpdatedPayload,
   type MailThreadDetail,
@@ -48,6 +48,7 @@ import {
   setIfComposerUnchanged,
 } from "./mailComposerIdentity";
 import { resolveComposerIdentity } from "./mailComposerIdentityDefault";
+import { executeMailSearch } from "./mailSearchSummary";
 import { ACCOUNT_VIEW_CLEARED, planAccountLoss } from "./mailAccountLoss";
 import {
   defaultMailSettings,
@@ -184,7 +185,12 @@ export interface MailState extends MailSearchState {
   setSmartFilter: (filter: MailSmartFilter) => Promise<void>;
   loadMoreThreads: () => Promise<void>;
   selectThread: (threadId: string | null) => Promise<void>;
-  runSearch: (query: string, remote?: boolean) => Promise<void>;
+  runSearch: (
+    query: string,
+    remote?: boolean,
+    sort?: MailSearchSort,
+  ) => Promise<void>;
+  setSearchSort: (sort: MailSearchSort) => Promise<void>;
   mutateSelected: (emailIds: string[], mutation: MailMutation) => Promise<void>;
   mutateThread: (
     thread: MailThreadSummary,
@@ -243,7 +249,7 @@ export interface MailState extends MailSearchState {
    */
   settleAccountLoss: (accountId: string) => Promise<void>;
   syncNow: (accountId?: string) => Promise<void>;
-  saveSettings: (settings: MailSettingsUpdate) => Promise<void>;
+  saveSettings: (settings: MailSettingsUpdate) => Promise<boolean>;
   applySyncEvent: (payload: MailSyncUpdatedPayload) => Promise<void>;
   applyAccountStatusEvent: (payload: MailAccountStatusPayload) => void;
   applyOutboxEvent: (payload: MailOutboxUpdatedPayload) => void;
@@ -272,6 +278,8 @@ export const useMail = create<MailState>((set, get) => ({
   activeThreadId: null,
   activeThread: null,
   searchQuery: "",
+  searchRemote: false,
+  searchSort: "newest",
   searchResults: null,
   outbox: [],
   settings: null,
@@ -499,27 +507,14 @@ export const useMail = create<MailState>((set, get) => ({
     }
   },
 
-  runSearch: async (query, remote = false) => {
-    const trimmed = query.trim();
-    set({ searchQuery: query, searchRemote: remote, error: null });
-    if (!trimmed) {
-      set({ searchResults: null });
-      return;
-    }
-    const { activeAccountId, activeMailboxId } = get();
-    if (!activeAccountId) return;
-    set({ loading: true });
-    try {
-      const results = await mailSearch({
-        accountId: activeAccountId,
-        query: trimmed,
-        mailboxId: activeMailboxId,
-        remote,
-      });
-      if (get().searchQuery !== query) return;
-      set({ searchResults: results, loading: false });
-    } catch (err) {
-      set({ error: describeIpcError(err), loading: false });
+  runSearch: (query, remote = false, sort) =>
+    executeMailSearch(get, set, query, remote, sort),
+
+  setSearchSort: async (sort) => {
+    set({ searchSort: sort });
+    const { searchQuery, searchRemote, searchResults } = get();
+    if (searchResults !== null && searchQuery.trim()) {
+      await executeMailSearch(get, set, searchQuery, searchRemote, sort);
     }
   },
 
@@ -943,14 +938,13 @@ export const useMail = create<MailState>((set, get) => ({
     }
   },
 
-  saveSettings: async (update) => {
-    await saveMailSettings(
+  saveSettings: async (update) =>
+    saveMailSettings(
       update,
       () => get().settings,
       (settings) => set({ settings }),
       (error) => set({ error }),
-    );
-  },
+    ),
 
   applySyncEvent: async (payload) => {
     const { activeAccountId, activeThreadId } = get();
