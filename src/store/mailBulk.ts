@@ -5,6 +5,7 @@ import {
   mailMutateMessages,
   mailSearch,
   type MailMutation,
+  type MailMessage,
   type MailThreadSummary,
 } from "../lib/tauri";
 import { describeIpcError } from "../lib/ipcError";
@@ -12,7 +13,7 @@ import { listIsCurrent, listTokenOf, loadedRangeLimit, threadPageState } from ".
 import { useMail } from "./mail";
 import { useMailUndo } from "./mailUndo";
 import { createActionNotice, describeMutationAction } from "./mailDefaults";
-import { applyOptimisticMutation } from "./mailOptimistic";
+import { applyOptimisticMutation, markThreadReadOnView } from "./mailOptimistic";
 import { useMailSnooze } from "./mailSnooze";
 import { useMailSmartViews, applySmartViewOptimisticPatch } from "./mailSmartViews";
 
@@ -74,7 +75,8 @@ function endBulkOperation(accountIds: Iterable<string>): void {
 function applyBulkOptimisticPatches(
   threads: readonly MailThreadSummary[],
   mutation: MailMutation,
-): void {
+): { replacementThreadId: string | null } {
+  let replacementThreadId: string | null = null;
   for (const thread of threads) {
     const state = useMail.getState();
     if (state.activeAccountId !== thread.accountId) continue;
@@ -86,6 +88,7 @@ function applyBulkOptimisticPatches(
       patch.activeThreadId = smartViewPatch.replacementThreadId;
       patch.activeThread = null;
     }
+    if (patch.removedActive && patch.activeThreadId) replacementThreadId = patch.activeThreadId;
     useMail.setState({
       threads: patch.threads,
       searchResults: patch.searchResults,
@@ -93,8 +96,10 @@ function applyBulkOptimisticPatches(
       activeThreadId: patch.activeThreadId,
       activeThread: patch.activeThread,
       listVersion: state.listVersion + 1,
+      loading: false,
     });
   }
+  return { replacementThreadId };
 }
 
 async function mapWithConcurrency<T, R>(
@@ -115,17 +120,30 @@ async function mapWithConcurrency<T, R>(
 }
 
 function messageAction(
-  message: { isSeen: boolean; isFlagged: boolean; isJunk: boolean },
+  message: { accountId: string; isSeen: boolean; isFlagged: boolean; isJunk: boolean; mailboxIds: readonly string[] },
   mutation: MailMutation,
+  mailboxes: readonly { id: string; accountId: string; role: string | null }[],
 ): { mutate: boolean; inverse: MailMutation | null } {
   switch (mutation.kind) {
     case "archive":
     case "trash":
       return { mutate: true, inverse: { kind: "restoreToInbox" } };
-    case "junk":
-      return message.isJunk === mutation.junk
-        ? { mutate: false, inverse: null }
-        : { mutate: true, inverse: { kind: "junk", junk: message.isJunk } };
+    case "junk": {
+      const accountMailboxes = mailboxes.filter((mailbox) => mailbox.accountId === message.accountId);
+      const inJunk = message.mailboxIds.some((id) =>
+        accountMailboxes.some((mailbox) =>
+          mailbox.id === id && ["junk", "spam"].includes(mailbox.role?.toLowerCase() ?? ""),
+        ),
+      );
+      const alreadyInRequestedState = mutation.junk
+        ? message.isJunk && inJunk
+        : !message.isJunk && !inJunk;
+      if (alreadyInRequestedState) return { mutate: false, inverse: null };
+      return {
+        mutate: true,
+        inverse: { kind: "junk", junk: message.isJunk || inJunk },
+      };
+    }
     case "restoreToInbox":
     case "moveToMailbox":
       // These actions deliberately have no Undo in the single-row path either.
@@ -141,7 +159,7 @@ function messageAction(
   }
 }
 
-async function refresh(io: BulkMailIO, accountId: string, operation: number) {
+async function refresh(io: BulkMailIO, accountId: string, operation: number, replacementThreadId: string | null = null) {
   const state = useMail.getState();
   if (state.activeAccountId !== accountId) return;
   if (operation !== nextBulkRefresh && latestBulkRefresh.get(accountId) !== operation) return;
@@ -162,7 +180,7 @@ async function refresh(io: BulkMailIO, accountId: string, operation: number) {
       limit,
       offset: 0,
     }),
-    activeThreadId ? io.getThread(accountId, activeThreadId) : Promise.resolve(null),
+    replacementThreadId ? io.getThread(accountId, replacementThreadId) : activeThreadId ? io.getThread(accountId, activeThreadId) : Promise.resolve(null),
     searchQuery.trim() && state.searchResults !== null
       ? io.search({
           accountId,
@@ -174,20 +192,29 @@ async function refresh(io: BulkMailIO, accountId: string, operation: number) {
       : Promise.resolve(state.searchResults),
   ]);
   const latest = useMail.getState();
-  if (!listIsCurrent(token, latest) || latestBulkRefresh.get(accountId) !== operation) return;
-  const activeUnchanged = latest.activeThreadId === activeThreadId;
-  const searchUnchanged =
+  const listCurrent = listIsCurrent(token, latest) && latestBulkRefresh.get(accountId) === operation;
+  const searchCurrent = latestBulkRefresh.get(accountId) === operation &&
     latest.searchQuery === searchQuery &&
     latest.searchRemote === searchRemote &&
     latest.searchSort === searchSort;
+  if (!listCurrent && !searchCurrent) return;
+  const activeUnchanged = latest.activeThreadId === activeThreadId;
+  const replacementActive = replacementThreadId !== null && latest.activeThreadId === replacementThreadId;
   useMail.setState({
-    mailboxes,
-    threads,
-    ...threadPageState(threads, 0, limit),
-    ...(searchUnchanged ? { searchResults } : {}),
-    ...(activeUnchanged && activeThreadId ? { activeThread } : {}),
+    ...(listCurrent ? {
+      mailboxes,
+      threads,
+      ...threadPageState(threads, 0, limit),
+    } : {}),
+    ...(searchCurrent ? { searchResults } : {}),
+    ...(activeUnchanged && activeThreadId && listCurrent ? { activeThread } : {}),
+    ...(replacementActive && activeThread?.summary.id === replacementThreadId ? { activeThread } : {}),
     listVersion: latest.listVersion + 1,
+    loading: false,
   });
+  if (replacementActive && activeThread?.summary.id === replacementThreadId) {
+    markThreadReadOnView(useMail.getState, useMail.setState, accountId, replacementThreadId, activeThread);
+  }
   const smartViews = useMailSmartViews.getState();
   if (smartViews.activeSmartViewId !== null) {
     await smartViews.refreshForAccount(accountId);
@@ -197,11 +224,13 @@ async function refresh(io: BulkMailIO, accountId: string, operation: number) {
   }
 }
 
-async function refreshSafely(io: BulkMailIO, accountId: string, operation: number) {
+async function refreshSafely(io: BulkMailIO, accountId: string, operation: number, replacementThreadId: string | null = null): Promise<boolean> {
   try {
-    await refresh(io, accountId, operation);
+    await refresh(io, accountId, operation, replacementThreadId);
+    return true;
   } catch (error) {
     useMail.setState({ error: describeIpcError(error) });
+    return false;
   }
 }
 
@@ -221,19 +250,15 @@ export async function mutateThreads(
   beginBulkOperation(accountIds);
   const startingNotice = useMail.getState().actionNotice;
   const startingUndo = useMailUndo.getState().pending;
-  const originalMessages = new Map<string, readonly {
-    id: string;
-    isSeen: boolean;
-    isFlagged: boolean;
-    isJunk: boolean;
-  }[]>();
+  const operationSnapshot = useMail.getState();
+  const originalMessages = new Map<string, readonly MailMessage[]>();
   for (const thread of threads) {
     const state = useMail.getState();
     if (state.activeThread?.summary.id === thread.id) {
       originalMessages.set(thread.id, state.activeThread.messages);
     }
   }
-  applyBulkOptimisticPatches(threads, mutation);
+  const { replacementThreadId } = applyBulkOptimisticPatches(threads, mutation);
   const successful = new Map<string, SuccessfulMessage[]>();
   let failed = 0;
 
@@ -242,13 +267,16 @@ export async function mutateThreads(
       const messages: SuccessfulMessage[] = [];
       try {
         const state = useMail.getState();
-        const detail = originalMessages.has(thread.id)
+        const overlapping = (inFlightBulkOperations.get(thread.accountId) ?? 0) > 1;
+        const detail = !overlapping && originalMessages.has(thread.id)
           ? state.activeThread
           : await io.getThread(thread.accountId, thread.id);
-        const detailMessages = originalMessages.get(thread.id) ?? detail?.messages ?? [];
+        const detailMessages: readonly MailMessage[] = !overlapping && originalMessages.has(thread.id)
+          ? originalMessages.get(thread.id)!
+          : detail?.messages ?? [];
         if (detailMessages.length === 0) throw new Error("Conversation has no messages");
         for (const message of detailMessages) {
-          const action = messageAction(message, mutation);
+          const action = messageAction(message, mutation, state.mailboxes);
           if (!action.mutate) continue;
           try {
             await io.mutateMessages(thread.accountId, [message.id], mutation);
@@ -268,16 +296,38 @@ export async function mutateThreads(
 
   const succeeded = successful.size;
   const refreshOperation = claimBulkRefresh(accountIds);
-  await Promise.all([...accountIds].map((accountId) => refreshSafely(io, accountId, refreshOperation)));
+  const refreshResults = await Promise.all(
+    [...accountIds].map((accountId) => refreshSafely(io, accountId, refreshOperation, replacementThreadId)),
+  );
+  const reconciliationFailed = refreshResults.some((succeededRefresh) => !succeededRefresh);
+  if (succeeded === 0 && reconciliationFailed && operation === nextBulkOperation) {
+    const current = useMail.getState();
+    if (
+      current.activeAccountId === operationSnapshot.activeAccountId &&
+      current.activeMailboxId === operationSnapshot.activeMailboxId &&
+      current.smartFilter === operationSnapshot.smartFilter
+    ) {
+      useMail.setState({
+        threads: operationSnapshot.threads,
+        searchResults: operationSnapshot.searchResults,
+        mailboxes: operationSnapshot.mailboxes,
+        activeThreadId: operationSnapshot.activeThreadId,
+        activeThread: operationSnapshot.activeThread,
+        listVersion: current.listVersion + 1,
+        loading: false,
+      });
+    }
+  }
+  await Promise.all(refreshResults);
 
   // A newer bulk operation or a single-row action owns the notice and Undo
   // slot. Never overwrite or clear an entry the operation did not create.
   if (operation !== nextBulkOperation) return { succeeded, failed };
   const currentNotice = useMail.getState().actionNotice;
   const currentUndo = useMailUndo.getState().pending;
-  const noticeUnchanged = currentNotice === startingNotice;
-  const undoUnchanged = currentUndo === startingUndo;
-  if (!noticeUnchanged || !undoUnchanged) return { succeeded, failed };
+  const newerAction = currentNotice !== null && currentNotice.id !== startingNotice?.id;
+  const newerUndo = currentUndo !== null && currentUndo.noticeId !== startingUndo?.noticeId;
+  if (newerAction || newerUndo) return { succeeded, failed };
 
   const notice = createActionNotice(
     failed > 0

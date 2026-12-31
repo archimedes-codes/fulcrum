@@ -104,6 +104,11 @@ describe("MailThreadList conversation multi-selection", () => {
     useMailSmartViews.setState({ activeSmartViewId: "sv1", threads: ["t1", "t2"].map((id) => ({ thread: thread(id), reminder: null })) });
     renderThreads();
     fireEvent.click(row("t1"), { ctrlKey: true });
+    expect(row("t1").getAttribute("data-multi-selected")).toBe("true");
+    expect((screen.getByRole("checkbox", { name: "Select conversation t1" }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole("toolbar", { name: "1 conversations selected" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Star selected" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Mark selected as read" })).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Archive selected" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Trash selected" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Junk selected" })).toBeNull();
