@@ -56,11 +56,19 @@ pub fn sample_voice(
         }
     }
 
-    let known_signatures: Vec<String> = identities
+    let mut known_signatures: Vec<String> = identities
         .iter()
         .map(|i| i.text_signature.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect();
+    if let Ok(settings) = db.get_settings() {
+        for sig in settings.signatures {
+            let trimmed = sig.body.trim();
+            if !trimmed.is_empty() && !known_signatures.iter().any(|k| k == trimmed) {
+                known_signatures.push(trimmed.to_string());
+            }
+        }
+    }
 
     let excluded_mailboxes: HashSet<String> = db
         .list_mailboxes(account_id)

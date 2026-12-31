@@ -17,7 +17,13 @@ import {
   SettingsRow,
 } from "./primitives";
 import { mergeMailSettings } from "./AccountsSection";
+import { SignaturesCard } from "./SignaturesCard";
 import { resolveComposerIdentity } from "@/store/mailComposerIdentityDefault";
+import {
+  buildAvailableSignatures,
+  NO_SIGNATURE_VALUE,
+  resolveDefaultSignatureForIdentity,
+} from "@/lib/mailSignatures";
 
 const UNDO_SEND_OPTIONS: readonly { value: string; label: string }[] = [
   { value: "0", label: "0s" },
@@ -79,6 +85,31 @@ export default function ComposingSection(): ReactElement {
           },
     );
   };
+
+  const handleIdentitySignatureChange = (
+    identityId: string,
+    selectedValue: string,
+  ) => {
+    if (settings === null) return;
+    const storedValue =
+      selectedValue === NO_SIGNATURE_VALUE ? "" : selectedValue;
+    void saveSettings((current) =>
+      current === null
+        ? null
+        : {
+            ...current,
+            identitySignatureIds: {
+              ...(current.identitySignatureIds ?? {}),
+              [identityId]: storedValue,
+            },
+          },
+    );
+  };
+
+  const availableSignatures = useMemo(
+    () => buildAvailableSignatures(effectiveSettings, identities),
+    [effectiveSettings, identities],
+  );
 
   const effectiveDefaultIds = new Map<string, string>();
   for (const accountId of new Set(identities.map((identity) => identity.accountId))) {
@@ -149,46 +180,89 @@ export default function ComposingSection(): ReactElement {
               </MutedCaption>
             </SettingsDataRow>
           ) : (
-            identities.map((identity) => (
-              <SettingsDataRow
-                key={identity.id}
-                settingId={`composing.identity.${identity.id}`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-ui-base font-medium text-foreground">
-                      {identity.name || identity.email}
-                    </div>
-                    {identity.name ? (
-                      <div className="truncate text-ui-sm text-foreground-subtle">
-                        {identity.email}
+            identities.map((identity) => {
+              const resolvedSig = resolveDefaultSignatureForIdentity(
+                identity.id,
+                identities,
+                effectiveSettings,
+              );
+              const sigSelectValue = resolvedSig?.id ?? NO_SIGNATURE_VALUE;
+              return (
+                <SettingsDataRow
+                  key={identity.id}
+                  settingId={`composing.identity.${identity.id}`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-ui-base font-medium text-foreground">
+                        {identity.name || identity.email}
                       </div>
-                    ) : null}
+                      {identity.name ? (
+                        <div className="truncate text-ui-sm text-foreground-subtle">
+                          {identity.email}
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      {availableSignatures.length > 0 ? (
+                        <Select
+                          value={sigSelectValue}
+                          disabled={settings === null}
+                          onValueChange={(val) =>
+                            handleIdentitySignatureChange(identity.id, val)
+                          }
+                        >
+                          <SelectTrigger
+                            aria-label={`Default signature for ${identity.email}`}
+                            data-testid={`identity-signature-select-${identity.id}`}
+                            className="h-7 w-44 text-ui-xs"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={NO_SIGNATURE_VALUE}>
+                              No signature
+                            </SelectItem>
+                            {availableSignatures.map((sig) => (
+                              <SelectItem key={sig.id} value={sig.id}>
+                                {sig.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : null}
+                      {effectiveDefaultIds.get(identity.accountId) ===
+                      identity.id ? (
+                        <SettingsBadge>Default</SettingsBadge>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={settings === null}
+                          aria-label={`Make ${identity.email} default`}
+                          onClick={() =>
+                            handleMakeDefault(identity.accountId, identity.id)
+                          }
+                        >
+                          Make default
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {effectiveDefaultIds.get(identity.accountId) === identity.id ? (
-                      <SettingsBadge>Default</SettingsBadge>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="xs"
-                        disabled={settings === null}
-                        aria-label={`Make ${identity.email} default`}
-                        onClick={() =>
-                          handleMakeDefault(identity.accountId, identity.id)
-                        }
-                      >
-                        Make default
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </SettingsDataRow>
-            ))
+                </SettingsDataRow>
+              );
+            })
           )}
         </SettingsGroupCard>
       </div>
+
+      <SignaturesCard
+        settings={settings}
+        effectiveSettings={effectiveSettings}
+        identities={identities}
+        onSaveSettings={(updater) => void saveSettings(updater)}
+      />
     </div>
   );
 }

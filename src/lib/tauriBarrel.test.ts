@@ -305,8 +305,10 @@ const TAURI_PUBLIC_API = [
   "MailNotificationAction",
   "MailOutboxUpdatedPayload",
   "MailPreviewAction",
+  "MailSearchSort",
   "MailSessionRecord",
   "MailSettings",
+  "MailSignature",
   "MailSnoozeEntry",
   "MailSpaceLink",
   "MailSpaceLinkSource",
@@ -314,6 +316,7 @@ const TAURI_PUBLIC_API = [
   "MailSwipeAction",
   "MailSyncUpdatedPayload",
   "MailThreadDetail",
+  "MailThreadMessageOrder",
   "MailThreadSummary",
   "Mailbox",
   "McpServerEntry",
@@ -1297,12 +1300,15 @@ describe("the scanner actually reads the tree", () => {
     // the same IPC seam as the rest of the store suite. It spreads importActual too,
     // so the importActual subset moves 55 -> 56; it adds no IPC wrapper or wire type,
     // and both pinned API lists below stay unchanged.
-    expect(mockers).toHaveLength(58);
+    // 58 -> 59 for signatures & search sort: the new
+    // `src/components/settings/ComposingSection.test.tsx` mocks `@/lib/tauri`
+    // with `vi.importActual`, moving the importActual subset 56 -> 57.
+    expect(mockers).toHaveLength(59);
     expect(
       mockers.filter((f) =>
         /vi\.importActual/.test(sweep.listed(f) ?? ""),
       ).length,
-    ).toBe(56);
+    ).toBe(57);
   });
 });
 

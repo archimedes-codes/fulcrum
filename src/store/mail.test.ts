@@ -212,7 +212,7 @@ const DEFAULT_SETTINGS: MailSettings = {
   answerTokenLimit: 10_000,
   mailAiModel: null,
   lastTranslateLanguage: null,
-  voiceAcknowledgedHosts: [], learnOnceAiClassifier: false, waitingReminderDays: 3,
+  voiceAcknowledgedHosts: [], learnOnceAiClassifier: false, waitingReminderDays: 3, signatures: [], identitySignatureIds: {}, threadMessageOrder: "oldestFirst",
 };
 
 const OUTBOX_1: OutboxEntry = {
@@ -402,6 +402,7 @@ describe("useMail store", () => {
       query: "roadmap",
       mailboxId: "mb_inbox",
       remote: true,
+      sort: "newest",
     });
 
     await useMail.getState().selectMailbox("mb_archive");

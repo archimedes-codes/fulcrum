@@ -261,6 +261,16 @@ export type MailSwipeAction =
 
 export type MailMarkReadMode = "immediately" | "after2s" | "manually";
 
+export type MailSearchSort = "newest" | "oldest" | "relevance";
+
+export type MailThreadMessageOrder = "oldestFirst" | "newestFirst";
+
+export interface MailSignature {
+  id: string;
+  name: string;
+  body: string;
+}
+
 export interface MailSnoozeEntry {
   accountId: string;
   threadId: string;
@@ -297,6 +307,9 @@ export interface MailSettings {
   voiceAcknowledgedHosts: string[];
   learnOnceAiClassifier: boolean;
   waitingReminderDays: number;
+  signatures: MailSignature[];
+  identitySignatureIds: Record<string, string>;
+  threadMessageOrder: MailThreadMessageOrder;
 }
 
 export interface DownloadedAttachment {

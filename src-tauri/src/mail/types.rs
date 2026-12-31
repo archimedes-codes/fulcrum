@@ -359,6 +359,54 @@ pub enum MailSwipeAction {
     Junk,
 }
 
+/// Display order for messages inside an opened thread.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MailThreadMessageOrder {
+    #[default]
+    OldestFirst,
+    NewestFirst,
+}
+
+/// Sort order for mail search results.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MailSearchSort {
+    #[default]
+    Newest,
+    Oldest,
+    Relevance,
+}
+
+impl MailSearchSort {
+    /// Applies date ordering in-place after merging local and remote hits.
+    /// `Relevance` preserves the local BM25 ranking ahead of remote hits.
+    pub fn sort_summaries(self, threads: &mut [MailThreadSummary]) {
+        match self {
+            Self::Newest => threads.sort_by(|a, b| {
+                b.last_received_at
+                    .cmp(&a.last_received_at)
+                    .then_with(|| a.id.cmp(&b.id))
+            }),
+            Self::Oldest => threads.sort_by(|a, b| {
+                a.last_received_at
+                    .cmp(&b.last_received_at)
+                    .then_with(|| a.id.cmp(&b.id))
+            }),
+            Self::Relevance => {}
+        }
+    }
+}
+
+/// User-defined named email signature stored in `mail_settings`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MailSignature {
+    pub id: String,
+    pub name: String,
+    pub body: String,
+}
+
 /// Timing policy for automatically marking an opened thread as read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -532,6 +580,17 @@ pub struct MailSettings {
     /// Default wait window in days for outgoing `is:waiting` reminders (clamped 1..=30).
     #[serde(default = "default_waiting_reminder_days")]
     pub waiting_reminder_days: u32,
+    /// User-defined named email signatures available in the composer.
+    #[serde(default)]
+    pub signatures: Vec<MailSignature>,
+    /// Default signature ID mapped per sender identity ID (`identity_id -> signature_id`).
+    /// An empty string explicitly disables signatures for that identity (overriding any
+    /// synced provider signature); an absent key falls back to the synced provider signature.
+    #[serde(default)]
+    pub identity_signature_ids: HashMap<String, String>,
+    /// Display order for messages inside an opened thread (`oldestFirst` or `newestFirst`).
+    #[serde(default)]
+    pub thread_message_order: MailThreadMessageOrder,
 }
 
 impl Default for MailSettings {
@@ -562,6 +621,9 @@ impl Default for MailSettings {
             learn_once_ai_classifier: false,
             default_identity_ids: HashMap::new(),
             waiting_reminder_days: DEFAULT_WAITING_REMINDER_DAYS,
+            signatures: Vec::new(),
+            identity_signature_ids: HashMap::new(),
+            thread_message_order: MailThreadMessageOrder::default(),
         }
     }
 }

@@ -8,11 +8,30 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { mailSearch, type EmailAddress, type MailThreadSummary } from "../../lib/tauri";
+import {
+  mailSearch,
+  type EmailAddress,
+  type MailSearchSort,
+  type MailThreadSummary,
+} from "../../lib/tauri";
 import { useMail } from "../../store/mail";
 import { cn } from "../lib/utils";
 import { MutedCaption } from "../MutedCaption";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
 import { SenderAvatar } from "./SenderAvatar";
+
+const SEARCH_SORT_OPTIONS: readonly { value: MailSearchSort; label: string }[] =
+  [
+    { value: "newest", label: "Newest first" },
+    { value: "oldest", label: "Oldest first" },
+    { value: "relevance", label: "Relevance" },
+  ];
 
 export const OPEN_MAIL_SEARCH_EVENT = "fulcrum:open-mail-search";
 
@@ -82,6 +101,7 @@ export default function MailSearchModal() {
   const [query, setQuery] = useState("");
   const [includeTrashAndSpam, setIncludeTrashAndSpam] = useState(false);
   const [remote, setRemote] = useState(false);
+  const [sort, setSort] = useState<MailSearchSort>("newest");
   const [results, setResults] = useState<MailThreadSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -113,6 +133,7 @@ export default function MailSearchModal() {
       rawQuery: string,
       useRemote: boolean,
       withTrashAndSpam: boolean,
+      searchSort: MailSearchSort,
     ) => {
       const trimmed = rawQuery.trim();
       if (!activeAccountId || !trimmed) {
@@ -130,6 +151,7 @@ export default function MailSearchModal() {
           mailboxId: null,
           remote: useRemote,
           includeTrashAndSpam: withTrashAndSpam,
+          sort: searchSort,
           limit: 25,
         });
         if (reqSeqRef.current !== seq) return;
@@ -158,10 +180,10 @@ export default function MailSearchModal() {
       return;
     }
     const timer = window.setTimeout(() => {
-      void executeSearch(trimmed, remote, includeTrashAndSpam);
+      void executeSearch(trimmed, remote, includeTrashAndSpam, sort);
     }, 140);
     return () => window.clearTimeout(timer);
-  }, [open, query, remote, includeTrashAndSpam, executeSearch]);
+  }, [open, query, remote, includeTrashAndSpam, sort, executeSearch]);
 
   const insertTip = (tip: SearchTip) => {
     setQuery((prev) => {
@@ -213,14 +235,14 @@ export default function MailSearchModal() {
       }
       if (event.shiftKey) {
         setOpen(false);
-        void runSearch(query, remote);
+        void runSearch(query, remote, sort);
         return;
       }
       const chosen = results[selectedIndex];
       if (chosen) {
         openThreadResult(chosen);
       } else {
-        void executeSearch(query, remote, includeTrashAndSpam);
+        void executeSearch(query, remote, includeTrashAndSpam, sort);
       }
     }
   };
@@ -243,7 +265,7 @@ export default function MailSearchModal() {
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void executeSearch(query, remote, includeTrashAndSpam);
+            void executeSearch(query, remote, includeTrashAndSpam, sort);
           }}
           className="flex items-center gap-2 border-b border-m3-outline-variant/70 px-4 py-3"
         >
@@ -355,9 +377,30 @@ export default function MailSearchModal() {
             </div>
           ) : (
             <div className="flex flex-col gap-0.5">
-              <MutedCaption className="px-3 pb-1 pt-0.5 text-[11px] font-semibold uppercase tracking-wider text-foreground-subtlest">
-                {results.length} result{results.length === 1 ? "" : "s"}
-              </MutedCaption>
+              <div className="flex items-center justify-between gap-2 px-3 pb-1 pt-0.5">
+                <MutedCaption className="text-[11px] font-semibold uppercase tracking-wider text-foreground-subtlest">
+                  {results.length} result{results.length === 1 ? "" : "s"}
+                </MutedCaption>
+                <Select
+                  value={sort}
+                  onValueChange={(val) => setSort(val as MailSearchSort)}
+                >
+                  <SelectTrigger
+                    aria-label="Sort search results"
+                    data-testid="mail-search-sort"
+                    className="h-7 w-auto gap-1.5 rounded-full border-m3-outline-variant/80 px-2.5 text-ui-xs"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SEARCH_SORT_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               {results.map((thread, index) => {
                 const active = index === selectedIndex;
                 const unread = thread.unreadCount > 0;

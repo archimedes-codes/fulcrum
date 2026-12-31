@@ -7,8 +7,8 @@ use tauri::State;
 use crate::mail::error::MailError;
 use crate::mail::service::DownloadedAttachment;
 use crate::mail::types::{
-    DraftAttachment, DraftInput, MailMutation, MailThreadDetail, MailThreadSummary, Mailbox,
-    OutboxEntry, SavedDraft, SmartCategory,
+    DraftAttachment, DraftInput, MailMutation, MailSearchSort, MailThreadDetail, MailThreadSummary,
+    Mailbox, OutboxEntry, SavedDraft, SmartCategory,
 };
 use crate::mail::MailService;
 
@@ -66,9 +66,13 @@ pub(crate) async fn mail_search_inner(
     remote: Option<bool>,
     limit: Option<u32>,
 ) -> Result<Vec<MailThreadSummary>, MailError> {
-    mail_search_filtered_inner(service, account_id, query, mailbox_id, remote, None, limit).await
+    mail_search_filtered_inner(
+        service, account_id, query, mailbox_id, remote, None, None, limit,
+    )
+    .await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn mail_search_filtered_inner(
     service: &MailService,
     account_id: &str,
@@ -76,6 +80,7 @@ pub(crate) async fn mail_search_filtered_inner(
     mailbox_id: Option<&str>,
     remote: Option<bool>,
     include_trash_and_spam: Option<bool>,
+    sort: Option<MailSearchSort>,
     limit: Option<u32>,
 ) -> Result<Vec<MailThreadSummary>, MailError> {
     let clamped_limit = limit
@@ -89,6 +94,7 @@ pub(crate) async fn mail_search_filtered_inner(
             false,
             include_trash_and_spam.unwrap_or(true),
             remote.unwrap_or(false),
+            sort.unwrap_or_default(),
             clamped_limit,
         )
         .await
@@ -230,6 +236,7 @@ pub async fn mail_get_thread(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn mail_search(
     service: State<'_, Arc<MailService>>,
     account_id: String,
@@ -237,6 +244,7 @@ pub async fn mail_search(
     mailbox_id: Option<String>,
     remote: Option<bool>,
     include_trash_and_spam: Option<bool>,
+    sort: Option<MailSearchSort>,
     limit: Option<u32>,
 ) -> Result<Vec<MailThreadSummary>, MailError> {
     mail_search_filtered_inner(
@@ -246,6 +254,7 @@ pub async fn mail_search(
         mailbox_id.as_deref(),
         remote,
         include_trash_and_spam,
+        sort,
         limit,
     )
     .await

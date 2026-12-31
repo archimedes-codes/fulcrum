@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ImageOff } from "lucide-react";
 import {
   extractLinksFromHtml,
@@ -22,6 +22,8 @@ export interface SafeEmailHtmlProps {
   autoLoadRemoteImages?: boolean;
   /** Called when the user loads remote images for a known sender domain so future messages remember it. */
   onAllowRemoteImagesDomain?: (domain: string) => void;
+  /** Optional action controls rendered right-aligned on the links inspector row. */
+  headerActions?: ReactNode;
 }
 
 interface LinkHotspot {
@@ -147,6 +149,7 @@ export default function SafeEmailHtml({
   senderDomain,
   autoLoadRemoteImages = false,
   onAllowRemoteImagesDomain,
+  headerActions,
 }: SafeEmailHtmlProps) {
   const [remoteLoaded, setRemoteLoaded] = useState(false);
   const [linkHotspots, setLinkHotspots] = useState<LinkHotspot[]>([]);
@@ -323,6 +326,7 @@ export default function SafeEmailHtml({
         onToggleOpen={() => setShowLinks((v) => !v)}
         onOpenLink={(href) => onOpenLinkRef.current(href)}
         onHighlightHref={setHighlightedHref}
+        trailingActions={headerActions}
       />
 
       <div ref={frameWrapRef} className="relative w-full">

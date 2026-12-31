@@ -1,8 +1,61 @@
-import type {
-  Mailbox,
-  MailMutation,
-  MailThreadSummary,
+import { describeIpcError } from "@/lib/ipcError";
+import {
+  mailSearch,
+  type Mailbox,
+  type MailMutation,
+  type MailSearchSort,
+  type MailThreadSummary,
 } from "../lib/tauri";
+
+export interface MailSearchStoreSlice {
+  activeAccountId: string | null;
+  activeMailboxId: string | null;
+  searchQuery: string;
+  searchRemote: boolean;
+  searchSort: MailSearchSort;
+  searchResults: MailThreadSummary[] | null;
+  loading: boolean;
+  error: string | null;
+}
+
+export async function executeMailSearch(
+  get: () => MailSearchStoreSlice,
+  set: (partial: Partial<MailSearchStoreSlice>) => void,
+  query: string,
+  remote: boolean,
+  sort?: MailSearchSort,
+): Promise<void> {
+  const trimmed = query.trim();
+  const effectiveSort = sort ?? get().searchSort;
+  set({
+    searchQuery: query,
+    searchRemote: remote,
+    searchSort: effectiveSort,
+    error: null,
+  });
+  if (!trimmed) {
+    set({ searchResults: null });
+    return;
+  }
+  const { activeAccountId, activeMailboxId } = get();
+  if (!activeAccountId) return;
+  set({ loading: true });
+  try {
+    const results = await mailSearch({
+      accountId: activeAccountId,
+      query: trimmed,
+      mailboxId: activeMailboxId,
+      remote,
+      sort: effectiveSort,
+    });
+    if (get().searchQuery !== query || get().searchSort !== effectiveSort) {
+      return;
+    }
+    set({ searchResults: results, loading: false });
+  } catch (err) {
+    set({ error: describeIpcError(err), loading: false });
+  }
+}
 
 export function updateSummary(
   summary: MailThreadSummary,

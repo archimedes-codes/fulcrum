@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
+  ArrowUpDown,
   BellOff,
   ChevronDown,
   ChevronRight,
@@ -25,7 +26,7 @@ import { replyThreadHeaders } from "../../lib/replyThreadHeaders";
 import { useMail, draftSeedFromMessage } from "../../store/mail";
 import { useMailSmartViews } from "../../store/mailSmartViews";
 import { useMailSnooze } from "../../store/mailSnooze";
-import { senderDomainOf } from "../../store/mailOptimistic";
+import { defaultMailSettings, senderDomainOf } from "../../store/mailOptimistic";
 import { ReadingTriageActions } from "./ReadingTriageActions";
 import { readingMailActions } from "./mailReadingActions";
 import {
@@ -51,7 +52,9 @@ import SafeEmailHtml from "./SafeEmailHtml";
 import { SenderAvatar } from "./SenderAvatar";
 import {
   buildForwardSubject,
+  buildQuotedReplyText,
   buildReplySubject,
+  extractMessagePlainText,
   formatAddressList,
   formatFileSize,
   headerAuthenticityConfirmed,
@@ -61,10 +64,12 @@ function PlainTextBody({
   text,
   senderDomain,
   onOpenLink,
+  headerActions,
 }: {
   text: string;
   senderDomain?: string | null;
   onOpenLink: (href: string) => void;
+  headerActions?: ReactNode;
 }) {
   const [hoveredLink, setHoveredLink] = useState<InspectedEmailLink | null>(
     null,
@@ -103,6 +108,7 @@ function PlainTextBody({
         onToggleOpen={() => setShowLinks((v) => !v)}
         onOpenLink={onOpenLink}
         onHighlightHref={setHighlightedHref}
+        trailingActions={headerActions}
       />
       <pre
         data-testid="mail-plain-text-body"
@@ -164,10 +170,16 @@ function MessageCard({
   message,
   expanded,
   onToggleExpand,
+  onReply,
+  onForward,
+  onEditDraft,
 }: {
   message: MailMessage;
   expanded: boolean;
   onToggleExpand: () => void;
+  onReply: (message: MailMessage, all: boolean) => void;
+  onForward: (message: MailMessage) => void;
+  onEditDraft: (message: MailMessage) => void;
 }) {
   const [showDetails, setShowDetails] = useState(false);
   const [downloadingBlob, setDownloadingBlob] = useState<string | null>(null);
@@ -385,27 +397,85 @@ function MessageCard({
       ) : null}
 
       <div className="min-w-0">
-        {message.htmlBodySanitized ? (
-          <SafeEmailHtml
-            key={message.id}
-            html={message.htmlBodySanitized}
-            hasRemoteImages={message.hasRemoteImages}
-            senderDomain={senderDomain}
-            autoLoadRemoteImages={
-              remoteImagesEnabledByDefault === true || domainAllowed
-            }
-            onAllowRemoteImagesDomain={(domain) =>
-              void useMail.getState().allowRemoteImagesDomain(domain)
-            }
-            onOpenLink={(href) => void externalOpen(href)}
-          />
-        ) : (
-          <PlainTextBody
-            text={message.textBody ?? message.preview}
-            senderDomain={senderDomain}
-            onOpenLink={(href) => void externalOpen(href)}
-          />
-        )}
+        {(() => {
+          const replyActions = (
+            <div
+              data-testid="mail-reply-actions"
+              className="flex flex-wrap items-center gap-0.5"
+            >
+              {message.isDraft ? (
+                <Button
+                  type="button"
+                  variant="tonal"
+                  size="xs"
+                  data-testid="mail-edit-draft"
+                  onClick={() => onEditDraft(message)}
+                  className="rounded-l-full rounded-r-[6px] bg-m3-primary-container font-semibold text-m3-on-primary-container hover:brightness-105"
+                >
+                  <Pencil className="size-3" />
+                  Edit draft
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant={message.isDraft ? "secondary" : "tonal"}
+                size="xs"
+                onClick={() => onReply(message, false)}
+                className={cn(
+                  message.isDraft
+                    ? "rounded-[6px] bg-m3-surface-high text-foreground hover:bg-hover"
+                    : "rounded-l-full rounded-r-[6px] bg-m3-primary-container font-semibold text-m3-on-primary-container hover:brightness-105",
+                )}
+              >
+                <Reply className="size-3" />
+                Reply
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                onClick={() => onReply(message, true)}
+                className="rounded-[6px] bg-m3-surface-high text-foreground hover:bg-hover"
+              >
+                <ReplyAll className="size-3" />
+                Reply All
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                onClick={() => onForward(message)}
+                className="rounded-l-[6px] rounded-r-full bg-m3-surface-high text-foreground hover:bg-hover"
+              >
+                <Forward className="size-3" />
+                Forward
+              </Button>
+            </div>
+          );
+          return message.htmlBodySanitized ? (
+            <SafeEmailHtml
+              key={message.id}
+              html={message.htmlBodySanitized}
+              hasRemoteImages={message.hasRemoteImages}
+              senderDomain={senderDomain}
+              autoLoadRemoteImages={
+                remoteImagesEnabledByDefault === true || domainAllowed
+              }
+              onAllowRemoteImagesDomain={(domain) =>
+                void useMail.getState().allowRemoteImagesDomain(domain)
+              }
+              onOpenLink={(href) => void externalOpen(href)}
+              headerActions={replyActions}
+            />
+          ) : (
+            <PlainTextBody
+              text={message.textBody ?? message.preview}
+              senderDomain={senderDomain}
+              onOpenLink={(href) => void externalOpen(href)}
+              headerActions={replyActions}
+            />
+          );
+        })()}
       </div>
     </article>
   );
@@ -423,6 +493,8 @@ export default function MailReadingPane() {
   const mutateSelected = useMail((s) => s.mutateSelected);
   const openComposer = useMail((s) => s.openComposer);
   const editDraft = useMail((s) => s.editDraft);
+  const settings = useMail((s) => s.settings);
+  const saveSettings = useMail((s) => s.saveSettings);
   const snoozes = useMailSnooze((s) => s.snoozes);
   const snoozedViewActive = useMailSnooze((s) => s.snoozedViewActive);
   const snoozeThread = useMailSnooze((s) => s.snoozeThread);
@@ -513,48 +585,57 @@ export default function MailReadingPane() {
     messages[0]?.from[0]?.email ??
     summary.participants[0]?.email ??
     null;
-  const { latest, isDraftThread } = actions;
-  // A thread whose newest message is a draft IS a draft the user wrote, not a
-  // message they received. `MailMessage.isDraft` has been on the wire since the
-  // first commit and was read by nothing, which is why the Drafts mailbox looked
-  // exactly like the Inbox and offered Reply — the wrong verb for a message that
-  // already exists and just needs finishing.
+  const handleEditDraftMessage = (target: MailMessage) => {
+    void editDraft(draftSeedFromMessage(target));
+  };
 
-  const handleReply = (all: boolean) => {
-    if (!latest) return;
+  const handleReplyMessage = (target: MailMessage, all: boolean) => {
     // Reply on a draft means "keep writing it", not "answer it". Answering your own
     // draft composed a SECOND message (`inReplyTo: draft.id`, no `draftId`), whose
     // autosave minted a second draft and orphaned the first.
-    if (latest.isDraft) {
-      void editDraft(draftSeedFromMessage(latest));
+    if (target.isDraft) {
+      void editDraft(draftSeedFromMessage(target));
       return;
     }
-    const to = latest.replyTo.length > 0 ? latest.replyTo : latest.from;
+    const to = target.replyTo.length > 0 ? target.replyTo : target.from;
     const cc = all
-      ? [...latest.to, ...latest.cc].filter(
+      ? [...target.to, ...target.cc].filter(
           (addr) => !to.some((t) => t.email === addr.email),
         )
       : [];
     openComposer({
-      accountId: latest.accountId,
-      threadId: latest.threadId,
-      ...replyThreadHeaders(latest),
+      accountId: target.accountId,
+      threadId: target.threadId,
+      ...replyThreadHeaders(target),
       to,
       cc,
-      subject: buildReplySubject(latest.subject),
+      subject: buildReplySubject(target.subject),
+      textBody: buildQuotedReplyText(target),
     });
   };
 
-  const handleForward = () => {
-    if (!latest) return;
-    const quoted = latest.textBody ?? latest.preview;
+  const handleForwardMessage = (target: MailMessage) => {
+    const quoted = extractMessagePlainText(target);
     openComposer({
-      accountId: latest.accountId,
+      accountId: target.accountId,
       threadId: null,
       to: [],
-      subject: buildForwardSubject(latest.subject),
-      textBody: `\n\n---------- Forwarded message ----------\nFrom: ${formatAddressList(latest.from)}\nSubject: ${latest.subject}\n\n${quoted}`,
+      subject: buildForwardSubject(target.subject),
+      textBody: `\n\n---------- Forwarded message ----------\nFrom: ${formatAddressList(target.from)}\nSubject: ${target.subject}\n\n${quoted}`,
     });
+  };
+
+  const threadMessageOrder = settings?.threadMessageOrder ?? "oldestFirst";
+  const orderedMessages =
+    threadMessageOrder === "newestFirst" ? [...messages].reverse() : messages;
+
+  const handleToggleThreadOrder = () => {
+    const nextOrder =
+      threadMessageOrder === "newestFirst" ? "oldestFirst" : "newestFirst";
+    void saveSettings((current) => ({
+      ...(current ?? defaultMailSettings()),
+      threadMessageOrder: nextOrder,
+    }));
   };
 
   return (
@@ -562,7 +643,7 @@ export default function MailReadingPane() {
       data-testid="mail-reading-pane"
       className="m-1 flex min-w-0 flex-1 flex-col overflow-hidden rounded-[20px] bg-chat"
     >
-      {/* Single clean M3 action bar: borderless triage pills (left) + connected reply group (right) */}
+      {/* Single clean M3 action bar: borderless thread triage pills + message order toggle */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-m3-outline-variant/70 px-5 py-2.5">
         <ReadingTriageActions
           summary={summary}
@@ -572,64 +653,26 @@ export default function MailReadingPane() {
           snoozeThread={snoozeThread}
           unsnoozeThread={unsnoozeThread}
         />
-
-        {/* M3 Connected Button Group: outer pill ends, 6px inner seams, primary tonal emphasis on lead verb; wraps cleanly when the reading pane is narrow */}
-        <div
-          data-testid="mail-reply-actions"
-          className="flex flex-wrap items-center gap-0.5"
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          data-testid="mail-thread-order-toggle"
+          onClick={handleToggleThreadOrder}
+          title={
+            threadMessageOrder === "newestFirst"
+              ? "Showing newest message first (click for oldest first)"
+              : "Showing oldest message first (click for newest first)"
+          }
+          className="gap-1.5 text-foreground-subtle hover:text-foreground"
         >
-          {isDraftThread ? (
-            // The draft is already on the server, so the affordance that matters is
-            // CONTINUING it. The Reply buttons below stay and delegate to the same
-            // action, so the shortcut a user reaches for by habit cannot duplicate.
-            <Button
-              type="button"
-              variant="tonal"
-              size="sm"
-              data-testid="mail-edit-draft"
-              onClick={() => latest && void editDraft(draftSeedFromMessage(latest))}
-              className="rounded-l-full rounded-r-[6px] bg-m3-primary-container font-semibold text-m3-on-primary-container hover:brightness-105"
-            >
-              <Pencil className="size-3.5" />
-              Edit draft
-            </Button>
-          ) : null}
-
-          <Button
-            type="button"
-            variant={isDraftThread ? "secondary" : "tonal"}
-            size="sm"
-            onClick={() => handleReply(false)}
-            className={cn(
-              isDraftThread
-                ? "rounded-[6px] bg-m3-surface-high text-foreground hover:bg-hover"
-                : "rounded-l-full rounded-r-[6px] bg-m3-primary-container font-semibold text-m3-on-primary-container hover:brightness-105",
-            )}
-          >
-            <Reply className="size-3.5" />
-            Reply
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => handleReply(true)}
-            className="rounded-[6px] bg-m3-surface-high text-foreground hover:bg-hover"
-          >
-            <ReplyAll className="size-3.5" />
-            Reply All
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={handleForward}
-            className="rounded-l-[6px] rounded-r-full bg-m3-surface-high text-foreground hover:bg-hover"
-          >
-            <Forward className="size-3.5" />
-            Forward
-          </Button>
-        </div>
+          <ArrowUpDown className="size-3.5" />
+          <span>
+            {threadMessageOrder === "newestFirst"
+              ? "Newest first"
+              : "Oldest first"}
+          </span>
+        </Button>
       </div>
 
       {error ? (
@@ -671,12 +714,15 @@ export default function MailReadingPane() {
             <MailAiBar />
           </div>
         </div>
-        {messages.map((msg) => (
+        {orderedMessages.map((msg) => (
           <MessageCard
             key={msg.id}
             message={msg}
             expanded={expandedIds.has(msg.id)}
             onToggleExpand={() => toggleExpanded(msg.id)}
+            onReply={handleReplyMessage}
+            onForward={handleForwardMessage}
+            onEditDraft={handleEditDraftMessage}
           />
         ))}
       </div>

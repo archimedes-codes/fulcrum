@@ -22,6 +22,7 @@ use crate::mail::types::{
 };
 
 mod outbox;
+mod search_sort_and_signatures;
 mod smart_views;
 
 fn seed_account(db: &MailDb, id: &str) {
