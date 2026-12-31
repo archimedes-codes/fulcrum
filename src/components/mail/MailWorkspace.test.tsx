@@ -610,8 +610,10 @@ describe("MailWorkspace + MailSidebar", () => {
     expect(within(latestCard).getByText(/dave@example\.com/i)).toBeTruthy();
     expect(within(latestCard).getByText(/SPF.*pass/i)).toBeTruthy();
 
-    // Download attachment chip calls mailDownloadAttachment and externalOpen
-    fireEvent.click(screen.getByRole("button", { name: /roadmap\.pdf/i }));
+    // The explicit right-side download button calls mailDownloadAttachment and externalOpen
+    fireEvent.click(
+      screen.getByRole("button", { name: "Download roadmap.pdf" }),
+    );
     await flushMicrotasks();
     expect(mailDownloadAttachment).toHaveBeenCalledWith(
       "acc_1",

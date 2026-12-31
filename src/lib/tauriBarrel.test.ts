@@ -1303,12 +1303,16 @@ describe("the scanner actually reads the tree", () => {
     // 58 -> 59 for signatures & search sort: the new
     // `src/components/settings/ComposingSection.test.tsx` mocks `@/lib/tauri`
     // with `vi.importActual`, moving the importActual subset 56 -> 57.
-    expect(mockers).toHaveLength(59);
+    // 59 -> 60 for attachment selection and downloads: the new
+    // `src/components/mail/MailAttachments.test.tsx` mocks `@/lib/tauri` with
+    // `vi.importActual` to pin single and bulk downloads over stubbed IPC.
+    // Its importActual subset moves 57 -> 58; the barrel API is unchanged.
+    expect(mockers).toHaveLength(60);
     expect(
       mockers.filter((f) =>
         /vi\.importActual/.test(sweep.listed(f) ?? ""),
       ).length,
-    ).toBe(57);
+    ).toBe(58);
   });
 });
 
