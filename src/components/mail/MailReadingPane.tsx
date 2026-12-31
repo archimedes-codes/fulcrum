@@ -5,7 +5,6 @@ import {
   BellOff,
   ChevronDown,
   ChevronRight,
-  Download,
   Forward,
   Info,
   Mail,
@@ -18,8 +17,6 @@ import {
 } from "lucide-react";
 import {
   externalOpen,
-  mailDownloadAttachment,
-  type MailAttachment,
   type MailMessage,
 } from "../../lib/tauri";
 import { replyThreadHeaders } from "../../lib/replyThreadHeaders";
@@ -47,6 +44,7 @@ import {
   EmailLinksInspector,
 } from "./EmailLinkSafetyBar";
 import CategoryPickerChip from "./CategoryPickerChip";
+import MailAttachments from "./MailAttachments";
 import MailAiBar from "./MailAiBar";
 import SafeEmailHtml from "./SafeEmailHtml";
 import { SenderAvatar } from "./SenderAvatar";
@@ -56,7 +54,6 @@ import {
   buildReplySubject,
   extractMessagePlainText,
   formatAddressList,
-  formatFileSize,
   headerAuthenticityConfirmed,
   resolveReplyRecipients,
 } from "./mailReadingHelpers";
@@ -183,7 +180,6 @@ function MessageCard({
   onEditDraft: (message: MailMessage) => void;
 }) {
   const [showDetails, setShowDetails] = useState(false);
-  const [downloadingBlob, setDownloadingBlob] = useState<string | null>(null);
   const allowedDomains = useMail((s) => s.settings?.remoteImageAllowedDomains);
   const remoteImagesEnabledByDefault = useMail(
     (s) => s.settings?.remoteImagesEnabledByDefault,
@@ -209,20 +205,6 @@ function MessageCard({
   );
   const senderLabel =
     message.from[0]?.name?.trim() || message.from[0]?.email || "Unknown";
-
-  const handleDownload = async (attachment: MailAttachment) => {
-    setDownloadingBlob(attachment.blobId);
-    try {
-      const downloaded = await mailDownloadAttachment(
-        message.accountId,
-        attachment.blobId,
-        attachment.name ?? attachment.blobId,
-      );
-      await externalOpen(downloaded.filePath);
-    } finally {
-      setDownloadingBlob(null);
-    }
-  };
 
   if (!expanded) {
     return (
@@ -378,24 +360,10 @@ function MessageCard({
         </div>
       ) : null}
 
-      {message.attachments.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5">
-          {message.attachments.map((att) => (
-            <Chip
-              key={att.blobId}
-              variant="assist"
-              disabled={downloadingBlob === att.blobId}
-              onClick={() => void handleDownload(att)}
-            >
-              <Download className="size-3 text-foreground-subtle" />
-              <span>{att.name || att.blobId}</span>
-              <MutedCaption className="m3-tabular">
-                ({formatFileSize(att.size)})
-              </MutedCaption>
-            </Chip>
-          ))}
-        </div>
-      ) : null}
+      <MailAttachments
+        accountId={message.accountId}
+        attachments={message.attachments}
+      />
 
       <div className="min-w-0">
         {(() => {
