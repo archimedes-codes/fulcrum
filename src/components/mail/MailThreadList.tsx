@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Bell, Clock, Paperclip, Star, X } from "lucide-react";
 import { replyThreadHeaders } from "../../lib/replyThreadHeaders";
 import { sameMailMutation, type MailboxActionContext } from "../../lib/mailActions";
@@ -61,6 +61,9 @@ import SwipeableThreadRow, {
   resolveSwipeAction,
   type ResolvedSwipeAction,
 } from "./SwipeableThreadRow";
+import { useThreadSelection } from "./ThreadSelection";
+import { ThreadSelectionActions, ThreadSelectionCheckbox } from "./ThreadSelectionActions";
+import { mutateThreads } from "../../store/mailBulk";
 
 function formatRelativeTime(timestampMs: number): string {
   const diffMs = Math.max(0, Date.now() - timestampMs);
@@ -189,6 +192,33 @@ export default function MailThreadList() {
     return context;
   };
 
+  const bulkMailboxContext = (
+    thread: MailThreadSummary,
+  ): MailboxActionContext => {
+    if (showingSmartView) return { role: null, ambiguous: true };
+    return threadMailboxContext(thread);
+  };
+
+  const {
+    selectedIds,
+    handleThreadClick,
+    toggleSelected,
+    clearSelection,
+  } = useThreadSelection(displayedThreads, [
+    activeAccountId,
+    activeMailboxId,
+    activeSmartViewId,
+    smartFilter,
+    searchQuery,
+    snoozedViewActive,
+    activeThreadId,
+  ]);
+
+  const openThread = (threadId: string) => {
+    clearSelection();
+    void selectThread(threadId);
+  };
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
@@ -249,7 +279,10 @@ export default function MailThreadList() {
               ? 0
               : currentIdx - 1;
         const target = list[nextIdx];
-        if (target) void state.selectThread(target.id);
+        if (target) {
+          clearSelection();
+          void state.selectThread(target.id);
+        }
         return;
       }
 
@@ -350,6 +383,11 @@ export default function MailThreadList() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const handleRowClick = (
+    event: ReactMouseEvent,
+    thread: MailThreadSummary,
+  ) => handleThreadClick(event, thread, openThread);
+
   const handleExecuteSwipe = (
     thread: MailThreadSummary,
     action: ResolvedSwipeAction,
@@ -428,6 +466,14 @@ export default function MailThreadList() {
           ) : null}
         </div>
 
+        <ThreadSelectionActions
+          threads={displayedThreads}
+          selectedIds={selectedIds}
+          contexts={new Map(displayedThreads.map((thread) => [thread.id, bulkMailboxContext(thread)]))}
+          onMutate={mutateThreads}
+          onClear={clearSelection}
+        />
+
         <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-x-none px-2 pb-3 pt-0.5">
           {accounts.length === 0 ? (
             <div className="flex flex-1 items-center justify-center p-6 text-center">
@@ -450,6 +496,7 @@ export default function MailThreadList() {
           ) : (
             displayedThreads.map((thread) => {
               const selected = thread.id === activeThreadId;
+              const multiSelected = selectedIds.has(thread.id);
               const unread = thread.unreadCount > 0;
               const primarySender = thread.participants[0];
               const snoozeEntry = snoozeByThreadId.get(thread.id);
@@ -485,7 +532,9 @@ export default function MailThreadList() {
                   role="button"
                   tabIndex={0}
                   data-testid={`mail-thread-row-${thread.id}`}
-                  onClick={() => void selectThread(thread.id)}
+                  data-multi-selected={multiSelected}
+                  aria-pressed={multiSelected}
+                  onClick={(event) => handleRowClick(event, thread)}
                   onKeyDown={(event) => {
                     // Only keys the ROW itself received. The quick-action buttons
                     // below live inside this element, and a key they receive
@@ -498,23 +547,28 @@ export default function MailThreadList() {
                     if (event.target !== event.currentTarget) return;
                     if (event.key === "Enter" || event.key === " ") {
                       event.preventDefault();
-                      void selectThread(thread.id);
+                      openThread(thread.id);
                     }
                   }}
                   className={cn(
                     "group relative flex w-full cursor-pointer items-start gap-2.5 rounded-[16px] px-3 py-2.5 text-left transition-[background-color,box-shadow] duration-150",
-                    selected
+                    selected || multiSelected
                       ? "bg-m3-secondary-container text-m3-on-secondary-container shadow-xs"
                       : unread
                         ? "bg-m3-surface-high/45 hover:bg-m3-surface-high/80"
                         : "hover:bg-surface-hover",
                   )}
                 >
+                  <ThreadSelectionCheckbox
+                    threadId={thread.id}
+                    selected={multiSelected}
+                    onToggle={() => toggleSelected(thread.id)}
+                  />
                   <SenderAvatar
                     name={primarySender?.name}
                     email={primarySender?.email}
                     unread={unread}
-                    className="mt-0.5"
+                    className="mt-0.5 ml-4"
                   />
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <div className="flex items-center gap-1.5">

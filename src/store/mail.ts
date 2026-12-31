@@ -66,6 +66,7 @@ import {
   threadPageState,
   type MailSmartFilter,
 } from "@/lib/mailPaging";
+import type { MailSearchState } from "./mailSearchState";
 
 // The two draft-seed mappers live in `lib/mailDraftSeeds` and the paging helpers
 // in `lib/mailPaging`; both are re-exported here so `store/mail`'s public surface
@@ -102,7 +103,7 @@ export interface QueueSendParams {
   keepComposerOpen?: boolean;
 }
 
-export interface MailState {
+export interface MailState extends MailSearchState {
   accounts: MailAccount[];
   identities: MailIdentity[];
   activeAccountId: string | null;
@@ -130,10 +131,6 @@ export interface MailState {
   listVersion: number;
   activeThreadId: string | null;
   activeThread: MailThreadDetail | null;
-  searchQuery: string;
-  searchRemote: boolean;
-  searchSort: MailSearchSort;
-  searchResults: MailThreadSummary[] | null;
   outbox: OutboxEntry[];
   settings: MailSettings | null;
   actionNotice: MailActionNotice | null;

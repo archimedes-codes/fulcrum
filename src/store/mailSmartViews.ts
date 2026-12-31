@@ -40,6 +40,8 @@ export interface MailSmartViewsState {
   threadOffset: number;
   threadsHasMore: boolean;
   loading: boolean;
+  /** Identifies the newest Smart View refresh; checked at the async write. */
+  refreshGeneration: number;
   error: string | null;
   loadViews: (accountId: string) => Promise<void>;
   loadAllViews: (accountId: string) => Promise<void>;
@@ -85,6 +87,7 @@ export const useMailSmartViews = create<MailSmartViewsState>((set, get) => ({
   threadOffset: 0,
   threadsHasMore: false,
   loading: false,
+  refreshGeneration: 0,
   error: null,
 
   loadViews: async (accountId) => {
@@ -208,6 +211,8 @@ export const useMailSmartViews = create<MailSmartViewsState>((set, get) => ({
 
   refreshForAccount: async (accountId) => {
     if (useMail.getState().activeAccountId !== accountId) return;
+    const generation = get().refreshGeneration + 1;
+    set({ refreshGeneration: generation });
     await get().loadViews(accountId);
     const activeViewId = get().activeSmartViewId;
     if (activeViewId && useMail.getState().activeAccountId === accountId) {
@@ -220,6 +225,7 @@ export const useMailSmartViews = create<MailSmartViewsState>((set, get) => ({
           offset: 0,
         });
         if (
+          generation === get().refreshGeneration &&
           useMail.getState().activeAccountId === accountId &&
           get().activeSmartViewId === activeViewId
         ) {

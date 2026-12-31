@@ -280,4 +280,22 @@ describe("useMailSmartViews", () => {
       useMailSmartViews.getState().threads.map((i) => i.thread.id),
     ).toEqual(["t2"]);
   });
+
+  it("does not install an older Smart View refresh over a newer one", async () => {
+    useMail.setState({ activeAccountId: "acc_1" });
+    useMailSmartViews.setState({ activeSmartViewId: "builtin:reminders" });
+    let resolveFirst!: (items: SmartViewThreadItem[]) => void;
+    mocks.mailListSmartViewThreads
+      .mockImplementationOnce(() => new Promise<SmartViewThreadItem[]>((resolve) => { resolveFirst = resolve; }))
+      .mockResolvedValueOnce([{ thread: { ...makeThread("t1"), isFlagged: true }, reminder: null }]);
+
+    const older = useMailSmartViews.getState().refreshForAccount("acc_1");
+    await vi.waitFor(() => expect(mocks.mailListSmartViewThreads).toHaveBeenCalledTimes(1));
+    const newer = useMailSmartViews.getState().refreshForAccount("acc_1");
+    await newer;
+    resolveFirst([{ thread: makeThread("t1"), reminder: null }]);
+    await older;
+
+    expect(useMailSmartViews.getState().threads[0]?.thread.isFlagged).toBe(true);
+  });
 });
